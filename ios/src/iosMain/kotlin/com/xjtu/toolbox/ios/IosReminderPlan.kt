@@ -98,10 +98,10 @@ internal object IosReminderPlan {
         return IosScheduledNotices(notices, reservation)
     }
 
-    /** 课表暂时读不到时照旧保留的那几类；用户关掉的不留。 */
-    fun scheduleKinds(): List<String> = buildList {
-        if (IosReminderOptions.classAheadMinutes > 0) add("class:")
-        if (ReminderState().isEnabled(ReminderKind.SCHEDULE)) add("exam:")
+    /** 课表、考试还没取回来时照旧保留的那几类；用户关掉的不留。 */
+    fun missingKinds(noCourses: Boolean, noExams: Boolean): List<String> = buildList {
+        if (noCourses && IosReminderOptions.classAheadMinutes > 0) add("class:")
+        if (noExams && ReminderState().isEnabled(ReminderKind.SCHEDULE)) add("exam:")
     }
 
     /** 课前提醒。节假日的教务课 [ScheduleCards.TermSchedule.coursesOn] 已经滤掉，自建日程照常。 */

@@ -49,6 +49,11 @@ class UpgradeCachesTest {
     }
 
     @Test
+    fun unwritableRecordDoesNotStopTheLaunch() {
+        assertTrue(UpgradeCaches.sweep("6.7.0", null, { error("disk full") }) { true })
+    }
+
+    @Test
     fun failedClearIsRetriedOnTheNextLaunch() {
         fill()
         val healthy = stores.getValue("schedule_cache_2")

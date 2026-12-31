@@ -28,7 +28,8 @@ object UpgradeCaches {
             Log.w(TAG, "build changed -> $build, not fully cleared, will retry next launch")
             return false
         }
-        record(build)
+        // 标识写不进去（磁盘满）不能拦住启动，下次再清一遍
+        runCatching { record(build) }.onFailure { Log.w(TAG, "build not recorded", it) }
         Log.i(TAG, "build changed -> $build, caches cleared")
         return true
     }

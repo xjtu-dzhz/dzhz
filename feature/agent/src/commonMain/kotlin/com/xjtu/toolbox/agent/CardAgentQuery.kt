@@ -51,7 +51,8 @@ object CardAgentQuery {
             onFailure = { ScheduleAgentResult(cache.previousAgentReply(CACHE, scope, "get_card_info", it)) },
         ) { (card, flowProblem) ->
             val text = agentCardText(card, days, detail, flowProblem)
-            cache.saveAgentReply(CACHE, scope, text)
+            // 流水没取到的这份不完整，不拿它盖掉上次的
+            if (flowProblem == null) cache.saveAgentReply(CACHE, scope, text)
             ScheduleAgentResult(text, card)
         }
     }

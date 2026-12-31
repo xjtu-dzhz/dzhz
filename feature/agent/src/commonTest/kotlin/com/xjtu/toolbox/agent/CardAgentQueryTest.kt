@@ -48,7 +48,7 @@ class CardAgentQueryTest {
     }
 
     @Test fun dateRangeTotalsAndPrivateFields() = runTest {
-        source.rows += listOf("studentName", "student123", "card123", "付款码", "https://private/?token=private").map {
+        source.rows += listOf("studentName", "student123", "card123", "付款码", "https://private/?token=private", "private.com/p?sn=12").map {
             Transaction("invalid?token=private", it, 0.0, 5.0)
         }
         val result = read()
@@ -101,6 +101,14 @@ class CardAgentQueryTest {
         assertFalse("network" in result.text, "不是网络问题，不能说成网络问题")
         assertFalse("private-url" in result.text)
         assertFalse(assertIs<CardWidget>(result.widget).transactionsLoaded)
+    }
+
+    @Test fun missingFlowDoesNotReplaceTheLastCompleteAnswer() = runTest {
+        read()
+        source.flowFailure = IllegalStateException()
+        read()
+        source.cardFailure = IllegalStateException()
+        assertContains(read().text, "餐厅")
     }
 
     @Test fun cancellationAndAccountChangeDoNotCache() = runTest {

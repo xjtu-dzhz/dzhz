@@ -88,8 +88,6 @@ internal data class IosWidgetSchedule(
     val synced: Boolean,
     val days: List<IosWidgetDay>,
     val exams: List<IosWidgetExam>,
-    /** 演示账号写的；小组件不读这一项。 */
-    val demo: Boolean = false,
 )
 
 @Serializable
@@ -146,13 +144,13 @@ internal object IosWidgets {
         return IosCalendar.events(from, to).withoutSaved(saved, agenda.start)
     }
 
-    /** 主屏上现有的是不是真实账号的课表。换账号时文件已经删掉，不会是别人的。 */
-    fun hasSchedule(): Boolean {
-        val text = directory?.let { readIosText("$it/$SCHEDULE_FILE") } ?: return false
-        return runCatching { json.decodeFromString<IosWidgetSchedule>(text) }.getOrNull()?.let { it.synced && !it.demo } == true
+    /** 主屏上现有的课表；没同步过是 null。 */
+    fun saved(): IosWidgetSchedule? {
+        val text = directory?.let { readIosText("$it/$SCHEDULE_FILE") } ?: return null
+        return runCatching { json.decodeFromString<IosWidgetSchedule>(text) }.getOrNull()?.takeIf { it.synced }
     }
 
-    fun schedule(term: ScheduleCards.TermSchedule?, demo: Boolean): IosWidgetSchedule {
+    fun schedule(term: ScheduleCards.TermSchedule?): IosWidgetSchedule {
         val now = nowOnCampus()
         if (term == null) return IosWidgetSchedule(iosNowMs(), synced = false, days = emptyList(), exams = emptyList())
         val days = (0 until DAYS).map { offset ->
@@ -165,7 +163,7 @@ internal object IosWidgets {
                 items = term.coursesOn(date, now).map { itemOf(date, it) },
             )
         }
-        return IosWidgetSchedule(iosNowMs(), synced = true, days = days, exams = examsOf(term, now), demo = demo)
+        return IosWidgetSchedule(iosNowMs(), synced = true, days = days, exams = examsOf(term, now))
     }
 
     private fun itemOf(date: LocalDate, course: WidgetCourse): IosWidgetItem {
@@ -218,9 +216,9 @@ internal object IosWidgets {
         }
     }
 
-    /** 两份一起换掉，[schedule] 为 null 时留着原来的。调用方保证账号没变。 */
-    fun publish(schedule: IosWidgetSchedule?, card: IosWidgetCard?) {
-        val wroteSchedule = schedule != null && write(SCHEDULE_FILE, json.encodeToString(schedule))
+    /** 两份一起换掉。调用方保证账号没变。 */
+    fun publish(schedule: IosWidgetSchedule, card: IosWidgetCard?) {
+        val wroteSchedule = write(SCHEDULE_FILE, json.encodeToString(schedule))
         val wroteCard = write(CARD_FILE, card?.let { json.encodeToString(it) })
         if (wroteSchedule || wroteCard) reload()
     }

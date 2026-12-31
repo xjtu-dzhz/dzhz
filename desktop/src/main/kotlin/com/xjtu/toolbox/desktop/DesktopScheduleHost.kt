@@ -183,8 +183,8 @@ internal fun desktopAccountCache(accountId: String?): ScheduleCacheStore =
         secureKeyValueStore(accountScopedStoreName(DesktopScheduleHost.SCHEDULE_CACHE_STORE, accountId)),
     )
 
-/** 缺的课表、考试、教材静默补一次；登不上、取不到就留着现有的。不弹登录，也不发短信。 */
-internal suspend fun fillDesktopSchedule(auth: DesktopAuth) = withContext(Dispatchers.IO) {
+/** 缺的课表、考试、教材静默补一次；登不上、取不到就留着现有的。不弹登录，也不发短信。返回课表补上没有。 */
+internal suspend fun fillDesktopSchedule(auth: DesktopAuth): Boolean = withContext(Dispatchers.IO) {
     val accountId = AccountContext.activeAccountId
     try {
         val site = auth.sessionManager.ensureSite(DesktopAuth.JWXT_SITE_KEY, silent = true)
@@ -194,9 +194,11 @@ internal suspend fun fillDesktopSchedule(auth: DesktopAuth) = withContext(Dispat
             isCurrent = { AccountContext.activeAccountId == accountId },
         )
         DesktopHomeSignals.onScheduleSynced()
+        true
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Log.w("DesktopSchedule", "补课表缓存失败", e) // l10n-ignore
+        false
     }
 }

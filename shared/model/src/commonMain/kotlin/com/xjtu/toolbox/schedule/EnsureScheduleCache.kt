@@ -32,7 +32,8 @@ suspend fun ensureScheduleCache(
     if (!current()) return
     if (term == null && ScheduleCache.readCurrentTerm(cache) == null) ScheduleCache.writeCurrentTerm(cache, code)
     if (!current()) return
-    if (ScheduleCache.readTermList(cache).isEmpty()) ScheduleCache.writeTermList(cache, listOf(code))
+    // 点名补某个学期时不写学期列表：列表第一个会被当成本学期
+    if (term == null && ScheduleCache.readTermList(cache).isEmpty()) ScheduleCache.writeTermList(cache, listOf(code))
     optionalSchedulePart<Unit> {
         if (ScheduleTermStore.read(cache).isEmpty()) api.termList()
         if (!current()) return
