@@ -1,12 +1,14 @@
 package com.xjtu.toolbox.plugin
 
 import com.xjtu.toolbox.core.net.createToolboxClient
+import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.media.readDownloadBlock
 import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.HttpResponse
@@ -463,9 +465,11 @@ class PluginSubscriptionStore(
             encodeDefaults = true
         }
 
-        private fun defaultFetchJson(): suspend (url: String, accept: String) -> String {
+        fun defaultFetchJson(
+            engine: () -> HttpClientEngine = ::toolboxEngine,
+        ): suspend (url: String, accept: String) -> String {
             val client by lazy {
-                createToolboxClient().config {
+                createToolboxClient(engine = engine()).config {
                     followRedirects = false
                 }
             }

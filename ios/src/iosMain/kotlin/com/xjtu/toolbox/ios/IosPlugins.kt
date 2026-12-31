@@ -638,6 +638,7 @@ internal class IosPluginHost(
         engine = toolboxEngine(),
         read = { catalogCacheStore.getString("index") },
         write = { catalogCacheStore.putString("index", it) },
+        checkDestination = { checkedIosPluginUrl(it) },
     )
 
     override val hostEnvironment = iosPluginHostEnvironment(iosEffectiveHostVersion)

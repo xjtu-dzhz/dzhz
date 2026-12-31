@@ -19,7 +19,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.core.l10n.CoreStrings
-import com.xjtu.toolbox.core.net.toolboxEngine
+import com.xjtu.toolbox.plugin.desktopPluginHttpEngine
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.BoundedZip
@@ -339,11 +339,14 @@ private object DesktopPluginBackend {
     val files: DesktopPluginFiles = DesktopPluginFiles { File(dataRootDir(), "plugins") }
     val decisions: DesktopCapabilityDecisionStore = DesktopCapabilityDecisionStore()
     val subscriptions: PluginSubscriptionStore by lazy {
-        PluginSubscriptionStore(store = keyValueStore("plugin_subscriptions"))
+        PluginSubscriptionStore(
+            store = keyValueStore("plugin_subscriptions"),
+            fetchJson = PluginSubscriptionStore.defaultFetchJson(::desktopPluginHttpEngine),
+        )
     }
     val catalogClient: KtorPluginCatalog by lazy {
         KtorPluginCatalog(
-            engine = toolboxEngine(),
+            engine = desktopPluginHttpEngine(),
             read = { files.read(MARKET_CACHE_FILE_NAME, MAX_PACKAGE_BYTES.toInt())?.decodeToString() },
             write = { text -> files.replace(MARKET_CACHE_FILE_NAME, text.encodeToByteArray()) },
         )
