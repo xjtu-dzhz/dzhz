@@ -62,8 +62,11 @@ class DiscussionImageLayoutJvmTest {
     /** 每次请求交一份结果：图片大小，null 是失败。 */
     private var image = CompletableDeferred<Pair<Int, Int>?>()
 
+    /** 每条测试用不同的地址：见过的图会记住大小，共用一个地址就测不到第一次加载。 */
+    private val url = "https://github.com/user-attachments/assets/${++serial}"
+
     /** 文字和截图写在同一行，和 #1397 的原帖一样。 */
-    private val sameLine = "1.扇形图很奇怪![Screenshot.jpg]($URL)\n\n\n2.点赞不会实时取消\n3.整体太圆润"
+    private val sameLine = "1.扇形图很奇怪![Screenshot.jpg]($url)\n\n\n2.点赞不会实时取消\n3.整体太圆润"
 
     @Test
     fun `转场途中加载出截图：之后不来回跳，按钮不压正文`() = post(sameLine) {
@@ -106,7 +109,7 @@ class DiscussionImageLayoutJvmTest {
     }
 
     @Test
-    fun `列表项里的截图：同样只变一次，留在那一项下面`() = post("- 第一条说明![a]($URL)\n- 第二条说明") {
+    fun `列表项里的截图：同样只变一次，留在那一项下面`() = post("- 第一条说明![a]($url)\n- 第二条说明") {
         frames(120)
         image.complete(SCREENSHOT)
         val start = headers.size
@@ -254,7 +257,7 @@ class DiscussionImageLayoutJvmTest {
     }
 
     private companion object {
-        const val URL = "https://github.com/user-attachments/assets/79b71d73-7be6-4c94-a9e9-4263552f38a8"
+        var serial = 0
         val SCREENSHOT = 1080 to 1600
     }
 }
