@@ -6,10 +6,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,14 +30,20 @@ import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.annotator.annotatorSettings
 import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
+import com.mikepenz.markdown.compose.LocalMarkdownDimens
 import com.mikepenz.markdown.compose.LocalReferenceLinkHandler
 import com.mikepenz.markdown.compose.components.MarkdownComponentModel
+import com.mikepenz.markdown.compose.elements.MarkdownHeader
 import com.mikepenz.markdown.compose.elements.MarkdownParagraph
+import com.mikepenz.markdown.compose.elements.MarkdownTable
+import com.mikepenz.markdown.compose.elements.MarkdownTableBasicText
+import com.mikepenz.markdown.compose.elements.MarkdownTableRow
 import com.mikepenz.markdown.compose.elements.MarkdownText
 import com.mikepenz.markdown.model.ImageData
 import com.mikepenz.markdown.model.ImageTransformer
@@ -54,9 +62,11 @@ import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.elementAnchor
 import io.github.dzhz.ui.overlay.rememberElementAnchor
 import io.github.dzhz.ui.theme.DzhzTheme
+import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 
 // 正文图片的大小只由这个文件决定：只看宽度和图片自己的比例，加载慢、失败、重试都不改高度，
 // 第一次知道真实大小时变一次（#1397）。
@@ -64,11 +74,9 @@ import org.intellij.markdown.ast.ASTNode
 /** 图片的宽高，来自 `<img width height>`；只写了一个的另一个为 null。 */
 internal data class DeclaredSize(val width: Int?, val height: Int?)
 
-private val IMG_TAG = Regex("""<img\b([^>]*?)/?>""", RegexOption.IGNORE_CASE)
-
 internal fun declaredPictureSizes(markdown: String): Map<String, DeclaredSize> {
     if (!markdown.contains("<img", ignoreCase = true)) return emptyMap()
-    return IMG_TAG.findAll(markdown).mapNotNull { tag ->
+    return HTML_IMG.findAll(markdown).mapNotNull { tag ->
         val attrs = tag.groupValues[1]
         val src = htmlAttr(attrs, "src") ?: return@mapNotNull null
         src to DeclaredSize(htmlAttr(attrs, "width")?.toIntOrNull(), htmlAttr(attrs, "height")?.toIntOrNull())
@@ -80,16 +88,17 @@ private val SMALL_PICTURE = Regex("""\.svg(?:$|[?#])|shields\.io|badge|/emoji/""
 
 internal fun isSmallPicture(url: String, declared: DeclaredSize?): Boolean {
     val side = declared?.height ?: declared?.width
-    return if (side != null) side <= SMALL_MAX_DP else SMALL_PICTURE.containsMatchIn(url)
+    return if (side != null) side <= 32 else SMALL_PICTURE.containsMatchIn(url)
 }
 
 private const val SMALL_DP = 20f
-private const val SMALL_MAX_DP = 32f
+/** 行内小图最高画多高。不超过正文行高，否则安卓上会压到上一行。 */
+private const val SMALL_MAX_DP = 24f
 private const val UNKNOWN_SIDE_DP = 200f
 
 /**
- * 留在行内的图。库自己的占位会看外层高度，外层高度又由这张图撑出来，两边互相牵着变；这里只看宽度。
- * 表格和标题里的大图也走这里，加载后由库换成整块。
+ * 留在行内的图：徽章、表情，还有表头里的图。
+ * 库自己的占位会看外层高度，外层高度又由这张图撑出来，两边互相牵着变；这里只看宽度。
  */
 internal class InlinePictures(private val declared: Map<String, DeclaredSize>) : ImageTransformer {
     private val source = githubPictures.inlineImages
@@ -108,19 +117,20 @@ internal class InlinePictures(private val declared: Map<String, DeclaredSize>) :
         imageSize: Size,
         imageSizeChanged: ((link: String, Size) -> Unit)?,
     ): PlaceholderConfig {
-        val widest = if (containerSize.isUnspecified) Float.MAX_VALUE else containerSize.width / density.density
+        // 留 1 像素：换算时多出一点，整张图就被当成放不下
+        val widest = if (containerSize.isUnspecified) Float.MAX_VALUE else (containerSize.width - 1f).coerceAtLeast(1f) / density.density
         val small = isSmallPicture(link, declared[link])
         if (imageSize.isUnspecified || imageSize.width <= 0f || imageSize.height <= 0f) {
             val side = if (small) SMALL_DP else minOf(UNKNOWN_SIDE_DP, widest)
             return PlaceholderConfig(Size(side, side))
         }
-        val tallest = if (small) SMALL_MAX_DP else Float.MAX_VALUE
+        val tallest = if (small) minOf(SMALL_MAX_DP, declared[link]?.height?.toFloat() ?: SMALL_MAX_DP) else Float.MAX_VALUE
         val scale = minOf(1f, widest / imageSize.width, tallest / imageSize.height)
         return PlaceholderConfig(Size(imageSize.width * scale, imageSize.height * scale))
     }
 }
 
-/** 段落按大图拆开的一截。 */
+/** 一段文字按大图拆开的一截。 */
 internal sealed interface ParagraphPiece {
     data class Words(val nodes: List<ASTNode>) : ParagraphPiece
     data class Picture(val image: PostPart.Image) : ParagraphPiece
@@ -130,10 +140,10 @@ private val BLANKS = setOf(
     MarkdownTokenTypes.EOL, MarkdownTokenTypes.WHITE_SPACE, MarkdownTokenTypes.HARD_LINE_BREAK, MarkdownTokenTypes.BLOCK_QUOTE,
 )
 
-/** 把段落里和文字写在同一行的大图拆出来；没有大图时返回 null，照常画。 */
-internal fun splitAtPictures(paragraph: ASTNode, pictureOf: (ASTNode) -> PostPart.Image?): List<ParagraphPiece>? {
+/** 把和文字写在同一行的大图拆出来；没有大图时返回 null，照常画。 */
+internal fun splitAtPictures(inline: ASTNode, pictureOf: (ASTNode) -> PostPart.Image?): List<ParagraphPiece>? {
     fun holdsPicture(node: ASTNode): Boolean = pictureOf(node) != null || node.children.any(::holdsPicture)
-    if (!holdsPicture(paragraph)) return null
+    if (!holdsPicture(inline)) return null
     val pieces = mutableListOf<ParagraphPiece>()
     val words = mutableListOf<ASTNode>()
     fun flush() {
@@ -143,39 +153,41 @@ internal fun splitAtPictures(paragraph: ASTNode, pictureOf: (ASTNode) -> PostPar
     }
     fun visit(nodes: List<ASTNode>): Unit = nodes.forEach { node ->
         val picture = pictureOf(node)
-        when {
-            picture != null -> { flush(); pieces += ParagraphPiece.Picture(picture) }
-            !holdsPicture(node) -> words += node
-            // 图片外面套的链接、加粗不保留，只留图和其余文字
-            node.type == MarkdownElementTypes.INLINE_LINK ->
-                node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_TEXT }?.let { visit(it.children.drop(1).dropLast(1)) }
-            else -> visit(node.children.filterNot { it.type == MarkdownTokenTypes.EMPH || it.type.name == "~" })
-        }
+        if (picture != null) { flush(); pieces += ParagraphPiece.Picture(picture); return@forEach }
+        if (!holdsPicture(node)) { words += node; return@forEach }
+        // 图片外面套的链接、加粗不保留，只留图和其余文字
+        val label = node.children.firstOrNull { it.type == MarkdownElementTypes.LINK_TEXT }
+        if (label != null) visit(label.children.drop(1).dropLast(1))
+        else visit(node.children.filterNot { it.type == MarkdownTokenTypes.EMPH || it.type.name == "~" })
     }
-    visit(paragraph.children)
+    visit(inline.children)
     flush()
     return pieces
 }
 
-/** 一段正文。文字和截图写在同一行时，截图从一开始就单独成块，不先挤在行里、加载完再换地方。 */
+/**
+ * 画 [inline] 这一段。文字和截图写在同一行时，截图从一开始就单独成块，不先挤在行里、加载完再换地方。
+ * 没有截图的交给 [plain]。
+ */
 @Composable
-internal fun PictureParagraph(model: MarkdownComponentModel, declared: Map<String, DeclaredSize>) {
-    val style = model.typography.paragraph
+private fun PictureWords(
+    content: String,
+    inline: ASTNode,
+    declared: Map<String, DeclaredSize>,
+    style: TextStyle,
+    plain: @Composable () -> Unit,
+) {
     val references = LocalReferenceLinkHandler.current
-    val pieces = remember(model.node, model.content, declared) {
-        splitAtPictures(model.node) { node ->
+    val pieces = remember(inline, content, declared) {
+        splitAtPictures(inline) { node ->
             if (node.type != MarkdownElementTypes.IMAGE) return@splitAtPictures null
-            val url = node.resolveImageLink(model.content, references)?.takeIf { it.startsWith("https://") }
-                ?: return@splitAtPictures null
+            val url = node.resolveImageLink(content, references)?.takeIf { it.isNotBlank() } ?: return@splitAtPictures null
             val size = declared[url]
             if (isSmallPicture(url, size)) null
-            else PostPart.Image(url, node.resolveImageAlt(model.content).orEmpty(), size?.width, size?.height)
+            else PostPart.Image(url, node.resolveImageAlt(content).orEmpty(), size?.width, size?.height)
         }
     }
-    if (pieces == null) {
-        MarkdownParagraph(model.content, model.node, style = style)
-        return
-    }
+    if (pieces == null) return plain()
     val settings = annotatorSettings()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         pieces.forEach { piece ->
@@ -184,10 +196,10 @@ internal fun PictureParagraph(model: MarkdownComponentModel, declared: Map<Strin
                 is ParagraphPiece.Words -> MarkdownText(
                     content = buildAnnotatedString {
                         pushStyle(style.toSpanStyle())
-                        buildMarkdownAnnotatedString(model.content, piece.nodes, settings)
+                        buildMarkdownAnnotatedString(content, piece.nodes, settings)
                         pop()
                     },
-                    node = model.node,
+                    node = inline,
                     style = style,
                 )
             }
@@ -195,20 +207,61 @@ internal fun PictureParagraph(model: MarkdownComponentModel, declared: Map<Strin
     }
 }
 
+@Composable
+internal fun PictureParagraph(model: MarkdownComponentModel, declared: Map<String, DeclaredSize>) {
+    val style = model.typography.paragraph
+    PictureWords(model.content, model.node, declared, style) { MarkdownParagraph(model.content, model.node, style = style) }
+}
+
+@Composable
+internal fun PictureHeading(
+    model: MarkdownComponentModel,
+    declared: Map<String, DeclaredSize>,
+    style: TextStyle,
+    words: IElementType = MarkdownTokenTypes.ATX_CONTENT,
+) {
+    val inline = remember(model.node, words) { model.node.children.firstOrNull { it.type == words } } ?: model.node
+    PictureWords(model.content, inline, declared, style) { MarkdownHeader(model.content, model.node, style, words) }
+}
+
+private fun ASTNode.holdsImage(): Boolean = type == MarkdownElementTypes.IMAGE || children.any { it.holdsImage() }
+
+/** 表格。库的格子只排一行，文字后面的图会被挤掉；有截图的行按上面的办法画。 */
+@Composable
+internal fun PictureTable(model: MarkdownComponentModel, declared: Map<String, DeclaredSize>) {
+    MarkdownTable(
+        model.content, model.node, model.typography.table,
+        rowBlock = { content, row, width, style ->
+            if (!row.holdsImage()) MarkdownTableRow(content, row, width, style)
+            else Row(Modifier.widthIn(min = width), verticalAlignment = Alignment.CenterVertically) {
+                row.children.filter { it.type == GFMTokenTypes.CELL }.forEach { cell ->
+                    Box(Modifier.padding(LocalMarkdownDimens.current.tableCellPadding).weight(1f)) {
+                        PictureWords(content, cell, declared, style) { MarkdownTableBasicText(content, cell, style) }
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** 一张图的宽高比，和它自己有多宽；比屏幕宽的不记宽度，排版时占满就行。 */
+private class PictureShape(val ratio: Float, val width: Float?)
+
 /**
- * 见过的图有多大（像素）。第一次加载出来就记下，之后不改：评论滚出屏幕又滚回来、失败后重试，
+ * 见过的图是什么形状。第一次加载出来就记下，之后不改：评论滚出屏幕又滚回来、失败后重试，
  * 都按同一个大小占位。只在主线程读写。
  */
-private object PictureSizes {
+private object PictureShapes {
     private const val MAX = 300
-    private val sizes = LinkedHashMap<String, Size>()
+    private val shapes = LinkedHashMap<String, PictureShape>()
 
-    operator fun get(url: String): Size? = sizes[url]
+    operator fun get(url: String): PictureShape? = shapes[url]
 
-    fun learn(url: String, size: Size) {
-        if (size.isUnspecified || size.width <= 0f || size.height <= 0f || url in sizes) return
-        if (sizes.size >= MAX) sizes.remove(sizes.keys.first())
-        sizes[url] = size
+    /** [decodedFor] 是按多宽解码的：解出来有这么宽，说明原图至少这么宽，不能当成它自己的宽度。 */
+    fun learn(url: String, size: Size, decodedFor: Int) {
+        if (size.isUnspecified || size.width <= 0f || size.height <= 0f || url in shapes) return
+        if (shapes.size >= MAX) shapes.remove(shapes.keys.first())
+        shapes[url] = PictureShape(size.width / size.height, size.width.takeIf { it < decodedFor })
     }
 }
 
@@ -222,10 +275,10 @@ internal fun PostImage(image: PostPart.Image) {
     // 列表里的缩略图已在内存里：大图到之前先用它垫着，就不再从底色变清；比例也跟它走，点开时就占好位
     val preview = githubPictures.previewSize(image.url)
     var ratio by remember(image.url) {
-        mutableStateOf(ratioOf(image.width, image.height) ?: (PictureSizes[image.url] ?: preview)?.let { it.width / it.height })
+        mutableStateOf(ratioOf(image.width, image.height) ?: PictureShapes[image.url]?.ratio ?: preview?.let { it.width / it.height })
     }
     // 图片本身有多宽就最多画多宽，小图不拉大
-    var ownWidth by remember(image.url) { mutableStateOf(image.width?.toFloat() ?: PictureSizes[image.url]?.width) }
+    var ownWidth by remember(image.url) { mutableStateOf(image.width?.toFloat() ?: PictureShapes[image.url]?.width) }
     val supported = remember(image.url) { githubPictures.supports(image.url) }
     var status by remember(image.url) {
         mutableStateOf(if (supported) ImageStatus.LOADING else ImageStatus.FAILED)
@@ -261,9 +314,9 @@ internal fun PostImage(image: PostPart.Image) {
                     onError = { status = ImageStatus.FAILED },
                     onReady = { size ->
                         status = ImageStatus.READY
-                        PictureSizes.learn(image.url, size)
-                        PictureSizes[image.url]?.let { known ->
-                            if (ratio == null) ratio = known.width / known.height
+                        PictureShapes.learn(image.url, size, decodeWidth)
+                        PictureShapes[image.url]?.let { known ->
+                            if (ratio == null) ratio = known.ratio
                             if (ownWidth == null) ownWidth = known.width
                         }
                     },

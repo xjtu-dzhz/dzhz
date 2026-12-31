@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -66,14 +65,13 @@ class DiscussionImageLayoutJvmTest {
     private val url = "https://github.com/user-attachments/assets/${++serial}"
 
     /** 文字和截图写在同一行，和 #1397 的原帖一样。 */
-    private val sameLine = "1.扇形图很奇怪![Screenshot.jpg]($url)\n\n\n2.点赞不会实时取消\n3.整体太圆润"
+    private val sameLine = "1.扇形图很奇怪![Screenshot.jpg]($url)\n\n\n2.点赞不会实时取消\n\n$LAST_LINE"
 
     @Test
     fun `转场途中加载出截图：之后不来回跳，按钮不压正文`() = post(sameLine) {
         frames(10)
         image.complete(SCREENSHOT)
         frames(300)
-        assertNoOverlap("2.点赞不会实时取消")
         assertSettledOnce(from = 0)
     }
 
@@ -87,7 +85,6 @@ class DiscussionImageLayoutJvmTest {
         val start = headers.size
         frames(150)
         assertSettledOnce(from = start)
-        assertNoOverlap("2.点赞不会实时取消")
     }
 
     @Test
@@ -120,13 +117,40 @@ class DiscussionImageLayoutJvmTest {
         assertTrue(second.top - first.bottom > 300f, "截图应当在两条之间：$first $second")
     }
 
+    @Test
+    fun `引用里的截图：同样只变一次`() = post("> 引用的话![a]($url)\n\n正文") {
+        frames(120)
+        image.complete(SCREENSHOT)
+        val start = headers.size
+        frames(150)
+        assertSettledOnce(from = start)
+    }
+
+    @Test
+    fun `表格里文字后面的截图：能看到，只变一次`() = post("| 修复前 | 修复后 |\n|---|---|\n| 说明文字![截图]($url) | 没有图 |") {
+        frames(120)
+        image.complete(SCREENSHOT)
+        val start = headers.size
+        frames(150)
+        assertSettledOnce(from = start)
+        val words = assertNotNull(find("说明文字")).boundsInRoot
+        val picture = assertNotNull(findDescribed("截图"), "表格里应当有图").boundsInRoot
+        assertTrue(picture.height > 100f && picture.top >= words.bottom, "图应当完整显示在文字下面：$words $picture")
+    }
+
     private inner class Page(private val clock: FrameClock, private val scene: ImageComposeScene) {
         /** 每一帧「评论」标题的位置：正文、图片、按钮的高度一变，它就跟着动。 */
         val headers = mutableListOf<Float>()
 
         fun frames(count: Int) = repeat(count) {
             clock.advance { scene.render(it).close() }
-            find("评论")?.let { headers += it.boundsInRoot.top }
+            val header = find("评论")?.boundsInRoot ?: return@repeat
+            headers += header.top
+            // 途中任何一帧都不能压住
+            val actions = findDescribed("加表情")?.boundsInRoot ?: return@repeat
+            assertTrue(actions.bottom < header.top, "第 ${headers.size} 帧评论标题压住了按钮：$actions $header")
+            val body = find(LAST_LINE)?.boundsInRoot ?: return@repeat
+            assertTrue(body.bottom <= actions.top, "第 ${headers.size} 帧按钮压住了正文：$body $actions")
         }
 
         private fun nodes(): Sequence<SemanticsNode> =
@@ -136,26 +160,25 @@ class DiscussionImageLayoutJvmTest {
             node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.startsWith(prefix) }
         }
 
+        fun findDescribed(text: String): SemanticsNode? =
+            nodes().firstOrNull { text in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
+
         fun click(node: SemanticsNode) {
             val target = generateSequence(node) { it.parent }.first { it.config.getOrNull(SemanticsActions.OnClick) != null }
             assertTrue(assertNotNull(target.config[SemanticsActions.OnClick].action).invoke())
         }
 
-        fun assertNoOverlap(lastText: String) {
-            val body: Rect = assertNotNull(find(lastText)).boundsInRoot
-            val actions = assertNotNull(nodes().firstOrNull { node ->
-                "加表情" in node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-            }).boundsInRoot
-            assertTrue(body.height > 0f && body.bottom <= actions.top, "按钮压住了正文：$body $actions")
-            assertTrue(actions.bottom < headers.last(), "评论标题压住了按钮")
-        }
-
-        /** 从第 [from] 帧起，标题只朝一个方向挪，最后停住。 */
+        /** 从第 [from] 帧起，标题只挪一次：只朝一个方向，中间不停顿，最后停住。 */
         fun assertSettledOnce(from: Int) {
             val moves = headers.drop(from).zipWithNext { a, b -> b - a }.filter { abs(it) > 0.5f }
             val turns = moves.map { sign(it) }.zipWithNext().count { (a, b) -> a != b }
             // 打开时整张卡片展开本身会让标题动一下，图片再变一次，最多换一次方向
             assertTrue(turns <= if (from == 0) 1 else 0, "来回跳了 $turns 次：${headers.drop(from).map { it.toInt() }}")
+            if (from > 0) {
+                val moving = headers.drop(from).zipWithNext { a, b -> abs(b - a) > 0.5f }
+                val stops = moving.zipWithNext().count { (a, b) -> a && !b }
+                assertEquals(1, stops, "分成几次变的：${headers.drop(from).map { it.toInt() }}")
+            }
             val tail = headers.takeLast(60)
             assertTrue(tail.max() - tail.min() < 1f, "最后没有停住：${tail.map { it.toInt() }}")
         }
@@ -257,6 +280,7 @@ class DiscussionImageLayoutJvmTest {
     }
 
     private companion object {
+        const val LAST_LINE = "3.整体太圆润"
         var serial = 0
         val SCREENSHOT = 1080 to 1600
     }

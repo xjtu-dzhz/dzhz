@@ -53,6 +53,7 @@ import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.GithubRefKind
 import com.xjtu.toolbox.ui.l10n.CommonStrings
+import org.intellij.markdown.MarkdownTokenTypes
 
 /**
  * GitHub 风格 Markdown（GFM）渲染：社区帖子、公告、投票、反馈回复、更新说明共用。
@@ -104,8 +105,9 @@ fun GithubMarkdown(
         table = text,
         alertTitle = text.copy(fontWeight = FontWeight.Bold),
     )
-    // 段内单个换行按硬换行显示，与 GitHub 评论一致（#214）；代码块不经此路径
-    val annotator = remember { markdownAnnotator(config = markdownAnnotatorConfig(eolAsNewLine = true)) }
+    // 段内单个换行按硬换行显示，与 GitHub 评论一致（#214）；代码块不经此路径。
+    // 大图由 PostPictures 一开始就单独画，不让库加载完再换成整块
+    val annotator = remember { markdownAnnotator(config = markdownAnnotatorConfig(eolAsNewLine = true, inlineImageAsBlock = false)) }
     val refs = LocalIssueRefs.current
     val refNumbers = remember(markdown) { issueNumbersIn(markdown) }
     LaunchedEffect(refs, refNumbers) { refs?.request(refNumbers) }
@@ -118,6 +120,15 @@ fun GithubMarkdown(
     val inlinePictures = remember(declared) { InlinePictures(declared) }
     val components = markdownComponents(
         paragraph = { model -> PictureParagraph(model, declared) },
+        heading1 = { model -> PictureHeading(model, declared, model.typography.h1) },
+        heading2 = { model -> PictureHeading(model, declared, model.typography.h2) },
+        heading3 = { model -> PictureHeading(model, declared, model.typography.h3) },
+        heading4 = { model -> PictureHeading(model, declared, model.typography.h4) },
+        heading5 = { model -> PictureHeading(model, declared, model.typography.h5) },
+        heading6 = { model -> PictureHeading(model, declared, model.typography.h6) },
+        setextHeading1 = { model -> PictureHeading(model, declared, model.typography.h1, MarkdownTokenTypes.SETEXT_CONTENT) },
+        setextHeading2 = { model -> PictureHeading(model, declared, model.typography.h2, MarkdownTokenTypes.SETEXT_CONTENT) },
+        table = { model -> PictureTable(model, declared) },
         blockQuote = { model ->
             Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().clip(ContinuousRoundedShape(Corners.Menu)).background(quoteBackground)) {
                 MarkdownBlockQuote(model.content, model.node, model.typography.quote)
