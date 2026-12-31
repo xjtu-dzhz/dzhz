@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.bundledChangelog
+import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.ScheduleSourceOption
 import com.xjtu.toolbox.settings.LmsReminderFilterPreference
 import com.xjtu.toolbox.settings.SettingsColors
@@ -240,10 +242,41 @@ private fun macNotificationHint(strings: com.xjtu.toolbox.desktop.l10n.DesktopSt
         ""
     }
 
-/** 「更新」组：装好的 Windows 版下载校验后直接升级，其余打开发布页。 */
+/** 「更新」组：macOS 安装包走 Sparkle，Windows 装好的版本下载校验后直接升级，其余打开发布页。 */
 @Composable
 private fun DesktopUpdateSection() {
     val strings = DesktopStrings.current
+    if (SparkleBridge.isActive) {
+        var autoCheck by remember { mutableStateOf(true) }
+        // 读取完成前先禁用开关，且读取期间用户若已切换则不覆盖其选择
+        var autoCheckLoaded by remember { mutableStateOf(false) }
+        var autoCheckTouched by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            val current = withContext(Dispatchers.IO) { SparkleBridge.automaticallyChecksForUpdates() }
+            if (!autoCheckTouched) autoCheck = current
+            autoCheckLoaded = true
+        }
+        SmallTitle(strings.settingsUpdateTitle)
+        SettingsCard {
+            ArrowPreference(
+                title = strings.settingsCheckUpdates,
+                summary = strings.settingsCurrentVersion(DesktopBuildConfig.VERSION_NAME),
+                onClick = { SparkleBridge.checkForUpdates() },
+            )
+            SwitchPreference(
+                title = strings.settingsSparkleAutoCheck,
+                summary = strings.settingsSparkleAutoCheckSummary,
+                checked = autoCheck,
+                enabled = autoCheckLoaded,
+                onCheckedChange = {
+                    autoCheckTouched = true
+                    autoCheck = it
+                    SparkleBridge.setAutomaticallyChecksForUpdates(it)
+                },
+            )
+        }
+        return
+    }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<DesktopUpdate.CheckResult?>(null) }
@@ -353,46 +386,49 @@ internal fun DesktopDataPrivacySection(
         importNote = null
     }
 
-    SmallTitle(strings.settingsDataPrivacyTitle)
-    SettingsCard {
-        ArrowPreference(
-            title = strings.settingsExportArchiveTitle,
-            summary = strings.settingsExportArchiveSummary,
-            startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
-            onClick = {
-                if (busy) return@ArrowPreference
-                busy = true
-                status = strings.settingsExporting
-                scope.launch {
-                    status = withContext(Dispatchers.IO) {
-                        runCatching { DesktopArchiveHost.exportToDataRoot() }.fold(
-                            onSuccess = {
-                                val tooBig = ArchiveIo.tooBigToImport(it.entries, it.contentBytes)
-                                strings.exportedToPath(it.zip.absolutePath) + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
-                            },
-                            onFailure = { strings.settingsExportFailed(it.message ?: it::class.simpleName.orEmpty()) },
-                        )
+    DataPrivacySections(
+        localData = {
+            ArrowPreference(
+                title = strings.settingsExportArchiveTitle,
+                summary = strings.settingsExportArchiveSummary,
+                startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
+                onClick = {
+                    if (busy) return@ArrowPreference
+                    busy = true
+                    status = strings.settingsExporting
+                    scope.launch {
+                        status = withContext(Dispatchers.IO) {
+                            runCatching { DesktopArchiveHost.exportToDataRoot() }.fold(
+                                onSuccess = {
+                                    val tooBig = ArchiveIo.tooBigToImport(it.entries, it.contentBytes)
+                                    strings.exportedToPath(it.zip.absolutePath) + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
+                                },
+                                onFailure = { strings.settingsExportFailed(it.message ?: it::class.simpleName.orEmpty()) },
+                            )
+                        }
+                        busy = false
                     }
-                    busy = false
-                }
-            },
-        )
-        ArrowPreference(
-            title = strings.settingsImportArchiveTitle,
-            summary = strings.settingsImportArchiveSummary,
-            startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
-            onClick = startImport,
-        )
-        com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope, onRestored = onRestored)
-        status?.let {
-            Text(
-                it,
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                },
             )
-        }
-    }
+            ArrowPreference(
+                title = strings.settingsImportArchiveTitle,
+                summary = strings.settingsImportArchiveSummary,
+                startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
+                onClick = startImport,
+            )
+            status?.let {
+                Text(
+                    it,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        },
+        cloudBackup = {
+            com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope, onRestored = onRestored)
+        },
+    )
 
     if (importDialog) {
         val merge = (pendingMerge?.plan as? DesktopArchivePlanOutcome.Planned)
