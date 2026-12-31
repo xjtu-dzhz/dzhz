@@ -351,7 +351,7 @@ fun TodayTimeline(
                 itemsIndexed(timedEntries, key = { index, _ -> timedKeys[index] }) { i, e ->
                     // 已经过去的条目压暗。今天这一级的价值就是"接下来干什么"，
                     // 上午的课到了下午还跟没上过一样醒目，等于每次都要自己再筛一遍。
-                    val past = e.endMinute in 1 until nowMinute
+                    val past = timelineEntryPast(e.startMinute, e.endMinute, nowMinute, momentary = e.event != null)
                     val progress = if (e.endMinute > e.startMinute && nowMinute in e.startMinute until e.endMinute)
                         (nowMinute - e.startMinute).toFloat() / (e.endMinute - e.startMinute) else null
                     val attendanceStatus = if (
@@ -396,6 +396,13 @@ fun TodayTimeline(
         }
     }
 }
+
+/**
+ * 时间轴上的一条过没过去。没有结束时刻的看 [momentary]：校车发车这类只有一个时刻的日程，过了那一刻就算；
+ * 作业和待办的截止不算，过了点仍要办。
+ */
+internal fun timelineEntryPast(startMinute: Int, endMinute: Int, nowMinute: Int, momentary: Boolean): Boolean =
+    if (momentary && endMinute == 0) startMinute < nowMinute else endMinute in 1 until nowMinute
 
 private enum class EntryKind { COURSE, EXAM, HOMEWORK, CALENDAR, TODO }
 
