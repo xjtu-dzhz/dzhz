@@ -54,6 +54,12 @@ val embedSearchWords = tasks.register<EmbedJsonTask>("embedSearchWords") {
     outputDir.set(layout.buildDirectory.dir("generated/searchWords/kotlin"))
 }
 
+// 校园地图的底图密钥，与 feature/campus/build.gradle.kts 同一种生成方式。
+val generateBasemapKey = tasks.register<GenerateBasemapKeyTask>("generateBasemapKey") {
+    key.set(providers.environmentVariable("CARTO_BASEMAP_KEY").orElse(""))
+    outputDir.set(layout.buildDirectory.dir("generated/basemapKey/kotlin"))
+}
+
 // 将同一份 UTF-8 词典嵌入鸿蒙客户端，与 feature/community/build.gradle.kts 同源。
 val embedQaDictionary = tasks.register("embedQaDictionary") {
     val sources = fileTree(repo.resolve("feature/community/dictionary")) { include("*.json") }
@@ -259,6 +265,7 @@ kotlin {
             kotlin.srcDir(portableSources)
             kotlin.srcDir(phoneVersion)
             kotlin.srcDir(embedQaDictionary)
+            kotlin.srcDir(generateBasemapKey)
             kotlin.srcDir(embedSearchWords.flatMap { it.outputDir })
             stringTables.forEach { kotlin.srcDir(it) }
             dependencies {

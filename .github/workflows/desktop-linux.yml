@@ -69,6 +69,8 @@ jobs:
           env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=/nonexistent bash -euxc run_tests
 
       - name: 打 .deb 与 tar.gz
+        env:
+          CARTO_BASEMAP_KEY: ${{ secrets.CARTO_BASEMAP_KEY }}
         run: ./gradlew :desktop:packageReleaseDeb :desktop:packageTarGz
 
       # linux.iconFile 指错不会报错，只会静默换成 Compose 默认图标，所以比对包里那张与仓库里的 md5

@@ -455,7 +455,7 @@ private fun courseStoreName(owner: String): String =
     if (owner.isEmpty()) "mobile_schedule_guest" else "mobile_schedule_account_" + base64UrlEncode(owner.encodeToByteArray())
 
 /** 见 [KeyValueCustomCourseStore.discardedRows]，几个账号的合在一起。 */
-internal fun unreadableCourses(accounts: List<ArchiveAccount>): String? = (listOf("") + accounts.map { it.accountId })
+internal fun readUnreadableCourses(accounts: List<ArchiveAccount>): String? = (listOf("") + accounts.map { it.accountId })
     .mapNotNull { KeyValueCustomCourseStore.discardedRows(keyValueStore(courseStoreName(it))) }
     .joinToString("\n").ifEmpty { null }
 

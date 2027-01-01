@@ -818,6 +818,7 @@ private class PageEnv(
                 initialPlace = route.place,
                 onBack = back,
                 locate = { com.xjtu.toolbox.agent.AgentLocation.current(mapContext) },
+                cacheRoot = { mapContext.cacheDir.path },
             )
         }
         page<AppRoute.CampusBus> {
