@@ -127,10 +127,8 @@ data class YearReport(
     /** 打破日常的那几次（全年只去过一次的食堂、最贵的一顿、最早的一笔等）。 */
     val rareMoments: List<RareMoment> = emptyList(),
     val meals: YearMeals? = null,
-    /** 版权页上的著者，空着写「你」。 */
+    /** 末页牌记上的著者，空着写「你」。 */
     val author: String = "",
-    /** 哪天生成的。 */
-    val madeOn: LocalDate = until,
     /** 这一年里留给自己的一句话，见 [YearNote]。 */
     val note: String? = null,
 ) {
@@ -459,7 +457,6 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             meals = runCatching { yearMeals(txs.filter { tx -> dateOf(tx.time)?.let { it in from..until } == true }) }.getOrNull(),
             // 这里拿不到学校登记的姓名，只用用户自己写过的称呼
             author = CallNames.of(account, ""),
-            madeOn = today,
         )
     }
 

@@ -75,7 +75,7 @@ class YearMealsTest {
     }
 
     private fun report(meals: YearMeals?) = YearReport(2026, LocalDate(2026, 1, 1), LocalDate(2026, 12, 26),
-        null, null, null, null, null, null, null, null, null, meals = meals, author = "<b>小明", madeOn = LocalDate(2027, 1, 2))
+        null, null, null, null, null, null, null, null, null, meals = meals, author = "<b>小明")
 
     @Test
     fun `猜食堂只标一个答案，名字转义，前两名一样多就不猜`() {
@@ -95,9 +95,10 @@ class YearMealsTest {
     }
 
     @Test
-    fun `版权页写生成的那一年，没有流水也有`() {
+    fun `末页写对干支，称呼转义，没有流水也有这一页`() {
         val html = report(null).toHtml()
-        assertTrue("二〇二六年度手账" in html && "二〇二七年第一版" in html && "&lt;b&gt;小明" in html)
-        assertFalse("<dt>依据</dt>" in html)
+        assertTrue("二〇二六　岁在丙午" in html && "&lt;b&gt;小明　著" in html)
+        assertFalse("写成<br>" in html)
+        assertEquals("丁未", ganzhi(2027))
     }
 }

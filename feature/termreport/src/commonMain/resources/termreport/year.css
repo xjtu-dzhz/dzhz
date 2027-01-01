@@ -156,9 +156,10 @@ body.paper .credits li{color:rgba(43,38,34,.85)}
 .rc-b{height:30px;margin:0 auto;width:78%;background:repeating-linear-gradient(90deg,#2B2622 0 2px,transparent 2px 3px,#2B2622 3px 4px,transparent 4px 7px,#2B2622 7px 10px,transparent 10px 12px)}
 .rc-seal{position:absolute;right:14px;bottom:20px;padding:4px 10px;background:#FFFEFB;border:2px solid #C84B31;border-radius:6px;color:#C84B31;font-size:18px;font-weight:700;letter-spacing:.14em;transform:rotate(-12deg)}
 /* 版权页 */
-.cp{padding:4px 0;font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;color:#2B2622}
-.cp-t{padding-bottom:14px;border-bottom:1px solid #2B2622;font-size:26px;font-weight:700}
-.cp dl{margin:14px 0 0}
-.cp dl div{display:flex;gap:18px;padding:5px 0;font-size:15px;line-height:1.6}
-.cp dt{flex:none;color:rgba(43,38,34,.55)}.cp dd{margin:0;min-width:0;overflow-wrap:anywhere}
-.cp p{margin:16px 0 0;padding-top:12px;border-top:1px solid rgba(43,38,34,.16);font-size:14px;color:rgba(43,38,34,.7)}
+.cp{display:flex;flex-direction:column;align-items:center;font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;color:#2B2622}
+.cp-f{position:relative;box-sizing:border-box;height:min(56vh,430px);padding:26px 20px;display:flex;flex-direction:column;justify-content:space-between;gap:18px;writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl;border:3px solid #2B2622;outline:1px solid #2B2622;outline-offset:-9px;background:rgba(255,253,247,.72)}
+.cp-f b,.cp-f span{font-size:17px;font-weight:500;letter-spacing:.22em;line-height:1.5}
+.cp-f strong{align-self:center;font-size:52px;font-weight:700;letter-spacing:.3em;margin-bottom:-.3em;line-height:1.3}
+.cp-f .cp-a{align-self:flex-end}
+.cp-f i{position:absolute;left:22px;bottom:24px;padding:6px 4px;border-radius:3px;background:#B8392F;color:#FFF8EC;font-size:14px;font-style:normal;letter-spacing:.1em;line-height:1.15}
+.cp p{margin:22px 0 0;font-size:13px;line-height:1.9;text-align:center;color:rgba(43,38,34,.62)}

@@ -117,19 +117,18 @@ internal fun YearReport.colophonSlide(from: String, to: String, accent: String):
         library?.days?.takeIf { it > 0 }?.let { "图书馆约座 $it 天" },
     )
     return slide("版权页", from, to, accent, null) {
+        // 仿旧书末尾的牌记：双线框里竖排，写明哪一年、谁写的、谁刊行
         raw(buildString {
-            fun row(label: String, value: String) = "<div><dt>$label</dt><dd>$value</dd></div>"
-            append("<div class=\"cp\"><div class=\"cp-t\">${year.inChinese()}年度手账</div><dl>")
-            append(row("著者", "<span class=\"sens\">${esc(author.ifBlank { "你" })}</span>"))
-            append(row("出版", "岱宗盒子"))
-            append(row("版次", "${madeOn.year.inChinese()}年第一版"))
-            append(row("印数", "一册"))
-            append(row("定价", "非卖品"))
-            if (sources.isNotEmpty()) append(row("依据", esc(sources.joinToString("、"))))
-            append("</dl><p>有错漏之处，以你记得的为准。</p></div>")
+            append("<div class=\"cp\"><div class=\"cp-f\"><b>${year.inChinese()}　岁在${ganzhi(year)}</b><strong>年度手账</strong>")
+            append("<span class=\"cp-a sens\">${esc(author.ifBlank { "你" })}　著</span><span>岱宗盒子刊行　印一册</span><i>岱宗</i></div><p>")
+            if (sources.isNotEmpty()) append("据${esc(sources.joinToString("、"))}写成<br>")
+            append("有错漏之处，以你记得的为准</p></div>")
         })
     }
 }
+
+/** 这一年大半所在的干支年，2026 是丙午。 */
+internal fun ganzhi(year: Int) = "${"甲乙丙丁戊己庚辛壬癸"[(year - 4).mod(10)]}${"子丑寅卯辰巳午未申酉戌亥"[(year - 4).mod(12)]}"
 
 /** 「2027」→「二〇二七」。 */
 private fun Int.inChinese() = toString().map { "〇一二三四五六七八九"[it - '0'] }.joinToString("")
