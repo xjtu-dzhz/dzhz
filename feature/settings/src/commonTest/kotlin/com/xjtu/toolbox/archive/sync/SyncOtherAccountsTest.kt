@@ -129,12 +129,15 @@ class SyncOtherAccountsTest {
     }
 
     /** 直接改云端快照，模拟别的端写上去的内容。 */
-    private suspend fun editCloud(edit: (Map<String, ByteArray>) -> Map<String, ByteArray>) {
+    private suspend fun editCloud(
+        accountIds: List<String> = state().accountIds,
+        edit: (Map<String, ByteArray>) -> Map<String, ByteArray>,
+    ) {
         val old = state()
         val bytes = zip.encode(edit(zip.decode(transport.objects.getValue(old.sharedPath).bytes)))
         val path = SyncPaths.sharedSnapshotPath(old.rev + 1, "other", Sha256.hex(bytes))
         transport.putDirect(path, bytes)
-        val next = old.copy(rev = old.rev + 1, sharedPath = path, sharedSha256 = Sha256.hex(bytes))
+        val next = old.copy(accountIds = accountIds, rev = old.rev + 1, sharedPath = path, sharedSha256 = Sha256.hex(bytes))
         transport.putDirect(SyncPaths.STATE_FILE, AppJson.encodeToString(next).encodeToByteArray())
     }
 
@@ -382,5 +385,120 @@ class SyncOtherAccountsTest {
         home.sync()
         home.device.assertHas(b)
         assertCloudHas(b)
+    }
+
+    @Test
+    fun `只有一个账号的旧基线，云端内容被别的账号的旧版设备误删后，升级不会删掉本机最后一份`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
+        phone.sync()
+        phone.useBaselineFromOldVersion()
+        editCloud(listOf(a.accountId, b.accountId)) { entries ->
+            entries.filterKeys { a.suffix !in it } +
+                (ArchivePaths.filePath("", ArchiveRowFamilies.CUSTOM_COURSES_REL) to "[]".encodeToByteArray())
+        }
+        phone.sync()
+        phone.device.assertHas(a)
+        assertCloudHas(a)
+    }
+
+    @Test
+    fun `旧版本的基线里没有的账号，升级后登录也能取回`() = runTest {
+        homeWithBoth()
+        val phone = client("phone", AccountDevice(listOf(a)))
+        phone.sync()
+        phone.useBaselineFromOldVersion()
+        phone.device.saved = listOf(a, b)
+        phone.sync()
+        phone.device.assertHas(b)
+    }
+
+    @Test
+    fun `旧基线只有整段日程没有按行的记录时，同一条日程以云端为准`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { rows = listOf(course(a.accountId, "新地点")) })
+        phone.sync()
+        val serve = client("serve", AccountDevice(listOf(a)).apply { rows = listOf(course(a.accountId, "旧地点")) })
+        val store = ArchiveRowFamilies.Family.CUSTOM_COURSES.key
+        serve.baseline.save(
+            destination,
+            SyncBaseline(rev = 1L, accountIds = listOf(a.accountId), keys = mapOf(SyncValueCodec.entryKey(store, store) to BaselineKeyEntry("h"))),
+        )
+        serve.sync()
+        assertEquals(listOf(course(a.accountId, "新地点")), serve.device.rows.of(a.accountId))
+        assertEquals(listOf(course(a.accountId, "新地点")), cloudRows().of(a.accountId))
+    }
+
+    @Test
+    fun `同步中途移除账号，云端不删它的内容`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a, b)).apply { fill(a); fill(b) })
+        fun removeB() {
+            phone.device.saved = listOf(a)
+            phone.device.wipe(b)
+        }
+        transport.onAfterStatePut = { transport.onAfterStatePut = null; removeB() }
+        phone.sync()
+        assertEquals(listOf(a.accountId), phone.baseline.load(destination)?.localAccountIds)
+        assertCloudHas(b)
+
+        // 已经取回云端内容、还没合并时移除
+        phone.device.saved = listOf(a, b)
+        phone.sync()
+        phone.device.assertHas(b)
+        phone.device.stores["app_settings"] = StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark")))
+        transport.onGetShared = { transport.onGetShared = null; removeB() }
+        phone.sync()
+        phone.sync()
+        assertCloudHas(a)
+        assertCloudHas(b)
+        phone.device.assertHasNothingOf(b)
+    }
+
+    @Test
+    fun `同步中途登录账号，这一轮就取回它的内容`() = runTest {
+        homeWithBoth()
+        val phone = client("phone", AccountDevice(listOf(a)))
+        transport.onGetShared = { transport.onGetShared = null; phone.device.saved = listOf(a, b) }
+        phone.sync()
+        phone.device.assertHas(a)
+        phone.device.assertHas(b)
+        assertCloudHas(b)
+    }
+
+    @Test
+    fun `本机没有账号时同步，云端各账号的内容不动`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a, b)).apply { fill(a); fill(b) })
+        phone.sync()
+        phone.device.saved = emptyList()
+        repeat(2) { phone.sync() }
+        assertCloudHas(a)
+        assertCloudHas(b)
+    }
+
+    @Test
+    fun `撤销上次同步后再同步，没登录的账号不受影响`() = runTest {
+        homeWithBoth()
+        val phone = client("phone", AccountDevice(listOf(a)))
+        phone.sync()
+        phone.engine.undoLastAutoSync().getOrThrow()
+        phone.sync()
+        assertCloudHas(b)
+    }
+
+    @Test
+    fun `基线的键坏了认不出来时，不推断删除`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
+        phone.sync()
+        val good = checkNotNull(phone.baseline.load(destination))
+        fun <V> Map<String, V>.broken() = mapKeys { "坏" + it.key }
+        phone.baseline.save(
+            destination,
+            good.copy(
+                keys = good.keys.broken(), files = good.files.broken(),
+                binaryHashes = good.binaryHashes.broken(), rowHashes = good.rowHashes.broken(),
+            ),
+        )
+        phone.device.wipe(a)
+        phone.sync()
+        phone.device.assertHas(a)
+        assertCloudHas(a)
     }
 }

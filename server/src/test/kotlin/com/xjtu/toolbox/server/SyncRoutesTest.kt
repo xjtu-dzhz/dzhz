@@ -308,6 +308,9 @@ class SyncRoutesTest {
             assertTrue(target.applyRowFile("", path, rows))
             assertEquals(rows, target.readFile("", path))
             assertEquals(listOf(path to rows), provider.readFiles().map { it.relPath to it.content })
+            // 解不开的不能当成没有日程，交给同步报错
+            assertTrue(target.applyRowFile("", path, "[{"))
+            assertEquals("[{", provider.readFiles().single().content)
             assertTrue(target.deleteRowFile("", path))
             assertNull(target.readFile("", path))
             assertTrue(provider.readFiles().isEmpty())

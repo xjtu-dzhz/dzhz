@@ -75,9 +75,13 @@ object ArchiveRowFamilies {
         Family.JIAOCAI_SHELF -> ArchiveFileRows.sortJiaocaiShelf(rows)
     }
 
-    /** 端内 JSON → 排好序的档案行数组。没有行时返回 null（不写 `[]`，免得声称本端这一族是空表）。 */
+    /**
+     * 端内 JSON → 排好序的档案行数组。没有行时返回 null（不写 `[]`，免得声称本端这一族是空表）。
+     * 有内容却解不开时原样交出去：同步读到会报错停下，不会当成行都被用户删了；导入读到会跳过这一族。
+     */
     fun rowsForArchive(family: Family, raw: String?): String? {
-        val rows = parseRows(raw) ?: return null
+        if (raw.isNullOrBlank()) return null
+        val rows = parseRows(raw) ?: return raw
         if (rows.isEmpty()) return null
         return sort(family, rows).toString()
     }

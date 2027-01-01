@@ -128,7 +128,8 @@ class UnifiedSyncEngine(
             val scope = SyncScope(provider, local.accounts, knownAccountIds)
             // 账号分区在本轮取快照时记下，发布前再核对（partition 为 null 的端不分区，不校验）
             val startPartition = runCatching { provider.importTarget().rowAccountPartition() }.getOrNull()
-            val fastUpToDate = reconcileBaseline == null && runCatching {
+            // 上次之后换过账号，或者基线是旧版本存的，就不能只和基线比：新登录的账号本机和基线都没有，要去云端取
+            val fastUpToDate = reconcileBaseline == null && stored?.localAccountIds == scope.accountIds && runCatching {
                 fetched.state != null && stored?.minimumSchemaVersion == remoteVersion &&
                     (remoteVersion != 1 || !ArchiveRowFamilies.requiresMinuteKeys(local.files)) &&
                     SyncBundleBuilder.isFastUpToDate(
@@ -148,10 +149,6 @@ class UnifiedSyncEngine(
             if (fastUpToDate) {
                 // 基线已与远端/本地一致：若上次在写基线后、标记完成前中断，这里补齐日志完成态。
                 rollbackStore.commitPending()
-                // 旧版本的基线和两边都对得上，补记账号，下次删除才能照常同步。
-                if (stored != null && stored.localAccountIds == null) {
-                    baselineStorage.save(destKey, stored.copy(localAccountIds = scope.accountIds))
-                }
                 return SyncOutcome.UpToDate(fetched.state!!.rev)
             }
             val localDigest = SyncBundleBuilder.bundleDigest(local)

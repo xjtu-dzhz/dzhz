@@ -18,9 +18,11 @@ import com.xjtu.toolbox.util.Sha256
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 
 /** 各端只说明自己有哪些账号、认识哪些数据，其余内容由引擎在云端原样留着。 */
 class SyncScopeTest {
@@ -94,6 +96,40 @@ class SyncScopeTest {
     }
 
     @Test
+    fun `自建日程解不开时停止同步，云端不动`() = runTest {
+        val row = """{"accountId":"${a.accountId}","termCode":"2026-2027-1","courseName":"自习","dayOfWeek":1,""" +
+            """"startSection":1,"endSection":2,"weekBits":"1","createdAt":5}"""
+        val device = AccountDevice(listOf(a)).apply {
+            rows = listOf(AppJson.parseToJsonElement(row) as JsonObject)
+        }
+        var broken = false
+        val provider = object : SyncSnapshotProvider by device {
+            override fun snapshot(includeSessions: Boolean): SyncSourceSnapshot {
+                val raw = if (broken) "[{" else "[$row]"
+                val text = checkNotNull(ArchiveRowFamilies.rowsForArchive(ArchiveRowFamilies.Family.CUSTOM_COURSES, raw))
+                return SyncSourceSnapshot(listOf(a), emptyList(), listOf(ArchiveFile("", ArchiveRowFamilies.CUSTOM_COURSES_REL, text)))
+            }
+        }
+        val engine = engine(provider)
+        engine.sync()
+        val before = transport.objects.getValue(SyncPaths.STATE_FILE).etag
+        broken = true
+        assertIs<SyncOutcome.Failed>(engine.syncNow(SyncTrigger.MANUAL_SYNC, force = true))
+        assertEquals(before, transport.objects.getValue(SyncPaths.STATE_FILE).etag)
+    }
+
+    @Test
+    fun `没有账号后缀的对话和课表各端读不回来，默认不认识`() {
+        val device = AccountDevice(listOf(a))
+        for (path in listOf("agent_sessions/convo_1.json", "schedule/exam.json", ArchiveBinaryPaths.CUSTOM_AVATAR_REL)) {
+            assertFalse(device.acceptsFile("", path), path)
+            assertTrue(device.acceptsFile(a.suffix, path), path)
+        }
+        assertTrue(device.acceptsFile("", ArchiveRowFamilies.CUSTOM_COURSES_REL))
+        assertFalse(device.acceptsFile(a.suffix, ArchiveRowFamilies.CUSTOM_COURSES_REL))
+    }
+
+    @Test
     fun `从旧单包迁移时，没登录的账号的头像和同节次的预约都带过来`() = runTest {
         fun appointment(start: Int) = """{"accountId":"${b.accountId}","termCode":"2026-2027-1","courseName":"预约","dayOfWeek":1,""" +
             """"startSection":1,"endSection":1,"weekBits":"1","createdAt":5,"startMinuteOfDay":$start,"endMinuteOfDay":${start + 10}}"""
@@ -148,6 +184,13 @@ class SyncScopeTest {
         assertEquals(StoreValue.S("[1]"), device.stores.getValue(store).keys[store])
         assertEquals(blob.decodeToString(), cloud()[ArchivePaths.storePath(store, "")])
         assertFalse(ArchivePaths.storePath(store, "") in zip.decode(engine.downloadForPreview().getOrThrow()))
+
+        device.rows = emptyList()
+        repeat(2) {
+            device.set("app_settings", "skin_id", "删完第$it 次")
+            engine.sync()
+            assertFalse(ArchivePaths.storePath(store, "") in zip.decode(engine.downloadForPreview().getOrThrow()))
+        }
     }
 
     @Test

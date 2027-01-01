@@ -61,10 +61,10 @@ internal object IosArchive {
     /** 读一份存档，本机什么都不动。读不出来抛异常，消息可以直接给用户看。 */
     fun open(zip: ByteArray, workspace: IosWorkspace?): IosArchiveImport = open(IosZip.decode(zip), workspace)
 
-    /** 读云端的备份：只留这台手机上有的账号的、认得出来的，其余的不进预览。 */
-    fun openRemote(zip: ByteArray, workspace: IosWorkspace?): IosArchiveImport {
+    /** 云端备份的预览：只留这台手机上有的账号的、认得出来的。 */
+    fun forPreview(entries: Map<String, ByteArray>): Map<String, ByteArray> {
         val suffixes = IosArchiveSnapshot.suffixes(IosArchiveSnapshot.accounts())
-        return open(IosZip.decode(zip).filter { (path, content) -> usedHere(path, content, suffixes) }, workspace)
+        return entries.filter { (path, content) -> usedHere(path, content, suffixes) }
     }
 
     private fun usedHere(path: String, content: ByteArray, suffixes: List<String>): Boolean {

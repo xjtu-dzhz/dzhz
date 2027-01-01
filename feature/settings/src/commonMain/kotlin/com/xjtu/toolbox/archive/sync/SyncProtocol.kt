@@ -218,7 +218,7 @@ data class SyncSourceSnapshot(
     val files: List<ArchiveFile>,
 )
 
-/** 各端都有的两类文件：小岱对话、课表缓存。 */
+/** 各端都有的两类文件：小岱对话、课表缓存。都按账号分目录，没登录时的也有自己的后缀。 */
 private val SYNCED_FOLDERS = listOf("agent_sessions", "schedule")
 
 interface SyncSnapshotProvider {
@@ -248,8 +248,8 @@ interface SyncSnapshotProvider {
      */
     fun acceptsStore(base: String, suffix: String): Boolean = true
     fun acceptsFile(suffix: String, relPath: String): Boolean =
-        ArchiveRowFamilies.of(relPath) != null || relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL ||
-            SYNCED_FOLDERS.any { ArchivePaths.isJsonIn(it, relPath) }
+        if (suffix.isEmpty()) ArchiveRowFamilies.of(relPath) != null
+        else relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL || SYNCED_FOLDERS.any { ArchivePaths.isJsonIn(it, relPath) }
 
     fun isNetworkAllowed(wifiOnly: Boolean): Boolean = true
 }

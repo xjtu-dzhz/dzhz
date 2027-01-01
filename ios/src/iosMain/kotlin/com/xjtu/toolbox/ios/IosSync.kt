@@ -186,7 +186,7 @@ internal object IosSync {
 
         override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode): ArchivePlanOutcome =
             withContext(Dispatchers.IO) {
-                val archive = IosArchive.openRemote(zipBytes, workspace)
+                val archive = IosArchive.open(zipBytes, workspace)
                 opened = archive
                 archive.plan(mode)
             }
@@ -394,7 +394,8 @@ private class IosSyncChannel(private val transport: SyncTransport) : SyncTranspo
     override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> {
         val ours = IosSyncProvider.run?.fetched === bytes
         try {
-            return withContext(Dispatchers.Default) { IosZip.decode(bytes) }
+            // 预览在重组前就筛掉用不上的：别的账号有一份解不开的存储时，不能连自己的也看不了
+            return withContext(Dispatchers.Default) { IosZip.decode(bytes).let { if (ours) it else IosArchive.forPreview(it) } }
         } catch (cancel: CancellationException) {
             if (ours) IosSyncProvider.end()
             throw cancel

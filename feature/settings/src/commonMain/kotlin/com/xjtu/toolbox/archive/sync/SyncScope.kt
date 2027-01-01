@@ -108,13 +108,13 @@ internal class SyncScope(
         }
         val heldRows = mutableMapOf<String, List<JsonObject>>()
         val files = bundle.files.map { file ->
-            val family = ArchiveRowFamilies.of(file.relPath) ?: return@map file
+            val family = ArchiveRowFamilies.Family.CUSTOM_COURSES
+            if (file.relPath != family.relPath) return@map file
             // 解不开的留给合并去报错
             val rows = runCatching { AppJson.parseToJsonElement(file.content) as? JsonArray }.getOrNull() ?: return@map file
             val (rest, mine) = rows.partition { it is JsonObject && !ownsRowOf(ArchiveRowFamilies.ownerOf(family, it)) }
-            if (rest.isEmpty()) return@map file
             heldRows[file.relPath] = rest.filterIsInstance<JsonObject>()
-            file.copy(content = JsonArray(mine).toString())
+            if (rest.isEmpty()) file else file.copy(content = JsonArray(mine).toString())
         }
         return bundle.copy(stores = stores, files = files, held = bundle.held.copy(stores = heldStores, rows = heldRows))
     }
@@ -123,13 +123,14 @@ internal class SyncScope(
      * 把上次的基线换成这次能用的：
      * - 不归本机的条目去掉，以后登录了那个账号，按两边都保留来合并；
      * - 有账号从本机拿掉了，它的内容（包括书架这种不写账号的）是跟着账号走的，本机缺的都不算用户删的；
-     * - 旧版本的基线没记当时本机有哪些账号，云端又不止一个账号，就分不清谁删的，哪边缺了都不算；
-     * - 上次之后才登录的账号，本机若留着旧副本又没有写入时间，当作没改过，以云端为准。
+     * - 旧版本的基线没记当时本机有哪些账号，两边少的可能都是旧版本误删的，哪边缺了都不算；
+     * - 上次之后才登录的账号，本机若留着旧副本又没有写入时间，当作没改过，以云端为准；
+     * - 旧版 Serve 把自建日程整段当一个键同步，没有按行的基线，本机的行同样当作没改过。
      */
     fun rebase(base: SyncBaseline, local: SyncBundle, remote: SyncBundle): SyncBaseline {
         val saved = base.localAccountIds
-        val trustRemote = saved != null || base.accountIds.size <= 1
-        val trustLocal = trustRemote && accountIds.containsAll(saved ?: base.accountIds)
+        val trustRemote = saved != null
+        val trustLocal = saved != null && accountIds.containsAll(saved)
         val mine = Contents(local)
         val theirs = Contents(remote)
         fun <V> Map<String, V>.usable(here: Set<String>, there: Set<String>, owns: (String, String) -> Boolean) = filterKeys { key ->
@@ -142,6 +143,7 @@ internal class SyncScope(
             binaryHashes = base.binaryHashes.usable(mine.binaries.keys, theirs.binaries.keys, ::ownsFile),
             rowHashes = base.rowHashes.usable(mine.rowKeys, theirs.rowKeys, ::ownsRowKey),
         )
+        if (coursesSyncedAsOneKey(base)) return trimmed.copy(rowHashes = mine.rows.filterKeys { it in theirs.rows })
         if (saved == null || accountIds.all { it in saved }) return trimmed
 
         val before = SyncScope(provider, accounts.filter { it.accountId in saved }, others + accountIds)
@@ -160,6 +162,11 @@ internal class SyncScope(
             binaryHashes = trimmed.binaryHashes + stale(mine.binaries, theirs.binaries, before::ownsFile).mapValues { Sha256.hex(it.value) },
             rowHashes = trimmed.rowHashes + stale(mine.rows, theirs.rows, before::ownsRowKey),
         )
+    }
+
+    private fun coursesSyncedAsOneKey(base: SyncBaseline): Boolean {
+        val courses = ArchiveRowFamilies.Family.CUSTOM_COURSES
+        return base.rowHashes.isEmpty() && base.keys.keys.any { SyncValueCodec.splitEntryKey(it)?.first == courses.key }
     }
 
     private fun ownsRowKey(relPath: String, businessKey: String): Boolean =
@@ -189,7 +196,10 @@ data class SyncHeld(
     val entries: Map<String, ByteArray> = emptyMap(),
     /** 全局存储里属于别的账号的键。 */
     val stores: List<StoreSnapshot> = emptyList(),
-    /** 行数组里属于别的账号的行。 */
+    /**
+     * 自建日程里属于别的账号的行。云端有这个文件就记上，没有别人的行时是空表：
+     * 自己的行删完了文件也要留着，预览靠它知道旧的整段存储已经过时。
+     */
     val rows: Map<String, List<JsonObject>> = emptyMap(),
     val blobs: Map<String, SyncBlobRef> = emptyMap(),
 ) {
