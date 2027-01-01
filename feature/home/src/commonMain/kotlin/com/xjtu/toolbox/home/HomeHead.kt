@@ -310,7 +310,8 @@ private fun rememberCampusForecast(host: HomeHost): CampusWeather? {
     val account = host.studySeatAccount
     // 自动推算要读课表，不在组合里算；换了账号先清空，别拿上一个账号的校区去对
     var campus by remember(account) { mutableStateOf<String?>(null) }
-    LaunchedEffect(account, UsualCampus.revision) { campus = withContext(Dispatchers.Default) { UsualCampus.of(account).campus } }
+    // 档案晚到时校区也会变，那时没有别的信号，换了校区的天气到了就再算一次
+    LaunchedEffect(account, UsualCampus.revision, weather?.campus) { campus = withContext(Dispatchers.Default) { UsualCampus.of(account).campus } }
     return remember(weather, minute, campus) { weather?.takeIf { it.isUsable(Clock.System.now()) && it.campus == campus } }
 }
 
