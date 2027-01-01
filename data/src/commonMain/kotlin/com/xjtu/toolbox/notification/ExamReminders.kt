@@ -24,9 +24,13 @@ internal data class ExamPlanRecord(
         else -> this
     }
 
-    /** 页面缓存里的考试表可能是旧的：不退回较早的学期，也不凭空表切到教务已经退出的学期；有考试就是真的开始了。 */
-    fun cached(newTerm: String, newExams: List<ExamItem>, confirmed: Boolean): ExamPlanRecord = when {
-        newTerm < term || newTerm == withdrawn && newExams.isEmpty() -> this
+    /**
+     * 页面缓存里的考试表可能是旧的：不退回较早的学期。教务已经退出的学期，等本学期考完、那边又有了考试才切过去，
+     * 免得缓存里留着的考试顶掉本学期还没考的。
+     */
+    fun cached(newTerm: String, newExams: List<ExamItem>, confirmed: Boolean, now: Long): ExamPlanRecord = when {
+        newTerm < term -> this
+        newTerm == withdrawn && (newExams.isEmpty() || ExamReminderPlan.anyLeft(exams, now)) -> this
         // 页面也回到本学期了，以后再切过去就是真的
         newTerm == term -> observed(newTerm, newExams, confirmed).copy(withdrawn = "")
         else -> observed(newTerm, newExams, confirmed)
@@ -50,7 +54,7 @@ class ExamReminders(private val account: String, private val state: ReminderStat
         val term = ScheduleCache.readCurrentTerm(cache) ?: return
         val confirmed = ScheduleCache.readConfirmedCurrentTerm(cache) == term
         val exams = ScheduleCache.readExams(cache, term).orEmpty()
-        update(now) { it.cached(term, exams, confirmed) }
+        update(now) { it.cached(term, exams, confirmed, now) }
     }
 
     /** 提醒所依据的考试表。 */

@@ -202,9 +202,14 @@ class ExamReminderPlanTest {
         }
         assertTrue(reminders.round("2026-12-19T10:10").isEmpty())
 
-        // 下学期真的开始、页面上有了考试表：照新学期的提醒
-        reminders.refresh(cacheOf(exam("大学物理", "2027-06-20", "09:00-11:00"), term = "2026-2027-2"), now)
-        assertEquals(at("2027-06-17T09:00"), reminders.nextAt(now))
+        // 缓存里留着下学期的考试，本学期还没考完：不切走
+        val next = cacheOf(exam("大学物理", "2027-06-20", "09:00-11:00"), term = "2026-2027-2")
+        reminders.refresh(next, now)
+        assertEquals(at("2026-12-21T20:00"), reminders.nextAt(now))
+        // 本学期考完了，照新学期的提醒
+        val over = at("2026-12-23T10:00")
+        reminders.refresh(next, over)
+        assertEquals(at("2027-06-17T09:00"), reminders.nextAt(over))
     }
 
     @Test
