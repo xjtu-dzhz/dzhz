@@ -20,10 +20,10 @@ import java.util.zip.ZipOutputStream
 object ArchiveIo {
 
     /** zip 解压允许的最大条目数（防目录项洪水）。 */
-    const val MAX_ZIP_ENTRIES = 2_000
+    const val MAX_ZIP_ENTRIES = ArchiveZip.MAX_ENTRIES
 
     /** zip 解压允许的最大总字节数（64 MiB，防高压缩比 zip bomb OOM）。 */
-    const val MAX_ZIP_TOTAL_BYTES = 64L * 1024 * 1024
+    const val MAX_ZIP_TOTAL_BYTES = ArchiveZip.MAX_TOTAL_BYTES
 
     /** 这份存档超过了导入上限：导得出去，导不回来，导出时要告诉用户。 */
     fun tooBigToImport(entries: Int, bytes: Long): Boolean = entries > MAX_ZIP_ENTRIES || bytes > MAX_ZIP_TOTAL_BYTES
