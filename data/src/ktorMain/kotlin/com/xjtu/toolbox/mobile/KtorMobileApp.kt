@@ -243,12 +243,17 @@ internal class KtorBulletins(
     )
     val history = BulletinHistorySource(platform.appVersion, platform.appVersionCode, ::fetchFeed)
 
+    /** 启动时的更新和公告都查完了。 */
+    var checked by mutableStateOf(false)
+        private set
+
     suspend fun check() {
         launch.showCached()
         if (platform.marketChannelEnabled) {
             runCatching { updates.check(onlyIfUnchecked = true) }
         }
         launch.present(launch.refresh())
+        checked = true
         snapshotFlow { InboxStore.version }.collect { launch.onInboxChanged() }
     }
 

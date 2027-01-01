@@ -87,6 +87,12 @@ class LaunchNoticesTest {
     }
 
     @Test
+    fun nothingElseIsAskedWhileTheLaunchCheckIsOpen() {
+        val notices = createNotices()
+        assertFalse("还没查完", notices.settled)
+    }
+
+    @Test
     fun closingAnUpdateOpenedByTheUserIsNotAPostponement() {
         val notices = createNotices()
         val update = update("99.0.2")

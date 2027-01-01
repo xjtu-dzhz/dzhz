@@ -227,6 +227,21 @@ class ThreeWayMergerTest {
         assertTrue(ok.localKeyMutations.isEmpty())
     }
 
+    /** 走一遍真的读云端：解快照那一步就丢了的话，后面想留也留不住。 */
+    @Test
+    fun `旧版本还在同步的，从云端读进来再传上去都还在`() {
+        val playtime = StoreSnapshot("game_playtime${accountA.suffix}", mapOf("counts" to StoreValue.S("旧")))
+        val feedback = StoreSnapshot("feedback", mapOf("prompt_done_version" to StoreValue.S("89")))
+        fun upload(stores: List<StoreSnapshot>) =
+            SyncLegacyMigration.encodeSharedSnapshotEntries(listOf(accountA), "test", "1.0", stores, emptyList(), 0L)
+        val remote = SyncLegacyMigration.bundleFromArchiveEntries(upload(listOf(playtime, feedback)), null, null, emptyMap(), syncMedia = true)
+        val local = SyncBundle(accounts = listOf(accountA), stores = listOf(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark")))))
+        val ok = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(null, local, remote, defaultConfig))
+        assertTrue(ok.localKeyMutations.isEmpty())
+        val again = SyncLegacyMigration.bundleFromArchiveEntries(upload(ok.mergedSharedStores), null, null, emptyMap(), syncMedia = true)
+        for (store in listOf(playtime, feedback)) assertEquals(store.keys, again.stores.single { it.rawName == store.rawName }.keys)
+    }
+
     /** 手账清空只留日期、把各月清成空表：不算删键，另一台不会停下来要用户确认，它没同步的那一份里旧内容由日期挡住。 */
     @Test
     fun `另一台清空了手账记录，这边直接合并，清空日期传过来`() {
