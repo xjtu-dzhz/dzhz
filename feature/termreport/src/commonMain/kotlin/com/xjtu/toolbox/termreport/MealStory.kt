@@ -100,7 +100,7 @@ internal fun longestStreak(visits: List<MealVisit>): PlaceStreak? =
         val runs = mutableListOf<PlaceStreak>()
         for (date in all.map { it.date }.distinct().sorted()) {
             val run = runs.lastOrNull()
-            if (run != null && date.toEpochDays() - run.from.toEpochDays() == run.days) runs[runs.lastIndex] = run.copy(days = run.days + 1)
+            if (run != null && date.toEpochDays() - run.from.toEpochDays() == run.days.toLong()) runs[runs.lastIndex] = run.copy(days = run.days + 1)
             else runs += PlaceStreak(place, date, 1)
         }
         runs
