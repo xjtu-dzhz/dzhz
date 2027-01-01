@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
-import com.xjtu.toolbox.util.todayOnCampus
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.controls.PillButton
@@ -29,20 +28,29 @@ import kotlinx.coroutines.delay
 
 /**
  * 投喂小岱：选几元，去爱发电付款。每次打开重新看本月还剩多少。
- * 读取时就按能投喂的样子排好，读完只换余量那一行；跨月时重新读取官网看板。
+ * 读取时就按能投喂的样子排好，读完只换余量那一行；没读准就隔一会儿重读，不闪回读取中，跨月时从头再读。
  */
 @Composable
 internal fun SponsorSheet(show: Boolean, source: String, onOpenUrl: (String) -> Unit, onDismiss: () -> Unit) {
     val strings = SettingsStrings.current
     var stock by remember { mutableStateOf<SponsorStock>(SponsorStock.Loading) }
     var yuan by rememberSaveable { mutableIntStateOf(5) }
+    var message by remember { mutableStateOf("") } // 放在表单外面：重读时表单可能消失又出现，填的不能丢
     LaunchedEffect(show) {
         if (!show) return@LaunchedEffect
         while (true) {
-            val month = todayOnCampus().month
+            val month = Sponsor.month()
             stock = SponsorStock.Loading
-            stock = Sponsor.load()
-            while (todayOnCampus().month == month) delay(30_000)
+            var settled = false
+            var failed = 0
+            while (Sponsor.month() == month) {
+                if (!settled) {
+                    val reading = Sponsor.load()
+                    stock = Sponsor.merge(stock, reading.stock)
+                    settled = reading.settled
+                }
+                delay(if (settled) 30_000 else Sponsor.retryDelay(failed++))
+            }
         }
     }
 
@@ -56,12 +64,12 @@ internal fun SponsorSheet(show: Boolean, source: String, onOpenUrl: (String) -> 
                 SponsorStock.Unknown -> {
                     SponsorIntro()
                     Text(strings.sponsorLeftUnknown, color = DzhzTheme.colors.ink)
-                    PillButton(strings.sponsorBoardButton, { onOpenUrl(Sponsor.BOARD_URL); onDismiss() }, Modifier.fillMaxWidth(), primary = true)
-                    PillButton(strings.sponsorGoButton, { onOpenUrl(Sponsor.ITEM_URL); onDismiss() }, Modifier.fillMaxWidth())
+                    PillButton(strings.sponsorItemButton, { onOpenUrl(Sponsor.ITEM_URL); onDismiss() }, Modifier.fillMaxWidth(), primary = true)
+                    PillButton(strings.sponsorBoardButton, { onOpenUrl(Sponsor.BOARD_URL); onDismiss() }, Modifier.fillMaxWidth())
                 }
                 // 同一处调用：读完时不重建，读取期间填的都留着
                 SponsorStock.Loading, is SponsorStock.Available ->
-                    SponsorForm(now as? SponsorStock.Available, yuan, { yuan = it }, source, onOpenUrl, onDismiss)
+                    SponsorForm(now as? SponsorStock.Available, yuan, { yuan = it }, message, { message = it }, source, onOpenUrl, onDismiss)
             }
         }
     }
@@ -70,17 +78,18 @@ internal fun SponsorSheet(show: Boolean, source: String, onOpenUrl: (String) -> 
 /** 读取余量时可先填写称呼和留言，读完才能前往付款。 */
 @Composable
 private fun SponsorForm(
-    item: SponsorStock.Available?, yuan: Int, onYuan: (Int) -> Unit, source: String, onOpenUrl: (String) -> Unit, onDismiss: () -> Unit,
+    item: SponsorStock.Available?, yuan: Int, onYuan: (Int) -> Unit, message: String, onMessage: (String) -> Unit,
+    source: String, onOpenUrl: (String) -> Unit, onDismiss: () -> Unit,
 ) {
     val strings = SettingsStrings.current
     var name by remember { mutableStateOf(SponsorPrefs.name) }
-    var message by remember { mutableStateOf("") }
     val most = item?.most ?: Sponsor.MAX_YUAN
 
     SponsorIntro()
     when {
         item == null -> Text(strings.sponsorLeftLoading, color = DzhzTheme.colors.muted)
-        else -> Text(strings.sponsorLeft(item.left), color = DzhzTheme.colors.ink)
+        item.exact && item.left != null -> Text(strings.sponsorLeft(item.left), color = DzhzTheme.colors.ink)
+        most > 0 -> Text(strings.sponsorLeftUnknown, color = DzhzTheme.colors.ink)
     }
     if (most == 0) {
         SponsorNote(strings.sponsorNoStock)
@@ -91,7 +100,7 @@ private fun SponsorForm(
     if (most == 1) Text(strings.sponsorAmountTitle + " 1" + strings.sponsorAmountSuffix, color = DzhzTheme.colors.ink)
     else AppSlider((1..most).map { "$it" }, pay - 1, { onYuan(it + 1) }, title = strings.sponsorAmountTitle, suffix = strings.sponsorAmountSuffix)
     TextField(name, { text -> text.take(Sponsor.MAX_NAME).let { name = it; SponsorPrefs.name = it } }, Modifier.fillMaxWidth(), label = strings.sponsorNameLabel, singleLine = true)
-    TextField(message, { message = it.take(Sponsor.MAX_MESSAGE) }, Modifier.fillMaxWidth(), label = strings.sponsorMessageLabel, singleLine = false)
+    TextField(message, { onMessage(it.take(Sponsor.MAX_MESSAGE)) }, Modifier.fillMaxWidth(), label = strings.sponsorMessageLabel, singleLine = false)
     SponsorNote(strings.sponsorPublicNote)
     SponsorNote(strings.sponsorBrowserNote + strings.sponsorOrderMetaNote)
     PillButton(
