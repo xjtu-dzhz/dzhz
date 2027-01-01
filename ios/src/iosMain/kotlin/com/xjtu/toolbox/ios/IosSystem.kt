@@ -46,8 +46,7 @@ internal object IosSystem {
         StudySeatHooks.onChanged = { IosSignals.scheduleChanged() }
         TimedReminders.supported = true
         TimedReminders.onChanged = { IosSignals.scheduleChanged() }
-        val holidays = iosHolidays()
-        BusTrips.holidays = { account -> holidays.peekCached(iosAccountCache(account)).keys }
+        BusTrips.holidays = { account -> iosHolidays.peekCached(iosAccountCache(account)).keys }
     }
 
     /**

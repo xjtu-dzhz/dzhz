@@ -118,16 +118,20 @@ private data class BusPlan(val items: List<BusTrip>, val repeats: List<BusRepeat
         return if (run == null || next.trip(repeat, day, holidays) != null) next else next.copy(items = next.items + BusTrip(day, run, repeatId = repeat.id))
     }
 
-    /** 去掉重复班次本来就会算出来的那些，再丢掉早于 [oldest] 的。 */
-    fun tidy(oldest: LocalDate, holidays: Set<LocalDate>): BusPlan = BusPlan(
+    /** 去掉重复班次本来就会算出来的那些；单次的只留到 [oldest]，重复班次逐天的改动留到 [oldestChange]。 */
+    fun tidy(oldest: LocalDate, oldestChange: LocalDate, holidays: Set<LocalDate>): BusPlan = BusPlan(
         items = items.filter { item ->
-            item.date >= oldest && repeats.none { repeat ->
+            item.date >= (if (item.repeatId == null) oldest else oldestChange) && repeats.none { repeat ->
                 val covers = item.repeatId == repeat.id || (item.repeatId == null && items.none { it.repeatId == repeat.id && it.date == item.date })
                 covers && item.date !in holidays && repeat.plans(item.date) && BusRules.sameDeparture(repeat.run, item.run)
             }
         },
         repeats = repeats.map { item ->
-            item.copy(off = item.off.filter { it >= oldest }, absent = item.absent.filter { it >= oldest }, noticed = item.noticed.filter { it >= oldest })
+            item.copy(
+                off = item.off.filter { it >= oldestChange }, absent = item.absent.filter { it >= oldestChange },
+                // 那天取消了、不在所选的日子里了，就不再算通知过
+                noticed = item.noticed.filter { it >= oldestChange && trip(item.copy(absent = item.absent - it), it, holidays) != null },
+            )
         },
     )
 }
@@ -142,6 +146,9 @@ object BusTrips {
     private const val CHECKED = "checked"
     private const val AHEAD = "ahead"
     private const val KEEP_DAYS = 30
+
+    /** 重复班次逐天的改动要留满一个学期：日程往回翻时，取消过的、停开的不能又冒出来。 */
+    private const val KEEP_CHANGE_DAYS = 200
 
     /** 每条重复往后找多久的下一班，要长过一个假期。 */
     private const val LIST_DAYS = 56
@@ -204,9 +211,9 @@ object BusTrips {
         between(account, date, date).firstOrNull { BusRules.sameDeparture(it.run, run) }
 
     /** 单独加一班，已经加过的换成这份。取消过的那天再加回来，就恢复重复。 */
-    fun put(account: String, trip: BusTrip) = edit(account) { plan, _ ->
+    fun put(account: String, trip: BusTrip) = edit(account) { plan, holidays ->
         val cancelled = plan.repeats.firstOrNull {
-            trip.date in it.off && BusRules.sameDeparture(it.run, trip.run) && it.copy(off = emptyList()).plans(trip.date)
+            trip.date in it.off && trip.date !in holidays && BusRules.sameDeparture(it.run, trip.run) && it.copy(off = emptyList()).plans(trip.date)
         }
         if (cancelled != null) plan.with(cancelled.copy(off = cancelled.off - trip.date))
         else plan.copy(items = plan.items.filterNot { it.repeatId == null && it.sameAs(trip) } + trip.copy(repeatId = null))
@@ -237,7 +244,8 @@ object BusTrips {
             val next = plan.copy(items = rest + BusTrip(trip.date, run, old?.aheadMinutes, repeat?.id))
             if (repeat == null) next else next.with(repeat.copy(absent = repeat.absent - trip.date, noticed = repeat.noticed - trip.date))
         }
-        return trip.copy(run = run)
+        // 那天已经有重复的坐这一班，就并到那一条里了
+        return taking(account, trip.date, run) ?: trip.copy(run = run)
     }
 
     /**
@@ -259,11 +267,13 @@ object BusTrips {
             if (single == null || wanted.isEmpty()) return@edit plan
             // 同一班已经有重复的，并进那一条，不另开一条
             val same = plan.repeats.firstOrNull { BusRules.sameDeparture(it.run, single.run) }
-            val repeat = same?.copy(days = (same.days + wanted).distinct().sorted(), since = minOf(same.since, single.date), off = same.off - single.date)
-                ?: BusRepeat(
-                    id = "${single.date}_${single.run.time}_${single.run.lineName}_${single.run.from}",
-                    run = single.run.copy(plate = "", seats = 0, usedSeats = 0), days = wanted, since = single.date, aheadMinutes = single.aheadMinutes,
-                )
+            val repeat = same?.copy(
+                days = (same.days + wanted).distinct().sorted(), since = minOf(same.since, single.date),
+                aheadMinutes = same.aheadMinutes ?: single.aheadMinutes, off = same.off - single.date,
+            ) ?: BusRepeat(
+                id = "${single.date}_${single.run.time}_${single.run.lineName}_${single.run.from}",
+                run = single.run.copy(plate = "", seats = 0, usedSeats = 0), days = wanted, since = single.date, aheadMinutes = single.aheadMinutes,
+            )
             now = single.copy(repeatId = repeat.id)
             plan.copy(items = plan.items - single).with(repeat, single.date, single.run, holidays)
         }
@@ -290,7 +300,7 @@ object BusTrips {
             plan.copy(repeats = plan.repeats.map { repeat ->
                 val open = repeat.copy(absent = repeat.absent - date)
                 val trip = plan.trip(open, date, holidays)
-                if (trip == null || runs.any { BusRules.sameDeparture(it, trip.run) }) return@map open
+                if (trip == null || runs.any { BusRules.sameDeparture(it, trip.run) }) return@map open.copy(noticed = open.noticed - date)
                 val notice = if (tells && date !in repeat.noticed) goneNotice(trip, runs, now) else null
                 if (notice != null) notices += notice
                 open.copy(absent = open.absent + date, noticed = if (notice == null) open.noticed else open.noticed + date)
@@ -299,12 +309,14 @@ object BusTrips {
         notices.forEach { TimedReminders.add(account, it) }
     }
 
+    private fun goneId(repeat: String?, date: LocalDate) = "$GONE_REMINDER$repeat:$date"
+
     private fun goneNotice(trip: BusTrip, runs: List<BusRun>, now: Instant): TimedReminder? {
         val departs = trip.departure?.takeIf { it > now } ?: return null
         val near = BusRules.nearby(runs, trip.run)
         val at = morningAfter(now).takeIf { it < departs } ?: now
         return TimedReminder(
-            id = "$GONE_REMINDER${trip.repeatId}:${trip.date}",
+            id = goneId(trip.repeatId, trip.date),
             title = "${trip.date.month.ordinal + 1}月${trip.date.day}日 ${trip.run.time} 的校车已停开或改点",
             text = "${BusRules.shortLineName(trip.run.lineName)} ${trip.run.from} → ${trip.run.to}，" +
                 if (near.isEmpty()) "当日没有相近班次" else "相近班次：${near.joinToString("、") { it.time }}",
@@ -340,15 +352,17 @@ object BusTrips {
         if (repeats(account).map { it.id to it.days } == days) store(account).putString(CHECKED, today.toString())
     }
 
-    /** 按现在存着的重排提醒。已经过了点的不补，免得一改设置就响；早就排着、还没来得及响的留下。 */
+    /** 按现在存着的重排提醒，用不上了的停开通知一起撤掉。已经过了点的不补，免得一改设置就响；早就排着、还没来得及响的留下。 */
     private fun arrange(account: String) {
         synchronizedBlock(arranging) {
             val now = Clock.System.now().toEpochMilliseconds()
             val today = todayOnCampus()
             val waiting = TimedReminders.all(account).associate { it.id to it.at }
-            val items = between(account, today, today.plus(DatePeriod(days = REMIND_DAYS - 1))).mapNotNull { it.reminder() }
+            val plan = plan(account)
+            val notices = plan.repeats.flatMapTo(HashSet()) { repeat -> repeat.noticed.map { goneId(repeat.id, it) } }
+            val items = between(account, plan, today, today.plus(DatePeriod(days = REMIND_DAYS - 1))).mapNotNull { it.reminder() }
                 .filter { it.at > now || waiting[it.id] == it.at }.sortedBy { it.at }.take(REMIND_MAX)
-            TimedReminders.replace(account, items) { it.startsWith(TRIP_REMINDER) }
+            TimedReminders.replace(account, items) { it.startsWith(TRIP_REMINDER) || (it.startsWith(GONE_REMINDER) && it !in notices) }
         }
     }
 
@@ -369,11 +383,13 @@ object BusTrips {
 
     /** 改完存下，提醒跟着重排。[change] 拿到的是此刻存着的那份和节假日。 */
     private fun edit(account: String, change: (plan: BusPlan, holidays: Set<LocalDate>) -> BusPlan) {
-        val oldest = todayOnCampus().minus(DatePeriod(days = KEEP_DAYS))
+        val today = todayOnCampus()
+        val oldest = today.minus(DatePeriod(days = KEEP_DAYS))
+        val oldestChange = today.minus(DatePeriod(days = KEEP_CHANGE_DAYS))
         val free = runCatching { holidays(account) }.getOrDefault(emptySet())
         val (old, next) = synchronizedBlock(lock) {
             val old = read(account)
-            val next = change(old, free).tidy(oldest, free)
+            val next = change(old, free).tidy(oldest, oldestChange, free)
             if (next != old) {
                 store(account).putString(ITEMS, if (next.items.isEmpty()) null else AppJson.encodeToString(next.items))
                 store(account).putString(REPEATS, if (next.repeats.isEmpty()) null else AppJson.encodeToString(next.repeats))

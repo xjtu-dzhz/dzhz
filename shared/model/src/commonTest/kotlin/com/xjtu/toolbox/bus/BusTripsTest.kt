@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.bus
 
+import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.account.AccountContext
@@ -271,12 +272,12 @@ class BusTripsTest {
 
     @Test
     fun `过去取消的那天不会再冒出来`() {
-        val account = "bus_repeat_past"
-        val past = BusTrip(after(-2), run("08:00"))
-        BusTrips.put(account, past)
-        BusTrips.cancel(account, BusTrips.setDays(account, past, (1..7).toList()))
+        // 存的时候会丢掉太久以前的单次，所以直接写一份存了很久的重复
+        val repeat = BusRepeat("old", run("08:00"), (1..7).toList(), since = after(-100), off = listOf(after(-60), after(-2)))
+        keyValueStore("bus_trips" + AccountContext.suffixFor(account)).putString("repeats", AppJson.encodeToString(listOf(repeat)))
         BusTrips.put(account, BusTrip(tomorrow, run("10:00")))
         assertEquals(listOf("08:00"), times(account, -2, -1))
+        assertEquals(listOf("08:00"), times(account, -60, -59))
     }
 
     @Test
@@ -306,5 +307,57 @@ class BusTripsTest {
         keyValueStore("bus_trips" + AccountContext.suffixFor(account)).putString("items", saved)
         assertEquals(listOf("08:00"), times(account, 1))
         assertEquals(listOf<Int?>(30), BusTrips.all(account).map { it.aheadMinutes })
+    }
+
+    @Test
+    fun `停开通知在班次恢复、当天取消或改坐、停止重复后撤掉`() {
+        val undo = listOf<(String, BusTrip) -> Unit>(
+            { account, _ -> BusTrips.check(account, tomorrow, listOf(run("08:00"))) },
+            { account, trip -> BusTrips.change(account, trip, run("09:00")) },
+            { account, trip -> BusTrips.setDays(account, trip, listOf(after(2).dayOfWeek.isoDayNumber)) },
+            { account, trip -> BusTrips.setDays(account, trip, emptyList()) },
+        )
+        notifying {
+            undo.forEachIndexed { index, act ->
+                val account = "bus_repeat_undo_$index"
+                val trip = repeated(account)
+                BusTrips.check(account, tomorrow, listOf(run("09:00")))
+                assertEquals(1, notices(account).size)
+                act(account, trip)
+                assertEquals(emptyList(), notices(account), "第 $index 种")
+                assertEquals(emptyList(), BusTrips.repeats(account).flatMap { it.noticed })
+            }
+        }
+    }
+
+    @Test
+    fun `单次换成当天已在重复的那班，返回的是重复那条`() {
+        val account = "bus_trip_into_repeat"
+        val id = repeated(account).repeatId
+        val single = BusTrip(tomorrow, run("09:00"))
+        BusTrips.put(account, single)
+        assertEquals(id, BusTrips.change(account, single, run("08:00")).repeatId)
+        assertEquals(listOf("08:00"), times(account, 1))
+    }
+
+    @Test
+    fun `节假日单独留下的那天，取消后能再加回来`() {
+        val account = "bus_repeat_holiday_kept"
+        withHolidays(tomorrow) {
+            BusTrips.cancel(account, repeated(account))
+            assertEquals(emptyList(), times(account, 1))
+            BusTrips.put(account, BusTrip(tomorrow, run("08:00")))
+            assertEquals(listOf("08:00"), times(account, 1))
+        }
+    }
+
+    @Test
+    fun `并入没设提醒的重复时，沿用单次的提醒`() {
+        val account = "bus_repeat_merge_ahead"
+        repeated(account, listOf(tomorrow.dayOfWeek.isoDayNumber))
+        val single = BusTrip(after(2), run("08:00"), 30)
+        BusTrips.put(account, single)
+        BusTrips.setDays(account, single, listOf(after(2).dayOfWeek.isoDayNumber))
+        assertEquals(30, BusTrips.repeats(account).single().aheadMinutes)
     }
 }
