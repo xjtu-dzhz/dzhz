@@ -102,6 +102,8 @@ fun OfficialServicesDirectoryScreen(
     vm: OfficialServicesDirectoryViewModel,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
+    /** 进页就要找的服务，见 [AppRoute.OfficialServices.find]。 */
+    find: String = "",
     offCampus: Boolean? = null,
     toVpnUrl: (String) -> String,
     cleartextAllowed: (String) -> Boolean,
@@ -118,7 +120,7 @@ fun OfficialServicesDirectoryScreen(
     val authExpiry = LocalAuthExpiry.current
     val strings = CampusStrings.current
     val common = CommonStrings.current
-    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices, onBack) } }
+    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices(find), onBack) } }
     LaunchedEffect(vm.toast) {
         vm.toast?.let {
             showMessage(it)
@@ -160,7 +162,7 @@ fun OfficialServicesDirectoryScreen(
         openAfterWarmUp(url) { vm.current(service)?.let { vm.canOpen(vm.categories, it) } == true }
     }
 
-    var query by rememberSaveable(vm, session) { mutableStateOf("") }
+    var query by rememberSaveable(vm, session) { mutableStateOf(find) }
     var selected by rememberSaveable(vm, session) { mutableStateOf(ALL) }
     // 目录刷新后，开着的专区和详情换成新目录里的同一项；新目录里没有了就关掉
     var zonePick by remember(scope, session) { mutableStateOf<OfficialServiceEntry?>(null) }
@@ -266,6 +268,14 @@ fun OfficialServicesDirectoryScreen(
                 } else openTarget(s, viaVpn)
             }
         }
+    }
+
+    // 从首页搜索点进来的直接打开那一项，只开一次；重名的、目录里没有的留在搜索结果里自己挑
+    var finding by rememberSaveable(find) { mutableStateOf(find.isNotBlank()) }
+    LaunchedEffect(finding, loaded, visible.value) {
+        if (!finding || loaded == null || !visible.value) return@LaunchedEffect
+        finding = false
+        everything.filter { it.name == find }.singleOrNull()?.let(open)
     }
 
     LaunchedEffect(clickScope, preview, previewAsZone) {
