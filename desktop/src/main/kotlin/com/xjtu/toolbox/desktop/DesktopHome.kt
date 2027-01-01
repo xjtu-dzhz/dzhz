@@ -28,9 +28,11 @@ import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeQuickRoutes
 import com.xjtu.toolbox.home.HomeSchedule
-import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
+import com.xjtu.toolbox.home.HomeStatStore
+import com.xjtu.toolbox.home.HomeStatsRefresher
+import com.xjtu.toolbox.home.collectHomeStats
 import com.xjtu.toolbox.home.HomeTone
 import com.xjtu.toolbox.home.homeDateLabel
 import com.xjtu.toolbox.inbox.InboxStore
@@ -46,9 +48,11 @@ import com.xjtu.toolbox.util.singletonState
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 
 /** 桌面端的首页（`AppRoute.Main`）—— 与 Android 的首页是同一份屏（`:feature:home` 的 [HomeScreen]）。 */
 @Composable
@@ -68,10 +72,9 @@ internal fun DesktopHomeScreen(
     // ── 课表族缓存里那几样（下一项安排 / 教学周 / 各功能此刻的状态）──
     // 只在「进这一屏」「切账号」「课表同步过」时读一次；读的都是本机缓存，一个请求都不发。
     val demoBooking = demo?.library?.currentBooking?.collectAsState(initial = demo.library.bookingInfo())?.value
-    LaunchedEffect(accountId, demo?.scheduleRevision ?: DesktopHomeSignals.scheduleVersion, campusNow, demoBooking) {
+    LaunchedEffect(accountId, demo?.scheduleRevision ?: DesktopHomeSignals.scheduleVersion, campusNow, demoBooking, state.statsRevision) {
         val data = withContext(Dispatchers.IO) {
             val today = todayOnCampus()
-            val term = ScheduleCache.readCurrentTerm(cache)
             val schedule = HomeSchedule.read(cache, nowOnCampus(), { host.holidays.peekCached(it).keys }, host.rememberCourseNames) { code ->
                 if (accountId.isNullOrBlank()) emptyList() else host.customCourses.getByTerm(accountId, code)
             }
@@ -80,8 +83,7 @@ internal fun DesktopHomeScreen(
                 nextUp = if (demo != null) demo.nextUp(campusNow) else schedule.nextUp(),
                 scheduleDataMissing = schedule.missing,
                 weekNumber = demo?.schoolCalendar?.currentTerm?.currentWeek(today) ?: schedule.weekNumber,
-                // 各功能此刻的状态：本端只有「课表族缓存本地推算」那几格（见文件头那张表）
-                stats = demo?.homeStats(today) ?: HomeScheduleStats.of(cache, term, today),
+                stats = demo?.homeStats(today) ?: collectHomeStats(DesktopHomeLocal(accountId, host, cache), HomeStatStore(cache)),
             )
         }
         state.nextUp = data.nextUp
@@ -90,6 +92,16 @@ internal fun DesktopHomeScreen(
         state.weekNumber = data.weekNumber
         state.stats = data.stats
         state.isLoaded = true
+    }
+
+    // 桌面首页只取不用登录的几格：学校那边的登录留给用户打开功能时
+    if (demo == null) LaunchedEffect(accountId) {
+        while (true) {
+            HomeStatsRefresher.refreshDue(
+                DesktopHomeStatsHost(accountId, DesktopHomeLocal(accountId, host, cache), DesktopTermReportEnv(auth)) { state.statsRevision++ },
+            )
+            delay(10.minutes)
+        }
     }
 
     // 换了版本会清掉课表缓存：登录好了就静默补一次，不等用户进日程页
@@ -138,8 +150,11 @@ internal class DesktopHomeState {
     /** 教学周；0 = 算不出来。 */
     var weekNumber by mutableIntStateOf(0)
 
-    /** 各功能此刻的状态（键 = `AppRoute.id`），只含课表族缓存算得出来的那几格。 */
+    /** 各功能此刻的状态，键是 `AppRoute.id`。 */
     var stats by mutableStateOf<Map<String, HomeStat>>(emptyMap())
+
+    /** 有一格取到了新的就加一，首页重读一遍本机。 */
+    var statsRevision by mutableIntStateOf(0)
 
     /** 用户置顶的常用入口（路由 id）；null = 没编辑过。 */
     var pinnedQuick by mutableStateOf<List<String>?>(null)
