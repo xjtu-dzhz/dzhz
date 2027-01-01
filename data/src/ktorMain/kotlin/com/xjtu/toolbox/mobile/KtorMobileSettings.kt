@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.runtime.Composable
@@ -215,7 +216,7 @@ private fun KtorLauncherShortcutPreference(workspace: KtorWorkspace) {
     val s = DataStrings.current
     val candidates = remember(shortcuts, workspace.accountType, workspace.isDemo, ktorSettings.agentEnabled) {
         shortcuts.candidates().filter { service ->
-            service.route.allows(workspace.accountType) &&
+            (service.audience == null || service.audience == workspace.accountType) &&
                 (!workspace.isDemo || service.route.isAvailableInDemo()) &&
                 (ktorSettings.agentEnabled || service.route != AppRoute.Agent)
         }

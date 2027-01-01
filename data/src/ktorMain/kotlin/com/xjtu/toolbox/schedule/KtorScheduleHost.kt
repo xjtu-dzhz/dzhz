@@ -32,7 +32,7 @@ internal class KtorScheduleHost(
     private val epoch: Long,
     override val accountId: String,
     accountType: AccountType,
-    lms: LmsSource,
+    lms: LmsSource? = null,
     private val online: () -> Boolean,
     private val noticesSummary: suspend (PublicHomeCards, () -> Boolean) -> HomeStat?,
     private val onShareIcs: suspend (content: String, fileName: String, enqueueWith: ((() -> Unit) -> Unit)?) -> Boolean,
@@ -50,6 +50,7 @@ internal class KtorScheduleHost(
     override fun enrollYear(): Int? = enrollYearOf(epoch, accountId)
     override val hasCredentials: Boolean get() = isLoggedIn
     override val attendanceBadgeEnabled: Boolean get() = com.xjtu.toolbox.settings.SettingsStore().scheduleAttendanceBadge
+    override val openWeekViewByDefault: Boolean get() = com.xjtu.toolbox.settings.SettingsStore().scheduleOpenWeekView
     override val friendTimetables: FriendTimetables = FriendTimetables.forAccount(accountId, ::isCurrent)
     override val session: ScheduleSession get() = this
     override val login: ScheduleLogin get() = this
@@ -76,7 +77,7 @@ internal class KtorScheduleHost(
 
     override suspend fun roomSeatCount(location: String): Int? = publicFeeds.rooms.seatCount(location)
 
-    override val courseLinks: CourseLinkAccess? = if (source == null || accountId.isEmpty()) null
+    override val courseLinks: CourseLinkAccess? = if (source == null || accountId.isEmpty() || lms == null) null
     else accounts.courseLinks(epoch, accountId, accountType, lms, ::isCurrent)
 
     override val honored: Set<ScheduleCapability> = setOf(

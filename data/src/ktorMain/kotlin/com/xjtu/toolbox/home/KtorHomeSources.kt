@@ -59,6 +59,30 @@ internal class KtorHomeSources(
 
     suspend fun attendance() = attendance.getKqtjCurrentWeek()
 
+    suspend fun attendanceStat(): HomeStat? {
+        val stats = attendance()
+        val s = DataStrings.current
+        if (stats.isEmpty()) return HomeStat(s.ktorHomeAttNoneWeek, s.ktorHomeAttNoStats)
+        val total = stats.sumOf { it.total }
+        if (total == 0) return HomeStat(s.ktorHomeAttNoneWeek, s.ktorHomeAttNoRecords)
+        val ok = stats.sumOf { it.actualCount }
+        val abnormal = stats.sumOf { it.abnormalCount }
+        val rate = ok * 100 / total
+        return HomeStat(
+            "$rate%",
+            if (abnormal > 0) s.ktorHomeAttWeekAbnormal(ok, total, abnormal) else s.ktorHomeAttWeekOk(ok, total),
+            stats.sortedByDescending { it.abnormalCount }.take(PublicHomeCards.TILE_LINES).map {
+                HomeLine(
+                    "${it.subjectName} · " + if (it.abnormalCount > 0) {
+                        s.ktorHomeAttLateAbsent(it.lateCount, it.absenceCount)
+                    } else {
+                        s.ktorHomeAttActualNormal(it.actualCount, it.total)
+                    },
+                )
+            },
+        )
+    }
+
     suspend fun scores(): HomeStat? {
         val terms = scores.getGrade()
         val current = runCatching { scores.getCurrentTerm() }.getOrNull() ?: ScheduleCache.readCurrentTerm(cache)

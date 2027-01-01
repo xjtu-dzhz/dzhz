@@ -28,9 +28,29 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.xjtu.toolbox.agent.AcademicQueries
+import com.xjtu.toolbox.agent.AgentMfaRequest
+import com.xjtu.toolbox.agent.CalendarAgentQueries
+import com.xjtu.toolbox.agent.CardAgentQuery
+import com.xjtu.toolbox.agent.LmsAgentQueries
+import com.xjtu.toolbox.agent.RoomAgentQueries
+import com.xjtu.toolbox.agent.ScheduleAgentResult
+import com.xjtu.toolbox.agent.ToolReply
+import com.xjtu.toolbox.agent.advisorContactText
+import com.xjtu.toolbox.agent.agentGrades
+import com.xjtu.toolbox.agent.agentScheduleQuery
+import com.xjtu.toolbox.agent.agentTextbooksQuery
+import com.xjtu.toolbox.agent.readAgentAttendance
+import com.xjtu.toolbox.agent.readAgentCoupons
+import com.xjtu.toolbox.agent.readAgentFaculty
+import com.xjtu.toolbox.agent.readAgentFitnessScore
+import com.xjtu.toolbox.agent.readAgentSchoolCourses
+import com.xjtu.toolbox.agent.readAgentZyxf
+import com.xjtu.toolbox.agent.yellowPageAgentQuery
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.account.KtorAccounts
+import com.xjtu.toolbox.account.KtorScores
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.auth.ktorCampusPublicClient
@@ -59,7 +79,9 @@ import com.xjtu.toolbox.library.KtorLibraryHost
 import com.xjtu.toolbox.lms.KtorLmsIdentity
 import com.xjtu.toolbox.lms.KtorLmsSource
 import com.xjtu.toolbox.lms.KtorLmsTransport
+import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.lms.LmsSource
+import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.lms.readLmsReplay
 import com.xjtu.toolbox.main.LaunchBulletins
 import com.xjtu.toolbox.main.LaunchUpdateHost
@@ -71,6 +93,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.KtorScheduleHost
 import com.xjtu.toolbox.schedule.PrivateScheduleStorage
+import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleHost
 import com.xjtu.toolbox.settings.SettingsStore
@@ -82,9 +105,11 @@ import io.github.dzhz.ui.glass.glassBarSupported
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -311,8 +336,101 @@ internal class KtorWorkspace(
     val agent: KtorMobileAgentHandle by lazy {
         platform.createAgent(epoch, accountId).apply {
             greetingName = nickname.orEmpty()
+            loginKeyValue = when {
+                demo != null -> DEMO_ACCOUNT_ID
+                isGuest -> ""
+                else -> "true|$accountId"
+            }
+            onPidaiTasksChanged = {
+                if (!isGuest && demo == null) {
+                    scope.launch {
+                        platform.notifications.syncPidaiDeferredSchedule(accountId, ::isCurrent)
+                    }
+                }
+            }
+            termWeekProvider = {
+                if (demo != null || isGuest) null
+                else runCatching { ScheduleCache.currentWeek(cache) }.getOrNull()
+            }
+            mfaSource = if (demo != null || isGuest) null else {
+                accounts.mfa.activeMfaRequest.map { req -> req?.let { AgentMfaRequest(it.siteName) } }
+            }
+            academicQueries = if (demo != null || isGuest) null else buildAcademicQueries()
         }
     }
+
+    private fun buildAcademicQueries(): AcademicQueries = AcademicQueries(
+        schedule = { name, args ->
+            checkNotNull(ktorSchedule).agentScheduleQuery(
+                name = name,
+                args = args,
+                foreground = { if (isCurrent()) this@KtorWorkspace else null },
+                calendarPreferences = platform.calendar.preferences,
+                calendarVersion = { platform.calendar.changes.value },
+                calendarReadScope = platform.calendar::readScope,
+                readCalendarEvents = { from, to -> platform.calendar.events(from, to, accountId) },
+            )
+        },
+        grades = { term ->
+            val all = withContext(Dispatchers.IO) {
+                KtorScores(accounts, epoch, interactive = false, preciseInteractive = false).reportedGrades()
+            }
+            agentGrades(all, term)
+        },
+        calendar = { args ->
+            CalendarAgentQueries(cache, checkNotNull(ktorSchedule).publicFeeds.calendar).query(args)
+        },
+        textbooks = { course, term ->
+            checkNotNull(ktorSchedule).agentTextbooksQuery(course, term)
+        },
+        rooms = { args ->
+            val room = RoomAgentQueries.query(
+                source = checkNotNull(ktorSchedule).roomTools,
+                args = args,
+                profileCampus = accounts.profileFor(epoch, accountId)?.value?.campusName?.ifBlank { null },
+            )
+            ScheduleAgentResult(room.text, room.widget)
+        },
+        yellowPage = { query, category, limit ->
+            yellowPageAgentQuery(checkNotNull(ktorSchedule).publicFeeds.yellowPage, query, category, limit)
+        },
+        schoolCourses = { args ->
+            readAgentSchoolCourses(accounts, epoch, accountId, args)
+        },
+        attendance = { limit ->
+            readAgentAttendance(accounts, epoch, accountId, cache, limit)
+        },
+        fitness = { year ->
+            readAgentFitnessScore(accounts, epoch, accountId, year)
+        },
+        coupons = { status ->
+            readAgentCoupons(accounts, epoch, accountId, cache, status)
+        },
+        library = { args ->
+            library?.agentAvailability(args) ?: ScheduleAgentResult(ToolReply.empty("library"))
+        },
+        card = { days, detail ->
+            CardAgentQuery.query(card.homeSource(), cache, days, detail, ::isCurrent)
+        },
+        materials = { args ->
+            readAgentZyxf(args)
+        },
+        faculty = { args ->
+            readAgentFaculty(args)
+        },
+        lms = lms?.let { source ->
+            { name, args ->
+                LmsAgentQueries(source, cache, { LmsDeadlineCache.load(accountId) }).query(name, args)
+            }
+        },
+        advisor = {
+            advisorContactText(accounts.profileFor(epoch, accountId)?.value)
+        },
+        publicProfile = {
+            accounts.profileFor(epoch, accountId)?.value
+        },
+        todoAccount = accountId,
+    )
 
     val card: KtorCampusCard by lazy {
         KtorCampusCard(
@@ -326,6 +444,10 @@ internal class KtorWorkspace(
 
     val exportedFiles: ExportedFileHistory by lazy {
         platform.media.exportedFileHistory(accountId)
+    }
+
+    val lmsCache: StoreLmsCache by lazy {
+        StoreLmsCache(cache, Dispatchers.IO)
     }
 
     val lms: LmsSource? by lazy {
@@ -345,35 +467,40 @@ internal class KtorWorkspace(
     }
 
     val ktorSchedule: KtorScheduleHost? by lazy {
-        if (demo != null || isGuest) null
+        if (demo != null) null
         else KtorScheduleHost(
             accounts = accounts,
-            source = accounts.timetable(epoch, interactive = false),
+            source = if (isGuest) null else accounts.timetable(epoch, interactive = false),
             publicRequest = platform::publicRequest,
             scope = scope,
             epoch = epoch,
-            accountId = accountId,
+            accountId = if (isGuest) "" else accountId,
             accountType = accountType,
-            lms = checkNotNull(lms),
+            lms = lms,
             online = { platform.isOnline() != false },
             noticesSummary = { cards, current ->
-                noticeDelivery.refreshHomeNotices(accountId, cards, current)
+                if (isGuest) null else noticeDelivery.refreshHomeNotices(accountId, cards, current)
             },
             onShareIcs = platform.calendar::shareIcs,
             onScheduleChanged = {
-                KtorSignals.scheduleChanged()
-                KtorCampusLiveActivity.notifyChanged()
-                platform.refreshWidgets("schedule")
+                if (!isGuest) {
+                    KtorSignals.scheduleChanged()
+                    KtorCampusLiveActivity.notifyChanged()
+                    platform.refreshWidgets("schedule")
+                }
             },
-            systemCalendarWriter = platform.calendar.createWriter(::isCurrent),
+            systemCalendarWriter = if (isGuest) null else platform.calendar.createWriter(::isCurrent),
             onOpenSystemCalendar = { event ->
-                scope.launch { platform.calendar.openEvent(event, ::isCurrent) }
-                true
+                if (!isGuest) {
+                    scope.launch { platform.calendar.openEvent(event, ::isCurrent) }
+                    true
+                } else false
             },
             readSystemCalendarEvents = { from, to, _ ->
-                platform.calendar.events(from, to, accountId)
+                if (isGuest) emptyList() else platform.calendar.events(from, to, accountId)
             },
-            onSystemCalendarMutated = { platform.calendar.bumpChanges() },
+            systemCalendarChangeFlow = { platform.calendar.changes.map { } },
+            onSystemCalendarMutated = { if (!isGuest) platform.calendar.bumpChanges() },
             enrollYearOf = platform::enrollYearOf,
         )
     }
@@ -509,7 +636,7 @@ private fun KtorAccountRoot(
             val id = if (isLoggedIn) (active?.accountId ?: DEMO_ACCOUNT_ID) else ""
             val type = active?.accountType ?: AccountType.UNDERGRADUATE
             val epoch = if (demo != null) AccountContext.switchEpoch else state.epoch
-            AccountPageScope(if (demo != null) demo else if (hasSession) active else null, demo != null) {
+            AccountPageScope(if (demo != null) DEMO_ACCOUNT_ID else if (hasSession) active.accountId else null, demo != null) {
                 val accountScope = rememberCoroutineScope()
                 val workspace = remember(id, epoch, demo != null) {
                     KtorWorkspace(

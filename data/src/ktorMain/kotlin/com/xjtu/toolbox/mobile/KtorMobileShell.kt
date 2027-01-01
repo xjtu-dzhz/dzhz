@@ -30,6 +30,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.snapshotFlow
+import com.xjtu.toolbox.agent.AgentInsightEngine
+import com.xjtu.toolbox.agent.AgentInsightHub
+import com.xjtu.toolbox.agent.AgentInsights
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.ChatterFactsLoader
 import com.xjtu.toolbox.agent.MobileAgentVoice
@@ -41,8 +44,10 @@ import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.agent.ProactiveSource
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AuthExpiryHandler
+import com.xjtu.toolbox.auth.CasGate
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.MfaRequiredException
 import com.xjtu.toolbox.auth.SiteLoginGateResult
 import com.xjtu.toolbox.cache.SavedPagesHost
 import com.xjtu.toolbox.data.l10n.DataStrings
@@ -147,6 +152,14 @@ private val KTOR_HOME_REFRESH_ROUTE_IDS: Set<String> = setOf(
     AppRoute.DegreeProgress.id,
     AppRoute.Fitness.id,
     AppRoute.Coupon.id,
+    AppRoute.Attendance.id,
+    AppRoute.Iclassface.id,
+    AppRoute.Lms().id,
+    AppRoute.Judge.id,
+    AppRoute.Notification.id,
+    AppRoute.EmptyRoom.id,
+    AppRoute.Community.id,
+    AppRoute.SchoolCalendar.id,
     AppRoute.TermReport.id,
     AppRoute.Schedule.id,
 )
@@ -245,16 +258,18 @@ internal fun KtorMainShell(
     val expiry = remember(workspace, router) { KtorAuthExpiry(workspace, router) }
     val corner = LocalWindowCornerRadiusPx.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val bar = remember(appearanceTick, workspace, agentEnabled, AppSkins.current) {
+        BarTab.barOf(ktorBarIds(workspace.accountType), agentEnabled)
+    }
 
     LaunchedEffect(topRoute) { onTopRouteChange(topRoute) }
     LaunchedEffect(agentEnabled, topRoute) {
         if (!agentEnabled && topRoute == AppRoute.Agent) router.back()
     }
     LaunchedEffect(workspace) {
-        if (!loggedIn && needsKtorFirstRunLogin()) {
-            markKtorFirstRunLoginDone()
-            router.open(AppRoute.Accounts)
-        }
+        if (!needsKtorFirstRunLogin()) return@LaunchedEffect
+        markKtorFirstRunLoginDone()
+        if (!loggedIn) router.open(AppRoute.Accounts)
     }
 
     DisposableEffect(router, setBack) {
@@ -272,12 +287,21 @@ internal fun KtorMainShell(
 
     val proactive = remember(workspace) { KtorProactiveSource(workspace) }
     val pidai = rememberKtorPidaiStage(workspace, proactive, { topRoute }, tabs::pidaiTabTitle)
+    if (!demo && loggedIn && agentEnabled) {
+        DisposableEffect(workspace, router) {
+            AgentInsightHub.insights = AgentInsightEngine(workspace.agent.host) { prompt, snap ->
+                AgentPendingPrompt.set(prompt, snap)
+                router.open(AppRoute.Agent)
+            }
+            onDispose { AgentInsightHub.insights = AgentInsights.None }
+        }
+    }
     if (!demo && loggedIn) {
         LaunchedEffect(workspace) { ChatterFactsLoader.recordOpen() }
         LaunchedEffect(workspace, lifecycle) {
             workspace.platform.notifications.bindLocalReminders(lifecycle, workspace.epoch, workspace.accountId)
         }
-        KtorMainSessionPrewarm(workspace, agentEnabled)
+        KtorMainSessionPrewarm(workspace, bar, agentEnabled)
         KtorCampusCardResumeRefresh(workspace, lifecycle, { topRoute }, { router.showPaymentCode })
         ProactiveReminderLoop(proactive, workspace.accountId)
         KtorCampusLiveActivityEffect(workspace, lifecycle)
@@ -305,7 +329,7 @@ internal fun KtorMainShell(
                         },
                         pages = { expand -> ktorPageEntries(host, context, expand) },
                     ) {
-                        KtorMainTabs(context, router, tabs, host, expiry, appearanceTick, look, corner)
+                        KtorMainTabs(context, router, tabs, bar, host, expiry, look, corner)
                     }
                 },
                 pidai = {
@@ -328,18 +352,14 @@ private fun KtorMainTabs(
     context: KtorPageContext,
     router: AppRouter,
     tabs: MainTabState,
+    bar: List<BarTab>,
     host: KtorPageHost,
     expiry: KtorAuthExpiry,
-    appearanceTick: Int,
     look: KtorLook,
     corner: Float,
 ) {
     val workspace = context.workspace
     val demo = workspace.isDemo
-    val agentEnabled = ktorSettings.agentEnabled
-    val bar = remember(appearanceTick, workspace, agentEnabled, AppSkins.current) {
-        BarTab.barOf(ktorBarIds(workspace.accountType), agentEnabled)
-    }
     val accounts by workspace.accounts.state.collectAsState()
     MobileMainScreen(
         router = router,
@@ -347,7 +367,7 @@ private fun KtorMainTabs(
         bar = bar,
         host = host,
         pages = MobileTabPages(
-            home = { frame -> KtorHomeScreen(context, frame) { tabs.select(BottomTab.PROFILE) } },
+            home = { frame -> KtorHomeScreen(context, frame, host.login) { tabs.select(BottomTab.PROFILE) } },
             agent = { frame, header -> KtorAgentContent(workspace, router::open, frame, header) },
             schedule = { frame, header -> KtorScheduleContent(context, frame, header) },
             study = rememberKtorStudyTab(context),
@@ -392,11 +412,36 @@ private fun KtorMainTabs(
 }
 
 @Composable
-private fun KtorMainSessionPrewarm(workspace: KtorWorkspace, agentEnabled: Boolean) {
-    if (!agentEnabled) return
-    LaunchedEffect(workspace) {
+private fun KtorMainSessionPrewarm(workspace: KtorWorkspace, bar: List<BarTab>, agentEnabled: Boolean) {
+    if (agentEnabled) {
+        LaunchedEffect(workspace) {
+            withContext(Dispatchers.Default) {
+                runCatching { workspace.agent.loadConfig() }
+            }
+        }
+    }
+    val barSites = remember(bar) { bar.mapNotNull { it.route?.loginType }.distinct() }
+    LaunchedEffect(workspace, barSites) {
+        if (barSites.isEmpty()) return@LaunchedEffect
         withContext(Dispatchers.Default) {
-            runCatching { workspace.agent.loadConfig() }
+            if (!workspace.isCurrent() || workspace.platform.isOnline() == false) return@withContext
+            if (!workspace.accounts.canRefreshSilently(workspace.epoch, workspace.accountId)) return@withContext
+            for (type in barSites) {
+                if (!workspace.isCurrent()) return@withContext
+                if (workspace.accounts.isSiteReady(workspace.epoch, type)) continue
+                try {
+                    workspace.accounts.withAccount(workspace.epoch) { it.loginSite(type, interactive = false) }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: MfaRequiredException) {
+                    return@withContext
+                } catch (_: CasGate.ThrottledException) {
+                    return@withContext
+                } catch (_: CasGate.VerificationRequiredException) {
+                    return@withContext
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 }
