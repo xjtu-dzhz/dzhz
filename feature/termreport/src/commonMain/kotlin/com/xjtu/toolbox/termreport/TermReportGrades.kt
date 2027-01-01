@@ -87,10 +87,9 @@ object TermReportGrades {
 
     /**
      * 补查这学期课表里还不知道学分的课（按课程号去全校课程查），写进学分缓存。
-     * 拿不到教务会话（[source] 为 null）或查失败就算了：不知道学分的课照样算「该出」。
+     * 真有课要查时才去取教务会话 [source]；拿不到或查失败就算了：不知道学分的课照样算「该出」。
      */
-    suspend fun ensureCredits(cache: ScheduleCacheStore, source: JwxtScheduleSource?, term: KnownTerm, today: LocalDate = todayOnCampus()) {
-        source ?: return
+    suspend fun ensureCredits(cache: ScheduleCacheStore, source: suspend () -> JwxtScheduleSource?, term: KnownTerm, today: LocalDate = todayOnCampus()) {
         withContext(Dispatchers.IO) {
             val courses = runCatching { ScheduleCache.readCourses(cache, term.code) }.getOrNull().orEmpty()
             val known = ScheduleCache.readCredits(cache, term.code)
@@ -99,7 +98,7 @@ object TermReportGrades {
                 .map { it.courseCode }.distinct().filter { it !in known && !recentlyTried(term.code, it, today) }
             if (wanted.isEmpty()) return@withContext
             val fresh = try {
-                source.courseCredits(term.code, wanted)
+                source()?.courseCredits(term.code, wanted) ?: return@withContext
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -151,6 +150,12 @@ object TermReportGrades {
         (recordedGraded(account, termCode) - inCache).isNotEmpty()
     }
 
+    /** 删账号时清掉它的记录，键里带着学号。 */
+    fun clearAccount(account: String) {
+        val own = listOf("graded:$account:", "notified:$account:", "since:$account")
+        store.keys().filter { key -> own.any(key::startsWith) }.forEach(store::remove)
+    }
+
     /** 这一学期提醒到哪一步了：没提醒 / 已提醒「学期总结好了」 / 已提醒「成绩出齐了」。 */
     enum class Notified { NONE, READY, COMPLETE }
 
@@ -158,6 +163,14 @@ object TermReportGrades {
         runCatching { Notified.valueOf(store.getString(notifiedKey(account, code)) ?: "NONE") }.getOrDefault(Notified.NONE)
 
     private fun markNotified(account: String?, code: String, state: Notified) = store.putString(notifiedKey(account, code), state.name)
+
+    /** 这个账号在本机第一次检查手账提醒是哪天；没记过就记成今天。 */
+    private fun firstCheckedOn(account: String?, today: LocalDate): LocalDate {
+        val key = "since:${account.orEmpty()}"
+        store.getString(key)?.let { saved -> runCatching { LocalDate.parse(saved) }.getOrNull() }?.let { return it }
+        store.putString(key, today.toString())
+        return today
+    }
 
     /**
      * 提醒状态怎么走（纯函数，好测）：
@@ -181,20 +194,41 @@ object TermReportGrades {
      * 后台查完成绩后调：该提醒就返回要发的那条，**发出去之后**调 [ReportReminder.commit] 记下状态
      * （通知没权限、中途切了账号，就不记，下一轮再试）。
      * 只看最近结束的**正常学期**：小学期结束不发，也不会把春季学期「成绩出齐了」那条挤掉。学期结束太久才第一次检查的，不补发第一条。
+     *
+     * [skipEnded]：这一端原先没有手账提醒。第一次检查之前就结束了的学期不补发第一条，
+     * 那时成绩还没出齐的，出齐时照常告诉一声。
      */
     suspend fun notificationAfterGrades(
         cache: ScheduleCacheStore,
         account: String?,
-        source: JwxtScheduleSource?,
+        source: suspend () -> JwxtScheduleSource?,
         today: LocalDate = todayOnCampus(),
+        skipEnded: Boolean = false,
     ): ReportReminder? {
+        val since = if (skipEnded) firstCheckedOn(account, today) else null
         val term = termStatus(today).allEnded.firstOrNull { !it.code.endsWith("-3") } ?: return null
+        return notificationFor(term, cache, account, source, today, since)
+    }
+
+    /** [since] 之前就结束了的学期不补发第一条；null 是不看。 */
+    internal suspend fun notificationFor(
+        term: KnownTerm,
+        cache: ScheduleCacheStore,
+        account: String?,
+        source: suspend () -> JwxtScheduleSource?,
+        today: LocalDate,
+        since: LocalDate?,
+    ): ReportReminder? {
         val state = notified(account, term.code)
         if (state == Notified.COMPLETE) return null
         // 学期结束太久才装上盒子的，不补发第一条；已经发过第一条的，成绩再晚出齐也要告诉一声
         if (state == Notified.NONE && today.toEpochDays() - term.endDate.toEpochDays() > NOTIFY_WITHIN_DAYS) return null
         ensureCredits(cache, source, term, today)
         val p = progress(cache, account, term)
+        if (state == Notified.NONE && since != null && term.endDate < since) {
+            markNotified(account, term.code, if (p.complete || p.expected.isEmpty()) Notified.COMPLETE else Notified.READY)
+            return null
+        }
         val (next, title, text) = decide(state, term.name, p.complete, p.expected.isEmpty(), p.missing.size) ?: return null
         return ReportReminder(title, text) { markNotified(account, term.code, next) }
     }

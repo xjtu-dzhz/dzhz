@@ -22,10 +22,8 @@ import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleSourceRouter
-import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
-import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -162,50 +160,27 @@ class ReminderChecks(
             // 请求期间切了账号：旧账号的成绩不推进新账号的游标、不进新账号的收纳
             if (host.account != account || AccountContext.switchEpoch != epoch) return@publishIfCurrent
             if (terms.none { it.scoreList.isNotEmpty() }) return@publishIfCurrent
-            // 学期总结在成绩出齐时提醒：记下各学期哪些课已出分（只记出没出，不存分数）
-            com.xjtu.toolbox.termreport.TermReportGrades.recordGraded(terms, account)
             GradeReminder(state).publish(terms, account, deliver = host::deliver)
         }
-        termReportReady(account, epoch)
-        yearReportReady(account, epoch)
+        val reports = reports(account, epoch)
+        reports.afterGrades(terms) { host.site(LoginType.JWXT)?.let { JwxtScheduleApi(it) } }
+        if (host.supportsYearReport) reports.year()
     }
 
     /**
-     * 年度总结的提醒单独一个入口：只读本机、不联网，不依赖成绩提醒开没开
+     * 年度手账的提醒单独一个入口：只读本机、不联网，不依赖成绩提醒开没开
      * （Android 上由一个定在 12 月 26 日的一次性任务调，查成绩那一轮也会顺带看一眼）。
      */
     suspend fun yearReport() {
-        if (!host.isCurrent()) return
-        yearReportReady(host.account, AccountContext.switchEpoch)
+        if (host.supportsYearReport) reports(host.account, AccountContext.switchEpoch).year()
     }
 
-    /**
-     * 学期总结的提醒：学期结束后第一轮提醒「好了」，之后成绩出齐再提醒一次「出齐了」（见 TermReportGrades）。
-     * 判断「出齐」要知道哪些课是 1 学分及以下的：学分顺手用教务会话补查。
-     */
-    private suspend fun termReportReady(account: String?, epoch: Long) {
-        if (host.account != account || AccountContext.switchEpoch != epoch) return
-        val reminder = runCatching {
-            val source = host.site(LoginType.JWXT)?.let { com.xjtu.toolbox.schedule.JwxtScheduleApi(it) }
-            com.xjtu.toolbox.termreport.TermReportGrades.notificationAfterGrades(host.cache, account, source)
-        }.getOrNull() ?: return
-        host.publishIfCurrent {
-            if (host.account == account && AccountContext.switchEpoch == epoch &&
-                host.deliver(ReminderMessage(ReminderMessage.TERM_REPORT, reminder.title, reminder.text, AppRoute.TermReport))
-            ) reminder.commit()
-        }
-    }
-
-    /** 年度总结：北京时间 12 月 26 日起提醒一次（见 YearReportReminder）。 */
-    private suspend fun yearReportReady(account: String?, epoch: Long) {
-        if (!host.supportsYearReport) return
-        if (host.account != account || AccountContext.switchEpoch != epoch) return
-        val today = clock().toLocalDateTime(CampusTimeZone).date
-        val reminder = runCatching { com.xjtu.toolbox.termreport.YearReportReminder.notificationIfDue(account, today) }.getOrNull() ?: return
-        host.publishIfCurrent {
-            if (host.account == account && AccountContext.switchEpoch == epoch &&
-                host.deliver(ReminderMessage(ReminderMessage.YEAR_REPORT, reminder.title, reminder.text, AppRoute.TermReport))
-            ) reminder.commit()
+    private fun reports(account: String?, epoch: Long): ReportReminders {
+        fun current() = host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch
+        return ReportReminders(account, { host.cache }, ::current, clock) { message ->
+            var sent = false
+            host.publishIfCurrent { if (current()) sent = host.deliver(message) }
+            sent
         }
     }
 
