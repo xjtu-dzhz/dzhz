@@ -172,7 +172,7 @@
 | [`iosApp/README.md`](iosApp/README.md) | iOS 端的运行方式与代码位置 |
 | [`harmony/README.md`](harmony/README.md)、[`harmony/RELEASE.md`](harmony/RELEASE.md) | 鸿蒙端的构建、签名与上架 |
 | **界面与内容** | |
-| [`docs/ui-guidelines.md`](docs/ui-guidelines.md) | 视觉刻度、页面骨架、控件与动效 |
+| [`docs/ui-guidelines.md`](docs/ui-guidelines.md) | 首页、页面、隐私遮挡与提示的约定 |
 | [`docs/themes.md`](docs/themes.md) | 主题包的格式与制作 |
 | [`docs/bundled-content.md`](docs/bundled-content.md) | 校园指南等随包文本 |
 | [`docs/one-take-sharedview-kit.md`](docs/one-take-sharedview-kit.md) | 一镜到底（安卓实验功能） |
@@ -182,5 +182,5 @@
 | [`docs/archive-format.md`](docs/archive-format.md) | 存档格式与 WebDAV 同步 |
 | [`docs/library-plan.md`](docs/library-plan.md) | 图书馆座位图的数据与画法 |
 | [`docs/campus-sports.md`](docs/campus-sports.md) | 校园体育的接口、计分与写入安全 |
-| **AI 助手** | |
-| [`skills/`](skills)、[`docs/skills/`](docs/skills) | 主题制作、界面审查、鸿蒙开发的 Skill |
+| **AI 辅助开发** | |
+| [`skills/`](skills) | 主题制作、界面审查、鸿蒙开发的 Skill |
