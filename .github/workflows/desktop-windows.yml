@@ -69,6 +69,8 @@ jobs:
           Write-Host "Inno Setup $((Get-Item $iscc).VersionInfo.ProductVersion)"
 
       - name: 打安装程序
+        env:
+          CARTO_BASEMAP_KEY: ${{ secrets.CARTO_BASEMAP_KEY }}
         run: .\gradlew.bat :desktop:packageInstaller --info --stacktrace
 
       # 真装一次再卸：文件、快捷方式、协议与卸载登记都要在，卸完不留目录
