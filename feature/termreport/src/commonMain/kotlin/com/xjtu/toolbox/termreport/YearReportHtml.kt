@@ -94,7 +94,7 @@ private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_
         }
         append("</div></div>")
         append("<div class=\"yr-bmeta\"><span>${from.md()} — ${until.md()}</span><span>${esc(yearsTag)}</span></div>")
-        append("<p class=\"yr-epigraph hand\">东方为岱宗者，言万物更相代于东方也。<span>——班固《白虎通》</span></p>")
+        append("<p class=\"yr-epigraph hand\">东方为岱宗者，<br>言万物更相代于东方也。<span>——班固《白虎通》</span></p>")
         append("</div>")
     })
 }
