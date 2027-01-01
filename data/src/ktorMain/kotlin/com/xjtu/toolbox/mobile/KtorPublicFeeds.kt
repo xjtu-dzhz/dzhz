@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.emptyroom.EmptyRoomSource
+import com.xjtu.toolbox.yellowpage.YellowPageSource
+import com.xjtu.toolbox.calendar.SchoolCalendarSource
+import com.xjtu.toolbox.bus.BusSource
 import com.xjtu.toolbox.auth.ktorCampusPublicClient
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinApi

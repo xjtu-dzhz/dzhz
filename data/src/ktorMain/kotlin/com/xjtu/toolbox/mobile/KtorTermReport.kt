@@ -73,7 +73,7 @@ internal fun KtorTermReportPage(context: KtorPageContext) {
         installDate = runCatching { report.loadInstallDate() }.getOrNull()
         logo = runCatching { report.loadLogoDataUri() }.getOrNull()
     }
-    val env = remember(workspace, demo) {
+    val env = remember<TermReportEnv?>(workspace, demo) {
         if (demo != null) KtorDemoTermReportEnv(demo) { installDate } else ktorTermReportEnv(workspace) { installDate }
     } ?: return KtorNoDemoPage(DataStrings.current.ktorPageTermReport, context)
     val host = remember(workspace, env) { report.createHost(env, { logo }, workspace::isCurrent) }

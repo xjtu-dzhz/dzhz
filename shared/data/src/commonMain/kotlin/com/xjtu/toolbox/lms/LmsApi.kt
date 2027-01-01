@@ -21,7 +21,7 @@ import kotlinx.serialization.json.JsonObject
 //  LmsApi — 思源学堂 API 封装
 // ════════════════════════════════════════
 
-class LmsApi internal constructor(
+class LmsApi(
     private val site: SiteChannel,
     /** 录播服务是另一个站，用它自己的凭证。 */
     private val readReplay: suspend (LmsReplayRequest.Rms) -> JsonObject?,

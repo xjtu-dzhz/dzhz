@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.notification.ReminderState
+import com.xjtu.toolbox.notification.ReminderKind
+import com.xjtu.toolbox.agent.agentReminderSettings
+import com.xjtu.toolbox.agent.AgentSetting
 import com.xjtu.toolbox.profile.CallNames
 import androidx.compose.ui.graphics.ImageBitmap
 import com.xjtu.toolbox.agent.AgentAppSettings
@@ -307,3 +311,23 @@ private object IosAgentImages : AgentImageLoader {
         return image
     }
 }
+
+/** 小岱能改的提醒开关，与设置页「通知与提醒」是同一份。 */
+private fun iosAgentReminderSettings(): List<AgentSetting.Edit> {
+    val state = ReminderState()
+    return agentReminderSettings(REMINDER_KINDS, state::isEnabled) { kind, enabled ->
+        require(!enabled || kind in INBOX_ONLY_KINDS || IosNotify.refreshStatus()) {
+            IosStrings.current.noticePermissionDisabledToast
+        }
+        state.setEnabled(kind, enabled)
+        IosSignals.scheduleChanged()
+    }
+}
+
+/** 社区两项只进消息收纳，不需要通知权限。 */
+private val INBOX_ONLY_KINDS = setOf(ReminderKind.COMMUNITY_REPLY, ReminderKind.COMMUNITY_MENTION)
+
+private val REMINDER_KINDS = listOf(
+    ReminderKind.SCHEDULE, ReminderKind.LIBRARY, ReminderKind.LMS, ReminderKind.LMS_MESSAGE, ReminderKind.GRADE,
+    ReminderKind.CAMPUS_CARD,
+) + INBOX_ONLY_KINDS

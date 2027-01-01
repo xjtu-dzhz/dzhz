@@ -107,7 +107,7 @@ class CampusSession internal constructor(
     internal val readySites = ready.asStateFlow()
     private val webSso = Mutex()
     internal val lmsWebSso = Mutex()
-    internal val lmsIdentity = KtorLmsIdentity()
+    val lmsIdentity = KtorLmsIdentity()
     internal val pluginCasLock = Mutex()
     internal val pluginWebVpnLock = Mutex()
     internal val pluginCasSessions = mutableMapOf<String, PluginCasBinding>()

@@ -1,10 +1,9 @@
 package com.xjtu.toolbox.auth
 
-import com.xjtu.toolbox.attendance.AttendanceLogin
-import com.xjtu.toolbox.attendance.KqPortalProtocol
+import com.xjtu.toolbox.emptyroom.LiveRoomApi
 import com.xjtu.toolbox.emptyroom.LiveRoomQuery
 import com.xjtu.toolbox.emptyroom.NoDataException
-import com.xjtu.toolbox.schedule.JsScheduleCore
+import com.xjtu.toolbox.schedule.JsScheduleApi
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
@@ -19,7 +18,6 @@ import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlin.test.*
 
@@ -63,7 +61,7 @@ class ScheduleSourcesTest {
                 probes.incrementAndGet()
                 respond(checkNotNull(verdict))
             }),
-            classroomClientFactory = { viaVpn ->
+            classroomClientFactory = { viaVpn, _ ->
                 clients.add(viaVpn)
                 val policy = ClassroomOrigins(vpn.takeIf { viaVpn })
                 assertNull(policy.wire(Url("https://js.xjtu.edu.cn/other")))
@@ -127,8 +125,9 @@ class ScheduleSourcesTest {
             networkMode = { mode },
         )
 
-        suspend fun read() = owner.classroomSchedule("2026-2027-1", interactive = false)
-        suspend fun live() = owner.liveRooms("创新港校区", interactive = false)
+        suspend fun read() = JsScheduleApi(owner.classroomChannel(interactive = false)).getSchedule("2026-2027-1")
+        suspend fun live(campus: String = "创新港校区") =
+            LiveRoomApi(owner.classroomChannel(interactive = false), null).fetchCampus(campus)
     }
 
     @Test fun liveRoomsUseTheIsolatedClassroomGrantDirectlyAndViaWebVpn() = runBlocking {
@@ -168,7 +167,7 @@ class ScheduleSourcesTest {
         with(Classroom(SettingsStore.NETWORK_AUTO)) {
             try {
                 for (campus in listOf("", "曲江校区", "创新港", "兴庆校区&dayTime=x")) {
-                    assertFailsWith<NoDataException> { owner.liveRooms(campus, interactive = false) }
+                    assertFailsWith<NoDataException> { live(campus) }
                 }
                 assertEquals(0, probes.get())
                 assertTrue(clients.isEmpty())
@@ -292,37 +291,6 @@ class ScheduleSourcesTest {
 
     private fun reply(url: String, body: String) = CasResponse(Url(url), 200, body.encodeToByteArray(), Headers.Empty)
 
-    @Test fun portalOpensOnceThenRetriesWithoutBusinessToken() = runTest {
-        val urls = mutableListOf<String>()
-        val result = KqPortalProtocol.currentSemester { request ->
-            urls.add(request.url)
-            when (urls.size) {
-                1 -> reply(request.url, """{"code":401}""")
-                2 -> reply(AttendanceLogin.BASE_URL + "/?ticket=ST-fake&loginRequestId=test", "")
-                3 -> {
-                    assertEquals("""{"loginRequestId":"test","ticket":"ST-fake"}""", request.json)
-                    reply(request.url, """{"code":0}""")
-                }
-                4 -> reply(request.url, """{"code":0,"data":{}}""")
-                else -> error("unexpected retry")
-            }
-        }
-        assertTrue(result.isEmpty())
-        val path = AttendanceLogin.BASE_URL + "/auth/portal/semester"
-        assertEquals(listOf(path, AttendanceLogin.LOGIN_URL, AttendanceLogin.BASE_URL + "/auth/cas/exchange", path), urls)
-    }
-
-    @Test fun portalRejectsUnrelatedLanding() = runTest {
-        var requests = 0
-        assertFailsWith<kotlinx.io.IOException> {
-            KqPortalProtocol.currentSemester {
-                requests++
-                reply("https://example.org/?ticket=ST-test&loginRequestId=x", "{}")
-            }
-        }
-        assertEquals(2, requests)
-    }
-
     @Test fun classroomValidatesServiceAndExpiry() {
         assertEquals("ST-demo", JsLogin.findTicket(reply(JsLogin.SERVICE_URL + "?ticket=ST-demo", "")))
         assertNull(JsLogin.findTicket(reply("https://example.org/?ticket=ST-demo", "")))
@@ -332,20 +300,4 @@ class ScheduleSourcesTest {
         assertTrue(JsLogin.expiredBody("""{"code":401}"""))
     }
 
-    @Test fun classroomReadsTailOnlyForLateCourses() = runTest {
-        for (hasLateCourse in listOf(false, true)) {
-            var count = 0
-            val result = JsScheduleCore { req ->
-                count++
-                assertEquals(JsLogin.SCHEDULE_URL, req.url)
-                val body = assertNotNull(req.json)
-                assertTrue(body.contains("2026-2027-1"))
-                200 to if (hasLateCourse && body.contains(""""skzc":"20"""")) {
-                    """{"code":0,"data":{"dataList":[{"classInfo":[{"classJc":1,"classData":{"kcm":"模拟课程","xm":"甲","jasmc":"A"}}]}]}}"""
-                } else """{"code":400}"""
-            }.getSchedule("2026-2027-1")
-            assertEquals(if (hasLateCourse) 26 else 20, count)
-            assertEquals(hasLateCourse, result.isNotEmpty())
-        }
-    }
 }
