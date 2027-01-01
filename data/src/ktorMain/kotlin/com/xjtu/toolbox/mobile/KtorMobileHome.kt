@@ -384,7 +384,7 @@ internal fun mergeHomePins(
     return HomePinEdit(ids, removedIds)
 }
 
-private fun mobileQuickRoutes(
+internal fun mobileQuickRoutes(
     keys: List<String>,
     audience: AccountType,
     plugins: List<AppService>,
