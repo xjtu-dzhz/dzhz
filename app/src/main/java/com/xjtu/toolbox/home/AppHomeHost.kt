@@ -37,16 +37,14 @@ import com.xjtu.toolbox.schedule.toCustomCourse
 import com.xjtu.toolbox.schedule.weekCalendar
 import com.xjtu.toolbox.schedule.withoutSaved
 import com.xjtu.toolbox.util.toJavaTime
-import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.notification.freeGapHint
 import com.xjtu.toolbox.notification.todayScheduleItems
-import java.time.ZonedDateTime
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.Locale
-import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 首页在 `:app` 这一端：宿主面（[host]）+ 主页设置抽屉的开关。 */
@@ -421,8 +419,7 @@ private suspend fun readHomeSchedule(context: Context, owner: String): HomeSched
         }
         // 空堂建议也在这里算：只看今天的课，失败就不给
         val gapText = runCatching {
-            val holidaySet = schedule.holidays.map { it.toJavaTime() }.toSet()
-            val items = todayScheduleItems(schedule.courses, startDate.toJavaTime(), ZonedDateTime.now(CampusZoneId), holidaySet)
+            val items = todayScheduleItems(schedule.courses, startDate, Clock.System.now(), schedule.holidays)
             freeGapHint(items, System.currentTimeMillis())
         }.getOrNull()
         return HomeScheduleSnapshot(schedule.nextUp(calendar), schedule.weekNumber, missing = false, freeGap = gapText, weatherDay = schedule.weatherDay?.alsoBusy(calendar, startDate))
