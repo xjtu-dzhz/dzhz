@@ -19,7 +19,9 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 /** 校园卡：页面上的范围只随流水一起换；余额、流水各自失败各自交代。 */
 class CampusCardViewModelTest {
@@ -153,6 +155,54 @@ class CampusCardViewModelTest {
     }
 
     @Test
+    fun `范围变大只补更早的那段，已有的不重拉`() {
+        val source = LedgerSource()
+        val vm = CampusCardViewModel(source, SavedStateHandle())
+        vm.awaitIdle()
+        val heldStart = vm.range.first
+        source.asked.clear()
+
+        vm.selectRange(TimeRange.ONE_YEAR)
+        vm.awaitIdle()
+
+        val (start, end) = vm.range
+        assertEquals(source.between(start, end), vm.transactions, "整段都在，不缺不重")
+        assertTrue(source.asked.none { it.first < heldStart && it.second >= heldStart }, "更早的那段不该把已有的再带上：${source.asked}")
+        assertTrue(source.asked.count { it.second == end } <= 2, "已有的那段接上就停")
+    }
+
+    @Test
+    fun `看过长范围再看短的，长的仍留着`() {
+        val source = LedgerSource()
+        val vm = CampusCardViewModel(source, SavedStateHandle())
+        vm.awaitIdle()
+        vm.selectRange(TimeRange.ONE_YEAR)
+        vm.awaitIdle()
+        vm.selectRange(TimeRange.ONE_MONTH)
+        vm.awaitIdle()
+        assertEquals(source.between(vm.range.first, vm.range.second), vm.transactions, "页面只显示选的那段")
+        source.asked.clear()
+
+        vm.selectRange(TimeRange.ONE_YEAR)
+        vm.awaitIdle()
+
+        assertEquals(source.between(vm.range.first, vm.range.second), vm.transactions)
+        assertTrue(source.asked.size <= 2, "一年的流水都在本机，只查最新的：${source.asked}")
+    }
+
+    @Test
+    fun `离线终端晚传的流水刷新后补上`() {
+        val source = LedgerSource()
+        val vm = CampusCardViewModel(source, SavedStateHandle())
+        vm.awaitIdle()
+        val late = Transaction(time = "${todayOnCampus().minus(3, DateTimeUnit.DAY)} 07:30:00", amount = -3.0, description = "晚传（假）")
+        source.upstream += late
+        vm.load()
+        vm.awaitIdle()
+        assertEquals(1, vm.transactions.count { it == late })
+    }
+
+    @Test
     fun pageKeysSeparateAccountsAndNewSessions() {
         val first = CardPageOwner("A", 1L)
         assertEquals(first.key, CardPageOwner("A", 1L).key)
@@ -168,6 +218,36 @@ class CampusCardViewModelTest {
     }
 
     private class FakeExpired : RuntimeException("登录态已失效"), com.xjtu.toolbox.error.SessionExpiredFailure
+
+    /** 每天一笔、共 400 天的上游，落盘用和各端相同的合并规则。[asked] 记下每次查的区间。 */
+    private class LedgerSource : CampusCardSource {
+        val upstream = java.util.concurrent.CopyOnWriteArrayList(
+            (0 until 400).map { Transaction(time = "${todayOnCampus().minus(it, DateTimeUnit.DAY)} 12:00:00", amount = -8.0, description = "食堂（假）") },
+        )
+        val asked = java.util.concurrent.CopyOnWriteArrayList<Pair<LocalDate, LocalDate>>()
+        @Volatile private var held: CampusCardSnapshot? = null
+
+        fun between(from: LocalDate, to: LocalDate) =
+            upstream.filter { it.time.take(10) in from.toString()..to.toString() }.sortedByDescending { it.time }
+
+        override suspend fun card() = CardInfo(name = "示例同学（假）", balance = 88.5)
+
+        override suspend fun transactions(from: LocalDate, to: LocalDate, page: Int, pageSize: Int): Pair<Int, List<Transaction>> {
+            asked += from to to
+            val all = between(from, to)
+            return all.size to all.drop((page - 1) * pageSize).take(pageSize)
+        }
+
+        override suspend fun snapshot(from: LocalDate, to: LocalDate, accountId: String?) = held?.let { snapshot ->
+            snapshot.copy(transactions = snapshot.transactions.filter { it.time.take(10) in from.toString()..to.toString() })
+        }
+
+        override suspend fun persistCard(card: CardInfo, accountId: String?) = Unit
+
+        override suspend fun persist(card: CardInfo, transactions: List<Transaction>, from: LocalDate, to: LocalDate, accountId: String?) {
+            held = (held ?: CampusCardSnapshot(card)).withTransactions(transactions, from, to)
+        }
+    }
 
     private class FakeCardSource : CampusCardSource {
         @Volatile var failTransactions = false

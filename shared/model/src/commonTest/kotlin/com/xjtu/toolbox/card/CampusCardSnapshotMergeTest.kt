@@ -1,0 +1,61 @@
+package com.xjtu.toolbox.card
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlinx.datetime.LocalDate
+
+/** 存着的流水只增不减，但绝不能把缺了一截的当成整段都有。 */
+class CampusCardSnapshotMergeTest {
+    private fun day(d: Int, month: Int = 10) = LocalDate(2026, month, d)
+    private fun tx(date: LocalDate, clock: String = "12:00:00", amount: Double = -8.0) =
+        Transaction(time = "$date $clock", amount = amount, description = "食堂")
+
+    private val held = CampusCardSnapshot(CardInfo(name = "示例同学（假）", balance = 50.0), savedAt = 1_000L)
+        .withTransactions(listOf(tx(day(20)), tx(day(10))), day(10), day(20))
+
+    @Test
+    fun narrowerRangeKeepsWhatWasHeldOutsideIt() {
+        val merged = held.withTransactions(listOf(tx(day(22)), tx(day(20), "18:00:00"), tx(day(20))), day(18), day(22))
+        assertEquals("2026-10-10", merged.rangeStart)
+        assertEquals("2026-10-22", merged.rangeEnd)
+        assertEquals(
+            listOf("2026-10-22 12:00:00", "2026-10-20 18:00:00", "2026-10-20 12:00:00", "2026-10-10 12:00:00"),
+            merged.transactions.map { it.time },
+            "最新的在前，段内以新取的为准，不重复",
+        )
+        assertEquals(held.cardInfo, merged.cardInfo)
+        assertEquals(1_000L, merged.savedAt)
+    }
+
+    @Test
+    fun gapOrUnfinishedLastDayIsNotStitchedTogether() {
+        // 存到 20 日中午，新的从 21 日取起：20 日下午的没人取过
+        val next = listOf(tx(day(22)))
+        val separate = held.withTransactions(next, day(21), day(25))
+        assertEquals(next, separate.transactions)
+        assertEquals("2026-10-21", separate.rangeStart)
+        assertEquals("2026-10-25", separate.rangeEnd)
+    }
+
+    @Test
+    fun incompleteSnapshotIsReplaced() {
+        val fresh = listOf(tx(day(20)))
+        val merged = held.copy(transactionsComplete = false).withTransactions(fresh, day(19), day(20))
+        assertEquals(fresh, merged.transactions)
+        assertEquals("2026-10-19", merged.rangeStart)
+        assertNotNull(merged.heldRange())
+    }
+
+    @Test
+    fun pastRangeOnlyExtendsBackwards() {
+        val earlier = assertNotNull(held.extendedBack(listOf(tx(day(3))), day(1), day(9)))
+        assertEquals("2026-10-01", earlier.rangeStart)
+        assertEquals("2026-10-20", earlier.rangeEnd)
+        assertEquals(3, earlier.transactions.size)
+
+        assertNull(held.extendedBack(listOf(tx(day(3))), day(1), day(8)), "9 日没取过，接不上")
+        assertNull(held.extendedBack(emptyList(), day(12), day(15)), "已经存着的那段不动")
+    }
+}

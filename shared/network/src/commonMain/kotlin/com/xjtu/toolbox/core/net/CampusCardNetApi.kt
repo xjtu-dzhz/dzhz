@@ -6,6 +6,7 @@ import com.xjtu.toolbox.card.CampusCardSource
 import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.merchantFromResume
+import com.xjtu.toolbox.card.withTransactions
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.isNull
@@ -107,14 +108,9 @@ class CampusCardNetApi(
         to: LocalDate,
         accountId: String?,
     ) {
-        session = CampusCardSnapshot(
-            cardInfo = card,
-            transactions = transactions,
-            rangeStart = from.toString(),
-            rangeEnd = to.toString(),
-            savedAt = Clock.System.now().toEpochMilliseconds(),
-            transactionsComplete = true,
-        )
+        val now = Clock.System.now().toEpochMilliseconds()
+        session = (session?.copy(cardInfo = card, savedAt = now) ?: CampusCardSnapshot(cardInfo = card, savedAt = now))
+            .withTransactions(transactions, from, to)
     }
 
     /** 本次会话里最后落盘的那一份；刷新页面即失效。 */
