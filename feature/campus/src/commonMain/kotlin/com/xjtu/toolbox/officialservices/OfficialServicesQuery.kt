@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
+import com.xjtu.toolbox.auth.SUPERAPP_ORIGIN
 import com.xjtu.toolbox.auth.YWTB_SERVICE_LIST_URL
 import com.xjtu.toolbox.auth.YwtbHeaders
 import com.xjtu.toolbox.campus.l10n.CampusStrings
@@ -63,7 +64,7 @@ object OfficialServicesQuery {
     const val BODY = "{}"
     const val CONTENT_TYPE = "application/json"
     /** 移动交大首页：宫格里没有的入口在那里自己找。 */
-    const val ORIGIN = "https://superapp.xjtu.edu.cn"
+    const val ORIGIN = SUPERAPP_ORIGIN
 
     /** POST 请求头。会话重放时，学号与令牌应取自同一次认证。 */
     fun headers(subject: String? = null): Map<String, String> = buildMap {
