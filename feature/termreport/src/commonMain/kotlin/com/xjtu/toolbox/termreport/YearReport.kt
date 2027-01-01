@@ -581,7 +581,7 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
         // 没补过整年、拼出来的流水又从年中才开始：数字偏小。补过整年的，年中才有流水就是真的（比如秋季才入学）
         isPartial = !fullYear && firstDay > from.plus(30, DateTimeUnit.DAY),
         perDay = byDay.mapValues { it.value.size },
-        monthTop = byMonth.mapValues { (_, l) -> l.groupingBy { canteenOf(it.displayMerchant) }.eachCount().filterKeys { it.isNotBlank() }.top() }
+        monthTop = meals.groupBy { dateOf(it.time)!!.monthNumber }.mapValues { (_, l) -> l.groupingBy { canteenOf(it.displayMerchant) }.eachCount().filterKeys { it.isNotBlank() }.top() }
             .filterValues { it != null }.mapValues { it.value!! },
         monthMeals = byMonth.mapValues { (_, l) -> l.count { categoryOf(it) == "餐饮" } },
         topWindow = topWindow(meals),
