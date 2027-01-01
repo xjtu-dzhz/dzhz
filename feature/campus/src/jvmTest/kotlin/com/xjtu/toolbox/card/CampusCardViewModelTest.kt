@@ -191,6 +191,20 @@ class CampusCardViewModelTest {
     }
 
     @Test
+    fun `隔了很久才打开：补上中间那段，以前存的不丢`() {
+        val source = LedgerSource()
+        val longAgo = todayOnCampus().minus(300, DateTimeUnit.DAY)
+        source.hold(longAgo, todayOnCampus().minus(70, DateTimeUnit.DAY))
+        val vm = CampusCardViewModel(source, SavedStateHandle())
+        vm.awaitIdle()
+
+        assertEquals(source.between(vm.range.first, vm.range.second), vm.transactions, "页面只显示选的那段")
+        val kept = assertNotNull(source.held)
+        assertEquals(longAgo.toString(), kept.rangeStart)
+        assertEquals(source.between(longAgo, todayOnCampus()), kept.transactions, "从最早存的到今天，一天不缺")
+    }
+
+    @Test
     fun `离线终端晚传的流水刷新后补上`() {
         val source = LedgerSource()
         val vm = CampusCardViewModel(source, SavedStateHandle())
@@ -225,7 +239,12 @@ class CampusCardViewModelTest {
             (0 until 400).map { Transaction(time = "${todayOnCampus().minus(it, DateTimeUnit.DAY)} 12:00:00", amount = -8.0, description = "食堂（假）") },
         )
         val asked = java.util.concurrent.CopyOnWriteArrayList<Pair<LocalDate, LocalDate>>()
-        @Volatile private var held: CampusCardSnapshot? = null
+        @Volatile var held: CampusCardSnapshot? = null
+            private set
+
+        fun hold(from: LocalDate, to: LocalDate) {
+            held = CampusCardSnapshot(CardInfo()).withTransactions(between(from, to), from, to)
+        }
 
         fun between(from: LocalDate, to: LocalDate) =
             upstream.filter { it.time.take(10) in from.toString()..to.toString() }.sortedByDescending { it.time }

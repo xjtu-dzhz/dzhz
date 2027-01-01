@@ -10,6 +10,7 @@ import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.card.coversCurrentCardPeriod
 import com.xjtu.toolbox.card.extendedBack
+import com.xjtu.toolbox.card.heldRange
 import com.xjtu.toolbox.card.withTransactions
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.todayOnCampus
@@ -115,12 +116,13 @@ internal suspend fun refreshIosCard(cache: IosCardCache, session: IosCampusSessi
     val before = cache.savedAt
     val source = session.campusCard(cache, interactive = false)
     val today = todayOnCampus()
-    val from = today.minus(29, DateTimeUnit.DAY)
+    // 很久没打开时从存着的最后一天取起，接得上才不会丢掉以前存的流水
+    val from = minOf(today.minus(29, DateTimeUnit.DAY), cache.current()?.heldRange()?.endInclusive ?: today)
     val card = source.card()
     // 余额变过、流水还没跟上的，也接着取
     val spent = card.balance != cache.current()?.cardInfo?.balance || cache.mealLog.waitingSince > 0L
     val transactions = if (!withTransactions && !spent) null else try {
-        source.allTransactions(from, today, maxPages = 10)
+        source.allTransactions(from, today, maxPages = 40)
     } catch (_: Exception) {
         currentCoroutineContext().ensureActive()
         null // 流水没拉全，余额照样更新
