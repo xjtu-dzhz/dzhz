@@ -69,7 +69,7 @@ internal val mobileAccounts by lazy {
             cleanup.step { com.xjtu.toolbox.util.LmsSubmitLog.clearAccount(account) }
             cleanup.step { textbookDisk(account).clearPartition() }
             cleanup.step { com.xjtu.toolbox.officialservices.clearOfficialServicesCache(account, ::appCacheDirectory) }
-            cleanup.step { clearSwipeReminderAccount(account) }
+            cleanup.step { com.xjtu.toolbox.notification.SwipeReminderRound.clearAccount(account) }
             cleanup.step { com.xjtu.toolbox.notification.TimedReminders.clearAccount(account) }
             cleanup.finish()
         },
