@@ -12,7 +12,7 @@
 | `dzhz-ios-no-widget.ipa` | LiveContainer、SideStore，也适用于 iDroid | 无 |
 | `dzhz-ios.ipa` | Xcode 签名，或付费 Apple Developer 账号重签 | 有 |
 
-构建由维护者手动触发，没有可用的构建时，请在[社区](https://github.com/xjtu-dzhz/dzhz/discussions)提出。
+这两个分支的构建从 6.7.0 发布后开始提供，由维护者手动触发。没有可用的构建时，请在[社区](https://github.com/xjtu-dzhz/dzhz/discussions)提出。
 
 **请勿安装其他分支的构建，更不要在其中登录学校账号。** 它们来自尚未合并的 PR，代码未经审核。
 
