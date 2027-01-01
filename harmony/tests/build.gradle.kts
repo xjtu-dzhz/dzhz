@@ -1,122 +1,56 @@
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.compose.multiplatform)
 }
 
 val repo = rootDir.parentFile.parentFile
 val uiRoot = repo.resolve("thirdparty/compose-dzhz-ui").takeIf {
     it.resolve("ui/src/commonMain/kotlin").isDirectory
 } ?: rootDir.parentFile.resolve(".deps/dzhz-ui")
-fun stringsTask(module: String, pkg: String, name: String) =
-    tasks.register<GenerateL10nTask>("generate$name") {
-        l10nDir.set(repo.resolve("$module/src/commonMain/l10n"))
-        packageName.set("com.xjtu.toolbox.$pkg.l10n")
-        objectName.set(name)
-        outputDir.set(layout.buildDirectory.dir("generated/l10n/$name"))
-    }
 
-val stringTables = listOf(
-    stringsTask("shared/network", "network", "NetworkStrings"),
-    stringsTask("shared/navigation", "navigation", "NavigationStrings"),
-    stringsTask("shared/data", "shared.data", "SharedDataStrings"),
-    stringsTask("data", "data", "DataStrings"),
-    stringsTask("core", "core", "CoreStrings"),
-    stringsTask("feature/lms", "lms", "LmsStrings"),
-    stringsTask("feature/schedule", "schedule", "ScheduleStrings"),
-    stringsTask("feature/settings", "settings", "SettingsStrings"),
-    stringsTask("feature/webvpn", "webvpn", "WebVpnStrings"),
-    stringsTask("feature/home", "home", "HomeStrings"),
-    stringsTask("feature/campus", "campus", "CampusStrings"),
-    stringsTask("feature/notice", "notice", "NoticeStrings"),
-    stringsTask("shared/designsystem", "ui", "CommonStrings"),
-)
-
-// Compile the production parsers and original model against JVM actuals, without the SDK or AGP.
-val campusSources = tasks.register<Sync>("campusSources") {
-    from(uiRoot.resolve("ui/src/commonMain/kotlin")) { include("**/nav/PageRoute.kt") }
-    from("../../shared/designsystem/src/commonMain/kotlin") { include("**/platform/PublicImageLoads.kt") }
-    from("../../feature/home/src/commonMain/kotlin") { include("**/home/HomeStat.kt", "**/home/HomeScheduleStats.kt") }
-    from("../../feature/webvpn/src/commonMain/kotlin") { include("**/browser/BrowserDownload.kt", "**/browser/BrowserPreferences.kt", "**/browser/ShareableUrl.kt", "**/browser/BrowserBack.kt", "**/browser/BrowserDestination.kt") }
-    from("../client/src/commonMain/kotlin") { include("FrameInputs.kt", "ReplayTaskStore.kt", "LauncherRegistry.kt", "LauncherShortcutPreferences.kt", "OverlayOriginRect.kt", "StackForm.kt", "PluginArchive.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt", "WebDavAutoSync.kt", "TermCalendarPolicy.kt", "StudySeatReminderPlan.kt", "ScheduleProxyReminderPlan.kt", "ExternalBrowserUrl.kt", "SwipeReminderWork.kt", "SportsRunPreferences.kt", "HarmonyNetworkFailure.kt", "HarmonyJsvmPolicy.kt", "HarmonyDocumentBackend.kt") }
-    from("../../feature/lms/src/commonMain/kotlin") {
-        include(
-            "**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt",
-            "**/media/DownloadManager.kt", "**/media/DownloadTaskStore.kt", "**/media/DownloadsHost.kt",
-            "**/media/JsonDownloadTaskStore.kt",
-        )
+// 与 harmony/client 编译同一批公共代码，只把鸿蒙的系统能力换成 JVM 的。公共层改坏了鸿蒙，在这里几分钟就能看到。
+val modules = SharedModules(repo)
+val stringTables = modules.withStrings.map { module ->
+    val names = L10nNames.of(module)
+    tasks.register<GenerateL10nTask>("generate${names.objectName}") {
+        l10nDir.set(module.resolve("src/commonMain/l10n"))
+        packageName.set(names.packageName)
+        objectName.set(names.objectName)
+        outputDir.set(layout.buildDirectory.dir("generated/l10n/${names.objectName}"))
     }
-    from("../../feature/settings/src/commonMain/kotlin") { include("**/archive/StoredArchiveZip.kt") }
-    from("../../feature/campus/src/commonMain/kotlin") { include("**/officialservices/OfficialServicesQuery.kt") }
-    from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt", "**/ScheduleDiff.kt", "**/ScheduleL10nHelpers.kt") }
-    from("../../shared/data/src/commonMain/kotlin") {
-        exclude("**/plugin/PluginExtendedCapabilities.kt", "**/plugin/PluginSharedCapabilityHost.kt", "**/plugin/PluginSubscriptionStore.kt")
-    }
-    from("../../shared/navigation/src/commonMain/kotlin") { include("**/home/AppServices.kt", "**/home/EnrollmentCertificate.kt", "**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt", "**/widget/StackWidgetCard.kt", "**/widget/smart/*.kt") }
-    from("../../shared/network/src/commonMain/kotlin") {
-        include("**/weather/OpenMeteoForecast.kt", "**/browser/*.kt", "**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt")
-        exclude("**/plugin/PluginSubscriptionStore.kt")
-    }
-    from("../../data/src/commonMain/kotlin") {
-        include("**/lms/LmsDueStore.kt", "**/lms/LmsDueCollector.kt")
-        include("**/notification/ExamReminderPlan.kt", "**/notification/ExamReminders.kt")
-        include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")
-        include("**/notification/CommunityWatch.kt", "**/notification/ReminderState.kt", "**/notification/ReminderRules.kt")
-        include("**/notification/CampusReminderWork.kt", "**/notification/LmsReminder.kt", "**/notification/CampusCardReminder.kt")
-        include("**/notification/GradeCursorStore.kt", "**/notification/GradeReminder.kt", "**/notification/ScheduleReminder.kt", "**/notification/ExamChangeTracker.kt")
-        include("**/notification/LmsNoticeHandoff.kt", "**/notification/LmsNoticeAckState.kt")
-    }
-    from("../../feature/notice/src/commonMain/kotlin") { include("**/inbox/OwnInbox.kt", "**/notice/l10n/NoticeModelL10n.kt") }
-    from("../../data/src/ktorMain/kotlin") {
-        include("**/agent/PidaiDeferredPayload.kt", "**/notification/DynamicSchedulePlan.kt", "**/mobile/KtorFaceCheckInPolicy.kt")
-        include("**/home/KtorCouponSummary.kt", "**/home/KtorHomeUpdates.kt")
-        include("**/mobile/KtorLaunchReceiver.kt", "**/mobile/KtorArchiveSelection.kt")
-    }
-    from("../../shared/navigation/src/commonMain/kotlin") { include("**/nav/XjtuDeepLink.kt") }
-    into(layout.buildDirectory.dir("campusSources"))
+}
+val embedSearchWords = tasks.register<EmbedJsonTask>("embedSearchWords") {
+    sources.from(fileTree(repo.resolve("shared/navigation/search-words")) { include("*.json") })
+    packageName.set("com.xjtu.toolbox.home")
+    constantName.set("SEARCH_WORDS_JSON")
+    outputDir.set(layout.buildDirectory.dir("generated/searchWords/kotlin"))
+}
+val embedQaDictionary = tasks.register<EmbedJsonTask>("embedQaDictionary") {
+    sources.from(fileTree(repo.resolve("feature/community/dictionary")) { include("*.json") })
+    packageName.set("com.xjtu.toolbox.feedback")
+    constantName.set("QA_DICTIONARY_JSON")
+    outputDir.set(layout.buildDirectory.dir("generated/qaDictionary/kotlin"))
 }
 
-val jvmActualSources = tasks.register<Sync>("jvmActualSources") {
-    from("../../shared/data/src/ktorMain/kotlin")
-    from("../../shared/data/src/jvmAndAndroidMain/kotlin") {
+// 算法与安卓、桌面相同，只取这几个文件。同目录其余的是 OkHttp 实现，鸿蒙用 ktorMain。
+val jvmCrypto = tasks.register<Sync>("jvmCrypto") {
+    from(repo.resolve("shared/data/src/jvmAndAndroidMain/kotlin")) {
         include("**/auth/CasJvmCrypto.kt", "**/plugin/PluginJvmCrypto.kt")
     }
-    from("../../data/src/jvmAndAndroidMain/kotlin") {
-        include("**/archive/ArchiveIo.kt")
-    }
-    into(layout.buildDirectory.dir("jvmActualSources"))
+    from(repo.resolve("data/src/jvmAndAndroidMain/kotlin")) { include("**/archive/ArchiveIo.kt") }
+    into(layout.buildDirectory.dir("jvmCrypto"))
 }
 
-val sharedTests = tasks.register<Sync>("sharedTests") {
-    from("../../data/src/jvmTest/kotlin") {
-        include("**/notification/LmsReminderPreferencesTest.kt", "**/notification/LmsReminderTest.kt", "**/notification/CampusReminderWorkTest.kt")
-    }
-    from("../../feature/jiaocai/src/jvmTest/kotlin") { include("**/jiaocai1/LocalPdfPrefetchTest.kt") }
-    from("../../feature/webvpn/src/commonTest/kotlin") { include("**/browser/BrowserDownloadTest.kt", "**/browser/BrowserDirectoryTest.kt") }
-    from("../../feature/lms/src/commonTest/kotlin") {
-        include("**/media/ExportedFileHistoryTest.kt", "**/media/DownloadManagerTest.kt")
-    }
-    from("../../shared/network/src/commonTest/kotlin") { include("**/weather/OpenMeteoForecastTest.kt", "**/browser/SchoolLinksRulesTest.kt", "**/plugin/MarketIndexParserTest.kt") }
-    from("../../shared/model/src/jvmTest/kotlin") { include("**/media/DownloadByteRangeTest.kt") }
-    from("../../shared/model/src/commonTest/kotlin") {
-        include("**/library/LibraryBookingOrderTest.kt", "**/notification/AutoQuietPolicyTest.kt")
-        include("**/settings/BuildNoticesTest.kt", "**/inbox/InboxAcknowledgeTest.kt")
-        include("**/schedule/SystemCalendarSyncTest.kt", "**/bulletin/MobileUpdatesTest.kt", "**/cache/SavedPagesTest.kt")
-        include("**/l10n/L10nCoreTest.kt", "**/weather/WeatherReminderTest.kt", "**/notification/NoticeShortTitleTest.kt",
-            "**/agent/PidaiTaskIsolationTest.kt")
-    }
-    from("../../shared/data/src/jvmTest/kotlin") {
-        include("**/sports/RunSessionTest.kt", "**/sports/RunStartDetectorTest.kt")
-        include("**/bulletin/BulletinFileRequestTest.kt", "**/inbox/SchoolInboxCoreTest.kt")
-        include("**/schedule/JwxtScheduleParserTest.kt", "**/schedule/SchoolCourseApiCoreTest.kt", "**/faculty/FacultyDirectSourceTest.kt")
-        include("**/library/LibraryPagesTest.kt", "**/library/LibraryPortableTest.kt")
-        include("**/degree/AppDegreeSourceCoreTest.kt", "**/jwapp/ScoreApiCoreTest.kt")
-        include("**/auth/CampusNetworkChangesTest.kt", "**/auth/CasFormTest.kt", "**/account/AccountTransactionsJvmTest.kt")
-        include("**/jiaocai/TextbookQueryTest.kt")
-        include("**/lms/LmsStudyStatsTest.kt", "**/lms/LmsClassroomTest.kt", "**/lms/LmsLearningRecordsTest.kt", "**/lms/LmsCourseToolsTest.kt")
-        include("**/lms/LmsActivityMediaTest.kt", "**/lms/LmsReplayApiTest.kt", "**/lms/LmsCourseCatalogTest.kt")
-        include("**/lms/LmsDeadlineFilterTest.kt", "**/lms/LmsMessageApiTest.kt")
-    }
-    into(layout.buildDirectory.dir("sharedTests"))
+compose.resources {
+    packageOfResClass = "xjtutoolbox.shared.designsystem.generated.resources"
+    customDirectory(
+        sourceSetName = "commonMain",
+        directoryProvider = provider {
+            layout.projectDirectory.dir(repo.resolve("shared/designsystem/src/jvmMain/composeResources").path)
+        },
+    )
 }
 
 kotlin {
@@ -124,71 +58,72 @@ kotlin {
     jvm()
     sourceSets {
         commonMain {
-            kotlin.srcDir(campusSources)
-            stringTables.forEach { kotlin.srcDir(it) }
-            kotlin.srcDir("../../shared/model/src/commonMain/kotlin")
-            kotlin.srcDir("../../thirdparty/pinyin/src/commonMain/kotlin")
-            resources.srcDir("../../shared/model/src/commonMain/resources")
-            resources.srcDir("../../feature/termreport/src/commonMain/resources")
-            kotlin.exclude("**/demo/**", "**/plugin/UiNodeWireCodec.kt")
+            for (module in listOf("ui", "markdown", "rive")) kotlin.srcDir(uiRoot.resolve("$module/src/commonMain/kotlin"))
+            kotlin.srcDir(uiRoot.resolve("markdown/src/ohosMain/kotlin"))
+            modules.sources("commonMain").forEach { kotlin.srcDir(it) }
+            kotlin.srcDir("../client/src/commonMain/kotlin")
+            // 排除项与 harmony/client 相同
+            kotlin.exclude("**/ui/markdown/GithubCoil.kt")
+            kotlin.exclude("**/community/CommunityCoil.kt")
+            kotlin.exclude("**/DefaultMarkdownBackend.kt")
+            kotlin.exclude("**/plugin/PluginUiRenderer.kt")
+            kotlin.exclude("**/plugin/UiNodeWireCodec.kt")
+            kotlin.exclude("**/plugin/PluginJsPageScreen.kt")
+            // 客户端给 Markdown 源码打的补丁，这里用的是成品库
+            kotlin.exclude("org/intellij/**")
+            kotlin.srcDir(embedSearchWords.flatMap { it.outputDir })
+            kotlin.srcDir(embedQaDictionary.flatMap { it.outputDir })
+            stringTables.forEach { table -> kotlin.srcDir(table.flatMap { it.outputDir }) }
+            resources.srcDir(repo.resolve("shared/model/src/commonMain/resources"))
+            resources.srcDir(repo.resolve("feature/termreport/src/commonMain/resources"))
             dependencies {
-                implementation("org.jetbrains.compose.runtime:runtime:${libs.versions.composeMultiplatform.get()}")
+                implementation(compose.runtime)
+                implementation(compose.foundation)
+                implementation(compose.ui)
+                implementation(compose.animation)
+                implementation(compose.material3)
+                implementation(compose.components.resources)
+                implementation(libs.compose.material.icons.extended)
+                implementation(libs.compose.ui.backhandler)
+                implementation(libs.navigationevent.compose)
+                implementation(libs.androidx.graphics.shapes)
+                implementation(libs.jb.lifecycle.viewmodel.compose)
+                implementation(libs.jb.lifecycle.runtime.compose)
+                implementation(dzhzUi.miuix.nav.kmp)
+                implementation(dzhzUi.material.color.utilities)
+                implementation(libs.latex.renderer)
+                implementation(libs.latex.fonts.katex)
+                implementation(libs.highlights)
+                implementation(libs.markdown.renderer)
+                implementation(libs.jetbrains.markdown)
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.datetime)
                 implementation(libs.ktor.client.core)
-                // AppRoute -> PageRoute only needs NavKey; matches compose-dzhz-ui api(libs.miuix.nav.kmp).
-                implementation("top.yukonga.miuix.kmp:miuix-nav:0.9.5-rc03") { isTransitive = false }
+                implementation(libs.ktor.client.content.negotiation)
+                implementation(libs.ktor.serialization.kotlinx.json)
             }
         }
-        jvmMain {
-            kotlin.srcDir(jvmActualSources)
-            kotlin.srcDir("../tools/profile")
-            kotlin.srcDir("../../shared/model/src/jvmMain/kotlin")
-            dependencies { implementation(libs.zxing.core) }
+        val skikoMain by creating {
+            dependsOn(commonMain.get())
+            modules.sources("skikoMain").forEach { kotlin.srcDir(it) }
+            kotlin.srcDir(uiRoot.resolve("ui/src/skikoMain/kotlin"))
         }
-        jvmTest {
-            kotlin.srcDir(sharedTests)
-            // Deferred: these tests target feat/harmonyos-only APIs or stricter origin rules diverged from origin/dev.
-            kotlin.exclude(
-                // Unmerged APIs (#1466-#1469, app/ dedup, or renamed dev contracts)
-                "**/AcademicGatewayTest.kt",
-                "**/ArchiveImportContractTest.kt",
-                "**/CampusSessionTest.kt",
-                "**/CampusWarmupTest.kt",
-                "**/CollectionBusinessContractTest.kt",
-                "**/CompositeCardTest.kt",
-                "**/FriendTimetablesTest.kt",
-                "**/HighFrequencyCollectionsTest.kt",
-                "**/HolidayCalendarTest.kt",
-                "**/LibraryGatewayTest.kt",
-                "**/LmsBrowserCookiesTest.kt",
-                "**/MobileHomeUsageTest.kt",
-                "**/PreviewWorkTest.kt",
-                "**/SchoolWhitelistBrowserCookiesTest.kt",
-                // Origin/redirect policies kept at origin/dev (IsolatedOrigins.upgradedToHttps, etc.)
-                "**/AttendanceOriginsTest.kt",
-                "**/CampusLifeOriginsTest.kt",
-                "**/CasAuthenticationTest.kt",
-                "**/ClassroomOriginsTest.kt",
-                "**/QmsOriginsTest.kt",
-                "**/SsOriginsTest.kt",
-                "**/VenueTransportTest.kt",
-                // Transport/contract behavior diverged from origin/dev
-                "**/AgentSharedContractsTest.kt",
-                "**/CourseLinkCacheTest.kt",
-                "**/GithubCommunityTest.kt",
-                "**/LmsActivityReaderTest.kt",
-                "**/PidaiDeferredWorkTest.kt",
-                "**/ReminderSessionTest.kt",
-                "**/ReplayTaskStoreTest.kt",
-                "**/ScheduleSourcesTest.kt",
-                "**/SecureAgentConfigTest.kt",
-                "**/SsGatewayTest.kt",
-                "**/TeachingTest.kt",
-                "**/TextbookTransportTest.kt",
-                "**/TranscriptTest.kt",
-            )
+        jvmMain {
+            dependsOn(skikoMain)
+            for (module in listOf("ui", "rive")) kotlin.srcDir(uiRoot.resolve("$module/src/jvmMain/kotlin"))
+            modules.sources("ktorMain").forEach { kotlin.srcDir(it) }
+            // 联网和系统密钥库换成 src/jvmMain 里的替身，测试不连真实的站点，也不碰本机凭据
+            modules.sources("jvmMain").filterNot {
+                it.startsWith(repo.resolve("shared/data")) || it.startsWith(repo.resolve("shared/network"))
+            }.forEach { kotlin.srcDir(it) }
+            kotlin.srcDir(jvmCrypto)
+            kotlin.srcDir("../tools/profile")
+            dependencies {
+                implementation(compose.desktop.currentOs)
+                implementation(libs.zxing.core)
+                implementation(dzhzUi.rive.cmp.jvm.get().toString()) { isTransitive = false }
+            }
         }
         jvmTest.dependencies {
             implementation(libs.jsoup)
