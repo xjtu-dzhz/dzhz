@@ -151,7 +151,7 @@ internal class IosTermReportEnv(private val workspace: IosWorkspace) : TermRepor
     private fun profile(account: String?): HelloProfile? = if (owns(account)) session?.cachedProfile() else null
 
     override fun studentYears(account: String?): StudentYears? =
-        profile(account)?.takeIf { it.grade in 1990..2100 && it.schoolingLen > 0 }?.let { StudentYears(it.grade, it.schoolingLen) }
+        com.xjtu.toolbox.hello.StudentEnrollment.held(workspace.accountId.takeIf { owns(account) })?.let { StudentYears(it.year, it.schoolingYears) }
 
     override fun birthday(account: String?): LocalDate? =
         profile(account)?.birthdate?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }

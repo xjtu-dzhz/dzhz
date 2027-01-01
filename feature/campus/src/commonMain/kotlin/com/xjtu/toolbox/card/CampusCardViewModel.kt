@@ -11,6 +11,7 @@ import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.campus.l10n.CampusStringsTable
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.hello.StudentEnrollment
 import com.xjtu.toolbox.util.LatestRequest
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.number
 import kotlinx.datetime.yearMonth
+import kotlinx.datetime.yearsUntil
 import kotlin.time.Clock
 
 internal enum class TimeRange(val label: String, val months: Int?) {
@@ -33,6 +35,9 @@ internal enum class TimeRange(val label: String, val months: Int?) {
     THREE_MONTHS("3个月", 3), // l10n-ignore
     SIX_MONTHS("半年", 6), // l10n-ignore
     ONE_YEAR("1年", 12), // l10n-ignore
+    TWO_YEARS("2年", 24), // l10n-ignore
+    THREE_YEARS("3年", 36), // l10n-ignore
+    FOUR_YEARS("4年", 48), // l10n-ignore
     CUSTOM("自定义", null); // l10n-ignore
 
     fun localizedLabel(strings: CampusStringsTable): String = when (this) {
@@ -40,6 +45,9 @@ internal enum class TimeRange(val label: String, val months: Int?) {
         THREE_MONTHS -> strings.cardRange3m
         SIX_MONTHS -> strings.cardRange6m
         ONE_YEAR -> strings.cardRange1y
+        TWO_YEARS -> strings.cardRange2y
+        THREE_YEARS -> strings.cardRange3y
+        FOUR_YEARS -> strings.cardRange4y
         CUSTOM -> strings.cardRangeCustom
     }
 
@@ -50,7 +58,16 @@ internal enum class TimeRange(val label: String, val months: Int?) {
         val today = todayOnCampus()
         return today.minus(months ?: 1, DateTimeUnit.MONTH) to today
     }
+
+    companion object {
+        /** 菜单里列出的几项：一年以内的都有，更长的给到 [years] 年。 */
+        fun within(years: Int): List<TimeRange> = entries.filter { it.months != null && it.months <= years.coerceAtLeast(1) * 12 }
+    }
 }
+
+/** 流水最多看近几年：入学满一年多给一年，到学制为止，最多四年。 */
+internal fun StudentEnrollment.cardRangeYears(today: LocalDate): Int =
+    (LocalDate(year, 9, 1).yearsUntil(today) + 1).coerceIn(1, schoolingYears.coerceIn(1, 4))
 
 /**
  * 「自定义」子菜单里的常用区间。学期按学年对半分（9–2 月秋季、3–8 月春季）：
@@ -130,7 +147,11 @@ internal class CampusCardViewModel(
     private val onBalanceChanged: () -> Unit = {},
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val owner: CardPageOwner = CardPageOwner(),
+    rangeYears: Int = 1,
 ) : ViewModel() {
+    /** 时间范围菜单的选项。进页面时定下，页面开着期间不变。 */
+    val ranges: List<TimeRange> = TimeRange.within(rangeYears)
+
     private val eventChannel = Channel<CampusCardEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
 

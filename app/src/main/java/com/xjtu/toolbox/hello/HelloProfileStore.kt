@@ -111,6 +111,7 @@ object HelloProfileStore {
                 }
                 accounts.withActivation(activation) {
                     cache.writeProfile(profile)
+                    StudentEnrollment.keep(account, profile)
                     cache.invalidate(FAILED_KEY)
                     held = Held(account, profile)
                     runCatching { MajorHistory.observe(account, local, profile) }
