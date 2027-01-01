@@ -42,7 +42,8 @@ object CampusWeatherStore {
 
     /** 提醒和闲话可以从这里读盘，完全不触发网络。 */
     fun cached(now: Instant = Clock.System.now()): CampusWeather? {
-        val campus = UsualCampus.of().campus
+        // 本机存储读不到时和没有天气一样
+        val campus = runCatching { UsualCampus.of().campus }.getOrNull() ?: return null
         return (updates.value?.takeIf { it.campus == campus } ?: readStored(campus)?.snapshot)?.takeIf { it.isUsable(now) }
     }
 
