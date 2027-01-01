@@ -74,7 +74,6 @@ import com.xjtu.toolbox.plugin.PluginWebTarget
 import com.xjtu.toolbox.plugin.VerifiedWebUiScript
 import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
-import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
@@ -324,11 +323,8 @@ internal interface KtorScheduleNotificationsHandle {
     suspend fun show(notice: DynamicScheduleNotice?, clickUri: String, current: (() -> Boolean)?)
     suspend fun openSettings()
     suspend fun openSceneSettings()
-    suspend fun syncProxyRemindersFromSchedule(
-        courses: List<CourseItem>,
-        termStart: LocalDate?,
+    suspend fun syncExamReminders(
         exams: List<ExamItem>,
-        holidays: Set<LocalDate>,
         nowMs: Long,
         enabled: Boolean,
         current: () -> Boolean,

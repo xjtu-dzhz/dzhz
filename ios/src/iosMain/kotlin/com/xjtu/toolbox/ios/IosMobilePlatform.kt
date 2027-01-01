@@ -129,7 +129,6 @@ import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.plugin.VerifiedWebUiScript
 import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
-import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
@@ -597,8 +596,8 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             override suspend fun show(notice: DynamicScheduleNotice?, clickUri: String, current: (() -> Boolean)?) = Unit
             override suspend fun openSettings() = openInSafari(platform.UIKit.UIApplicationOpenNotificationSettingsURLString)
             override suspend fun openSceneSettings() = openInSafari(platform.UIKit.UIApplicationOpenSettingsURLString)
-            override suspend fun syncProxyRemindersFromSchedule(
-                courses: List<CourseItem>, termStart: LocalDate?, exams: List<ExamItem>, holidays: Set<LocalDate>,
+            override suspend fun syncExamReminders(
+                exams: List<ExamItem>,
                 nowMs: Long, enabled: Boolean, current: () -> Boolean,
             ) = Unit
         }

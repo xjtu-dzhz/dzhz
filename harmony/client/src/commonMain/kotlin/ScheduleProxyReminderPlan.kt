@@ -1,22 +1,11 @@
 package com.xjtu.toolbox.harmony
 
-import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.notification.ExamReminderPlan
 import com.xjtu.toolbox.schedule.ExamItem
-import com.xjtu.toolbox.schedule.TermWeeks
-import com.xjtu.toolbox.schedule.XjtuTime
-import com.xjtu.toolbox.util.CampusTimeZone
-import com.xjtu.toolbox.util.minuteOfDayText
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.plus
-import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.put
-import kotlin.time.Instant
 
 /**
  * Pure-KMP planner for bounded exact-time HarmonyOS schedule proxy reminders.
@@ -31,7 +20,6 @@ object ScheduleProxyReminderPlan {
     const val MAX_PROXY_REMINDERS = 12
     const val HORIZON_MS = 72L * 3_600_000L
     const val MIN_LEAD_MS = 60_000L
-    const val DEFAULT_COURSE_LEAD_MS = 15L * 60_000L
     const val DEFAULT_CLICK_URI = "xjtu://schedule"
     private const val MAX_TITLE_LEN = 80
     private const val MAX_TEXT_LEN = 160
@@ -94,52 +82,12 @@ object ScheduleProxyReminderPlan {
         }
     }.toString()
 
-    fun eventsFromSchedule(
-        courses: List<CourseItem>,
-        termStart: LocalDate?,
-        exams: List<ExamItem>,
-        holidays: Set<LocalDate>,
-        nowMs: Long,
-        digest: (String) -> String,
-        courseLeadMs: Long = DEFAULT_COURSE_LEAD_MS,
-    ): List<ScheduleProxyEvent> {
-        val minTrigger = nowMs + MIN_LEAD_MS
-        val maxTrigger = nowMs + HORIZON_MS
-        val startDate = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(CampusTimeZone).date
-        val endDate = Instant.fromEpochMilliseconds(maxTrigger).toLocalDateTime(CampusTimeZone).date
+    /** 考试提醒，时刻和文字与其他端同一份。 */
+    fun examEvents(exams: List<ExamItem>, nowMs: Long, digest: (String) -> String): List<ScheduleProxyEvent> {
+        val window = (nowMs + MIN_LEAD_MS)..(nowMs + HORIZON_MS)
         val events = mutableListOf<ScheduleProxyEvent>()
-
-        var date = startDate
-        while (date <= endDate) {
-            val week = termStart?.let { TermWeeks.weekOf(it, date) }
-            if (week != null) {
-                val dayStartMs = date.atStartOfDayIn(CampusTimeZone).toEpochMilliseconds()
-                val summer = XjtuTime.isSummerTime(date.month.ordinal + 1)
-                val dayOfWeek = date.dayOfWeek.isoDayNumber
-                for (course in courses) {
-                    if (course.courseName.isBlank() || course.isExam) continue
-                    if (!course.isInWeek(week) || course.dayOfWeek != dayOfWeek) continue
-                    if (date in holidays && !course.isUserCreated) continue
-                    val (startMin, _) = course.clockMinutes(summer)
-                    if (startMin !in 0 until CourseItem.MINUTES_PER_DAY) continue
-                    val startAtMs = dayStartMs + startMin * 60_000L
-                    val triggerAtMs = startAtMs - courseLeadMs
-                    if (triggerAtMs !in minTrigger..maxTrigger) continue
-                    val label = if (course.isAgenda) "日程提醒" else "上课提醒"
-                    val title = "$label · ${course.courseName}".take(MAX_TITLE_LEN)
-                    val text = listOfNotNull(
-                        "${minuteOfDayText(startMin)} 开始",
-                        course.location.takeIf { it.isNotBlank() },
-                    ).joinToString(" · ").take(MAX_TEXT_LEN)
-                    val key = digest("sched-course|$date|${course.courseCode}|${course.courseName}|$startAtMs").lowercase()
-                    events.add(ScheduleProxyEvent(triggerAtMs, title, text, key, DEFAULT_CLICK_URI))
-                }
-            }
-            date = date.plus(1, DateTimeUnit.DAY)
-        }
-
         for (ring in ExamReminderPlan.rings(exams)) {
-            if (ring.at !in minTrigger..maxTrigger) continue
+            if (ring.at !in window) continue
             val message = ExamReminderPlan.messageOn(exams, ring.date, ring.at) ?: continue
             val text = message.lines.ifEmpty { listOf(message.text) }.joinToString(" · ")
             val key = digest("sched-exam|${ring.date}|${ring.at}|${ring.keys.sorted()}|${message.title}|$text").lowercase()

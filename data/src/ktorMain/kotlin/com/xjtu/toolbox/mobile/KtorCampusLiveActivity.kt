@@ -203,9 +203,7 @@ private suspend fun syncExamReminders(workspace: KtorWorkspace) {
         }
     } ?: return
     if (!workspace.isCurrent()) return
-    // The exam preference does not opt users into course or custom event alerts.
-    workspace.scheduleNotifications.syncProxyRemindersFromSchedule(
-        courses = emptyList(), termStart = null, exams = plan.second, holidays = emptySet(),
-        nowMs = now, enabled = plan.first, current = workspace::isCurrent,
+    workspace.scheduleNotifications.syncExamReminders(
+        exams = plan.second, nowMs = now, enabled = plan.first, current = workspace::isCurrent,
     )
 }

@@ -114,7 +114,6 @@ import com.xjtu.toolbox.plugin.VerifiedWebUiScript
 import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.qrlogin.RequestedPermission
-import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
@@ -554,24 +553,16 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
                 ) = delegate.show(notice, clickUri, current)
                 override suspend fun openSettings() = delegate.openSettings()
                 override suspend fun openSceneSettings() = delegate.openSceneSettings()
-                override suspend fun syncProxyRemindersFromSchedule(
-                    courses: List<CourseItem>,
-                    termStart: LocalDate?,
+                override suspend fun syncExamReminders(
                     exams: List<ExamItem>,
-                    holidays: Set<LocalDate>,
                     nowMs: Long,
                     enabled: Boolean,
                     current: () -> Boolean,
                 ) {
                     val events = if (!enabled) emptyList() else {
-                        ScheduleProxyReminderPlan.eventsFromSchedule(
-                            courses = courses,
-                            termStart = termStart,
-                            exams = exams,
-                            holidays = holidays,
-                            nowMs = nowMs,
-                            digest = { casSha256(it.encodeToByteArray()).toHexString().lowercase() },
-                        )
+                        ScheduleProxyReminderPlan.examEvents(exams, nowMs) {
+                            casSha256(it.encodeToByteArray()).toHexString().lowercase()
+                        }
                     }
                     delegate.syncProxyReminders(events, nowMs, enabled, current)
                 }
