@@ -315,7 +315,7 @@ internal class CampusCardViewModel(
         if (held != null && held.endInclusive < start && coversCurrentCardPeriod(end)) {
             return allTransactions(held.endInclusive, end, maxPages = 400) to held.endInclusive
         }
-        if (held == null || cached.transactions.isEmpty()) return allTransactions(start, end, maxPages = 400) to start
+        if (cached == null || held == null || cached.transactions.isEmpty()) return allTransactions(start, end, maxPages = 400) to start
         val heldStart = held.start
         val known = cached.transactions.mapTo(HashSet()) { it.uniqueKey() }
         val fresh = transactionsUntilKnown(maxOf(start, heldStart), end, maxPages = 400, pageSize = PAGE_SIZE) { it.uniqueKey() in known }
