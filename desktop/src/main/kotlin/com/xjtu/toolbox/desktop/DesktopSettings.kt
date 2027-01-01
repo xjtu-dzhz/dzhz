@@ -92,6 +92,7 @@ internal class DesktopSettingsHost(
         SettingsRow.HOME_TIPS,
         SettingsRow.CALL_NAME,
         SettingsRow.USUAL_CAMPUS,
+        SettingsRow.YEAR_RECORDS,
     )
 
     /** 触感与内置浏览器深色这两类桌面没有载体，设置页里没有对应的行。 */

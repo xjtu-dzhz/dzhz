@@ -162,5 +162,23 @@ class ExamNotificationTest {
                 if (name == Context.NOTIFICATION_SERVICE) error("service unavailable") else super.getSystemService(name)!!
         }
         assertEquals(at("08T08:15"), TimedReminderAlarms.nextWakeup(broken, at("08T08:00")))
+
+        // 一直出错也是一刻钟一次，已经排好的时刻不往后推
+        sync("06T10:00")
+        repeat(5) { assertEquals(at("06T10:15"), TimedReminderAlarms.nextWakeup(broken, at("06T10:00"))) }
+        assertEquals(at("07T20:00"), TimedReminderAlarms.nextWakeup(broken, at("07T19:50")))
+        addBus("06T10:05")
+        assertEquals(at("06T10:05"), TimedReminderAlarms.nextWakeup(broken, at("06T10:00")))
+    }
+
+    private fun addBus(time: String) =
+        TimedReminders.add(owner, TimedReminder("bus", "校车快发车", "", at(time), until = at(time) + 600_000L, route = "bus"))
+
+    @Test fun `校车、场馆那段出错时，排好的时刻不往后推`() {
+        val broken = object : ContextWrapper(app) {
+            override fun checkPermission(permission: String, pid: Int, uid: Int): Int = error("service unavailable")
+        }
+        addBus("06T10:05")
+        assertEquals(at("06T10:05"), TimedReminderAlarms.nextWakeup(broken, at("06T10:00")))
     }
 }

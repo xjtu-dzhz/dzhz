@@ -55,7 +55,7 @@ import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.data.SiteUsageStore
 import com.xjtu.toolbox.feedback.AppFeedbackSource
-import com.xjtu.toolbox.feedback.FeedbackPromptSheet
+import com.xjtu.toolbox.main.FeedbackOnReturn
 import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.home.BottomBarTabs
@@ -176,6 +176,7 @@ internal class KtorPageHost(private val workspace: KtorWorkspace) : MobilePageHo
     override fun recordOpenUsage(route: AppRoute) {
         if (workspace.isLoggedIn && !workspace.isDemo && route.id.none { it == '?' || it == '/' }) {
             usageStore.recordSiteUse(route.id)
+            com.xjtu.toolbox.util.AppUsage.add("open:${route.id}")
         }
     }
     override fun recordSiteUse(type: LoginType) {
@@ -246,7 +247,7 @@ internal fun KtorMainShell(
     val type = workspace.accountType
     val agentEnabled = ktorSettings.agentEnabled
     val campusForOwner = remember(workspace) {
-        SavedPagesHost.open = if (demo || !loggedIn) null else ({ _ -> workspace.cache })
+        SavedPagesHost.open = if (demo || !loggedIn) null else { _ -> workspace.cache }
         val lookup: (String?) -> String? = { owner ->
             if (demo || owner != workspace.accountId || !workspace.isCurrent()) null
             else workspace.accounts.profileFor(workspace.epoch, workspace.accountId)?.value?.campusName
@@ -426,7 +427,7 @@ private fun KtorMainTabs(
         ),
         searchHost = MobileSearchHost(
             accountType = workspace.accountType,
-            openWithWebVpn = if (demo || !workspace.isLoggedIn) null else ({ url -> context.openWeb(workspace.vpn.toVpnUrl(url)) }),
+            openWithWebVpn = if (demo || !workspace.isLoggedIn) null else { url -> context.openWeb(workspace.vpn.toVpnUrl(url)) },
             extraServices = {
                 val plugins = rememberKtorPlugins(context)
                 val pluginRevision by KtorPluginsSignal.state.collectAsState()
@@ -444,10 +445,12 @@ private fun KtorMainTabs(
         canExit = workspace.platform.canExitApp,
         sheets = {
             if (!demo && workspace.isLoggedIn) {
-                FeedbackPromptSheet(
+                FeedbackOnReturn(
                     source = AppFeedbackSource,
                     versionCode = workspace.platform.appVersionCode,
                     versionName = workspace.platform.appVersion,
+                    tabs = tabs,
+                    launchSettled = { workspace.bulletins.checked && workspace.bulletins.launch.dialog == null },
                 )
             }
         },

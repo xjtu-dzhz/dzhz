@@ -3,7 +3,7 @@ package com.xjtu.toolbox.widget.smart
 import com.xjtu.toolbox.nav.AppRoute
 
 // ==================== 卡片的内容模型（纯数据，不碰 Android） ====================
-// 设计见 docs/smart-widget.md §2，并按真机反馈改过两处：
+// 两条约定：
 //   · 一屏可以有 **1 或 2 个块**（「小卡占一半、大卡占满」）；
 //   · 快捷键挂在**块里面**，块整体一个点击目标、块内的图标各是另一个。
 

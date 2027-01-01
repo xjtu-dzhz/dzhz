@@ -217,14 +217,14 @@ internal fun buildFaces(
             val glance = glances?.firstOrNull { it.route?.id == id && it.route != AppRoute.Schedule }
             // 速览格没接的端（或校园卡、校历这类让给速览格的）照样取全量状态，大卡才有东西可放
             val stat = HomeCards.statOf(id, stats) ?: stats[id]?.takeIf { it.value.isNotBlank() }
-            val value = if (withStats) {
-                stat?.value ?: glance?.let { g -> g.number?.let { yuanText(it.toFloat()) } ?: g.value }
-            } else null
-            val shown = value?.let { HomeStat(it, stat?.detail ?: glance?.caption) }
+            val shown = if (!withStats) null
+                else stat?.let { it.copy(detail = it.detail ?: glance?.caption) } ?: glance?.toStat()
             val click = clicks.getValue(id)
             id to serviceRow(service, colorByKey[id], click).copy(
                 stat = shown?.value,
                 statDetail = shown?.detail,
+                sensitive = shown?.sensitive == true,
+                detailSensitive = shown?.detailSensitive == true,
                 onLink = host::onOpenLink,
                 tone = glance?.tone ?: HomeTone.NORMAL,
                 lines = if (withStats) HomeCards.linesOf(id, stats) else emptyList(),

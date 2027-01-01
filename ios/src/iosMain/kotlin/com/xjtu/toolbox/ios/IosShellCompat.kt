@@ -139,6 +139,10 @@ internal class IosLibraryStatus(accountId: String) {
     fun accepts(askedAt: Long): Boolean =
         LibraryBookingOrder.accepts(askedAt, store.getLong(KEY_ACCEPTED, 0L), store.getLong(KEY_LOCAL, 0L), iosNowMs())
 
+    /** [askedAt] 发出的查询在用户上次操作之后：就算别处已有更晚的结果，它看到的也是操作过的样子。 */
+    fun isAfterLastAction(askedAt: Long): Boolean =
+        LibraryBookingOrder.accepts(askedAt, acceptedAt = 0L, store.getLong(KEY_LOCAL, 0L), iosNowMs())
+
     /** 记下 [askedAt] 发出的那次查询的结果；已经不作数的整份丢掉，返回 false。 */
     fun save(booking: MyBookingInfo?, askedAt: Long): Boolean {
         if (!accepts(askedAt)) return false

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import java.io.File
@@ -57,6 +58,24 @@ class NoticeReadsTest {
         assertTrue(reopened.isUnread(other))
         assertFalse(reopened.isUnread(other.copy(source = NotificationSource.EE)))
         assertTrue(NoticeReadStore(theirs).load(later).isUnread(opened))
+    }
+
+    /** 网页版的字符串集合按逗号拼接。网址里有逗号也要认得出来，以前存下的记录照样读。 */
+    @Test fun linksWithCommasSurviveAStoreThatJoinsSetsWithCommas() {
+        val disk = keyValueStore("notice_reads_web")
+        val web = object : KeyValueStore by disk {
+            override fun getStringSet(key: String) = disk.getString(key)?.split(',')?.toSet()
+            override fun putStringSet(key: String, value: Set<String>) = disk.putString(key, value.joinToString(","))
+        }
+        val earlier = notice("earlier", later)
+        web.putString("read_since", "$start")
+        web.putStringSet("read_opened", setOf("$later ${earlier.link}"))
+        val comma = notice("show,12,34.htm", later)
+        NoticeReadStore(web).update(later) { it.open(comma.link, later) }
+
+        val reopened = NoticeReadStore(web).load(later)
+        assertFalse(reopened.isUnread(comma))
+        assertFalse(reopened.isUnread(earlier))
     }
 
     @Test fun reachingTheLimitNeverTurnsReadNoticesUnread() {

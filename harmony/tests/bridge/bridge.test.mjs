@@ -83,6 +83,7 @@ function setup({
   wakeOnSubscribe = true,
   failSubscribe = false,
   fileOperation,
+  cleanShareCache = async () => {},
   calendarReadOperation = async () => '',
   calendarSyncPermission = async () => '',
   startAbility = async () => {},
@@ -185,6 +186,7 @@ function setup({
     MicrophonePermission: class { ensure = microphone },
     DeviceVerification: class { cancel() {} },
     ScheduleNotice: scheduleNotice,
+    cleanShareCache,
     syncLocalReminders,
     BackgroundTransfer: backgroundTransfer,
     LegacyContinuousTaskCoordinator: class { clear() {} },
@@ -338,6 +340,17 @@ if (baseline) {
     t.diagnostic('6 messages enqueued at 0 ms: first at 80 ms, last at 480 ms')
   })
 } else {
+  test('page startup expires old shares and an account reset revokes current copies', async () => {
+    const calls = []
+    const host = setup({ cleanShareCache: async (_context, reset = false) => calls.push(reset) })
+    host.show()
+    await host.flush()
+    assert.deepEqual(calls, [false])
+    host.enqueue({ op: 'reset', id: 0, value: '' })
+    await host.flush()
+    assert.deepEqual(calls, [false, true])
+  })
+
   test('an idle foreground page makes zero timer callbacks and native reads', async t => {
     const host = setup()
     host.show()
@@ -639,15 +652,24 @@ if (baseline) {
     assert.deepEqual(ability.metadata.find(item => item.name === 'ohos.ability.shortcuts'), {
       name: 'ohos.ability.shortcuts', resource: '$profile:shortcuts_config',
     })
-    const profile = JSON.parse(readFileSync(new URL('../build/profiles/shortcuts_config.json', import.meta.url), 'utf8'))
+    const base = new URL('../build/launcher-resources/', import.meta.url)
+    const resource = path => readFileSync(new URL(path, base), 'utf8')
+    const profile = JSON.parse(resource('profile/shortcuts_config.json'))
+    const strings = JSON.parse(resource('element/shortcut_labels.json')).string
+    const labels = new Map(strings.map(({ name, value }) => ['$string:' + name, value]))
     const expected = ['payment_code', 'agent', 'schedule', 'campus_card'].map(id => 'xjtu://' + id)
     const visible = profile.shortcuts.filter(shortcut => shortcut.visible !== false)
-    assert.deepEqual(visible.map(shortcut => shortcut.label), ['付款码', '小岱', '日程', '校园卡'])
+    assert.deepEqual(visible.map(shortcut => labels.get(shortcut.label)), ['付款码', '小岱', '日程', '校园卡'])
     assert.deepEqual(visible.map(shortcut => shortcut.shortcutId), expected.map(uri => 'route-' + uri.slice(7)))
     assert.deepEqual(visible.map(shortcut => shortcut.wants[0].parameters.dzhzShortcut), expected)
 
     for (const shortcut of profile.shortcuts) {
       assert.match(shortcut.shortcutId, /^route-[a-z_]{1,32}$/)
+      const key = 'shortcut_' + shortcut.shortcutId.slice(6)
+      assert.equal(shortcut.label, '$string:' + key)
+      assert.ok(labels.get(shortcut.label)?.trim())
+      assert.equal(shortcut.icon, '$media:' + key)
+      assert.match(resource('media/' + key + '.svg'), /<svg\b/)
       assert.equal(typeof shortcut.visible, 'boolean')
       assert.equal(shortcut.wants.length, 1)
       const [{ abilityName, moduleName, bundleName, parameters }] = shortcut.wants

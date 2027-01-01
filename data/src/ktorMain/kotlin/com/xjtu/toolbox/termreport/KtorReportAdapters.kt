@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withTimeoutOrNull
 import com.xjtu.toolbox.schedule.TermWeeks
+import com.xjtu.toolbox.settings.SettingsStore
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
@@ -469,6 +470,7 @@ suspend fun cachedTermReportHomeStat(
 }
 
 private fun annualHomeStat(today: LocalDate, hasYear: (Int) -> Boolean): HomeStat? {
+    if (!SettingsStore().yearRecords) return null
     val s = DataStrings.current
     val year = YearReportSchedule.availableYear(today)
     if (year >= 2026 && !hasYear(year)) return HomeStat(s.ktorReportAnnualTitle, s.ktorReportYearLabel(year))

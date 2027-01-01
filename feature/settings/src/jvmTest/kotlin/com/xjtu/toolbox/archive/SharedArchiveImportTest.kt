@@ -4,7 +4,9 @@ import com.xjtu.toolbox.jiaocai1.LOCAL_PDF_PREFIX
 import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.AppJson
+import io.github.dzhz.ui.platform.UiStore
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -61,6 +63,22 @@ class SharedArchiveImportTest {
         assertFalse(ledger.contains("id-4"))
         ledger.record("recovered")
         assertTrue(ledger.contains("recovered"))
+    }
+
+    @Test
+    fun importedHideAmountsSettingTakesEffectAtOnce() {
+        try {
+            PrivateThings.hidesAmounts = false
+            // 导入不经 PrivateThings，直接改存储
+            UiStore.open("privacy_veil_prefs").putBoolean("amounts", true)
+            val entries = exportArchive(stores = listOf(StoreSnapshot("privacy_veil_prefs", mapOf("amounts" to StoreValue.B(true)))))
+
+            assertIs<SharedArchiveImportOutcome.Imported>(SharedArchiveImport.run(entries) { FakeArchiveTarget() })
+
+            assertTrue(PrivateThings.hidesAmounts)
+        } finally {
+            PrivateThings.hidesAmounts = false
+        }
     }
 
     @Test

@@ -11,7 +11,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-/** 纯 Kotlin SemVer 2.0.0 解析与比较器（匹配 CONTRIBUTING.md §1.4）。 */
+/** 纯 Kotlin SemVer 2.0.0 解析与比较器（匹配 docs/release.md「更新顺序」）。 */
 object PluginSemVer {
     data class Version(
         val major: Int,

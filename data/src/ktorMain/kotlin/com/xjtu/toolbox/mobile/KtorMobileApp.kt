@@ -96,6 +96,7 @@ import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.main.LaunchBulletins
 import com.xjtu.toolbox.main.LaunchUpdateHost
 import com.xjtu.toolbox.media.ExportedFileHistory
+import com.xjtu.toolbox.home.MobileHomeSummaries
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.officialservices.KtorDirectory
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -246,12 +247,17 @@ internal class KtorBulletins(
     )
     val history = BulletinHistorySource(platform.appVersion, platform.appVersionCode, ::fetchFeed)
 
+    /** 启动时的更新和公告都查完了。 */
+    var checked by mutableStateOf(false)
+        private set
+
     suspend fun check() {
         launch.showCached()
         if (platform.marketChannelEnabled) {
             runCatching { updates.check(onlyIfUnchecked = true) }
         }
         launch.present(launch.refresh())
+        checked = true
         snapshotFlow { InboxStore.version }.collect { launch.onInboxChanged() }
     }
 
@@ -636,6 +642,16 @@ internal class KtorWorkspace(
                 platform.notifications.saveLibraryTimer(accountId, timer)
                 KtorCampusLiveActivity.notifyChanged()
             },
+            invalidateHome = {
+                try {
+                    cache.dropJson(MobileHomeSummaries.summaryKey(AppRoute.Library.id))
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    // The in-memory invalidation still wins when disk cleanup fails.
+                }
+                KtorSignals.requestHomeRefresh()
+            },
             onMyPageSeatCard = platform.notifications::updateSeatCard,
             onDeskBookingConfirmed = platform.notifications::confirmQuietSeatAtDesk,
             bulletinQuietEnabled = platform.notifications::bulletinQuietEnabled,
@@ -740,6 +756,7 @@ private fun KtorAccountRoot(
     val active = if (demo == null) state.active else null
     val hasSession = active != null && accounts.ownsSession(state.epoch, active.accountId)
     val isLoggedIn = demo != null || hasSession
+    com.xjtu.toolbox.termreport.TrackAppUse(signedIn = hasSession)
     var topRoute by remember { mutableStateOf<AppRoute?>(null) }
 
     when {
@@ -760,7 +777,7 @@ private fun KtorAccountRoot(
         }
         else -> {
             // 与 Android 主壳一致：未登录也直接进入主界面，首启自动打开一次账号管理页
-            val id = if (isLoggedIn) (active?.accountId ?: DEMO_ACCOUNT_ID) else ""
+            val id = if (isLoggedIn) active?.accountId ?: DEMO_ACCOUNT_ID else ""
             val type = active?.accountType ?: AccountType.UNDERGRADUATE
             // 演示不持有任何真实登录代次，不能借此申请站点会话或接收网页凭据。
             val epoch = if (demo != null) Long.MIN_VALUE else state.epoch

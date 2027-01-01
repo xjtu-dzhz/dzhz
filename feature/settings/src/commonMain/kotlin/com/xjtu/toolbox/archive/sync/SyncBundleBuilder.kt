@@ -61,13 +61,14 @@ internal object SyncBundleBuilder {
         return scope.splitShared(bundle).copy(held = SyncHeld())
     }
 
+    /** [fromRemote]：读的是云端那份。本机不同步、上传时又要原样留着的也带上，由 [ThreeWayMerger] 放回去，不参与合并。 */
     fun normalizeStores(
         rawStores: List<StoreSnapshot>,
         suffixes: List<String>,
         syncMedia: Boolean,
         blobBytes: MutableMap<String, ByteArray>,
         blobRefs: MutableMap<String, SyncBlobRef>,
-        preserveMediaEntries: Boolean = false,
+        fromRemote: Boolean = false,
     ): List<StoreSnapshot> {
         val ids = ArchiveNames.split(rawStores.map { it.rawName }, suffixes)
         return rawStores.zip(ids).mapNotNull { (snap, id) ->
@@ -85,10 +86,13 @@ internal object SyncBundleBuilder {
                     if (syncMedia) {
                         keys[k] = normalizeMediaValue(id.base, k, v, blobBytes, blobRefs)
                         snap.writtenAt[k]?.let { writtenAt[k] = it }
-                    } else if (preserveMediaEntries) {
+                    } else if (fromRemote) {
                         keys[k] = v
                         snap.writtenAt[k]?.let { writtenAt[k] = it }
                     }
+                } else if (fromRemote && ArchiveRegistry.isStillSyncedByOldVersions(id.base, k)) {
+                    keys[k] = v
+                    snap.writtenAt[k]?.let { writtenAt[k] = it }
                 }
             }
             if (keys.isEmpty()) null else StoreSnapshot(snap.rawName, keys, writtenAt)

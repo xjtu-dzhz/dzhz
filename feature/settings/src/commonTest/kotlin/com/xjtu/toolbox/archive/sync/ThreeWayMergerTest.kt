@@ -214,6 +214,56 @@ class ThreeWayMergerTest {
     }
 
     @Test
+    fun `问卷认的版本只留本机，旧版本同步上来的原样留在远端`() {
+        fun feedback(version: String) = StoreSnapshot(
+            "feedback", mapOf("prompt_version_seen" to StoreValue.S("$version:1"), "prompt_last_at" to StoreValue.S("5")),
+        )
+        val remote = SyncBundle(accounts = listOf(accountA), stores = listOf(feedback("89")))
+        val base = SyncBaseline(keys = SyncLocalApply.flattenSharedStores(remote.stores, listOf(accountA.suffix), true).mapValues { BaselineKeyEntry(it.value.hash, it.value.at) })
+        val ok = assertIs<MergeOutcome.Ok>(
+            ThreeWayMerger.merge(base, SyncBundle(accounts = listOf(accountA), stores = listOf(feedback("90"))), remote, defaultConfig),
+        )
+        assertEquals(feedback("89").keys, ok.mergedSharedStores.single().keys)
+        assertTrue(ok.localKeyMutations.isEmpty())
+    }
+
+    /** 走一遍真的读云端：解快照那一步就丢了的话，后面想留也留不住。 */
+    @Test
+    fun `旧版本还在同步的，从云端读进来再传上去都还在`() {
+        val playtime = StoreSnapshot("game_playtime${accountA.suffix}", mapOf("counts" to StoreValue.S("旧")))
+        val feedback = StoreSnapshot("feedback", mapOf("prompt_done_version" to StoreValue.S("89")))
+        fun upload(stores: List<StoreSnapshot>) =
+            SyncLegacyMigration.encodeSharedSnapshotEntries(listOf(accountA), "test", "1.0", stores, emptyList(), 0L)
+        val remote = SyncLegacyMigration.bundleFromArchiveEntries(upload(listOf(playtime, feedback)), null, null, emptyMap(), syncMedia = true)
+        val local = SyncBundle(accounts = listOf(accountA), stores = listOf(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark")))))
+        val ok = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(null, local, remote, defaultConfig))
+        assertTrue(ok.localKeyMutations.isEmpty())
+        val again = SyncLegacyMigration.bundleFromArchiveEntries(upload(ok.mergedSharedStores), null, null, emptyMap(), syncMedia = true)
+        for (store in listOf(playtime, feedback)) assertEquals(store.keys, again.stores.single { it.rawName == store.rawName }.keys)
+    }
+
+    /** 手账清空只留日期、把各月清成空表：不算删键，另一台不会停下来要用户确认，它没同步的那一份里旧内容由日期挡住。 */
+    @Test
+    fun `另一台清空了手账记录，这边直接合并，清空日期传过来`() {
+        val store = "usage_log${accountA.suffix}"
+        fun log(vararg keys: Pair<String, String>, at: Long) =
+            SyncBundle(
+                accounts = listOf(accountA),
+                stores = listOf(StoreSnapshot(store, keys.associate { it.first to StoreValue.S(it.second) }, keys.associate { it.first to at })),
+            )
+        val months = (1..12).map { "day|phone|2027-${it.toString().padStart(2, '0')}" }
+        val before = log(*months.map { it to "旧" }.toTypedArray(), "day|pad|2027-12" to "旧", at = 100L)
+        val base = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(null, before, before, defaultConfig)).nextBaseline
+        val pad = log(*months.map { it to "旧" }.toTypedArray(), "day|pad|2027-12" to "旧和新", at = 100L)
+        val cleared = log(*months.map { it to "{}" }.toTypedArray(), "day|pad|2027-12" to "{}", "cleared|phone" to "2027-12-20", at = 90L)
+        val ok = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, pad, cleared, defaultConfig))
+        val merged = ok.mergedSharedStores.single().keys
+        assertEquals(StoreValue.S("2027-12-20"), merged["cleared|phone"])
+        assertEquals(StoreValue.S("旧和新"), merged["day|pad|2027-12"])
+        assertTrue(months.all { merged[it] == StoreValue.S("{}") })
+    }
+
+    @Test
     fun `Profile 槽位与共享快照隔离，不混入 sharedStores`() {
         val local = SyncBundle(
             accounts = listOf(accountA),
