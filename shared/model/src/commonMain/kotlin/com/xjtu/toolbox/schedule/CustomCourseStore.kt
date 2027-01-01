@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -208,7 +209,7 @@ class KeyValueCustomCourseStore(
         val remaining = rows.filterNot { sameTerm(it) && it.id in replacedIds }
             .map { if (sameTerm(it)) updated[it.id] ?: it else it }
         val added = additions.map { it.copy(id = ++lastId) }
-        store.putStringDurably(KEY, AppJson.encodeToString(remaining + added))
+        store.putStringDurably(KEY, encode(remaining + added))
         version.value++
         null
     }
@@ -236,7 +237,8 @@ class KeyValueCustomCourseStore(
 
     override suspend fun deleteByAccount(accountId: String) = lock.withLock {
         checkOwner(accountId)
-        write(all().filterNot { it.accountId == accountId })
+        store.putString(KEY, encode(all().filterNot { it.accountId == accountId }, forgetting = accountId))
+        version.value++
         // 另存的那份读不全的原文里，认得出是这个账号的也删掉
         val broken = store.getString(BROKEN_KEY) ?: return@withLock
         val elements = runCatching { AppJson.parseToJsonElement(broken).jsonArray }.getOrNull() ?: return@withLock
@@ -263,18 +265,29 @@ class KeyValueCustomCourseStore(
                 .thenBy { it.startMinuteOfDay })
 
     /**
-     * 逐条解码：坏掉的那几条跳过，其余照常可用。只要有读不出来的，原文先另存一份再说——
-     * 以前整份解不开就当空表，下一次写入拿空表覆盖，全部自建日程就没了。
+     * 逐条解码：坏掉的那几条跳过，其余照常可用，写入时原样留着，见 [encode]。整份都解不开的，原文先另存一份再说——
+     * 以前当空表，下一次写入拿空表覆盖，全部自建日程就没了。
      */
     private fun all(): List<CustomCourse> {
         val raw = store.getString(KEY) ?: return emptyList()
-        val elements = runCatching { AppJson.parseToJsonElement(raw).jsonArray }.getOrNull()
-        val rows = elements?.mapNotNull { runCatching { AppJson.decodeFromJsonElement<CustomCourse>(it) }.getOrNull() }
-        if (rows == null || rows.size != elements.size) keepUnreadable(raw)
-        return rows.orEmpty()
+        val elements = elementsOf(raw)
+        if (elements == null) keepUnreadable(raw)
+        return elements.orEmpty().mapNotNull(::decode)
     }
 
-    /** 读不全的原文留在 [BROKEN_KEY]（同一份只存一次），写入照常进行而不丢它。 */
+    private fun elementsOf(raw: String): JsonArray? = runCatching { AppJson.parseToJsonElement(raw).jsonArray }.getOrNull()
+
+    private fun decode(row: JsonElement): CustomCourse? = runCatching { AppJson.decodeFromJsonElement<CustomCourse>(row) }.getOrNull()
+
+    /** 要写回去的整张表：[rows] 加上现在表里解不开的行，同步出去时别的设备可能读得懂。[forgetting] 是要删掉的账号。 */
+    private fun encode(rows: List<CustomCourse>, forgetting: String? = null): String {
+        val unreadable = store.getString(KEY)?.let(::elementsOf).orEmpty().filter { row ->
+            decode(row) == null && (forgetting == null || (row as? JsonObject)?.get("accountId").safeStringOrNull() != forgetting)
+        }
+        return JsonArray(rows.map { AppJson.encodeToJsonElement(it) } + unreadable).toString()
+    }
+
+    /** 整份解不开的原文留在 [BROKEN_KEY]（同一份只存一次），写入照常进行而不丢它。 */
     private fun keepUnreadable(raw: String) {
         if (store.getString(BROKEN_KEY) == raw) return
         Log.w("CustomCourseStore", "自建日程有 ${raw.length} 字节读不全，原文另存到 $BROKEN_KEY")
@@ -282,7 +295,7 @@ class KeyValueCustomCourseStore(
     }
 
     private fun write(rows: List<CustomCourse>) {
-        store.putString(KEY, AppJson.encodeToString(rows))
+        store.putString(KEY, encode(rows))
         version.value++
     }
 
@@ -297,7 +310,7 @@ class KeyValueCustomCourseStore(
         /** 读不全时原文的备份。 */
         const val BROKEN_KEY = "custom_courses.unreadable"
 
-        /** 读不出的行已经被后来的写入丢掉时，返回当初的原文。还没写过的话那些行仍在 [KEY] 里，不算丢。 */
+        /** 整份解不开、又被后来的写入盖掉时，返回当初的原文。还没写过的话原文仍在 [KEY] 里，不算丢。 */
         fun discardedRows(store: KeyValueStore): String? = store.getString(BROKEN_KEY)?.takeIf { it != store.getString(KEY) }
     }
 }

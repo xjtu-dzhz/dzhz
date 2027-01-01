@@ -53,7 +53,7 @@ class WebDavProxyAndRecoveryTest {
                 options: SyncOptions?,
             ): Result<Unit> = Result.success(Unit)
             override suspend fun clearConfig(): Result<Unit> = Result.success(Unit)
-            override suspend fun runSync(trigger: SyncTrigger, force: Boolean): Result<SyncOutcome> {
+            override suspend fun runSync(trigger: SyncTrigger, force: Boolean, confirmedReason: String?): Result<SyncOutcome> {
                 calls += "sync:$trigger:$force"
                 return Result.success(SyncOutcome.NeedsConfirmation("删除过多", deletedKeysCount = 5))
             }

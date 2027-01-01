@@ -60,27 +60,28 @@ class KeyValueCustomCourseStoreTest {
         prefs.putString(KeyValueCustomCourseStore.KEY, broken)
 
         assertEquals(listOf("高数（假）"), store.getByTerm("a", "t").map { it.courseName })
-        assertEquals(null, KeyValueCustomCourseStore.discardedRows(prefs), "还没写过，坏的那行仍在")
-        store.insert(course("线代（假）"))
-
+        val id = store.insert(course("线代（假）"))
         assertEquals(listOf("高数（假）", "线代（假）"), store.getByTerm("a", "t").map { it.courseName })
-        assertEquals(broken, prefs.getString(KeyValueCustomCourseStore.BROKEN_KEY), "读不全的原文要留一份")
-        assertEquals(broken, KeyValueCustomCourseStore.discardedRows(prefs))
+        store.delete(course("线代（假）").copy(id = id))
+
+        assertEquals(listOf("高数（假）"), store.getByTerm("a", "t").map { it.courseName })
+        assertTrue("{\"courseName\":42}" in prefs.getString(KeyValueCustomCourseStore.KEY)!!, "读不出的那行要原样留着")
     }
 
     @Test
-    fun deletingAnAccountAlsoCleansTheKeptOriginal() = runTest {
+    fun deletingAnAccountRemovesItsUnreadableRowsToo() = runTest {
         val prefs = MapPrefs()
         val store = KeyValueCustomCourseStore(prefs)
         store.insert(course("高数（假）"))
         store.insert(course("别人的（假）").copy(accountId = "b"))
-        prefs.putString(KeyValueCustomCourseStore.KEY, prefs.getString(KeyValueCustomCourseStore.KEY)!!.removeSuffix("]") + ",{\"courseName\":42}]")
+        val key = KeyValueCustomCourseStore.KEY
+        prefs.putString(key, prefs.getString(key)!!.removeSuffix("]") + """,{"accountId":"a","courseName":41},{"courseName":42}]""")
 
         store.deleteByAccount("a")
 
-        val kept = prefs.getString(KeyValueCustomCourseStore.BROKEN_KEY)!!
-        assertEquals(false, "高数（假）" in kept)
-        assertEquals(true, "别人的（假）" in kept && "42" in kept, "别的账号的和认不出的要留着")
+        val left = prefs.getString(key)!!
+        assertEquals(false, "高数（假）" in left || "41" in left)
+        assertEquals(true, "别人的（假）" in left && "42" in left, "别的账号的和认不出的要留着")
     }
 
     @Test
@@ -88,10 +89,13 @@ class KeyValueCustomCourseStoreTest {
         val prefs = MapPrefs()
         val store = KeyValueCustomCourseStore(prefs)
         prefs.putString(KeyValueCustomCourseStore.KEY, "{not json")
+        assertTrue(store.getByTerm("a", "t").isEmpty())
+        assertEquals(null, KeyValueCustomCourseStore.discardedRows(prefs), "还没写过，原文仍在")
 
         store.insert(course("物理（假）"))
 
         assertEquals("{not json", prefs.getString(KeyValueCustomCourseStore.BROKEN_KEY))
+        assertEquals("{not json", KeyValueCustomCourseStore.discardedRows(prefs))
         assertEquals(listOf("物理（假）"), store.getByTerm("a", "t").map { it.courseName })
     }
 

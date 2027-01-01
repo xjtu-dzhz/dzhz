@@ -100,6 +100,8 @@ data class SyncState(
     val blobs: Map<String, SyncBlobRef> = emptyMap(),
     val accountIds: List<String> = emptyList(),
     val previousSharedPaths: List<String> = emptyList(),
+    /** 这个目录第一次建的时候定下的编号，清空重建后会变。旧版本没有，写回时也会丢掉，是空串。 */
+    val directoryId: String = "",
 )
 
 /** 单个形态槽位（mobile-compact / tablet-wide / desktop-web）的布局配置载荷。 */
@@ -137,7 +139,16 @@ data class SyncBaseline(
     val minimumSchemaVersion: Int = 1,
     /** 存的时候 [SyncSnapshotProvider.unreadableCourses] 的摘要。变了就是又有日程读不出来了，见 [SyncScope.rebase]。 */
     val unreadableCourses: String? = null,
-)
+    /** 存的时候 [SyncState.directoryId] 是什么。 */
+    val directoryId: String = "",
+) {
+    /**
+     * [state] 还是不是上次同步的那个目录。清空后由别的设备重建、或者还原成更早的备份，版本号会变小或编号不同，
+     * 那里缺的内容不是谁删的，不能再拿这份基线去比。
+     */
+    internal fun isOf(state: SyncState): Boolean =
+        state.rev >= rev && (directoryId.isEmpty() || state.directoryId.isEmpty() || directoryId == state.directoryId)
+}
 
 @Serializable
 data class SyncOptions(
@@ -243,7 +254,7 @@ interface SyncSnapshotProvider {
     fun readBinaryFiles(): List<ArchiveBinaryFile>
     fun importTarget(): ArchiveImportTarget
 
-    /** 自建日程读不全、又被后来的写入盖掉时，另存的原文；没有是 null。少掉的那些行不是用户删的。 */
+    /** 自建日程整份读不出、又被后来的写入盖掉时，另存的原文；没有是 null。少掉的那些行不是用户删的。 */
     val unreadableCourses: String? get() = null
 
     /** 这个账号是不是本机的。没有账号表的端自己认。 */

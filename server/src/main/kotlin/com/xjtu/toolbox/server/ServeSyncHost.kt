@@ -31,7 +31,7 @@ interface ServeSyncHost {
     ): SyncConfigDto
     fun clearConfig(): SyncConfigDto
     suspend fun testConnection(): Result<RemoteBackupMeta>
-    suspend fun runSync(trigger: SyncTrigger, force: Boolean): SyncOutcome
+    suspend fun runSync(trigger: SyncTrigger, force: Boolean, confirmedReason: String? = null): SyncOutcome
     suspend fun undoLastAutoSync(): Result<String>
     suspend fun listRemoteProfiles(): Result<Map<String, SyncProfileRef>>
     suspend fun copyProfileLayoutFrom(slot: DeviceFormFactor): Result<String>
@@ -154,11 +154,11 @@ class DefaultServeSyncHost(
     private fun guardStoredDestination(): IllegalArgumentException? =
         destinationGuard.check(syncStore.toWebDavConfig().serverUrl).exceptionOrNull() as? IllegalArgumentException
 
-    override suspend fun runSync(trigger: SyncTrigger, force: Boolean): SyncOutcome =
+    override suspend fun runSync(trigger: SyncTrigger, force: Boolean, confirmedReason: String?): SyncOutcome =
         if (!StoreWriteGate.allowsWrites) SyncOutcome.Skipped(ServerStrings.current.syncReadOnly)
         else if (guardStoredDestination() != null) SyncOutcome.Skipped(ServeWebDavDestinationGuard.MSG_PRIVATE)
         else if (trigger.name.startsWith("AUTO_") && !syncStore.isCurrentDestinationTested()) SyncOutcome.Skipped(ServerStrings.current.syncSkippedUntested)
-        else engine.syncNow(trigger, force, syncStore.loadAutoSyncState().pendingConfirmReason)
+        else engine.syncNow(trigger, force, confirmedReason)
 
     override suspend fun undoLastAutoSync(): Result<String> =
         if (!StoreWriteGate.allowsWrites) Result.failure(readOnlyError())

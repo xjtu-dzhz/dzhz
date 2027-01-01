@@ -111,8 +111,9 @@ class UnifiedSyncEngine(
         rollbackStore.popLatest(target) { entry ->
             // 先改基线再还原：只做完前一步，两边内容还一样，没有影响；反过来就会把云端的删掉。
             // 同步过的每个地址各有一份基线，同步时写下的内容可能都记着，要一起改
+            val current = destinationKey(loadConfig())
             if (!entry.localOnly) for (destination in baselineStorage.destinations()) {
-                baselineStorage.load(destination)?.let { baselineStorage.save(destination, it.undoing(entry, target)) }
+                baselineStorage.load(destination)?.let { baselineStorage.save(destination, it.undoing(entry, target, destination == current)) }
             }
         }
     }
@@ -150,7 +151,7 @@ class UnifiedSyncEngine(
             val startPartition = runCatching { provider.importTarget().rowAccountPartition() }.getOrNull()
             // 上次之后换过账号，或者基线是旧版本存的，就不能只和基线比：新登录的账号本机和基线都没有，要去云端取
             val fastUpToDate = reconcileBaseline == null && !coursesLost && stored?.localAccountIds == scope.accountIds && runCatching {
-                fetched.state != null && stored?.minimumSchemaVersion == remoteVersion &&
+                fetched.state != null && stored?.minimumSchemaVersion == remoteVersion && stored?.isOf(fetched.state) == true &&
                     requiredVersion(local.files, fetched.state.accountIds) <= remoteVersion &&
                     SyncBundleBuilder.isFastUpToDate(
                         stored,
@@ -181,12 +182,13 @@ class UnifiedSyncEngine(
                 is SyncStepResult.Err -> return res.outcome
                 is SyncStepResult.Ok -> res.value
             }
-            val baseline = runCatching { stored?.let { scope.rebase(it, local, remote, coursesLost) } }
+            // 云端是空的，或者已经不是上次那个目录，缺的内容都不算删除，两边都保留
+            val sameDirectory = fetched.state != null && stored?.isOf(fetched.state) == true
+            val baseline = runCatching { stored?.takeIf { sameDirectory }?.let { scope.rebase(it, local, remote, coursesLost) } }
                 .getOrElse { return failWithBackoff(it.message ?: SettingsStrings.current.syncErrMergeFailed, it) }
             val merge = runCatching {
                 ThreeWayMerger.merge(
-                    // 云端是空的（目录被清空、换了新目录）不等于都删了，两边都保留
-                    base = if (fetched.migratedLegacy || fetched.state == null) null else baseline,
+                    base = if (fetched.migratedLegacy) null else baseline,
                     local = local,
                     remote = remote,
                     config = MergeConfig(
@@ -214,12 +216,17 @@ class UnifiedSyncEngine(
             val merged = merge as MergeOutcome.Ok
             val version = maxOf(remoteVersion, requiredVersion(remote.held.addRowsTo(merged.mergedSharedFiles), merged.mergedAccountIds))
             val upgrade = version > remoteVersion
+            val shouldPush = upgrade || merged.remoteChanged || fetched.state == null || fetched.migratedLegacy
+            // 旧版本写回时会丢掉编号，还是原来的目录就补上原来的；不上传时照云端现在的记
+            val directoryId = fetched.state?.directoryId.orEmpty().ifEmpty {
+                if (shouldPush) stored?.directoryId.orEmpty().takeIf { sameDirectory && it.isNotEmpty() } ?: "$deviceShort-${nowMs()}" else ""
+            }
             val ok = merged.copy(
                 nextBaseline = merged.nextBaseline.copy(
                     minimumSchemaVersion = version, localAccountIds = scope.accountIds, unreadableCourses = unreadableCourses,
+                    directoryId = directoryId,
                 ),
             )
-            val shouldPush = upgrade || ok.remoteChanged || fetched.state == null || fetched.migratedLegacy
             val nextRev = if (shouldPush) (fetched.state?.rev ?: 0L) + 1L else fetched.state!!.rev
             val ts = nowMs()
             if (!shouldPush) {

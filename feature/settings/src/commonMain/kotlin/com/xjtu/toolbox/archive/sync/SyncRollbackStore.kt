@@ -63,45 +63,66 @@ data class RollbackEntry(
  * 撤销 [entry] 之前，把基线改成撤销以后该有的样子。
  *
  * 撤销只管本机。基线不跟着改的话，撤掉的新增会被当成用户删的，下次同步就从云端删掉，其他设备也跟着删。
- * 撤掉的新增、恢复的删除从基线里去掉：前者下次重新取回，后者留在本机并补回云端。
- * 还原的旧内容记成上次同步的样子，下次以云端的为准。基线里本来就没有的不添，免得把本机独有的当成云端删了。
+ * 撤掉的新增从基线里去掉，下次重新取回；还原的旧内容记成上次同步的样子，下次以云端的为准；
+ * 恢复的删除留在本机并补回云端。基线里本来就没有的不添，免得把本机独有的当成云端删了。
+ *
+ * [current] 为 false 的是以前用过的别的地址，那里的内容可能不一样，只改确实记着撤销前那份的。
  */
-internal fun SyncBaseline.undoing(entry: RollbackEntry, target: ArchiveImportTarget): SyncBaseline {
+internal fun SyncBaseline.undoing(entry: RollbackEntry, target: ArchiveImportTarget, current: Boolean): SyncBaseline {
     val keys = keys.toMutableMap()
     val profileKeys = profileKeys.toMutableMap()
     val files = files.toMutableMap()
     val binaries = binaryHashes.toMutableMap()
-    fun <V : Any> MutableMap<String, V>.reset(key: String, restored: V?) {
-        if (key !in this) return
-        if (restored == null) remove(key) else put(key, restored)
-    }
+    fun hashAfter(saved: String, now: String?, restored: String?) = baselineAfterUndo(saved, now, restored, current)
     for (item in entry.keys) {
         val layout = item.rawName == "app_settings" && ArchiveRegistry.syncClassForKey(item.rawName, item.key) == SyncClass.PROFILE_SLOT
-        // 图片在基线里记的是另存的那份，和这里的原文对不上，只去掉
-        val comparable = ArchiveRegistry.syncClassForKey(item.rawName, item.key) != SyncClass.OPTIONAL_HEAVY
-        val restored = item.encodedValue?.let(SyncValueCodec::decodeValueJson)?.first
-            ?.takeIf { comparable && target.readStore(item.rawName)?.keys?.containsKey(item.key) == true }
-            ?.let { BaselineKeyEntry(SyncValueCodec.hashValue(it), item.at) }
-        if (layout) profileKeys.reset(item.key, restored) else keys.reset(SyncValueCodec.entryKey(item.rawName, item.key), restored)
+        val map = if (layout) profileKeys else keys
+        val key = if (layout) item.key else SyncValueCodec.entryKey(item.rawName, item.key)
+        val saved = map[key] ?: continue
+        val now = target.readStore(item.rawName)?.keys?.get(item.key)?.let(SyncValueCodec::hashValue)
+        val restored = item.encodedValue?.let(SyncValueCodec::decodeValueJson)?.first?.let(SyncValueCodec::hashValue)
+        when (val hash = hashAfter(saved.hash, now, restored)) {
+            null -> map.remove(key)
+            saved.hash -> Unit
+            else -> map[key] = BaselineKeyEntry(hash, item.at)
+        }
+    }
+    fun MutableMap<String, String>.settle(key: String, now: String?, restored: String?) {
+        val hash = hashAfter(this[key] ?: return, now, restored)
+        if (hash == null) remove(key) else put(key, hash)
     }
     for (item in entry.files) {
         // 本机的成绩缓存可能换了文件名，基线记的是统一的那个
         val relPath = if (ArchiveScoreReport.isFamily(item.relPath)) ArchiveScoreReport.CANONICAL_REL else item.relPath
-        val restored = item.content?.takeIf { target.readFile(item.suffix, item.relPath) != null }
-        files.reset(SyncValueCodec.fileKey(item.suffix, relPath), restored?.let(SyncValueCodec::hashString))
+        files.settle(
+            SyncValueCodec.fileKey(item.suffix, relPath),
+            target.readFile(item.suffix, item.relPath)?.let(SyncValueCodec::hashString), item.content?.let(SyncValueCodec::hashString),
+        )
     }
     for (item in entry.binaries) {
-        val restored = item.base64?.takeIf { target.readBinaryFile(item.suffix, item.relPath) != null }?.let(SyncValueCodec::decodeBase64)
-        binaries.reset(SyncValueCodec.fileKey(item.suffix, item.relPath), restored?.let { Sha256.hex(it) })
+        binaries.settle(
+            SyncValueCodec.fileKey(item.suffix, item.relPath),
+            target.readBinaryFile(item.suffix, item.relPath)?.let { Sha256.hex(it) },
+            item.base64?.let(SyncValueCodec::decodeBase64)?.let { Sha256.hex(it) },
+        )
     }
     val rows = entry.rows.fold(rowHashes) { hashes, item ->
-        SyncRowMerger.hashesAfterUndo(hashes, item.relPath, now = target.readFile("", item.relPath), restored = item.beforeJson)
+        SyncRowMerger.hashesAfterUndo(hashes, item.relPath, now = target.readFile("", item.relPath), restored = item.beforeJson, current)
     }
     return copy(
         keys = keys, profileKeys = profileKeys, files = files, binaryHashes = binaries, rowHashes = rows,
         // 和云端对不上了，下次要完整合并一遍，不能走没有变化的捷径
         sharedSha256 = "", profileSha256 = "",
     )
+}
+
+/** 本机的内容从 [now] 还原成 [restored] 之后，基线里原来的 [saved] 该换成什么；null 是去掉。 */
+internal fun baselineAfterUndo(saved: String, now: String?, restored: String?, current: Boolean): String? = when {
+    now == restored -> saved
+    restored == null -> null
+    now == null -> saved.takeUnless { current }
+    current || saved == now -> restored
+    else -> saved
 }
 
 /** 保留最近 3 次自动同步写回前的快照，支持一键撤销。 */
