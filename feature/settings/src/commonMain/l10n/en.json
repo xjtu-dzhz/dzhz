@@ -627,7 +627,6 @@
   "shared_archive_import_cannot_decode_expected_json_array": "Cannot decode {value}. Expected a JSON array of rows.",
   "shared_archive_import_cannot_verify_local_appearance_settings": "Cannot verify local appearance settings",
   "shared_archive_import_extracted_archive_exceeds_size_limit": "Extracted archive exceeds size limit",
-  "shared_archive_import_local_appearance_settings_changed": "Local appearance settings changed",
   "shared_archive_import_local_appearance_settings_changed_preview": "Local appearance settings changed. Preview again.",
   "store_archive_archive_contains_duplicate_appearance_settings": "Archive contains duplicate appearance settings",
   "store_archive_cannot_read_optional_appearance_settings": "Cannot read optional appearance settings",

@@ -333,10 +333,14 @@ object StoreArchive {
      *
      * 默认档保留导入侧的老容错（坏一条只丢这一条，别的键照写）；
      * 镜像档会删数据，所以它**不容错** —— 有一笔不顺就整体回滚并报 [ImportResult.Failed]。
+     *
+     * [isCurrent] 变成 false（切了账号）就停下，已经写进去的全部回滚，两档一样。
      */
-    fun apply(plan: ArchiveImportPlan, target: ArchiveImportTarget): ImportResult = land(plan, target).also { reloadPersonalSettings() }
+    fun apply(plan: ArchiveImportPlan, target: ArchiveImportTarget, isCurrent: () -> Boolean = { true }): ImportResult =
+        land(plan, target, isCurrent).also { reloadPersonalSettings() }
 
-    private fun land(plan: ArchiveImportPlan, target: ArchiveImportTarget): ImportResult {
+    private fun land(plan: ArchiveImportPlan, target: ArchiveImportTarget, isCurrent: () -> Boolean): ImportResult {
+        if (!isCurrent()) return ImportResult.Failed(SettingsStrings.current.sharedArchiveImportAccountSessionChangedLocalData)
         // Recheck after the confirmation dialog, before applying any part of the palette.
         val additions = plan.steps.filterIsInstance<ArchiveImportStep.PutKey>().filter { it.fillOnly }
         if (additions.isNotEmpty()) {
@@ -362,7 +366,15 @@ object StoreArchive {
         // 默认档容错：哪一族行没写进去（整族没动），结果里如实说
         val rowsFailed = mutableListOf<ArchiveRowFamilies.Family>()
 
+        fun undoAll(reason: String): ImportResult.Failed {
+            val strings = SettingsStrings.current
+            val unrestored = rollback(undo, target)
+            val tail = if (unrestored == 0) strings.archiveRollbackAll else strings.archiveRollbackPartial(unrestored)
+            return ImportResult.Failed(strings.archiveApplyFailed(reason, tail))
+        }
+
         for (step in plan.steps) {
+            if (!isCurrent()) return undoAll(SettingsStrings.current.sharedArchiveImportAccountSessionChanged)
             // 每一笔都先记「原来是什么」再动，回滚才有东西可恢复。
             val landed = runCatching {
                 when (step) {
@@ -448,14 +460,7 @@ object StoreArchive {
                 continue
             }
             if (!tolerant || (step is ArchiveImportStep.PutKey && step.fillOnly)) {
-                val strings = SettingsStrings.current
-                val unrestored = rollback(undo, target)
-                val tail = if (unrestored == 0) {
-                    strings.archiveRollbackAll
-                } else {
-                    strings.archiveRollbackPartial(unrestored)
-                }
-                return ImportResult.Failed(strings.archiveApplyFailed(describe(step), tail))
+                return undoAll(describe(step))
             }
             // 这一笔没落地，端内没动 —— 计数上等于本端胜。
             when (step) {
@@ -466,6 +471,7 @@ object StoreArchive {
             }
         }
 
+        if (!isCurrent()) return undoAll(SettingsStrings.current.sharedArchiveImportAccountSessionChanged)
         return ImportResult.Ok(
             keysWritten = keysWritten,
             keysKept = keysKept,

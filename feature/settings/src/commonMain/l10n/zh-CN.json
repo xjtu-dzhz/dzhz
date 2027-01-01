@@ -627,7 +627,6 @@
   "shared_archive_import_cannot_decode_expected_json_array": "{value} 解不开：不是 JSON 行数组",
   "shared_archive_import_cannot_verify_local_appearance_settings": "无法核对本机外观设置",
   "shared_archive_import_extracted_archive_exceeds_size_limit": "压缩包解压总大小超过上限",
-  "shared_archive_import_local_appearance_settings_changed": "本机外观设置已变更",
   "shared_archive_import_local_appearance_settings_changed_preview": "本机外观设置已变更，请重新预览",
   "store_archive_archive_contains_duplicate_appearance_settings": "存档包含重复的外观设置",
   "store_archive_cannot_read_optional_appearance_settings": "无法读取可选外观设置",

@@ -298,7 +298,7 @@ class SharedArchiveImportTest {
     }
 
     @Test
-    fun applyRollsBackOnPartialFailureInBothMergeAndMirrorModes() {
+    fun mirrorRollsBackOnPartialFailureAndMergeReportsWhatWasNotWritten() {
         for (mode in listOf(ArchiveImportMode.MERGE, ArchiveImportMode.MIRROR)) {
             val target = FakeArchiveTarget()
             target.seed(
@@ -336,9 +336,16 @@ class SharedArchiveImportTest {
             )
             target.failWriteRows = true
 
+            if (mode == ArchiveImportMode.MERGE) {
+                // 合并不删数据：没写进去的那一族如实报告，其余照写
+                val outcome = assertIs<SharedArchiveImportOutcome.Imported>(SharedArchiveImport.apply(planned))
+                assertEquals(listOf(ArchiveRowFamilies.Family.JIAOCAI_SHELF), outcome.result.rowsFailed)
+                assertEquals(StoreValue.S("dark"), target.store("app_settings")?.keys?.get("dark_mode"))
+                continue
+            }
             val outcome = assertIs<SharedArchiveImportOutcome.Failed>(SharedArchiveImport.apply(planned))
             assertTrue(outcome.reason.contains(SettingsStrings.current.archiveRollbackAll), outcome.reason)
-            assertEquals(before, target.snapshotState(), "mode=$mode 必须完整回滚")
+            assertEquals(before, target.snapshotState(), "镜像必须完整回滚")
             assertFalse(ledger.contains(planned.identity))
         }
     }
@@ -386,7 +393,7 @@ class SharedArchiveImportTest {
             files = listOf(ArchiveFile("_2253415556", "agent_sessions/convo_1.json", """{"id":"1"}""")),
         )
         val planned = assertIs<SharedArchivePlanOutcome.Planned>(
-            SharedArchiveImport.plan(entries, ArchiveImportMode.MERGE) { target }
+            SharedArchiveImport.plan(entries, ArchiveImportMode.MIRROR) { target }
         )
         target.failPutFile = true
         target.failRemoveKey = true
