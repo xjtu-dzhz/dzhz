@@ -257,14 +257,14 @@ internal class CampusCardViewModel(
                 }
                 if (!isCurrent || switched()) return@restart
                 val expired = listOf(info, all).any { it.exceptionOrNull() is SessionExpiredFailure }
-                all.onSuccess { list ->
-                    show(list, ShownRange(kind, start, end, now()))
+                all.onSuccess { (list, from) ->
+                    show(if (from < start) list.filter { tx -> tx.date()?.let { it in start..end } == true } else list, ShownRange(kind, start, end, now()))
                     if (!isCurrent || switched()) return@restart
                     transactionsError = null
                     // 失败时页面上的旧余额可能已落后于磁盘，只把新流水交给存储层。
                     val card = info.getOrNull()
-                    if (card == null) request.persistTransactions(list, start, end, accountId)
-                    else request.persist(card, list, start, end, accountId)
+                    if (card == null) request.persistTransactions(list, from, end, accountId)
+                    else request.persist(card, list, from, end, accountId)
                 }
                 if (!isCurrent || switched()) return@restart
                 if (info.isSuccess) {
@@ -305,18 +305,24 @@ internal class CampusCardViewModel(
 
     /**
      * 只拉本机没有的：存着的那段从最新往回拉，接上为止；比存着的更早的那段另外拉全。
-     * 本机没有这段范围里的流水时整段拉。
+     * 本机没有这段范围里的流水时整段拉；很久没打开、和存着的隔了一截时，从存着的最后一天拉起，
+     * 免得接不上、把以前存的丢掉。返回流水和实际从哪天拉起（可能早于 [start]）。
      */
-    private suspend fun CampusCardSource.fetchRange(start: LocalDate, end: LocalDate, accountId: String?): List<Transaction> {
+    private suspend fun CampusCardSource.fetchRange(start: LocalDate, end: LocalDate, accountId: String?): Pair<List<Transaction>, LocalDate> {
         // 旧版本最多缓存 12 页，却标记整段已覆盖；没标完整的（见 heldRange）整段重拉，修复这类旧缓存。
-        val cached = snapshot(start, end, accountId)?.takeIf { it.transactions.isNotEmpty() }
-        val heldStart = cached?.heldRange()?.start ?: return allTransactions(start, end, maxPages = 400)
+        val cached = snapshot(start, end, accountId)
+        val held = cached?.heldRange()
+        if (held != null && held.endInclusive < start && coversCurrentCardPeriod(end)) {
+            return allTransactions(held.endInclusive, end, maxPages = 400) to held.endInclusive
+        }
+        if (held == null || cached.transactions.isEmpty()) return allTransactions(start, end, maxPages = 400) to start
+        val heldStart = held.start
         val known = cached.transactions.mapTo(HashSet()) { it.uniqueKey() }
         val fresh = transactionsUntilKnown(maxOf(start, heldStart), end, maxPages = 400, pageSize = PAGE_SIZE) { it.uniqueKey() in known }
         val older = if (start < heldStart) allTransactions(start, heldStart.minus(1, DateTimeUnit.DAY), maxPages = 400) else emptyList()
         return (fresh + cached.transactions.filter { tx -> tx.date()?.let { it in start..end } == true } + older)
             .distinctBy { it.uniqueKey() }
-            .sortedByDescending { it.time }
+            .sortedByDescending { it.time } to start
     }
 
     fun loadMore() {
