@@ -51,17 +51,20 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
             yearRecordsRevision++
         }
 
-    /** 记不记每晚几点放下手机（见 `PhoneRest`）。只管这台手机，要用户单独打开。 */
+    /** 不进存档、同步和系统备份的那份，和手账的设备编号放在一起。 */
+    private val thisDevice by lazy { keyValueStore("usage_device") }
+
+    /** 记不记每晚几点放下手机（见 `PhoneRest`）。要用户在每台手机上单独打开，换手机不带过去。 */
     var phoneRest: Boolean
-        get() = phoneRestRevision.let { store.getBoolean("phone_rest", false) }
+        get() = phoneRestRevision.let { thisDevice.getBoolean("phone_rest", false) }
         set(value) {
-            store.putBoolean("phone_rest", value)
+            thisDevice.putBoolean("phone_rest", value)
             phoneRestRevision++
         }
 
     var phoneRestTakenAt: Long
-        get() = store.getLong("phone_rest_taken_at", 0)
-        set(value) = store.putLong("phone_rest_taken_at", value)
+        get() = thisDevice.getLong("phone_rest_taken_at", 0)
+        set(value) = thisDevice.putLong("phone_rest_taken_at", value)
 
     /** A voice request can only complete while the opt-out preference is unchanged. */
     val agentAvailabilityRevision: Int get() = agentEnabledRevision
