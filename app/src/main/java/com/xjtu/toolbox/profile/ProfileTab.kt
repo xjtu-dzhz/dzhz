@@ -213,12 +213,12 @@ internal fun ProfileTab(
             loginStage = AppStrings.current.profileAuthInProgress
             loginProgress = 0.1f
             try {
-                refreshAfterLogin = accountManager.loginFromProfile(loginState, user, pwd)
+                refreshAfterLogin = accountManager.loginFromProfile(user, pwd, loginState.loginAccountType)
             } catch (e: Exception) {
                 isLoggingIn = false
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                // 熔断已上＝CAS 明确判了密码错（包括原样重试被熔断拦下），直接说人话
-                loginError = if (loginState.passwordInvalidatedLatch) AppStrings.current.profileWrongCredentials
+                // 统一认证明确判了密码错（包括原样重试被拦下），直接说人话
+                loginError = if (e is com.xjtu.toolbox.auth.PasswordInvalidatedException) AppStrings.current.profileWrongCredentials
                 else FriendlyError.of(e, AppStrings.current.profileLoginAction)
                 return@launch
             }
@@ -264,7 +264,9 @@ internal fun ProfileTab(
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton(
-                    text = if (avatarSaving) AppStrings.current.profileProcessing else AppStrings.current.profilePickFromAlbum,
+                    text = AppStrings.current.profilePickFromAlbum,
+                    phase = if (avatarSaving) ButtonPhase.Busy else ButtonPhase.Idle,
+                    busyText = AppStrings.current.profileProcessing,
                     onClick = {
                         if (!avatarSaving) {
                             avatarPicker.launch(
@@ -275,8 +277,8 @@ internal fun ProfileTab(
                     modifier = Modifier.fillMaxWidth(),
                     primary = true
                 )
-                if (hasCustomAvatar) {
-                    PillButton(
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                    if (hasCustomAvatar) PillButton(
                         text = AppStrings.current.profileRestoreDefaultAvatar,
                         danger = true, tonal = true,
                         onClick = {
@@ -290,14 +292,14 @@ internal fun ProfileTab(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.weight(1f)
+                    )
+                    PillButton(
+                        text = CommonStrings.current.cancel,
+                        onClick = { if (!avatarSaving) showAvatarSheet = false },
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                PillButton(
-                    text = CommonStrings.current.cancel,
-                    onClick = { if (!avatarSaving) showAvatarSheet = false },
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
     }

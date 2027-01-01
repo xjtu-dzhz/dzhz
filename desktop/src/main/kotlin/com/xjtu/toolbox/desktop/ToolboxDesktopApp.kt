@@ -109,7 +109,7 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ViewModel
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
 import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
 import com.xjtu.toolbox.social.MatchScreen
-import com.xjtu.toolbox.coupon.AppCouponSource
+import com.xjtu.toolbox.coupon.CouponApi
 import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.lms.AppLmsSource
 import com.xjtu.toolbox.lms.LmsDueCollector
@@ -130,7 +130,7 @@ import com.xjtu.toolbox.community.GithubOAuthDeviceAuthRepository
 import com.xjtu.toolbox.community.SecureGithubSession
 import com.xjtu.toolbox.attendance.AppAttendanceSource
 import com.xjtu.toolbox.attendance.AttendanceScreen
-import com.xjtu.toolbox.dzpz.AppTranscriptSource
+import com.xjtu.toolbox.dzpz.TranscriptApi
 import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.desktop.dzpz.DesktopTranscriptSaver
 import com.xjtu.toolbox.pay.PaymentCodeApi
@@ -219,16 +219,19 @@ internal fun ToolboxDesktopApp(
     fun navigate(destination: DesktopTarget, returnTo: DesktopTarget = backTarget) {
         if (options.demo != (demo != null)) return
         if (destination == agentTarget && !desktopSettings.agentEnabled) return
-        if (demo != null && destination is DesktopTarget.App && !destination.route.isAvailableInDemo()) {
+        if (demo != null && destination is DesktopTarget.App &&
+            !destination.route.isAvailableInDemo() &&
+            !destination.route.isDesktopPluginRoute()
+        ) {
             com.xjtu.toolbox.platform.showBriefMessage(DEMO_UNAVAILABLE)
             return
         }
         target = destination
         backTarget = returnTo
     }
-    LaunchedEffect(activationRoute, auth.loggedIn, demo, auth.addingAccount) {
+    LaunchedEffect(activationRoute, auth.loggedIn, demo, auth.identityChanging) {
         val route = activationRoute ?: return@LaunchedEffect
-        if (demo == null && (!auth.loggedIn || auth.addingAccount)) return@LaunchedEffect
+        if (demo == null && (!auth.loggedIn || auth.identityChanging)) return@LaunchedEffect
         navigate(DesktopTarget.App(route))
         onActivationConsumed()
     }
@@ -292,11 +295,12 @@ internal fun ToolboxDesktopApp(
             desktopSettings.eulaAccepted = true
             eulaAccepted = true
         })
-    } else if (demo == null && auth.addingAccount) {
+    } else if (demo == null && auth.identityChanging) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { io.github.dzhz.ui.feedback.ThemedLoader() }
     } else if (demo == null && !auth.loggedIn) {
         DesktopGuestContent(auth, options, accounts, guestRoute) { appearanceTick++ }
-    } else AccountPageScope(account, demo != null) {
+    // 站点对象跟着会话走：同一个账号重新接回会话（删除没删成）时，页面也要换成新的那批
+    } else AccountPageScope(account to com.xjtu.toolbox.account.AccountContext.switchEpoch, demo != null) {
         DesktopMainShell(auth, options, demo, audience, appearanceTick, target, backTarget,
             bulletins, agent, messageClearance, { appearanceTick++ }, ::navigate, { target = it })
     }
@@ -481,7 +485,7 @@ private fun DesktopShellPage(
             bottomPadding = insets.bottomBarReserve,
             onNavigate = onProfileNavigate,
             onLogout = {
-                if (demo == null) auth.logout()
+                if (demo == null) auth.accountTransactionScope.launch { auth.logout() }
                 else if (!options.leave()) com.xjtu.toolbox.platform.showFailure(DesktopStrings.current.saveFailedRetry)
             },
         )
@@ -802,7 +806,7 @@ private fun DesktopCampusPage(
         } else DesktopSiteGate(auth, DesktopAuth.LIBRARY_SITE_KEY, strings.siteLibrary) { site ->
             val hintPrefs = remember { keyValueStore("feature_hints") }
             LibraryScreen(
-                source = remember(site) { DesktopLibrarySource(site) },
+                source = remember(site) { auth.librarySource },
                 onBack = back,
                 reAuthenticate = { auth.reAuthenticate(DesktopAuth.LIBRARY_SITE_KEY) },
                 showFirstUseHint = !hintPrefs.getBoolean("library_hint_shown", false),
@@ -903,13 +907,13 @@ private fun DesktopAffairsPage(
         )
         AppRoute.Coupon -> DesktopSiteGate(auth, DesktopAuth.COUPON_SITE_KEY, DesktopStrings.current.siteCoupon) { site ->
             CouponScreen(
-                source = remember(site) { AppCouponSource(site) },
+                source = remember(site) { CouponApi(site) },
                 onBack = back,
             )
         }
         AppRoute.Transcript -> DesktopSiteGate(auth, DesktopAuth.DZPZ_SITE_KEY, DesktopStrings.current.siteTranscript) { site ->
             TranscriptScreen(
-                source = remember(site) { AppTranscriptSource(site) },
+                source = remember(site) { TranscriptApi(site) },
                 onBack = back,
                 saveSink = DesktopTranscriptSaver,
             )
@@ -1134,15 +1138,32 @@ private fun DesktopMiscPage(
         // 学校链接（#1056）是 Android 专属：域名接管靠清单声明与系统「打开支持的链接」，桌面端没有这一套。
         AppRoute.SchoolLinks -> NotPortedScreen(onNavigate)
 
-        // 插件系统整块在 :app：dex 加载、内置浏览器、本机文件与通知都是安卓专属，桌面端没有这一套。
-        AppRoute.Plugins -> NotPortedScreen(onNavigate)
-        is AppRoute.PluginDetail -> NotPortedScreen(onNavigate)
-        is AppRoute.PluginTools -> NotPortedScreen(onNavigate)
-        is AppRoute.PluginWeb -> NotPortedScreen(onNavigate)
-        is AppRoute.Plugin -> NotPortedScreen(onNavigate)
+        AppRoute.Plugins,
+        is AppRoute.PluginDetail,
+        is AppRoute.PluginTools,
+        is AppRoute.PluginWeb,
+        is AppRoute.Plugin -> DesktopPluginNavigation(route) { page ->
+            DesktopPluginsPage(
+                route = page,
+                onBack = back,
+                onNavigate = { onNavigate(DesktopTarget.App(it)) },
+                onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
+            )
+        }
 
         // 其余路由显示「没搬过来」，不拿有数据的屏冒充。
         else -> NotPortedScreen(onNavigate)
+    }
+}
+
+/** 五个插件路由共用这一层。进入详情时保留管理页状态，离开插件后释放。 */
+@Composable
+internal fun DesktopPluginNavigation(route: AppRoute, page: @Composable (AppRoute) -> Unit) {
+    val pages = rememberSaveableStateHolder()
+    if (route == AppRoute.Plugins) {
+        pages.SaveableStateProvider(AppRoute.Plugins.id) { page(route) }
+    } else {
+        page(route)
     }
 }
 

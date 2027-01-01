@@ -1,17 +1,11 @@
 package com.xjtu.toolbox.auth
 
-import com.xjtu.toolbox.card.CampusCardContract
-import com.xjtu.toolbox.pay.PaymentEndpoint
 import com.xjtu.toolbox.qrlogin.CasQrLogin
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 /** 在学术域钩子之上补充扫码确认接口（仅用户主动触发时放行）的白名单策略。 */
 internal object CampusLifeSiteHooks : AcademicSiteHooks {
@@ -44,56 +38,24 @@ internal object CampusLifeSiteHooks : AcademicSiteHooks {
 
 /** 校园生活域（校园卡、餐券、场馆、学工、图书馆、体育体测）挂载到 [CampusSession] 的站点工厂。 */
 internal object CampusLifeDomainsExtension : CampusSiteExtension {
-    override suspend fun createLogin(
-        type: LoginType,
-        transport: suspend (origins: (WebVpnCodec) -> RestrictedCasOrigins, jar: LoginType) -> CasClient,
-        visitor: String,
-        rsaKey: String?,
-        identity: XJTULogin.AccountType,
-    ): XJTULogin? = AcademicDomainsExtension.createLogin(type, transport, visitor, rsaKey, identity)
-        ?: createCampusLifeLogin(type, transport, visitor, rsaKey)
-
-    private suspend fun createCampusLifeLogin(
-        type: LoginType,
-        transport: suspend (origins: (WebVpnCodec) -> RestrictedCasOrigins, jar: LoginType) -> CasClient,
-        visitor: String,
-        rsaKey: String?,
-    ): XJTULogin? = when (type) {
-        LoginType.CAMPUS_CARD -> CampusCardLogin(transport({ CampusLifeOrigins(type, it) }, type), visitor)
-        LoginType.COUPON -> CouponLogin(transport({ CampusLifeOrigins(type, it) }, type), visitor, rsaKey)
-        LoginType.SS -> SsLogin(transport(::SsOrigins, type), visitor, rsaKey)
-        LoginType.FITNESS -> KtorFitnessLogin(transport({ CampusLifeOrigins(type, it) }, type), visitor, rsaKey)
+    override fun gatewayScope(type: LoginType): GatewayScope? = AcademicDomainsExtension.gatewayScope(type) ?: when (type) {
+        LoginType.CAMPUS_CARD, LoginType.COUPON, LoginType.FITNESS -> GatewayScope(type) { CampusLifeOrigins(type, it) }
+        LoginType.SS -> GatewayScope(type, ::SsOrigins)
         else -> null
     }
 
-    override fun isSiteLoginEntry(site: XJTULogin, url: Url): Boolean =
-        AcademicDomainsExtension.isSiteLoginEntry(site, url)
-
-    override fun isSiteAuthFailure(type: LoginType, site: XJTULogin, code: Int, text: String): Boolean =
-        AcademicDomainsExtension.isSiteAuthFailure(type, site, code, text) ||
-            (type == LoginType.CAMPUS_CARD && isCampusCardAuthFailure(text))
-
-    override fun prepareRequest(site: XJTULogin, original: CasRequest, sameOriginOnly: Boolean): CasRequest {
-        if (site !is CampusCardLogin) return original
-        val isGet = original.form == null && original.json == null
-        val payment = PaymentEndpoint.entries.firstOrNull { it.url == original.url }
-        require(isGet || payment == PaymentEndpoint.SELECTION)
-        val auth = site.makeAuthRequest(original.url).request
-        return if (payment == null) auth else {
-            require(sameOriginOnly)
-            CasRequest(payment.url, auth.headers + payment.headers, json = original.json)
-        }
+    override fun createLogin(
+        type: LoginType,
+        client: CasClient,
+        visitor: String,
+        rsaKey: String?,
+        identity: XJTULogin.AccountType,
+    ): XJTULogin? = AcademicDomainsExtension.createLogin(type, client, visitor, rsaKey, identity) ?: when (type) {
+        LoginType.CAMPUS_CARD -> CampusCardLogin(client, visitor)
+        LoginType.COUPON -> CouponLogin(client, visitor, rsaKey)
+        LoginType.SS -> SsLogin(client, visitor, rsaKey)
+        LoginType.FITNESS -> KtorFitnessLogin(client, visitor, rsaKey)
+        else -> null
     }
 }
 
-/** 仅按校园卡接口顶层业务码与提示文本判定会话是否失效。 */
-internal fun isCampusCardAuthFailure(text: String): Boolean {
-    if (!text.trimStart().startsWith('{')) return false
-    val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return false
-    return when (CampusCardContract.businessCode(root)) {
-        "401" -> true
-        "200" -> false
-        else -> (root["message"] as? JsonPrimitive)?.contentOrNull
-            ?.let(CampusCardContract::isAuthFailureBody) == true
-    }
-}

@@ -137,13 +137,9 @@ class AppLoginState internal constructor(
         return latched && !before
     }
 
-    // ── WebVPN：唯一真相是 SessionManager 的 WEBVPN backend，业务站点与浏览器路径共用同一份网关会话 ──
+    // ── WebVPN：网关会话在 SessionManager 里，业务站点与浏览器路径共用同一份 ──
 
-    private val webVpnBackend: com.xjtu.toolbox.auth.SessionBackend?
-        get() = sessionManager?.backend(com.xjtu.toolbox.auth.AccessMode.WEBVPN)
-
-    internal val webVpnClientOrNull: okhttp3.OkHttpClient?
-        get() = webVpnBackend?.takeIf { it.webvpnSelfLoggedIn }?.client
+    internal val webVpnClientOrNull: okhttp3.OkHttpClient? get() = sessionManager?.webVpnClientOrNull
 
     /** 网关会话可用（必要时探活、重登，可能弹 MFA）就返回它的 client，否则 null。 */
     suspend fun ensureWebVpnClient(): okhttp3.OkHttpClient? = try {
@@ -258,7 +254,7 @@ class AppLoginState internal constructor(
                 campusDetectTime = System.currentTimeMillis()
                 network = NetworkRevision()
                 if (prev != null && prev != now) {
-                    webVpnBackend?.markWebVpnStale()
+                    manager?.markWebVpnStale()
                     return true
                 }
                 return false
@@ -315,10 +311,6 @@ class AppLoginState internal constructor(
     override fun clearInMemorySessionState() {
         activeUsername = ""
         savedUsername = ""; savedPassword = ""
-        sessionManager?.forgetAllSites()
-        // 网关登录态随 backend 走：切账号时 reconfigureForAccount 会整体换掉 backends，
-        // 这里额外置一次，覆盖「尚未 reconfigure 就先清内存态」的调用顺序。
-        webVpnBackend?.markWebVpnStale()
         synchronized(networkGuard) {
             network = NetworkRevision()
             isOnCampus = null
@@ -334,6 +326,8 @@ class AppLoginState internal constructor(
         com.xjtu.toolbox.home.HomeSignals.clearAccountSignals()
         campusCardCacheVersion++  // 触发首页校园卡卡片重读（切到新账号命名空间缓存）
     }
+
+    override fun cancelSiteLogins() = siteLogins.clear {}
 
     /**
      * 从一个 [com.xjtu.toolbox.account.Account] 载入身份到内存（切换账号或启动恢复时用）。
@@ -353,7 +347,7 @@ class AppLoginState internal constructor(
         cachedNickname = account.nickname
         sessionManager?.let {
             it.setCredentials(account.accountId, account.password)
-            it.accountType = selectedCasAccountType()
+            it.accountType = loginAccountType.toXjtuLoginAccountType()
             it.fpVisitorId = account.fpVisitorId
             it.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
         }
@@ -367,50 +361,9 @@ class AppLoginState internal constructor(
     override val hasCredentials: Boolean get() = savedUsername.isNotEmpty() && savedPassword.isNotEmpty()
     val isLoggedIn: Boolean get() = activeUsername.isNotEmpty()
 
-    private fun selectedCasAccountType(): XJTULogin.AccountType {
-        // 优先用内存中当前账号的 accountType（多账号隔离后每个账号各自持有），
-        // 仅在尚未载入时回退到 CredentialStore 旧单值。
-        val currentAccountType = if (accountId.isNotEmpty()) accountType else (credentialStoreRef?.accountType ?: accountType)
-        return if (currentAccountType == com.xjtu.toolbox.auth.AccountType.POSTGRADUATE) {
-            XJTULogin.AccountType.POSTGRADUATE
-        } else {
-            XJTULogin.AccountType.UNDERGRADUATE
-        }
-    }
-
-    /** [prepareCredentialsForLogin] 之前会话层的凭据与账号类型，失败时由 [discardPreparedCredentials] 还原。 */
-    private var credentialsBeforeAttempt: Pair<Pair<String, String>?, XJTULogin.AccountType>? = null
-
-    /**
-     * 把一次登录尝试的凭据交给会话层，但不把 UI 提前切成“已登录”。
-     * 认证成功后载入已提交的账号并调用 [finishPreparedLogin]；失败调用 [discardPreparedCredentials]。
-     */
-    fun prepareCredentialsForLogin(username: String, password: String) {
-        sessionManager?.let { credentialsBeforeAttempt = it.credentials to it.accountType }
-        // 用户亲手提交一组密码，就解除密码失效熔断，去统一认证实际验一次；刚被明确拒掉的那一组原样重交不放行，
-        // 见 CasGate.confirmByUser（各端同一条规则）
-        val released = sessionManager?.setCredentials(username, password, userConfirmed = true) ?: true
-        if (released) passwordInvalidatedDialogVisible = false
-        sessionManager?.accountType = selectedCasAccountType()
-    }
-
-    /**
-     * 登录失败时撤销 [prepareCredentialsForLogin]：会话层退回尝试之前的凭据（之前没有就清空）。
-     *
-     * 不撤销的话，UI 这边仍是旧身份，会话层却留着这次输错的密码——后台保活、定时刷新、
-     * 首页统计都拿会话层凭据自动登录，会反复用错密码撞 CAS，招来限流甚至锁号。
-     */
-    fun discardPreparedCredentials() {
-        val (previous, previousType) = credentialsBeforeAttempt ?: return
-        credentialsBeforeAttempt = null
-        val sm = sessionManager ?: return
-        if (previous != null) sm.setCredentials(previous.first, previous.second) else sm.clearCredentials()
-        sm.accountType = previousType
-    }
-
-    internal fun finishPreparedLogin() {
-        credentialsBeforeAttempt = null
-    }
+    /** 登录时按哪种身份：每个账号各记各的，还没载入账号时用上次记下的那一个。 */
+    internal val loginAccountType: com.xjtu.toolbox.auth.AccountType
+        get() = if (accountId.isNotEmpty()) accountType else (credentialStoreRef?.accountType ?: accountType)
 
     /** 清除指定子系统的会话（用于 reAuth 失败后强制 full login）。 */
     fun clearLogin(type: LoginType) {
@@ -495,25 +448,27 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
         com.xjtu.toolbox.auth.SessionManager.active = sessionManager
         // 注册所有业务子系统
         with(sessionManager) {
-            register(com.xjtu.toolbox.auth.JwxtSession())
-            register(com.xjtu.toolbox.auth.JwappSession())
-            register(com.xjtu.toolbox.auth.YwtbSession())
-            register(com.xjtu.toolbox.auth.LibrarySession())
-            register(com.xjtu.toolbox.auth.LmsSession())
-            register(com.xjtu.toolbox.auth.JiaocaiSession())
-            register(com.xjtu.toolbox.auth.CouponSession())
-            register(com.xjtu.toolbox.auth.DzpzSession())
-            register(com.xjtu.toolbox.auth.VenueSession())
-            register(com.xjtu.toolbox.auth.AttendanceSession())
-            register(com.xjtu.toolbox.auth.CampusCardSession())
-            register(com.xjtu.toolbox.auth.FitnessSession())
-            register(com.xjtu.toolbox.auth.IclassfaceSession())
-            register(com.xjtu.toolbox.auth.HelloSession())
-            register(com.xjtu.toolbox.auth.GsteSession())
-            register(com.xjtu.toolbox.auth.GmisSession())
-            register(com.xjtu.toolbox.auth.JsSession())
-            register(com.xjtu.toolbox.auth.QmsSession())
-            register(com.xjtu.toolbox.auth.SsSession())
+            registerSites(
+                ::JwxtSession,
+                ::JwappSession,
+                ::YwtbSession,
+                ::LibrarySession,
+                ::LmsSession,
+                ::JiaocaiSession,
+                ::CouponSession,
+                ::DzpzSession,
+                ::VenueSession,
+                ::AttendanceSession,
+                ::CampusCardSession,
+                ::FitnessSession,
+                ::IclassfaceSession,
+                ::HelloSession,
+                ::GsteSession,
+                ::GmisSession,
+                ::JsSession,
+                ::QmsSession,
+                ::SsSession,
+            )
             // 冷启动还不知道在校内还是校外：跟随全局模式的站点等首次判定，直连站点不等
             unsettleAccessMode()
         }
