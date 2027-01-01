@@ -416,6 +416,8 @@ class SyncOtherAccountsTest {
     fun `旧基线只有整段日程没有按行的记录时，同一条日程以云端为准`() = runTest {
         val phone = client("phone", AccountDevice(listOf(a)).apply { rows = listOf(course(a.accountId, "新地点")) })
         phone.sync()
+        // 旧 Serve 用的目录是旧版建的，没有编号
+        transport.putDirect(SyncPaths.STATE_FILE, AppJson.encodeToString(state().copy(directoryId = "")).encodeToByteArray())
         val serve = client("serve", AccountDevice(listOf(a)).apply { rows = listOf(course(a.accountId, "旧地点")) })
         val store = ArchiveRowFamilies.Family.CUSTOM_COURSES.key
         serve.baseline.save(
