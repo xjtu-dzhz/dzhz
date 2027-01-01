@@ -721,9 +721,12 @@ fun BrowserScreen(
         if (!granted) com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.browserNeedPreciseLocation)
         answerLocation(granted)
     }
+    var ongoing by remember { mutableStateOf(false) }
+    if (ongoing) com.xjtu.toolbox.main.OngoingPage()
     fun injectPage(view: WebView, url: String) {
         if (policy?.active?.invoke() == false || !isOriginAllowed(url, allowedOrigins, allowSubdomains)) return
         val busy = policy?.busy?.invoke(url) == true
+        ongoing = busy
         if (view is GestureLockedWebView) view.setPageBusy(busy) else view.keepScreenOn = busy
         pageScript.value?.invoke(url)?.let { view.evaluateJavascript(it, null) }
     }

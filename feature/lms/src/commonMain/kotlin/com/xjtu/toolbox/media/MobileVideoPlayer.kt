@@ -15,8 +15,11 @@ import io.github.dzhz.ui.media.VideoControls
 import io.github.dzhz.ui.media.VideoControlsState
 import io.github.dzhz.ui.media.VideoPane
 import io.github.dzhz.ui.media.rememberVideoControls
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.page.VisiblePageEffect
 import io.github.dzhz.ui.platform.BackHandler
 import kotlin.math.abs
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 
 // ════════════════════════════════════════
@@ -99,6 +102,7 @@ enum class VideoLaneEvent {
 interface MobileVideoBackend {
     fun create(headers: Map<String, String>): VideoLane
 
+    /** 横屏、收起系统栏，离开组合时还原。 */
     @Composable
     fun Fullscreen(showControls: Boolean, wantsLandscape: Boolean, content: @Composable (landscape: Boolean) -> Unit)
 }
@@ -117,19 +121,21 @@ fun MobileVideoPlayer(request: VideoPlayRequest, backend: MobileVideoBackend, on
 private fun MobileVideoPlayerContent(request: VideoPlayRequest, backend: MobileVideoBackend, onBack: () -> Unit) {
     val controls = rememberVideoControls()
     var wantsLandscape by rememberSaveable { mutableStateOf(true) }
-    // 系统栏跟控制层一起收起、一起出来
-    backend.Fullscreen(controls.shown, wantsLandscape) { isLandscape ->
+    val close by rememberUpdatedState(onBack)
+    val screen = remember { movableContentOf<Boolean> { isLandscape ->
         if (request.instructorUrl == null && request.encoderUrl == null) {
             VideoControls(
                 controls, request.title, playing = false, onPlay = {}, position = 0L, duration = 0L, onSeek = {},
-                modifier = Modifier.fillMaxSize(), live = request.isLive, playable = false, onBack = onBack,
+                modifier = Modifier.fillMaxSize(), live = request.isLive, playable = false, onBack = { close() },
             ) {
                 VideoPane(Modifier.fillMaxSize(), error = LmsStrings.current.videoNoStream) {}
             }
         } else {
-            MobileVideoLanes(request, backend, controls, isLandscape, { wantsLandscape = !isLandscape }, onBack)
+            MobileVideoLanes(request, backend, controls, isLandscape, { wantsLandscape = !isLandscape }, { close() })
         }
-    }
+    } }
+    // 系统栏跟控制层一起收起、一起出来。被别的页盖住时退出全屏，方向和系统栏还给上面那页，露出来再进；画面搬过去，播放进度不丢
+    if (LocalPageVisible.current.value) backend.Fullscreen(controls.shown, wantsLandscape) { screen(it) } else screen(false)
 }
 
 @Composable
@@ -217,6 +223,7 @@ private fun MobileVideoLanes(
         applyLanes()
     }
 
+    var released by remember { mutableStateOf(false) }
     DisposableEffect(instructorPlayer, encoderPlayer) {
         fun bind(player: VideoLane, status: LaneStatus) {
             player.observe { event ->
@@ -238,6 +245,7 @@ private fun MobileVideoLanes(
             encoderStatus.prepare(encoderPlayer, checkNotNull(encoderUrl), request.encoderMimeType, null)
         }
         onDispose {
+            released = true
             instructorPlayer?.release()
             encoderPlayer?.release()
         }
@@ -247,25 +255,19 @@ private fun MobileVideoLanes(
         applyLanes()
     }
 
-    // 进后台（回桌面、锁屏、切走）暂停，回来时按原状态恢复；不然两路一直出声、一直拉流
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        var resumeOnStart = false
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
-                    resumeOnStart = isPlaying
-                    isPlaying = false
-                }
-                androidx.lifecycle.Lifecycle.Event.ON_START -> if (resumeOnStart) {
-                    resumeOnStart = false
-                    isPlaying = true
-                }
-                else -> Unit
-            }
+    // 看不见时（回桌面、锁屏、被别的页盖住）暂停，回来时按原状态恢复；不然两路一直出声、一直拉流
+    var resume by remember { mutableStateOf(false) }
+    val latestApply by rememberUpdatedState(::applyLanes)
+    VisiblePageEffect {
+        if (resume) isPlaying = true
+        try {
+            awaitCancellation()
+        } finally {
+            resume = isPlaying
+            isPlaying = false
+            // 进后台后组合可能不再刷新，等不到上面那个跟着 isPlaying 走的
+            if (!released) latestApply()
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     // 播放期间不熄屏；暂停了就交还给系统
     io.github.dzhz.ui.platform.KeepScreenOn(isPlaying)

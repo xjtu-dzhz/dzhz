@@ -108,6 +108,7 @@ internal fun FaceCheckInPage(
     target: FaceCheckInTarget,
     close: () -> Unit,
 ) {
+    com.xjtu.toolbox.main.OngoingPage()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val strings = AppStrings.current
