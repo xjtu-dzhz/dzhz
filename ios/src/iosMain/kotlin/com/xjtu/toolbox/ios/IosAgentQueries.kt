@@ -69,7 +69,7 @@ internal class IosAgentSchedule(
         custom = { term -> workspace.schedule.customCourses.getByTerm(session.accountId, term) },
         readHolidays = { workspace.schedule.holidays.peekCached(workspace.cache) },
         changes = campus::scheduleChanges,
-        lmsLinks = { cachedScheduleLmsLinks(workspace.cache, session.accountId, workspace::isCurrent) },
+        lmsLinks = { cachedScheduleLmsLinks(workspace.cache, session.accountId, workspace::isCurrent, loadDues = LmsDueStore::load) },
         systemCalendarNote = ::calendarNote,
         nextTermNote = { day -> CalendarAgentQueries(workspace.cache, iosSchoolCalendar()).nextTermNote(day) },
         loadMissing = ::load,
