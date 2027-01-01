@@ -410,4 +410,5 @@ jobs:
           check jvm  "$JVM"  "$WANT_JVM"  || fail=1
           check wasm "$WASM" "$WANT_WASM" || fail=1
           check ios  "$IOS"  "$WANT_IOS"  || fail=1
+          [ "$fail" = 0 ] || echo "::error::检查未通过。代码和测试的要求见 CONTRIBUTING.md"
           exit $fail

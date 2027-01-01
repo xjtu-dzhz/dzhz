@@ -1,0 +1,38 @@
+name: PR Description
+
+# 命令行和 AI 工具建 PR 时不会自动套用模板，这里检查正文有没有按模板分段。
+# 不是必过检查，只作提示；补全正文后会自动重跑。
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-description-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  description:
+    # 草稿、机器人和发版（dev 合入 main）的 PR 不查
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.base.ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: 检查正文分段
+        env:
+          # 正文不可信，只经环境变量读取，不拼进脚本
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          missing=""
+          for title in 变更内容 变更原因 验证情况; do
+            tr -d '\r' <<< "$BODY" | grep -qxF "## $title" || missing="$missing「$title」"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::PR 正文缺少$missing。请按 .github/pull_request_template.md 补全，要求见 CONTRIBUTING.md「提交与 PR」"
+            exit 1
+          fi
