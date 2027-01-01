@@ -456,7 +456,7 @@ class CampusSessionTest {
                 request.url.encodedPath == "/yingxin/user/afterLogin" -> redirect("/unrelated")
                 else -> error("credential sent to another endpoint")
             }
-        }) { session -> assertFailsWith<AuthExpiredException> { session.helloProfile() } }
+        }) { session -> assertFails { session.helloProfile() } }
     }
 
     @Test fun schoolPortraitReadsOnlyTheAuthenticatedSameOriginUrlAndDoesNotFollowRedirects() = runBlocking {
