@@ -88,27 +88,28 @@ object TermReportGrades {
     /**
      * 补查这学期课表里还不知道学分的课（按课程号去全校课程查），写进学分缓存。
      * 真有课要查时才去取教务会话 [source]；拿不到或查失败就算了：不知道学分的课照样算「该出」。
+     * 返回查清了没有：每门课要么知道学分，要么确认查不到。
      */
-    suspend fun ensureCredits(cache: ScheduleCacheStore, source: suspend () -> JwxtScheduleSource?, term: KnownTerm, today: LocalDate = todayOnCampus()) {
+    suspend fun ensureCredits(cache: ScheduleCacheStore, source: suspend () -> JwxtScheduleSource?, term: KnownTerm, today: LocalDate = todayOnCampus()): Boolean =
         withContext(Dispatchers.IO) {
             val courses = runCatching { ScheduleCache.readCourses(cache, term.code) }.getOrNull().orEmpty()
             val known = ScheduleCache.readCredits(cache, term.code)
             // 查过但没查到学分的课，一周内不再问：后台每 6 小时一轮、每次打开页面都会走到这里
             val wanted = courses.filter { !it.isUserCreated && it.courseCode.isNotBlank() }
                 .map { it.courseCode }.distinct().filter { it !in known && !recentlyTried(term.code, it, today) }
-            if (wanted.isEmpty()) return@withContext
+            if (wanted.isEmpty()) return@withContext true
             val fresh = try {
-                source()?.courseCredits(term.code, wanted) ?: return@withContext
+                source()?.courseCredits(term.code, wanted) ?: return@withContext false
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                return@withContext
+                return@withContext false
             }
             // 只记「确认查不到」的；请求失败、半路取消的不记，下次照样查
             fresh.notFound.forEach { markTried(term.code, it, today) }
             if (fresh.credits.isNotEmpty()) ScheduleCache.writeCredits(cache, term.code, ScheduleCache.readCredits(cache, term.code) + fresh.credits)
+            wanted.all { it in fresh.credits || it in fresh.notFound }
         }
-    }
 
     // ── 后台查成绩时记下的「哪些课已出分」与提醒状态 ──
 
@@ -164,8 +165,8 @@ object TermReportGrades {
 
     private fun markNotified(account: String?, code: String, state: Notified) = store.putString(notifiedKey(account, code), state.name)
 
-    /** 这个账号在本机第一次检查手账提醒是哪天；没记过就记成今天。 */
-    private fun firstCheckedOn(account: String?, today: LocalDate): LocalDate {
+    /** 这个账号在本机从哪天开始有手账提醒；没记过就记成今天。打开 App 时就要记，后台第一次查成绩可能晚很多天。 */
+    fun startedOn(account: String?, today: LocalDate = todayOnCampus()): LocalDate {
         val key = "since:${account.orEmpty()}"
         store.getString(key)?.let { saved -> runCatching { LocalDate.parse(saved) }.getOrNull() }?.let { return it }
         store.putString(key, today.toString())
@@ -195,7 +196,7 @@ object TermReportGrades {
      * （通知没权限、中途切了账号，就不记，下一轮再试）。
      * 只看最近结束的**正常学期**：小学期结束不发，也不会把春季学期「成绩出齐了」那条挤掉。学期结束太久才第一次检查的，不补发第一条。
      *
-     * [skipEnded]：这一端原先没有手账提醒。第一次检查之前就结束了的学期不补发第一条，
+     * [skipEnded]：这一端原先没有手账提醒。开始有提醒那天（[startedOn]）之前就结束了的学期不补发第一条，
      * 那时成绩还没出齐的，出齐时照常告诉一声。
      */
     suspend fun notificationAfterGrades(
@@ -205,7 +206,7 @@ object TermReportGrades {
         today: LocalDate = todayOnCampus(),
         skipEnded: Boolean = false,
     ): ReportReminder? {
-        val since = if (skipEnded) firstCheckedOn(account, today) else null
+        val since = if (skipEnded) startedOn(account, today) else null
         val term = termStatus(today).allEnded.firstOrNull { !it.code.endsWith("-3") } ?: return null
         return notificationFor(term, cache, account, source, today, since)
     }
@@ -223,9 +224,11 @@ object TermReportGrades {
         if (state == Notified.COMPLETE) return null
         // 学期结束太久才装上盒子的，不补发第一条；已经发过第一条的，成绩再晚出齐也要告诉一声
         if (state == Notified.NONE && today.toEpochDays() - term.endDate.toEpochDays() > NOTIFY_WITHIN_DAYS) return null
-        ensureCredits(cache, source, term, today)
+        val settled = ensureCredits(cache, source, term, today)
         val p = progress(cache, account, term)
         if (state == Notified.NONE && since != null && term.endDate < since) {
+            // 差的那几门可能只是 1 学分的小课。没查清就记成「没出齐」，以后查到学分会当成刚出齐来提醒
+            if (!settled && !p.complete) return null
             markNotified(account, term.code, if (p.complete || p.expected.isEmpty()) Notified.COMPLETE else Notified.READY)
             return null
         }

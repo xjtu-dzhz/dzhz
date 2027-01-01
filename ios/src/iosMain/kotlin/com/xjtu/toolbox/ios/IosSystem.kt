@@ -17,6 +17,7 @@ import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.termreport.TermReportGrades
 import com.xjtu.toolbox.ui.PrivateThings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +72,7 @@ internal object IosSystem {
         // 排队期间可能又切换过：不能把已经离开的那一边写回去
         if (demo != inDemo()) return
         // 切到演示不算换账号，不会触发 clearOwner，真实账号留下的在这里撤掉
-        if (demo) clearOwner()
+        if (demo) clearOwner() else TermReportGrades.startedOn(workspace.accountId)
         val term = IosWidgets.loadTerm(workspace)
         val allowed = IosNotify.refreshStatus()
         val notices = if (demo || !allowed) IosScheduledNotices() else IosReminderPlan.build(workspace.accountId, term, workspace.cache)
