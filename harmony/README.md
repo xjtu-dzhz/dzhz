@@ -2,7 +2,7 @@
 
 鸿蒙手机端直接编译公共层的 Kotlin / Compose Multiplatform 源码，由 ArkTS Stage 宿主加载 Kotlin/Native 动态库，宿主提供 ArkWeb、安全存储、文件、日历和窗口等系统能力。应用直接访问学校和公开数据源，不需要电脑、安卓容器或自建服务。
 
-支持 HarmonyOS 5.0.5（API 17）及以上的 ARM64 手机，包名为 `com.xjtu.toolbox.hm`。代码插件（`Plugin`、`PluginTools`）暂不支持，只显示提示。功能与设备验收尚未完成，现状见[功能矩阵](FEATURES.md)、[插件兼容性](PLUGIN_COMPATIBILITY.md)和[迁移记录](MIGRATION_STATUS.md)。
+支持 HarmonyOS 5.0.5（API 17）及以上的 ARM64 手机，包名为 `com.xjtu.toolbox.hm`。代码插件（`Plugin`、`PluginTools`）暂不支持，只显示提示。功能与设备验收尚未完成，现状见[边界与待验证](#边界与待验证)、[功能矩阵](FEATURES.md)和[插件兼容性](PLUGIN_COMPATIBILITY.md)。
 
 ## 从 GitHub Actions 取包
 
@@ -121,13 +121,43 @@ python3 harmony/tools/smoke.py --extended
 | [PhoneCalendar.kt](client/src/ohosMain/kotlin/PhoneCalendar.kt)、[PhoneInbox.kt](client/src/ohosMain/kotlin/PhoneInbox.kt) | 系统日历的读写、消息收纳的接入 |
 | [`tests/`](tests) | 策略检查、JVM 测试、ArkTS 桥接与日历测试 |
 
-- 页面、导航和业务规则写在公共层，鸿蒙端只接入系统能力。网络使用 Ktor Curl，凭据由系统 Asset Store 保存。切换账号后不复用之前的网络会话，窗口重建不会退出登录。
+- 页面、导航和业务规则写在公共层，鸿蒙端只将系统能力映射到公共层的接口，不为单个页面或业务另建规则。网络使用 Ktor Curl，凭据由系统 Asset Store 保存。切换账号后不复用之前的网络会话，窗口重建不会退出登录。
 - [独立的 Gradle 工程](client/build.gradle.kts)使用 CPF 工具链，不改变主工程的 Kotlin、Compose、Ktor 和 AGP 版本。
 - 分层与排错示例见[鸿蒙适配 Skill](../skills/dzhz-harmonyos/SKILL.md)。
+
+## 边界与待验证
+
+尚未接入的功能在 [#1617](https://github.com/xjtu-dzhz/dzhz/issues/1617) 跟踪。
+
+**安全与隐私**
+
+- 内置浏览器**严禁**开放通用的跨站 Cookie 导入，并保持隐私模式（`incognitoMode: true`）。统一认证的 `TGC` 只用于原主机，且必须带 `Secure`。
+- 存档**严禁**包含凭据，也不包含下载任务，不提供整机镜像恢复。
+- 官方服务的图标和原始数据，在删除账号或清除缓存时一并清理。
+
+**暂不实现**
+
+| 内容 | 原因 |
+|---|---|
+| 安卓 DEX 插件 | 鸿蒙不能执行 |
+| 独立的 ArkUI 转场、金标联盟 | 使用公共的 Compose 转场 |
+| 系统全局免打扰 | 公开 SDK 没有写接口。应用内可静默自己的通知，并提供跳转到系统情景模式的入口 |
+| 删除单条系统日历 | 系统接口只接受事件编号，无法核对内容后再删除 |
+| 原生库的 Release 优化（LTO） | 链接需要 32 GB 以上内存，16 GB 的构建机会内存不足。默认使用 Debug 原生库和 Release 的 Hvigor 构建 |
+
+**待真机验证**
+
+- 安装、冷启动，以及压缩原生库（`compressNativeLibs`）后的运行表现。
+- 真实学校账号的登录、切换和会话过期。
+- 思源回放在锁屏、切换网络和进程结束后的后台下载。
+- 离线语音的识别范围、长录音分段和中断处理。
+- 课程实况窗的系统权限与锁屏显示。
+- 蓝牙和星闪联机的双机互通。
+- 小艺场景触发小岱督学：不抢占前台，切出或锁屏后撤回，跨应用保持 5 分钟间隔。手动计时不能代替自动触发。
 
 ## 检查与持续集成
 
 - [check_shell.py](tests/policy/check_shell.py) 检查鸿蒙端的 Composable、ArkUI 控件、站点地址和登录入口，并禁止在构建脚本中截取或改写公共源码。现有例外列在 [shell-exceptions.txt](tests/policy/shell-exceptions.txt)，CI 与目标提交的清单比较，新增、更换路径或增加次数都会失败，只修改清单不能放行。代码迁回公共层后，同步删除对应的例外。
 - CI 只构建 ARM64 包。正式版由[统一发版流程](../.github/workflows/build.yml)传入版本名和版本号，其他构建读取 `app/build.gradle.kts`。
-- HAP Store 发布默认关闭，只能在本仓库的 `main` 手动开启 `publish_hapstore` 并关闭 `hapstore_dry_run`，使用 `harmony-hapstore` 环境。
+- HAP Store 发布默认关闭，只能在本仓库的 `main` 手动开启 `publish_hapstore` 并关闭 `hapstore_dry_run`，使用 `harmony-hapstore` 环境。启用前**必须**将该环境的部署分支限制为 `main`，设置审批人，将 `HAPSTORE_API_KEY` 保存为环境密钥，并配置变量 `HAPSTORE_APP_ID`。
 - 模拟测试不能代替真机上的授权、同步、撤销授权和多账号验证。主工程的测试由 [PR Gate](../.github/workflows/pr-gate.yml) 负责。
