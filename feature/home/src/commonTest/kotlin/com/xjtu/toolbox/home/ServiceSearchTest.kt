@@ -87,6 +87,7 @@ class ServiceSearchTest {
         for (next in listOf(null, waiting, begun)) for (query in queries) {
             assertTrue(searchAnswers(query, Home(nextUp = next), now).isEmpty(), query)
         }
+        assertTrue(searchAnswers("余额", Home(stats = mapOf(AppRoute.CampusCard.id to HomeStat("待验证"))), now).isEmpty())
         val home = Home(
             stats = mapOf(AppRoute.CampusCard.id to HomeStat("¥32.10"), EXAM_KEY to HomeStat("高等数学", "还有 3 天", startAt = "2027-01-07T09:00")),
             weekNumber = 17,
