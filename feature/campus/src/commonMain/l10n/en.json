@@ -946,9 +946,9 @@
   "sports_dir_live_run_note": "Wait for \"Background location active\" before locking. Requires precise location and notifications.",
   "sports_dir_start_live_run": "Start Live Run",
   "sports_dir_open_service": "Open {title}",
-  "sports_release_action": "Clear the unconfirmed action",
-  "sports_read_module_action": "Read module status",
+  "sports_release_action": "clear the unconfirmed action",
+  "sports_read_module_action": "read module status",
   "sports_pending_elsewhere_msg": "Another sports page has an unverified action. Refresh the school records first.",
   "sports_action_done_msg": "Done",
-  "sports_submit_action": "Submit sports course action"
+  "sports_submit_action": "submit sports course action"
 }
