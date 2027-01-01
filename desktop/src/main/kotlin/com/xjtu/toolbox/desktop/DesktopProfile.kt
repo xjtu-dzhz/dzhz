@@ -1,24 +1,13 @@
 package com.xjtu.toolbox.desktop
 
-import io.github.dzhz.ui.overlay.DialogButtons
-import io.github.dzhz.ui.lists.SettingsIcon
-import io.github.dzhz.ui.lists.PreferenceItem
-import io.github.dzhz.ui.theme.DzhzTheme
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
-import com.xjtu.toolbox.account.AccountProfileContent
-import com.xjtu.toolbox.account.ProfileMenuGroup
+import com.xjtu.toolbox.account.ProfileLogoutDialogState
+import com.xjtu.toolbox.account.ProfileScreen
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.l10n.CommonStrings
-import io.github.dzhz.ui.overlay.RoundDialog
 
 /** 桌面端的「我的」：当前账号、账号管理、常用入口、设置与退出。组件与手机上的「我的」是同一份。 */
 @Composable
@@ -35,40 +24,40 @@ internal fun DesktopProfileScreen(
     val name = demo?.name ?: account?.nickname?.takeIf { it.isNotBlank() } ?: accountId
     val strings = DesktopStrings.current
     val common = CommonStrings.current
-    var confirmingLogout by remember { mutableStateOf(false) }
 
-    AccountProfileContent(
+    ProfileScreen(
+        isLoggedIn = accountId.isNotEmpty(),
         name = name,
-        accountId = accountId,
-        subtitle = demo?.department ?: account?.accountType?.displayName,
-        accountCount = accountCount,
-        bottomPadding = bottomPadding,
-        onNavigate = onNavigate,
-        sponsor = demo == null,
-    ) {
-        // 退出登录单独一张：危险操作不和日常入口挤在一组里
-        ProfileMenuGroup {
-            PreferenceItem(strings.profileLogoutItem, icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { confirmingLogout = true })
-        }
-    }
-
-    if (confirmingLogout) {
-        RoundDialog(
-            show = true,
-            title = strings.profileLogoutTitle,
-            summary = if (demo != null) strings.profileLogoutDemoSummary
-                else strings.profileLogoutSummary,
-            onDismissRequest = { confirmingLogout = false },
-        ) {
-            DialogButtons(
-                strings.profileLogoutConfirm,
-                {
-                    confirmingLogout = false
-                    onLogout()
-                },
-                cancel = common.cancel,
-                onCancel = { confirmingLogout = false },
+        subtitle = listOfNotNull(
+            accountId.takeIf { it != name },
+            demo?.major?.takeIf { it.isNotBlank() } ?: demo?.department ?: account?.accountType?.displayName,
+        ).joinToString("\n"),
+        tags = if (demo != null) {
+            listOfNotNull(
+                demo.academy.takeIf { it.isNotBlank() },
+                demo.className.takeIf { it.isNotBlank() },
             )
-        }
-    }
+        } else emptyList(),
+        onNavigate = onNavigate,
+        accountCount = accountCount,
+        showStudentInfo = false,
+        showDownloads = true,
+        showPlugins = false,
+        showTips = true,
+        showFeedback = true,
+        showCommunity = true,
+        showSettings = true,
+        showSponsor = demo == null,
+        logoutLabel = strings.profileLogoutItem,
+        logoutDialog = ProfileLogoutDialogState(
+            title = strings.profileLogoutTitle,
+            summary = if (demo != null) strings.profileLogoutDemoSummary else strings.profileLogoutSummary,
+            confirmLabel = strings.profileLogoutConfirm,
+            cancelLabel = common.cancel,
+            danger = true,
+        ),
+        onLogoutClick = onLogout,
+        bottomPadding = bottomPadding,
+        useReadableWidth = true,
+    )
 }

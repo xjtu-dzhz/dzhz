@@ -17,17 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.OpenInBrowser
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import com.xjtu.toolbox.account.venues
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.faculty.FacultyUrls
@@ -60,11 +52,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -76,15 +63,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.BrowserLoginScope
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
-import com.xjtu.toolbox.account.PROFILE_GAP
-import com.xjtu.toolbox.account.ProfileAccountsRow
-import com.xjtu.toolbox.account.ProfileDownloadsRow
-import com.xjtu.toolbox.account.ProfileFeedbackRow
-import com.xjtu.toolbox.account.ProfileHeroCard
-import com.xjtu.toolbox.account.ProfileMenuGroup
-import com.xjtu.toolbox.account.ProfileMenuRow
-import com.xjtu.toolbox.account.ProfileSponsorOnce
-import com.xjtu.toolbox.account.ProfileTipsRow
+import com.xjtu.toolbox.account.ProfileInlineLoginState
+import com.xjtu.toolbox.account.ProfileLogoutDialogState
+import com.xjtu.toolbox.account.ProfileScreen
 import com.xjtu.toolbox.account.rememberProfileAvatar
 import com.xjtu.toolbox.account.coupons
 import com.xjtu.toolbox.account.degree
@@ -228,7 +209,6 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.schedule.ScheduleWallpaperEditor
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
-import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SystemCalendarPanelContent
 import com.xjtu.toolbox.settings.SystemCalendarReadPreferences
 import com.xjtu.toolbox.social.KtorMatchHost
@@ -244,31 +224,20 @@ import com.xjtu.toolbox.yellowpage.mobileYellowPageApi
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
 import com.xjtu.toolbox.zyxf.ZyxfTopBarSortChips
-import com.xjtu.toolbox.ui.components.BuildNotice
-import com.xjtu.toolbox.ui.components.LocalBuildNotices
 import com.xjtu.toolbox.ui.components.ReportToPidai
 import com.xjtu.toolbox.ui.components.pidaiSnapshot
 import io.github.dzhz.ui.controls.AppIconButton
-import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
-import io.github.dzhz.ui.feedback.overScrollVertical
-import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.glass.LocalGlassStyle
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
-import io.github.dzhz.ui.lists.PreferenceItem
-import io.github.dzhz.ui.lists.SettingsIcon
-import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.nav.PageEntries
 import io.github.dzhz.ui.nav.PageTransition
-import io.github.dzhz.ui.overlay.DialogButtons
-import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.page.LocalPageVisible
-import io.github.dzhz.ui.surface.SolidCard
 import com.xjtu.toolbox.account.l10n.AccountStrings
 import com.xjtu.toolbox.campus.l10n.CampusStrings
 import io.github.dzhz.ui.background.ImageCropContent
@@ -774,10 +743,8 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
     val scope = rememberCoroutineScope()
     val dataStrings = DataStrings.current
     val accountStrings = AccountStrings.current
-    var confirming by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var passwordVisible by remember { mutableStateOf(false) }
     var loggingIn by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
 
@@ -788,12 +755,15 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
         else workspace.platform.profile.createAvatarStorage(workspace.epoch, accountId)
     }
     var defaultPortrait by remember(workspace, demo, loggedIn, accountId) { mutableStateOf<ImageBitmap?>(null) }
-    var helloProfile by remember(workspace, demo, loggedIn, accountId) {
-        mutableStateOf(
-            if (!loggedIn || demo != null || accountId.isEmpty()) null
-            else workspace.accounts.profileFor(workspace.epoch, accountId)?.value,
-        )
+    val observedProfileFlow = remember(workspace, demo, loggedIn, accountId) {
+        if (!loggedIn || demo != null || accountId.isEmpty()) null
+        else workspace.accounts.profileFor(workspace.epoch, accountId)
     }
+    val observedProfile = observedProfileFlow?.collectAsState()?.value
+    var helloProfile by remember(workspace, demo, loggedIn, accountId) {
+        mutableStateOf(observedProfile)
+    }
+    val effectiveProfile = observedProfile ?: helloProfile
     LaunchedEffect(workspace, demo, loggedIn, accountId, avatarStorage) {
         if (!loggedIn || demo != null || accountId.isEmpty()) return@LaunchedEffect
         val cached = runCatching { workspace.platform.profile.cachedAccountAvatar(accountId, workspace::isCurrent) }.getOrNull()
@@ -859,22 +829,22 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
     }
 
     val displayName = if (loggedIn) {
-        demo?.name ?: helloProfile?.name?.takeIf { it.isNotBlank() } ?: workspace.nickname ?: accountId
+        demo?.name ?: effectiveProfile?.name?.takeIf { it.isNotBlank() } ?: state.active?.takeIf { it.accountId == accountId }?.nickname?.takeIf { it.isNotBlank() } ?: accountId
     } else {
         accountStrings.appName
     }
     val heroSubtitle = if (loggedIn) {
         listOfNotNull(
             accountId,
-            (demo?.major ?: helloProfile?.professionName)?.takeIf { it.isNotBlank() },
+            (demo?.major ?: effectiveProfile?.professionName)?.takeIf { it.isNotBlank() },
         ).joinToString("\n")
     } else {
         accountStrings.heroLoginPrompt
     }
     val heroTags = if (loggedIn) {
         listOfNotNull(
-            (demo?.academy ?: helloProfile?.academyName)?.takeIf { it.isNotBlank() },
-            (demo?.className ?: helloProfile?.className)?.takeIf { it.isNotBlank() },
+            (demo?.academy ?: effectiveProfile?.academyName)?.takeIf { it.isNotBlank() },
+            (demo?.className ?: effectiveProfile?.className)?.takeIf { it.isNotBlank() },
         )
     } else {
         emptyList()
@@ -888,7 +858,7 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
         if (!loggedIn) return@ReportToPidai "未登录统一身份认证，页面上有账号密码输入框。" // l10n-ignore
         pidaiSnapshot {
             note("已登录：$displayName（$accountId，${workspace.accountType.displayName}）") // l10n-ignore
-            helloProfile?.let { p ->
+            effectiveProfile?.let { p ->
                 val parts = listOfNotNull(
                     p.departmentName.takeIf { it.isNotBlank() },
                     p.academyName.takeIf { it.isNotBlank() },
@@ -928,177 +898,70 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
     }
 
     val scroll = rememberReportedScrollState(frame.scrollBehavior)
-    Column(
-        Modifier
-            .fillMaxSize()
-            .overScrollVertical()
-            .nestedScroll(frame.scrollBehavior.nestedScrollConnection)
-            .verticalScroll(scroll),
-    ) {
-        Spacer(Modifier.height(frame.topPadding))
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = 8.dp),
-        ) {
-            ProfileHeroCard(
-                isLoggedIn = loggedIn,
-                name = displayName,
-                subtitle = heroSubtitle,
-                tags = heroTags,
-                avatar = avatarState?.image,
-                avatarVersion = avatarState?.version ?: 0,
-                onAvatarClick = when {
-                    !loggedIn -> null
-                    demo != null -> { { showBriefMessage(DEMO_UNAVAILABLE) } }
-                    else -> avatarState?.edit
-                },
-                onClick = { context.open(AppRoute.Accounts) },
-                modifier = Modifier.enterOnce(),
+    ProfileScreen(
+        isLoggedIn = loggedIn,
+        name = displayName,
+        subtitle = heroSubtitle,
+        tags = heroTags,
+        avatar = avatarState?.image,
+        avatarVersion = avatarState?.version ?: 0,
+        onAvatarClick = when {
+            !loggedIn -> null
+            demo != null -> { { showBriefMessage(DEMO_UNAVAILABLE) } }
+            else -> avatarState?.edit
+        },
+        onHeroClick = { context.open(AppRoute.Accounts) },
+        onNavigate = context.open,
+        accountCount = accountCount,
+        downloadSummary = downloadSummary,
+        showStudentInfo = true,
+        studentInfoSubtitle = dataStrings.ktorProfileStudentInfoSubtitle,
+        showDownloads = true,
+        showPlugins = true,
+        pluginsTitle = dataStrings.ktorPluginsTitle,
+        pluginsSubtitle = dataStrings.ktorProfilePluginsSubtitle,
+        showSponsor = demo == null,
+        inlineLogin = if (!loggedIn) {
+            ProfileInlineLoginState(
+                username = username,
+                onUsernameChange = { username = it; loginError = null },
+                password = password,
+                onPasswordChange = { password = it; loginError = null },
+                isBusy = loggingIn,
+                error = loginError,
+                busyText = accountStrings.loginBusy,
+                title = dataStrings.ktorProfileLoginTitle,
+                subtitle = dataStrings.ktorProfileLoginSubtitle,
+                buttonLabel = accountStrings.loginButton,
+                localHint = dataStrings.ktorProfilePasswordLocalHint,
+                onSubmit = ::submitLogin,
             )
-            Spacer(Modifier.height(PROFILE_GAP))
-
-            if (!loggedIn) {
-                SolidCard(Modifier.enterOnce().fillMaxWidth(), padding = PaddingValues(20.dp)) {
-                    Text(dataStrings.ktorProfileLoginTitle, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
-                    Text(
-                        dataStrings.ktorProfileLoginSubtitle,
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted,
-                    )
-                    BuildNotice(LocalBuildNotices.current.login, Modifier.padding(top = 12.dp))
-                    Spacer(Modifier.height(18.dp))
-                    TextField(
-                        value = username,
-                        onValueChange = { username = it; loginError = null },
-                        label = accountStrings.fieldUsernameLabel,
-                        singleLine = true,
-                        enabled = !loggingIn,
-                        modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    TextField(
-                        value = password,
-                        onValueChange = { password = it; loginError = null },
-                        label = accountStrings.fieldPasswordLabel,
-                        singleLine = true,
-                        enabled = !loggingIn,
-                        modifier = Modifier.fillMaxWidth().sensitive(),
-                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        trailingIcon = {
-                            AppIconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
-                                Icon(
-                                    if (passwordVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                                    contentDescription = if (passwordVisible) accountStrings.hidePassword else accountStrings.showPassword,
-                                )
-                            }
-                        },
-                    )
-                    loginError?.let { msg ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(msg, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note, modifier = Modifier.padding(start = 4.dp))
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    PillButton(
-                        accountStrings.loginButton,
-                        onClick = ::submitLogin,
-                        modifier = Modifier.fillMaxWidth(),
-                        primary = true,
-                        phase = if (loggingIn) ButtonPhase.Busy else ButtonPhase.Idle,
-                        busyText = accountStrings.loginBusy,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.6f))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            dataStrings.ktorProfilePasswordLocalHint,
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.muted.copy(alpha = 0.6f),
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce()) {
-                    ProfileTipsRow(SettingsColors.Orange, context.open)
-                }
-                Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce()) {
-                    ProfileFeedbackRow(SettingsColors.Blue, context.open)
-                }
-            } else {
-                ProfileMenuGroup(Modifier.enterOnce()) {
-                    ProfileMenuRow(
-                        Icons.Default.School, SettingsColors.Blue, accountStrings.profileStudentInfoTitle,
-                        onClick = { context.open(AppRoute.StudentInfo) },
-                        subtitle = dataStrings.ktorProfileStudentInfoSubtitle,
-                        route = AppRoute.StudentInfo,
-                    )
-                }
-                Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce()) {
-                    ProfileAccountsRow(SettingsColors.Indigo, accountCount, context.open)
-                    ProfileDownloadsRow(SettingsColors.Orange, downloadSummary, context.open)
-                    ProfileMenuRow(
-                        Icons.Default.Extension, SettingsColors.Teal, dataStrings.ktorPluginsTitle,
-                        onClick = { context.open(AppRoute.Plugins) },
-                        subtitle = dataStrings.ktorProfilePluginsSubtitle,
-                        route = AppRoute.Plugins,
-                    )
-                    ProfileTipsRow(SettingsColors.Orange, context.open)
-                }
-                Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce()) {
-                    ProfileFeedbackRow(SettingsColors.Blue, context.open)
-                }
-                if (demo == null) {
-                    ProfileSponsorOnce(SettingsColors.Orange, context.open, Modifier.enterOnce(), gap = PROFILE_GAP)
-                }
-                Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce()) {
-                    PreferenceItem(
-                        if (demo != null) dataStrings.ktorExitDemoMode else dataStrings.ktorLogoutTitle,
-                        icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) },
-                        danger = true,
-                        onClick = { confirming = true },
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(PROFILE_GAP + frame.bottomPadding))
-    }
-    if (confirming) {
-        RoundDialog(
-            show = true,
-            onDismissRequest = { confirming = false },
+        } else null,
+        logoutLabel = if (demo != null) dataStrings.ktorExitDemoMode else dataStrings.ktorLogoutTitle,
+        logoutDialog = ProfileLogoutDialogState(
             title = if (demo != null) dataStrings.ktorExitDemoMode else dataStrings.ktorLogoutTitle,
             summary = if (demo != null) dataStrings.ktorLogoutDemoSummary else dataStrings.ktorLogoutSummary,
-        ) {
-            DialogButtons(
-                confirm = if (demo != null) dataStrings.ktorConfirm else dataStrings.ktorLogoutTitle,
-                onConfirm = {
-                    confirming = false
-                    workspace.scope.launch {
-                        try {
-                            if (demo != null) workspace.options.leave()
-                            else workspace.accounts.logout()
-                        } catch (cancel: CancellationException) {
-                            throw cancel
-                        } catch (e: Exception) {
-                            showFailure(workspace.platform.errorMessage(e, dataStrings.ktorLogoutFailed))
-                        }
-                    }
-                },
-                cancel = dataStrings.ktorCancel,
-                onCancel = { confirming = false },
-                danger = true,
-            )
-        }
-    }
+            confirmLabel = if (demo != null) dataStrings.ktorConfirm else dataStrings.ktorLogoutTitle,
+            cancelLabel = dataStrings.ktorCancel,
+            danger = true,
+        ),
+        onLogoutClick = {
+            workspace.scope.launch {
+                try {
+                    if (demo != null) workspace.options.leave()
+                    else workspace.accounts.logout()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (e: Exception) {
+                    showFailure(workspace.platform.errorMessage(e, dataStrings.ktorLogoutFailed))
+                }
+            }
+        },
+        scrollState = scroll,
+        scrollConnection = frame.scrollBehavior.nestedScrollConnection,
+        topPadding = frame.topPadding,
+        bottomPadding = frame.bottomPadding,
+    )
 }
 
 // ── 教务页 ──
