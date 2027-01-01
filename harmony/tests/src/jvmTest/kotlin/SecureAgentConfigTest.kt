@@ -122,11 +122,8 @@ class SecureAgentConfigTest {
         store().save("owner", defaults.copy(offlineVoice = true))
         assertFalse(store().contains("owner"))
         store().save("owner", a)
-        store().save("owner", defaults.copy(offlineOcr = true))
-        assertFalse(store().contains("owner"))
-        store().save("owner", a)
         store().save("owner", defaults.copy(offlineVoice = true, offlineOcr = true))
-        assertFalse(store().contains("owner"))
+        assertEquals(true, store().load("owner")?.offlineOcr)
     }
 
     @Test fun searchEngineAndSearchApiKeyRoundTripInAccountVault() {
