@@ -2,23 +2,29 @@ package com.xjtu.toolbox.library
 
 import com.xjtu.toolbox.library.l10n.LibraryStringsTable
 
-internal enum class RecommendationReason { SOCKET, COMFORT, LAST, NEARBY, FREE }
+internal enum class RecommendationReason { SOCKET, COMFORT, LAST, NEARBY }
 
 internal data class SeatRecommendation(
     val areaCode: String,
     val seatId: String,
     val reason: RecommendationReason,
+    /** 座位在别的区域时的区域名：各区域的座号会重复，只写座号认不出是哪一个。 */
+    val otherArea: String? = null,
 ) {
-    fun label(strings: LibraryStringsTable): String = when (reason) {
+    fun label(strings: LibraryStringsTable): String = listOfNotNull(reasonLabel(strings), otherArea).joinToString(" · ")
+
+    private fun reasonLabel(strings: LibraryStringsTable): String = when (reason) {
         RecommendationReason.SOCKET -> strings.recommendationSocket(seatId)
         RecommendationReason.COMFORT -> strings.recommendationComfort(seatId)
         RecommendationReason.LAST -> strings.recommendationLast(seatId)
         RecommendationReason.NEARBY -> strings.recommendationNearby(seatId)
-        RecommendationReason.FREE -> strings.recommendationFree(seatId)
     }
 }
 
-/** 当前区域的推荐只使用已确认的座位状态。跨区域可以推荐同校区上次座位的查询结果。 */
+/**
+ * 当前区域的推荐只使用已确认的座位状态。跨区域可以推荐同校区上次座位的查询结果。
+ * 设施、舒适度和预约记录都没有时不推荐。
+ */
 internal fun seatRecommendations(
     areaCode: String,
     plan: PlanDockContext?,
@@ -26,6 +32,7 @@ internal fun seatRecommendations(
     mySeatId: String?,
     last: SeatSuggestion?,
     campus: LibraryCampus,
+    areaName: (String) -> String,
 ): List<SeatRecommendation> {
     if (areaCode.isEmpty() || plan?.fresh == false) return emptyList()
     val planSeats = plan?.seats.orEmpty()
@@ -40,11 +47,8 @@ internal fun seatRecommendations(
     return buildList {
         socket?.let { add(SeatRecommendation(areaCode, it.seatId, RecommendationReason.SOCKET)) }
         comfortable?.let { add(SeatRecommendation(areaCode, it.seatId, RecommendationReason.COMFORT)) }
-        history?.recommendation()?.let(::add)
-        // 列表和无标注的地图也能给出一个空位，设施与舒适度只在有依据时标注。
-        if (none { it.areaCode == areaCode }) {
-            val seatId = states.entries.firstOrNull { it.value == SeatOccupancy.FREE && it.key != mySeatId }?.key
-            if (seatId != null) add(SeatRecommendation(areaCode, seatId, RecommendationReason.FREE))
+        history?.recommendation()?.let {
+            add(if (it.areaCode == areaCode) it else it.copy(otherArea = areaName(it.areaCode)))
         }
     }.distinctBy { it.areaCode to it.seatId }
 }

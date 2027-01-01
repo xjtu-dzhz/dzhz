@@ -592,12 +592,12 @@ fun SettingsScreen(
             ArrowPreference(
                 title = strings.projectWebsiteTitle,
                 summary = "dzhz.top",
-                startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
+                startAction = { SettingsIcon(Icons.Default.Language, cBlue) },
                 onClick = { host.onOpenUrl("https://dzhz.top") }
             )
             ArrowPreference(
                 title = strings.projectHomeTitle,
-                summary = "GitHub · xjtu-dzhz/dzhz",
+                summary = "xjtu-dzhz/dzhz",
                 startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
                 onClick = { host.onOpenUrl("https://github.com/xjtu-dzhz/dzhz") }
             )

@@ -199,7 +199,6 @@
   "recommended_seats": "推荐座位",
   "recommendation_socket": "有插座 · {seatId}",
   "recommendation_comfort": "好坐 · {seatId}",
-  "recommendation_last": "上次坐过 · {seatId}",
-  "recommendation_nearby": "上次座位附近 · {seatId}",
-  "recommendation_free": "空位 · {seatId}"
+  "recommendation_last": "上次预约 · {seatId}",
+  "recommendation_nearby": "上次座位附近 · {seatId}"
 }

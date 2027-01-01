@@ -14,8 +14,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 
 class LibraryFavoriteNavigationJvmTest {
@@ -88,6 +90,42 @@ class LibraryFavoriteNavigationJvmTest {
                 release.complete(Unit)
             }
         }
+    }
+
+    @Test
+    fun `刷新当前区域期间保留上一轮座位`() {
+        val requested = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var hold = false
+        val source = object : LibrarySource by demo {
+            override suspend fun seats(areaCode: String): SeatResult {
+                if (hold) {
+                    requested.complete(Unit)
+                    release.await()
+                }
+                return demo.seats(areaCode)
+            }
+        }
+        withViewModel(source) { vm ->
+            prepareSecondFloor(vm)
+            val before = vm.currentListSeats
+            assertTrue(before.isNotEmpty())
+            hold = true
+            vm.reload()
+            requested.await()
+            assertEquals(before, vm.currentListSeats)
+            assertFalse(vm.floorSwitching)
+            release.complete(Unit)
+        }
+    }
+
+    @Test
+    fun `新楼层的区域取到之前算作正在切换楼层`() = withViewModel(demo) { vm ->
+        prepareSecondFloor(vm)
+        vm.loadFloor(third, remember = false)
+        assertTrue(vm.floorSwitching)
+        snapshotFlow { vm.isLoading }.first { !it }
+        assertFalse(vm.floorSwitching)
     }
 
     private suspend fun prepareSecondFloor(vm: LibraryViewModel) {

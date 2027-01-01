@@ -199,7 +199,6 @@
   "recommended_seats": "Recommended seats",
   "recommendation_socket": "Outlet · {seatId}",
   "recommendation_comfort": "Comfortable · {seatId}",
-  "recommendation_last": "Last seat · {seatId}",
-  "recommendation_nearby": "Near last seat · {seatId}",
-  "recommendation_free": "Free · {seatId}"
+  "recommendation_last": "Last booked · {seatId}",
+  "recommendation_nearby": "Near last booked · {seatId}"
 }

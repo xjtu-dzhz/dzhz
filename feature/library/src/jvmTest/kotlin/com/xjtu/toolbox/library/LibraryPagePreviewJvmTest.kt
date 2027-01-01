@@ -141,22 +141,30 @@ class LibraryPagePreviewJvmTest {
     fun renderRecommendationSelection() {
         org.junit.Assume.assumeTrue(System.getenv("LIB_FAVORITES_PREVIEW") == "1")
         val source = com.xjtu.toolbox.demo.DemoLibrarySource(kotlin.time.Clock.System)
+        val prefs = com.xjtu.toolbox.platform.keyValueStore("library_favorites")
+        val third = "xingqing3floor-东区"
         val out = File("build/plan-preview").apply { mkdirs() }
-        shot(
-            File(out, "recommendations.png"), false,
-            afterFirstShot = { scene ->
-                val target = scene.semanticsOwners.asSequence()
-                    .mapNotNull { it.rootSemanticsNode.clickActionFor("空位 · A01") }.firstOrNull()
-                assertTrue(assertNotNull(target, "底栏应显示可点的推荐座位")())
-            },
-            followUpImage = File(out, "recommendations-selected.png"),
-            verify = { scene ->
-                val words = scene.semanticsOwners.flatMap { it.rootSemanticsNode.visibleTexts() }
-                assertTrue("预约 A01" in words, "点推荐后应选中 A01，实际文本：$words")
-                assertTrue("推荐座位" !in words, "选座后底栏应显示座位详情")
-            },
-        ) { LibraryScreen(source = source, onBack = {}, demo = true) }
-        assertNull(source.bookingInfo(), "点推荐只能选座")
+        try {
+            LibraryLastSeat.save(LastSeat(LibraryCampus.XINGQING.id, third, "A02"))
+            shot(
+                File(out, "recommendations.png"), false,
+                afterFirstShot = { scene ->
+                    val label = "上次预约 · A02 · ${source.areaNameOf(third)}"
+                    val target = scene.semanticsOwners.asSequence()
+                        .mapNotNull { it.rootSemanticsNode.clickActionFor(label) }.firstOrNull()
+                    assertTrue(assertNotNull(target, "底栏应显示可点的推荐座位")())
+                },
+                followUpImage = File(out, "recommendations-selected.png"),
+                verify = { scene ->
+                    val words = scene.semanticsOwners.flatMap { it.rootSemanticsNode.visibleTexts() }
+                    assertTrue("预约 A02" in words, "点推荐后应选中 A02，实际文本：$words")
+                    assertTrue("推荐座位" !in words, "选座后底栏应显示座位详情")
+                },
+            ) { LibraryScreen(source = source, onBack = {}) }
+            assertNull(source.bookingInfo(), "点推荐只能选座")
+        } finally {
+            prefs.clear()
+        }
     }
 
     private fun shot(
