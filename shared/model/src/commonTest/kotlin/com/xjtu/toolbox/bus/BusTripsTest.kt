@@ -272,6 +272,7 @@ class BusTripsTest {
 
     @Test
     fun `过去取消的那天不会再冒出来`() {
+        val account = "bus_repeat_past"
         // 存的时候会丢掉太久以前的单次，所以直接写一份存了很久的重复
         val repeat = BusRepeat("old", run("08:00"), (1..7).toList(), since = after(-100), off = listOf(after(-60), after(-2)))
         keyValueStore("bus_trips" + AccountContext.suffixFor(account)).putString("repeats", AppJson.encodeToString(listOf(repeat)))
