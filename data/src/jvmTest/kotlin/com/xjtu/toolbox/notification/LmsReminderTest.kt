@@ -257,7 +257,7 @@ class LmsReminderTest {
 
     /** 学校待办没给截止时，用学堂消息里的补上，照常提醒。 */
     @Test fun missingDeadlineIsFilledFromMessages() = runBlocking {
-        val expiring = message(1, "homework_expiring").copy(courseId = 1, activityId = 2, deadline = (now + 2.hours).toString())
+        val expiring = message(1, "homework_expiring").copy(courseId = homework.courseId, activityId = homework.id, deadline = (now + 2.hours).toString())
         val rows = listOf(homework.copy(endTime = null))
         suspend fun check(messages: List<LmsNotification>) =
             reminder.checkFilteredDue(rows, owner, state.generation(due), { true }, messages) { emptySet() }
