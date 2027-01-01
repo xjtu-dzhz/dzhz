@@ -86,7 +86,7 @@ fun TranscriptScreen(
         title = strings.transcriptTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
-        bottomBar = if (form != null && source.canRunWorkflow) ({ TranscriptDock(vm, saveSink) }) else null,
+        bottomBar = { if (form != null && source.canRunWorkflow) TranscriptDock(vm, saveSink) },
     ) { page ->
         when {
             vm.isLoading -> LoadingState(
