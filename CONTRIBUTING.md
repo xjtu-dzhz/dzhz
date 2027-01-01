@@ -86,7 +86,7 @@
 - 定时 workflow 避开整点和半点，并保留 `workflow_dispatch` 以便补跑：GitHub 的定时任务可能延迟或漏跑。
 - 讨论区命令、插件市场和投票统计由 [automation](https://github.com/xjtu-dzhz/automation) 仓库实现，本仓库按 SHA 引用，更新后须同步 SHA。
 
-各平台的运行和打包方法：[桌面端](docs/desktop.md)、[iOS](iosApp/README.md)、[鸿蒙](harmony/README.md)、[网页端](docs/api-contract.md#运行)。
+各平台的运行和打包方法：[桌面端](docs/desktop.md)、[iOS](iosApp/README.md)、[鸿蒙](harmony/README.md)、[网页端](docs/web.md)。
 
 ## 5. 代码放在哪
 
@@ -167,8 +167,8 @@
 | **发版与各平台** | |
 | [`docs/release.md`](docs/release.md) | 版本号、发版步骤、渠道、PR 测试包 |
 | [`docs/mobile-shell.md`](docs/mobile-shell.md) | 新页面的登记位置、手机外壳、平台接口 |
-| [`docs/desktop.md`](docs/desktop.md) | 桌面端打包、凭据存储、更新与提醒 |
-| [`docs/api-contract.md`](docs/api-contract.md) | 网页端的自行部署与 `/api/*` 接口 |
+| [`docs/desktop.md`](docs/desktop.md) | 桌面端的打包、凭据存储、更新与提醒 |
+| [`docs/web.md`](docs/web.md)、[`docs/api-contract.md`](docs/api-contract.md) | 网页端的部署、`/api/*` 接口 |
 | [`iosApp/README.md`](iosApp/README.md) | iOS 端的运行方式与代码位置 |
 | [`harmony/README.md`](harmony/README.md)、[`harmony/RELEASE.md`](harmony/RELEASE.md) | 鸿蒙端的构建、签名与上架 |
 | **界面与内容** | |

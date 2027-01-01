@@ -7,7 +7,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
-/** serve 模式的访问令牌：浏览器侧的唯一一道门（`docs/api-contract.md`「安全口径」）。 */
+/** serve 模式的访问令牌：浏览器侧的唯一一道门（`docs/api-contract.md`「访问控制」）。 */
 object AccessToken {
 
     /** `:data` 侧的文件名 = `serve.properties`。 */

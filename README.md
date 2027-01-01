@@ -41,7 +41,7 @@
 | Windows | [Releases](https://github.com/xjtu-dzhz/dzhz/releases/latest) 中的 `.exe` |
 | macOS（Apple 芯片） | [Releases](https://github.com/xjtu-dzhz/dzhz/releases/latest) 中的 `.dmg`，[首次打开说明](docs/install.md#macos-首次打开) |
 | Linux | [Releases](https://github.com/xjtu-dzhz/dzhz/releases/latest) 中的 `.deb` 或 `.tar.gz` |
-| 网页 | [自行部署](docs/api-contract.md#运行) |
+| 网页 | [自行部署](docs/web.md) |
 | iOS | 筹备中，可[自行签名安装](docs/ios.md) |
 | 鸿蒙 | 筹备中 |
 
@@ -100,7 +100,7 @@
 - **数据上报**：崩溃日志默认匿名上报；使用统计需你同意，不同意时仍会上报一次该选择，附随机编号、应用版本和平台。两项均可在「设置 → 数据与隐私」更改。
 - **排行榜与反馈**：上榜时上传分数、昵称和匿名设备标识，不含学号或账号，昵称留空即为匿名。精选反馈会公开，请勿填写个人信息。
 - **插件**：部分插件与盒子权限相同，可读取登录会话和本机数据，请只安装可信来源。
-- **安装包**：请只从官网、Releases 或应用内更新获取，不要安装他人转发的文件。来源不明时请[核对签名](docs/install.md#核对安卓安装包是不是官方的)，不一致就不要安装，也不要在其中登录。
+- **安装包**：请只从官网、Releases 或应用内更新获取，不要安装他人转发的文件。来源不明时请[核对签名](docs/install.md#核对安卓安装包)，不一致就不要安装，也不要在其中登录。
 
 ## 🛠️ 开发
 
