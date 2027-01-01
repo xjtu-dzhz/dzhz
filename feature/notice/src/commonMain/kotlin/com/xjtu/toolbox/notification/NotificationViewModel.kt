@@ -23,6 +23,7 @@ import com.xjtu.toolbox.notice.l10n.NoticeStrings
 import com.xjtu.toolbox.notice.l10n.localizedName
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.todayOnCampus
 
 /**
  * 通知：来源多选、合并分页与站内搜索。
@@ -65,6 +66,17 @@ internal class NotificationViewModel(
         val saved = ruleStore.load()
         val current = saved[addition.source] ?: return
         saveRules(saved + (addition.source to addition.undo(current)))
+    }
+
+    private val readStore = NoticeReadStore(preferences)
+    /** 看过哪些，列表里没看过的标题前有圆点。 */
+    var reads by mutableStateOf(readStore.load(todayOnCampus())); private set
+
+    fun markRead(notice: Notification) {
+        val updated = reads.markRead(notice)
+        if (updated === reads) return
+        readStore.save(updated)
+        reads = updated
     }
 
     suspend fun keywordSuggestions(title: String): List<String> {
