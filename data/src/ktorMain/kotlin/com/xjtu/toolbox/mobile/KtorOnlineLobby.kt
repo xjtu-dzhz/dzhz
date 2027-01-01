@@ -2,19 +2,11 @@ package com.xjtu.toolbox.mobile
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,29 +23,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.game.net.GameKind
-import com.xjtu.toolbox.game.net.LobbyOptionRow
 import com.xjtu.toolbox.game.net.LobbyStage
 import com.xjtu.toolbox.game.net.MobileBleLobbyHost
 import com.xjtu.toolbox.game.net.OnlineGameSession
 import com.xjtu.toolbox.game.net.OnlineLobby
+import com.xjtu.toolbox.game.net.OnlineLobbyCopy
 import com.xjtu.toolbox.game.net.OnlineLobbyHost
 import com.xjtu.toolbox.game.net.OnlineLobbyState
 import com.xjtu.toolbox.game.net.OnlineQrPayload
+import com.xjtu.toolbox.game.net.SharedOnlineLobbyContent
 import com.xjtu.toolbox.platform.CodeMatrix
 import com.xjtu.toolbox.platform.qrCodeModules
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.ui.l10n.CommonStrings
-import io.github.dzhz.ui.controls.AppSegmentedTabs
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
-import io.github.dzhz.ui.lists.EntryCard
 import io.github.dzhz.ui.media.CodeDots
 import io.github.dzhz.ui.media.CodePicture
 import io.github.dzhz.ui.media.CodePlate
-import io.github.dzhz.ui.motion.AppSwitchContent
 import io.github.dzhz.ui.theme.DzhzTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -146,7 +134,7 @@ private fun KtorOnlineLobbyContent(
         }
     }
 
-    fun startHost() {
+    fun requestHost(startHost: () -> Unit) {
         if (pendingAction) return
         pendingAction = true
         scope.launch {
@@ -154,16 +142,14 @@ private fun KtorOnlineLobbyContent(
                 // 单次授权租约会在 advertise/connect 时消费，开房前现场申请。
                 requestPermissionSafe(bleHandle)
                 requestPermissionSafe(nearLinkHandle)
-                state.startHost(kind, ruleParam) { session, hostFirst, rule ->
-                    onSessionReady(session, true, hostFirst, rule)
-                }
+                startHost()
             } finally {
                 pendingAction = false
             }
         }
     }
 
-    fun beginJoinScan() {
+    fun requestJoin(beginScan: () -> Unit) {
         if (pendingAction) return
         pendingAction = true
         scope.launch {
@@ -175,18 +161,18 @@ private fun KtorOnlineLobbyContent(
                 }
                 cameraFailed = false
                 cameraGranted = null
-                state.beginScanning()
+                beginScan()
             } finally {
                 pendingAction = false
             }
         }
     }
 
-    fun startJoinWith(scanned: String) {
+    fun handleScanned(scanned: String, onScanned: (String) -> Unit) {
         if (state.stage != LobbyStage.JOIN_SCANNING || pendingAction) return
         val payload = OnlineQrPayload.decode(scanned)
         if (payload == null) {
-            state.startJoinWith(scanned, kind) { _, _, _ -> }
+            onScanned(scanned)
             return
         }
         pendingAction = true
@@ -198,9 +184,7 @@ private fun KtorOnlineLobbyContent(
                     requestPermissionSafe(nearLinkHandle)
                 }
                 if (state.stage == LobbyStage.JOIN_SCANNING) {
-                    state.startJoinWith(scanned, kind) { session, hostFirst, rule ->
-                        onSessionReady(session, false, hostFirst, rule)
-                    }
+                    onScanned(scanned)
                 }
             } finally {
                 pendingAction = false
@@ -208,127 +192,73 @@ private fun KtorOnlineLobbyContent(
         }
     }
 
-    val cancel = {
-        state.reset()
-        nearLinkHandle.close()
-        bleHandle.close()
-        onCancel()
-    }
+    val copy = OnlineLobbyCopy(
+        title = dataStrings.ktorLobbyTitle,
+        intro = dataStrings.ktorLobbyIntro,
+        turnOrder = dataStrings.ktorLobbyTurnOrder,
+        iGoFirst = dataStrings.ktorLobbyIGoFirst,
+        opponentFirst = dataStrings.ktorLobbyOpponentFirst,
+        createRoom = dataStrings.ktorLobbyCreateRoom,
+        createRoomDesc = dataStrings.ktorLobbyCreateRoomDesc,
+        joinRoom = dataStrings.ktorLobbyJoinRoom,
+        joinRoomDesc = dataStrings.ktorLobbyJoinRoomDesc,
+        ruleNote = dataStrings.ktorLobbyRuleNote,
+        cancelWait = dataStrings.ktorLobbyCancelWait,
+        scanHost = dataStrings.ktorLobbyScanHost,
+        cancel = commonStrings.cancel,
+        back = commonStrings.back,
+        connectFailed = dataStrings.ktorLobbyConnectFailed,
+    )
 
-    AppSwitchContent(state.stage, Modifier.fillMaxSize(), label = "ktorLobbyStage") { stage ->
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            when (stage) {
-                LobbyStage.CHOOSE -> {
-                    Text(dataStrings.ktorLobbyTitle, style = DzhzTheme.type.title)
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        dataStrings.ktorLobbyIntro,
-                        style = DzhzTheme.type.small,
-                        color = DzhzTheme.colors.muted,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    LobbyOptionRow(dataStrings.ktorLobbyTurnOrder) {
-                        AppSegmentedTabs(
-                            tabs = listOf(dataStrings.ktorLobbyIGoFirst, dataStrings.ktorLobbyOpponentFirst),
-                            selectedTabIndex = if (state.hostFirst) 0 else 1,
-                            onTabSelected = { state.hostFirst = it == 0 },
-                            compact = true,
-                        )
-                    }
-                    hostOptions?.let {
-                        Spacer(Modifier.height(8.dp))
-                        it()
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    EntryCard(
-                        title = dataStrings.ktorLobbyCreateRoom,
-                        summary = dataStrings.ktorLobbyCreateRoomDesc,
-                        icon = Icons.Filled.QrCode2,
-                        onClick = ::startHost,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    EntryCard(
-                        title = dataStrings.ktorLobbyJoinRoom,
-                        summary = dataStrings.ktorLobbyJoinRoomDesc,
-                        icon = Icons.Filled.QrCodeScanner,
-                        onClick = ::beginJoinScan,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        dataStrings.ktorLobbyRuleNote,
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted,
-                        textAlign = TextAlign.Center,
+    SharedOnlineLobbyContent(
+        state = state,
+        kind = kind,
+        ruleParam = ruleParam,
+        onSessionReady = onSessionReady,
+        onCancel = {
+            nearLinkHandle.close()
+            bleHandle.close()
+            onCancel()
+        },
+        copy = copy,
+        hostOptions = hostOptions,
+        onRequestHost = ::requestHost,
+        onRequestJoin = ::requestJoin,
+        switchLabel = "ktorLobbyStage",
+        qrCodeContent = { qrText -> KtorHostQrCard(qrText) },
+        scannerContent = { onScanned ->
+            when {
+                cameraGranted == true && !cameraFailed -> Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(320.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black),
+                ) {
+                    qrCamera.Preview(
+                        modifier = Modifier.fillMaxSize(),
+                        onResult = { code -> handleScanned(code, onScanned) },
+                        onFailure = { cameraFailed = true },
                     )
                 }
 
-                LobbyStage.HOST_WAITING -> {
-                    KtorHostQrCard(state.qrText)
-                    Spacer(Modifier.height(12.dp))
-                    LoadingState(state.statusText, compact = true)
-                    Spacer(Modifier.height(12.dp))
-                    PillButton(text = dataStrings.ktorLobbyCancelWait, onClick = cancel, small = true)
-                }
+                cameraGranted == false || cameraFailed -> ErrorState(
+                    title = dataStrings.ktorCameraOpenFailed,
+                    message = dataStrings.ktorCameraPermissionRetry,
+                    onRetry = {
+                        cameraFailed = false
+                        cameraGranted = null
+                    },
+                    compact = true,
+                )
 
-                LobbyStage.JOIN_SCANNING -> {
-                    Text(dataStrings.ktorLobbyScanHost, style = DzhzTheme.type.title)
-                    Spacer(Modifier.height(12.dp))
-                    when {
-                        cameraGranted == true && !cameraFailed -> Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(320.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.Black),
-                        ) {
-                            qrCamera.Preview(
-                                modifier = Modifier.fillMaxSize(),
-                                onResult = ::startJoinWith,
-                                onFailure = { cameraFailed = true },
-                            )
-                        }
-
-                        cameraGranted == false || cameraFailed -> ErrorState(
-                            title = dataStrings.ktorCameraOpenFailed,
-                            message = dataStrings.ktorCameraPermissionRetry,
-                            onRetry = {
-                                cameraFailed = false
-                                cameraGranted = null
-                            },
-                            compact = true,
-                        )
-
-                        else -> {
-                            qrCamera.RequestPermission { granted -> cameraGranted = granted }
-                            LoadingState(dataStrings.ktorCameraPermissionRequesting, compact = true)
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    PillButton(text = commonStrings.cancel, onClick = cancel, small = true)
-                }
-
-                LobbyStage.JOIN_CONNECTING -> {
-                    LoadingState(state.statusText, compact = true)
-                    Spacer(Modifier.height(12.dp))
-                    PillButton(text = commonStrings.cancel, onClick = cancel, small = true)
-                }
-
-                LobbyStage.FAILED -> {
-                    ErrorState(
-                        title = dataStrings.ktorLobbyConnectFailed,
-                        message = state.failReason,
-                        onRetry = { state.reset() },
-                        compact = true,
-                        secondaryAction = { TextLink(text = commonStrings.back, onClick = cancel) },
-                    )
+                else -> {
+                    qrCamera.RequestPermission { granted -> cameraGranted = granted }
+                    LoadingState(dataStrings.ktorCameraPermissionRequesting, compact = true)
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable
