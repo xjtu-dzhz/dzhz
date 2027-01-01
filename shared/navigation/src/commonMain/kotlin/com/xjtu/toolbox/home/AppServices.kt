@@ -126,10 +126,10 @@ object AppServices {
                 AppService(AppRoute.Coupon, s.appServiceCouponTitle, s.appServiceCouponSubtitle, ServiceCategory.LIFE, listOf("加餐", "餐券", "食堂"), showOnHome = false), // l10n-ignore
                 AppService(AppRoute.SchoolCalendar, s.appServiceSchoolCalendarTitle, s.appServiceSchoolCalendarSubtitle, ServiceCategory.LIFE, listOf("学期", "周数")), // l10n-ignore
                 AppService(AppRoute.Venue, s.appServiceVenueTitle, s.appServiceVenueSubtitle, ServiceCategory.LIFE, listOf("场馆", "空闲场馆", "羽毛", "网球场"), // l10n-ignore
-                    features = listOf(s.appServiceVenueFeature0, s.appServiceVenueFeature1)),
+                    features = listOf(s.appServiceVenueFeature0)),
                 AppService(AppRoute.Fitness, s.appServiceFitnessTitle, s.appServiceFitnessSubtitle, ServiceCategory.LIFE,
-                    listOf("体测", "体测查询", "体育", "体能", "体育课程", "选课", "乐跑", "跑步记录", "体测预约", "fitness"), // l10n-ignore
-                    features = listOf(s.appServiceFitnessFeature0, s.appServiceFitnessFeature1, s.appServiceFitnessFeature2, s.appServiceFitnessFeature3, s.appServiceFitnessFeature4)),
+                    listOf("体测", "体测查询", "体育", "体能", "体育课程", "选课", "乐跑", "跑步记录", "fitness"), // l10n-ignore
+                    features = listOf(s.appServiceFitnessFeature0, s.appServiceFitnessFeature1, s.appServiceFitnessFeature2, s.appServiceFitnessFeature3)),
                 AppService(AppRoute.YellowPage, s.appServiceYellowPageTitle, s.appServiceYellowPageSubtitle, ServiceCategory.LIFE, listOf("黄页", "电话", "分机")), // l10n-ignore
                 AppService(AppRoute.CampusMap(), s.appServiceCampusMapTitle, s.appServiceCampusMapSubtitle, ServiceCategory.LIFE,
                     listOf("地图", "导航", "路线", "定位", "教学楼", "在哪", "怎么走", "map"), // l10n-ignore
