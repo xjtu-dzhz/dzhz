@@ -12,6 +12,7 @@ import com.xjtu.toolbox.weather.CampusWeather
 import com.xjtu.toolbox.profile.UsualCampus
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Box
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeOut
@@ -207,9 +208,10 @@ internal fun HomeGreeting(
         Row(verticalAlignment = Alignment.CenterVertically) {
             val today = todayOnCampus()
             val week = host.weekNumber.takeIf { HomeCard.WEEK_NUMBER in host.honoredCards && it in 1..MAX_TEACHING_WEEK }
+            // 节气只有中文名，英文界面不显示
             val date = if (week != null) strings.weekWithWeekday(week, L10nFormat.weekdayShort(today.dayOfWeek)) else host.dateLabel
             Text(
-                listOfNotNull(date, SolarTerms.today()).joinToString(" · "),
+                listOfNotNull(date, SolarTerms.today().takeIf { AppLocale.current == ResolvedLanguage.ZH_CN }).joinToString(" · "),
                 fontSize = TextSizes.Note,
                 color = head.head.muted,
                 maxLines = 1,
@@ -540,7 +542,7 @@ private fun GreetingWeather(host: HomeHost, tint: Color, touchable: Boolean) {
     if (!host.showsCampusWeather) return
     val strings = HomeStrings.current
     val forecast = rememberCampusForecast(host) ?: return
-    val label = forecast.current.label ?: return
+    val label = forecast.current.shownLabel ?: return
     var open by remember { mutableStateOf(false) }
     if (touchable && open) {
         HomeWeatherSheet(forecast, host.weatherDay()) { open = false }
