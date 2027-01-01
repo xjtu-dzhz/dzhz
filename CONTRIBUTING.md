@@ -2,7 +2,7 @@
 
 欢迎参与岱宗盒子的开发。本文说明分支、提交、测试和代码组织的约定，适用于所有向本仓库提交代码的同学。
 
-「必须」「不得」是硬性要求；「应当」是默认做法，确有理由时可以不同，请在 PR 中说明。遇到不清楚的地方，欢迎在 [社区](https://github.com/xjtu-dzhz/dzhz/discussions) 或 PR 里提问。
+「必须」「严禁」是硬性要求；「应当」是默认做法，确有理由时可以不同，请在 PR 中说明。遇到不清楚的地方，欢迎在 [社区](https://github.com/xjtu-dzhz/dzhz/discussions) 或 PR 里提问。
 
 ## 1. 版本号
 
@@ -13,55 +13,54 @@
 
 ## 2. 分支与发布
 
-| 分支 | 用途 |
-|---|---|
-| `main` | 正式版，推送即发布 |
-| `dev` | 日常集成，推送发布开发版，测试版每 2 天一次 |
-| `feat/*`、`fix/*`、`chore/*` 等 | 从 `dev` 拉出，通过 PR 合回 `dev` |
-
-- 合入 `dev` 一律使用 squash，PR 标题会成为提交信息，请按[提交规范](#3-提交与-pr)填写。
-- 不得直接向 `main` 推送。进 `main` 的 PR 只收 `dev`、`hotfix/*` 和只改 `.github/` 的 `ci/*`，由 `main-guard` 检查。
-- `main` 上独有的改动当天合回 `dev`，暂时合不了的开 Issue 说明。
-- 讨论区命令、插件市场和投票统计由 [automation](https://github.com/xjtu-dzhz/automation) 仓库维护，欢迎到那里一起完善。本仓库只保留按 SHA 固定的入口，合入后需更新 SHA。
+| 分支 | 用途 | 规则 |
+|---|---|---|
+| `main` | 正式版，推送即发布 | **严禁直接推送。** PR 只收 `dev`、`hotfix/*` 和只改 `.github/` 的 `ci/*`。独有的改动当天合回 `dev`，合不了的开 Issue 说明 |
+| `dev` | 日常开发，推送发布开发版，测试版每 2 天一次 | 从这里拉分支，通过 PR 合回，一律 squash。PR 标题会成为提交信息，按[提交规范](#3-提交与-pr)填写 |
+| `hotfix/*` | 正式版的紧急修复 | 从 `main` 拉出，通过 PR 合入 `main`，见 [`docs/release.md`](docs/release.md#发版步骤) |
 
 ### 应用内公告
 
-公告和投票在[管理后台](https://admin.dzhz.top/announcements)发布，欢迎帮忙拟稿和复核。不要手动修改 `announce` 分支，它由服务端生成，供旧版应用读取。
+公告和投票在[管理后台](https://admin.dzhz.top/announcements)发布，欢迎帮忙拟稿。`announce` 分支由服务端生成，勿手改。
 
 - **重要**：影响使用、账号或数据安全，或需要用户限期操作。同时不超过 2 条。
 - **必须更新**：旧版本无法使用、有安全问题，或即将停止支持。因重大改进使用的，先由开发组商定。
-- **通知**：其他面向用户的内容。面向开发者的内容发在社区。
-- 标题 20 字、正文 120 字以内，详细内容发在社区并附链接。除「必须更新」外都要设截止时间，一般 7 天，最长 30 天。
-- 发布前在手机上预览，并请另一位成员复核。
-- 下线公告不会清除用户已收到的内容。需要撤回时，公告源须持续返回该 ID 并标 `active: false`。
+- **通知**：其他面向用户的内容。
+- 标题 20 字、正文 120 字以内。除「必须更新」外都要设截止时间，一般 7 天，最长 30 天。
 
 ## 3. 提交与 PR
 
 - 提交信息使用 Conventional Commits：`feat(scope): …`、`fix(scope): …`、`refactor`、`chore`、`docs`、`test`、`ci`。`scope` 写模块或功能名，没有明确范围时可以省略。
-- 一个提交只做一件事。格式化、重命名与行为修改分开，便于审查和回滚。
-- PR 写明改了什么、为什么改、怎么验证。界面改动附截图或录屏，更新与发版的改动写明版本号与升级路径。
-- 往 `app` 加了新文件的，说明为什么不能放在公共层。
-- 不得在提交、Issue、PR 或截图中包含账号、密码、Cookie、API Key、签名口令等凭据。
+- 一个提交只做一件事。格式化、重命名与行为修改分开。
+- PR 按模板填写。涉及更新与发版的，另外写明版本号与升级路径。
+- **严禁**在提交、Issue、PR 或截图中包含账号、密码、Cookie、API Key、签名口令等凭据。
 
 ### 合并前的真机检验
 
-影响安卓运行或界面的 PR，合并前**应当**安装本 PR 最新的 CI 构建包，在真机上完整走一遍改动涉及的流程，并在 PR 模板中填写机型和系统。之后又改了运行逻辑的，用新包再测一次。
+影响运行或界面的 PR，合并前**应当**在受影响的平台上完整走一遍改动涉及的流程，并在 PR 模板中填写平台、机型和系统。之后又改了运行逻辑的，再测一次。
 
-- **怎么装**：在 Dev 应用的开发者选项里安装「岱宗盒子 PR」，见 [`docs/release.md`](docs/release.md#pr-测试包)。CI 故障或无法下载时，可改用本地构建的包并注明原因。
-- **没有真机或条件不足**：先用模拟器自测，再在 PR 中 `@xjtu-dzhz/dzhz-dev` 请有真机的同学帮忙验证。缺少特定系统或校园网环境时，至少确认相关界面能正常打开，并写明没有覆盖的部分。
-- **不需要真机检验**：文档、注释、单元测试、Issue 模板，以及不影响安卓的改动（`server/`、`desktop/`、`web/`、`jvmMain`、`wasmJsMain`、非构建类脚本和 workflow）。会打进安装包的 `resources/content/`、依赖升级和构建脚本仍需检验。
+- **只改某个平台的**，在该平台验证。**改公共层的**，至少在一个手机平台验证。没有覆盖的平台和场景在 PR 中写明。
+- **没有设备**：先用模拟器自测，再在 PR 中 `@xjtu-dzhz/dzhz-dev` 请人代验，安卓可用[「岱宗盒子 PR」](docs/release.md#pr-测试包)。
+- **不需要真机检验**：文档、注释、单元测试、Issue 模板，以及非构建类脚本和 workflow。会打进安装包的 `resources/content/`、依赖升级和构建脚本仍需检验。
 
 ### 审查与合并
 
-- 合并需满足三点：编译和测试通过；改代码的 PR，最后一版已由他人审过；已按上文完成真机检验，由合并的人确认。
-- 第一轮意见都要回应：修改，或说明不改的理由。
-- 第二轮起只处理会导致出错、崩溃、丢数据或安全隐患的问题，其余回复「这个 PR 不处理」即可，值得做的另开 Issue。
-- 代码风格不作为合并门槛，包括 CodeFactor 的提示。
-- CodeRabbit 只在开 PR 时自动审一次，需要重审时评论 `@coderabbitai review`。
+合并条件：
+
+1. 编译和测试通过。
+2. 已完成真机检验。
+3. 涉及代码的 PR，最新提交已经他人审查。
+
+审查意见：
+
+- 影响正确性、稳定性或安全的问题，**必须**修改。
+- 其他意见由作者决定是否采纳，不采纳的说明理由。
+- 与本 PR 关联较弱，或难以在本 PR 内完成的，可另开 Issue、PR 或讨论跟进。
+- CodeRabbit 仅在 PR 创建时自动审查一次。确需重审的，请评论 `@coderabbitai review`。
 
 ## 4. 构建与测试
 
-需要 JDK 21、Android SDK 37。Windows 上把 `./gradlew` 换成 `gradlew.bat`。
+需要 JDK 21、Android SDK 37。
 
 ```bash
 git clone --recurse-submodules https://github.com/xjtu-dzhz/dzhz.git
@@ -70,15 +69,26 @@ cd dzhz
 ./gradlew :app:testDebugUnitTest    # 安卓单元测试
 ```
 
-- 克隆时没有带子模块，或更新后编译报缺少组件库，运行 `git submodule update --init`。
-- 只开发安卓时，可在用户目录的 `~/.gradle/gradle.properties` 写 `toolbox.ios=false`，省去 iOS 工具链的下载。不要写进仓库。
-- 提交前运行与改动相关的测试，桌面端用 `./gradlew :desktop:test`。修改构建配置时，再运行一次 `assemblePreview` 或 `minifyReleaseWithR8`。
-- 修改公共层后应当编译一次网页端，例如 `./gradlew :shared:model:compileKotlinWasmJs`。`String.format`、`toSortedMap`、`java.time`、`Dispatchers.IO` 在安卓上能编译，网页端不能。
-- 新增 `expect` 时在 `iosMain` 补上 `actual`，暂时做不了的可以返回空值并写明原因。
-- `pr-gate` 会编译并测试受影响的模块，并把公共层编译到 iOS，不通过不能合并。需要全量检查时贴 `ci/full` 标签。
-- 新增定时 workflow 时，分钟避开 0 和 30，并保留 `workflow_dispatch`：GitHub 的定时任务常会延迟，甚至漏跑。
-- 全仓库的规则检查在 [`guard/`](guard)，用 `./gradlew -p guard test` 运行。新增规则时加一个 `*GuardTest`，并附上能识别违规写法的用例；例外写进名单并注明原因。
+**本机环境**
+
+- 缺少组件库时运行 `git submodule update --init`。
+- 只开发安卓时，可在 `~/.gradle/gradle.properties` 写 `toolbox.ios=false`，跳过 iOS 工具链。
+- 没有正式签名时，本机打的包无法覆盖安装正式版。加 `-PdebugSuffix` 可与正式版并存，包名为 `com.xjtu.toolbox.debug`。
 - 正式版构建（`assembleRelease`）默认不签名。需要签名时，用环境变量 `KEYSTORE_PATH`、`STORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`，或在本地放 `release.jks` 与 `keystore.properties`。
+
+**提交前**
+
+- 运行与改动相关的测试，桌面端用 `./gradlew :desktop:test`。修改构建配置时，再运行一次 `./gradlew :app:assemblePreview`，检查混淆是否正常。
+- 修复缺陷须附测试，且撤去修复后该测试会失败。只有行为有意变更时才修改既有测试，并在提交说明中写明。
+- 会编译到网页端的公共层代码，不能使用 `String.format`、`toSortedMap`、`java.time`、`Dispatchers.IO`：安卓上能编译，网页端不能。
+- 新增 `expect` 时在 `iosMain` 补上 `actual`，暂时做不了的可以返回空值并写明原因。
+- `pr-gate` 会编译并测试受影响的模块，包括网页端和 iOS，不通过不能合并。需要全量检查时贴 `ci/full` 标签。
+
+**修改 CI 或检查规则时**
+
+- 全仓库的规则检查在 [`guard/`](guard)，用 `./gradlew -p guard test` 运行。新增规则时加一个 `*GuardTest`，并附上能识别违规写法的用例；例外写进名单并注明原因。
+- 定时 workflow 的分钟避开 0 和 30，并保留 `workflow_dispatch`：GitHub 的定时任务常会延迟，甚至漏跑。
+- 讨论区命令、插件市场和投票统计的实现在 [automation](https://github.com/xjtu-dzhz/automation) 仓库，本仓库只保留按 SHA 固定的入口，那边合入后需更新 SHA。
 
 各平台的运行和打包方法：[桌面端](docs/desktop.md)、[iOS](iosApp/README.md)、[鸿蒙](harmony/README.md)、[网页端](docs/api-contract.md#运行)。
 
@@ -86,7 +96,7 @@ cd dzhz
 
 ### 新功能
 
-- 新功能**必须**写在公共层（`commonMain`），包括页面、ViewModel、取数和解析、文案、各种判断规则。写在 `app` 里的功能只有安卓能用，其他平台都要再搬一遍。
+- 新功能**必须**写在公共层（`commonMain`），包括页面、ViewModel、取数和解析、文案、各种判断规则。
 - 只有必须调用系统接口的部分才写在 `app` 或 `androidMain`，例如通知、后台任务、系统日历、定位、蓝牙、相机、录音和桌面小组件，以及应用内更新、自动勿扰这类安卓独有的功能。什么时候提醒、提醒什么这类规则仍写在公共层，留接口给各平台实现。
 - 公共层不使用没有鸿蒙（`ohosArm64`）版本的库，也不使用 Compose 1.13 才有的接口。鸿蒙端直接编译公共层源码，目前是 Compose 1.12。
 - 新页面要在各平台登记，位置见 [`docs/mobile-shell.md`](docs/mobile-shell.md#加一个页面)。
@@ -95,24 +105,27 @@ cd dzhz
 
 | 模块 | 放什么 | 注意 |
 |---|---|---|
-| `:shared:model` | 数据模型、功能模块需要的数据接口（`*Source` 等） | 实现由各平台注入 |
+| `:shared:model` | 数据模型、功能模块需要的数据接口（`*Source` 等） | 接口不放 `:shared:data`，因为那里没有网页端目标；实现由各平台注入 |
 | `:shared:data` | 直连学校的取数实现 | 没有网页端目标 |
 | `:shared:network` | 网络基础，网页端的取数客户端 | |
 | `:shared:navigation` | 路由与服务目录 | |
 | `:shared:designsystem` | 盒子自己的界面：主题包、课程颜色、小岱卡片等 | 通用控件放组件库 |
-| `:feature:*` | 各项功能的页面与逻辑 | 只依赖上述 `:shared:{model,navigation,designsystem,network}`，不得互相依赖 |
-| `:data` | 同时用到 `:shared:data` 和功能模块的代码，如后台提醒、小岱工具 | 没有网页端目标；只依赖其中一边的放回对应模块 |
+| `:feature:*` | 各项功能的页面与逻辑 | 只依赖上述 `:shared:{model,navigation,designsystem,network}`，互不依赖 |
+| `:data` | 同时用到 `:shared:data` 和功能模块的代码，如后台提醒、小岱工具 | 不依赖平台的放 `commonMain`，用到 OkHttp、`java.*` 的放 `jvmAndAndroidMain`。没有网页端目标；只依赖其中一边的放回对应模块 |
 | `:core` | 各平台共用的应用外壳与演示模式 | 不放功能代码，不引入安卓或 JVM 专属依赖 |
 | `:app`、`:desktop`、`:web`、`:ios`、`harmony/` | 各平台的壳 | `:ios` 直连学校，不连 `:server` |
+| `:server` | 自行部署网页端时的服务 | 接口约定见 [`docs/api-contract.md`](docs/api-contract.md) |
+| `:plugin:api` | 插件使用的接口 | 改名或删除会使已有插件失效，见 [`docs/plugins.md`](docs/plugins.md) |
+| `:testkit` | 测试用的模拟学校网站 | 登录时接受任何密码，**严禁打进安装包** |
 
-`:feature:*` 互不依赖有两个例外：`:feature:agent-rive` 依赖 `:feature:agent`，不得被 `:core` 和 `:server` 引用，以免带入原生库；`:feature:termreport` 要汇总多项数据，依赖相关功能模块和 `:shared:data`。
+`:feature:*` 互不依赖有两个例外：`:feature:agent-rive` 依赖 `:feature:agent`，它带有原生库，`:core` 和 `:server` 不引用；`:feature:termreport` 要汇总多项数据，依赖相关功能模块和 `:shared:data`。
 
 **组件库**：通用控件、玻璃和转场在 [compose-dzhz-ui](https://github.com/xjtu-dzhz/compose-dzhz-ui)，以子模块引入。修改控件请先在组件库合入，再回到盒子更新子模块。需要同时改两边时，在 `local.properties` 写 `dzhz.ui.dir=本机的库目录`。
 
 ### 数据
 
 - **缓存**是重新联网就能取到的内容。更新应用时会清空，不需要兼容旧格式。
-- **记录**是用户自己产生或无法重新取得的内容，不得放进缓存。一般用 `keyValueStore` 保存；会不断增多、又常常只改一条的，在安卓上交给 `RecordStorage` 的数据库；大段内容和图片存成文件。
+- **记录**是用户自己产生或无法重新取得的内容，**严禁**放进缓存，否则更新应用时会丢失。一般用 `keyValueStore` 保存；会不断增多、又常常只改一条的，在安卓上交给 `RecordStorage` 的数据库；大段内容和图片存成文件。
 - 修改记录的存储格式时，**必须**能读取旧数据，并附上从旧格式升级的测试。
 - 新增存储时按账号隔离，在 `ArchiveRegistry` 登记是否存档和同步，并在 `AccountPreferences` 登记，以便删除账号时一并清理。
 
@@ -124,10 +137,10 @@ cd dzhz
 
 ## 6. 凭据与本地文件
 
-以下文件已被 `.gitignore` 忽略，只能保存在本地或 CI Secrets，不得提交：`release.jks`、`keystore.properties`、`feedback.properties`、`leaderboard.properties`、`local.properties`。
+以下文件已被 `.gitignore` 忽略，只能保存在本地或 CI Secrets，**严禁提交**：`release.jks`、`keystore.properties`、`feedback.properties`、`leaderboard.properties`、`local.properties`。
 
-- 不得提交构建产物、安装包和其他签名文件。唯一的例外是 `app/pr-test.keystore`，它是特意公开的测试签名，只用于 PR 测试包。
-- 新增本地配置时，请同时更新 `.gitignore`，并在文档中说明配置项和获取方式，示例中不要写真实凭据。
+- 其他签名文件同样**严禁提交**，唯一的例外是特意公开的测试签名 `app/pr-test.keystore`，只用于 PR 测试包。构建产物和安装包也不入库。
+- 新增本地配置时，请同时更新 `.gitignore`，并在文档中说明配置项和获取方式。示例中**严禁**写真实凭据。
 
 ## 7. 维护本文与文档
 

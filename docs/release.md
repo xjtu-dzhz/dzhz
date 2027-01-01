@@ -73,7 +73,7 @@
 - 只改文档或 CI 配置时不发布。跳过开发版：在 PR 标题里加 `[skip dev]`。
 - 本地构建 Dev 应用加 `-PdevApp`。
 - 还原崩溃堆栈用对应版本的 `mapping.txt`：正式版附在 GitHub Release，测试版在 Actions 产物里保留 90 天。
-- 客户端依赖以下内容，不得删改：Release 正文里的 `<!-- versionCode: N -->`、开发版 Release 名的 `Dev-` 前缀、过渡包 `legacy-dev-transition`。
+- 客户端依赖以下内容，**严禁删改**：Release 正文里的 `<!-- versionCode: N -->`、开发版 Release 名的 `Dev-` 前缀、过渡包 `legacy-dev-transition`。
 - 鸿蒙见 [`harmony/RELEASE.md`](../harmony/RELEASE.md)，iOS 见 [`ios.md`](ios.md)。
 
 ## 分发
@@ -103,4 +103,4 @@ R2（`https://dl.dzhz.top`）是默认更新渠道，由 [`r2_publish.py`](../.g
 - 草稿 PR 需贴 `ci/apk` 标签并再推送一次。安装包保留 7 天。
 - PR 正文末尾 `dzhz-pr-build` 标记之间的内容由 CI 更新，不要手改。
 - 测试签名 `app/pr-test.keystore` 是公开的，包里写的编号不能证明来源。Dev 应用下载前按 GitHub 的运行记录核对来源，下载后核对 SHA-256、包名、编号和提交号。这只说明安装包来自哪个 PR，不说明代码没有问题：外部贡献者的 PR，先看代码再安装。
-- 不得把正式签名用于 PR 构建，也不得用测试签名签其他应用。
+- **严禁**把正式签名用于 PR 构建，或用测试签名签其他应用。
