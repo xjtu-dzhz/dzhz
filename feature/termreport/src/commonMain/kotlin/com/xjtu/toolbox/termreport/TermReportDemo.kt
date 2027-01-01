@@ -153,7 +153,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
             Season(
                 SeasonKey.WINTER_START, moment = null,
                 items = listOf(
-                    SeasonItem(d(1, 2), "今年第一笔", "", "7:42，在康桥苑"),
+                    SeasonItem(d(1, 2), "今年第一顿", "", "7:42，在康桥苑"),
                     SeasonItem(d(2, 17), "春节", "", "凌晨 1 点还开着盒子"),
                 ),
                 sections = 58, meals = 74, topPlace = "康桥苑" to 31, away = d(1, 18) to 37,

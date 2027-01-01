@@ -8,6 +8,7 @@ import com.xjtu.toolbox.card.uniqueKey
 import com.xjtu.toolbox.card.categoryOf
 import com.xjtu.toolbox.card.countMeals
 import com.xjtu.toolbox.card.countVisits
+import com.xjtu.toolbox.card.merchantOf
 import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -604,10 +605,7 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
  * 哪天去洗了澡、在哪个超市买了东西、在补卡机上刷了一笔，都不值得写。
  */
 internal fun mealPlace(tx: Transaction): String? =
-    canteenOf(tx.displayMerchant).takeIf { place -> categoryOf(tx) == "餐饮" && place.isNotBlank() && NO_PLACE.none { it in place } }
-
-/** 只有付款渠道、没带商户名的流水写的是这两个。 */
-private val NO_PLACE = listOf("电子账户", "未知商户")
+    if (categoryOf(tx) == "餐饮") merchantOf(tx)?.let(::canteenOf) else null
 
 /** 商户名到「去处」：「康桥苑一楼 03 窗口」→「康桥苑」；拆不出来原样用。 */
 internal fun canteenOf(merchant: String): String {

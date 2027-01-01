@@ -3,6 +3,8 @@ package com.xjtu.toolbox.termreport
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.categoryOf
 import com.xjtu.toolbox.card.countVisits
+import com.xjtu.toolbox.card.mealKeyOf
+import com.xjtu.toolbox.card.merchantOf
 import com.xjtu.toolbox.util.PhoneRest
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -181,13 +183,16 @@ internal fun rareMoments(txs: List<Transaction>, libraryDays: Map<LocalDate, Str
     }
 
     // 2. 全年最贵的一顿饭（显著高于餐均，且至少 35 元）
-    if (meals.size >= 10) {
-        val avg = meals.sumOf { -it.amount } / meals.size
-        val priciest = meals.maxByOrNull { -it.amount }
-        if (priciest != null && -priciest.amount >= maxOf(35.0, avg * 2.5)) {
-            dateOf(priciest.time)?.let { d ->
-                val where = mealPlace(priciest) ?: "学校里"
-                out += RareMoment(d, "最贵的一顿", "在${where}花了 ¥%.0f，是今年最奢侈的一顿，那天在庆祝什么吗？".fmt(-priciest.amount))
+    val eachMeal = meals.groupBy(::mealKeyOf).values
+    if (eachMeal.size >= 10) {
+        val avg = meals.sumOf { -it.amount } / eachMeal.size
+        val priciest = eachMeal.maxBy { same -> same.sumOf { -it.amount } }
+        val cost = priciest.sumOf { -it.amount }
+        if (cost >= maxOf(35.0, avg * 2.5)) {
+            val most = priciest.maxBy { -it.amount }
+            dateOf(most.time)?.let { d ->
+                val where = mealPlace(most) ?: "学校里"
+                out += RareMoment(d, "最贵的一顿", "在${where}花了 ¥%.0f，是今年最奢侈的一顿，那天在庆祝什么吗？".fmt(cost))
             }
         }
     }
@@ -219,6 +224,6 @@ internal fun rareMoments(txs: List<Transaction>, libraryDays: Map<LocalDate, Str
 
 /** 吃得最多的那个窗口：要比食堂名更具体（「梧桐苑二楼 03 窗口」而不只是「梧桐苑」），也要去得够多。 */
 internal fun topWindow(meals: List<Transaction>): Pair<String, Int>? =
-    countVisits(meals) { it.displayMerchant.trim() }
-        .filterKeys { it.isNotBlank() && it != canteenOf(it) }
+    countVisits(meals, ::merchantOf)
+        .filterKeys { it != canteenOf(it) }
         .maxByOrNull { it.value }?.toPair()?.takeIf { it.second >= 8 }

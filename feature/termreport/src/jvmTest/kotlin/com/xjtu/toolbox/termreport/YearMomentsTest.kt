@@ -97,6 +97,28 @@ class YearMomentsTest {
     }
 
     @Test
+    fun tripKeepsTheMealWhoseMerchantIsMissing() {
+        val txs = listOf(
+            tx(LocalDate(2026, 1, 16), "12:00", "康桥苑一楼"), tx(LocalDate(2026, 1, 17), "12:10", "电子账户"),
+            tx(LocalDate(2026, 2, 23), "12:05", "电子账户"), tx(LocalDate(2026, 2, 24), "12:00", "梧桐苑二楼"),
+        )
+        val t = trips(listOf(LocalDate(2026, 1, 18) to 36), txs).single()
+        assertEquals("12:10，在学校" to "12:05，在学校", t.leave to t.back)
+        assertNull(t.backPlace)
+    }
+
+    @Test
+    fun priciestMealAddsUpItsSwipes() {
+        val txs = (1..12).map { tx(LocalDate(2026, 3, it), "12:00", "康桥苑一楼") } + listOf(
+            tx(LocalDate(2026, 6, 20), "18:00", "梧桐苑二楼", -68.0),
+            tx(LocalDate(2026, 6, 21), "18:00", "南洋餐厅", -40.0), tx(LocalDate(2026, 6, 21), "18:09", "南洋餐厅", -41.0),
+        )
+        val m = rareMoments(txs, emptyMap()).single { it.tag == "最贵的一顿" }
+        assertEquals(LocalDate(2026, 6, 21), m.date)
+        assertTrue("¥81" in m.line, m.line)
+    }
+
+    @Test
     fun gapsOutsideHolidaysAreNotTrips() {
         val txs = listOf(tx(LocalDate(2026, 4, 1), "12:00", "康桥苑"), tx(LocalDate(2026, 4, 12), "12:00", "康桥苑"))
         assertTrue(trips(listOf(LocalDate(2026, 4, 2) to 10), txs).isEmpty(), "四月的空档多半是缺流水，不当离校")

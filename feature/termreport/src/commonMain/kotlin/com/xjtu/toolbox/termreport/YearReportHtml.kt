@@ -760,7 +760,7 @@ private fun YearReport.posterSlide(logo: String?): String {
         courses?.let { add("上了 ${it.courses} 门课、${it.sections} 节") }
         library?.let { add("图书馆约座 ${it.days} 天") }
         lateNight?.let { add("最晚的一夜熬到${if (it.clock == "零点多") "零点多" else "凌晨 ${it.clock}"}") }
-        card?.let { add("吃了 ${it.meals} 顿饭") }
+        card?.meals?.takeIf { it > 0 }?.let { add("吃了 $it 顿饭") }
         usage?.let { add("打开盒子 ${it.launches} 次") }
     }.take(5)
     return slide("年度海报", PAPER_FROM, PAPER_TO, c1, null, id = "poster-slide") {

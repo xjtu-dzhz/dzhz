@@ -360,10 +360,10 @@ private fun Transaction.hour(): Int? = time.substringAfter(" ").substringBefore(
 
 /**
  * 哪一顿最认一家店：这一顿至少 20 次、那家占两成半以上，几顿都够格取占比最高的。
- * 返回（顿，店名）。没带商户名的「电子账户」不算一家店。
+ * 返回（顿，店名）。没带商户名的不算一家店，见 [merchantOf]。
  */
 fun slotRegular(transactions: List<Transaction>): Pair<String, String>? =
-    transactions.filter { it.amount < 0 && categoryOf(it) == "餐饮" && "电子账户" !in it.displayMerchant } // l10n-ignore
+    transactions.filter { it.amount < 0 && categoryOf(it) == "餐饮" && merchantOf(it) != null } // l10n-ignore
         .groupBy { tx -> tx.hour()?.let(::mealSlotOf) }
         .mapNotNull { (slot, txs) ->
             if (slot == null || txs.size < 20) return@mapNotNull null
@@ -414,9 +414,17 @@ fun countMeals(transactions: List<Transaction>): Int = analyzeMealTimes(transact
 
 /** 各处去过几次：同一天同一顿在同一处刷几次卡，只算去了一次。[place] 给 null 的不算。 */
 fun countVisits(transactions: List<Transaction>, place: (Transaction) -> String?): Map<String, Int> =
-    transactions.mapNotNull { tx ->
-        place(tx)?.let { Triple(tx.time.substringBefore(" "), tx.hour()?.let { hour -> mealSlotOf(hour) ?: "$hour" }, it) }
-    }.distinct().groupingBy { it.third }.eachCount()
+    transactions.mapNotNull { tx -> place(tx)?.let { mealKeyOf(tx) to it } }.distinct().groupingBy { it.second }.eachCount()
+
+/** 哪天的哪一顿，几笔的这个值一样就是同一顿。下午茶不归三顿，按钟点分。 */
+fun mealKeyOf(tx: Transaction): Pair<String, String?> =
+    tx.time.substringBefore(" ") to tx.hour()?.let { mealSlotOf(it) ?: "$it" }
+
+/** 商户名；流水里只写了付款渠道、没写商户的是 null。 */
+fun merchantOf(tx: Transaction): String? =
+    tx.displayMerchant.trim().takeIf { name -> name.isNotBlank() && NO_MERCHANT.none { it in name } }
+
+private val NO_MERCHANT = listOf("电子账户", "未知商户") // l10n-ignore
 
 /** 工作日 vs 周末消费分析 */
 fun analyzeWeekdayVsWeekend(transactions: List<Transaction>): Pair<DayTypeStats, DayTypeStats> {
