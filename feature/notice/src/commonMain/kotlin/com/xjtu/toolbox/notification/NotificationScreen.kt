@@ -402,7 +402,8 @@ private fun NoticeListBody(
                             title = notice.title,
                             // 一行写不下时截的是后面，日期放最前
                             note = buildList {
-                                if (group.period.spansDays) add(L10nFormat.monthDay(notice.date))
+                                if (!notice.dated && group.period != NoticePeriod.Undated) add(strings.dateUnknown)
+                                else if (group.period.spansDays) add(L10nFormat.monthDay(notice.date))
                                 if (showSource) add(notice.source.localizedName(strings))
                                 addAll(notice.tags)
                             }.ifEmpty { listOf(notice.source.localizedName(strings)) }.joinToString(" · "),

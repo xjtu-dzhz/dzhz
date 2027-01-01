@@ -126,12 +126,18 @@ internal class NotificationViewModel(
     var notifications by mutableStateOf<List<Notification>>(emptyList()); private set
     /** 见 [settledNotices]：还有下一页的来源各翻到了哪天。 */
     private var reached by mutableStateOf<Map<NotificationSource, LocalDate>>(emptyMap())
-    /** 点中的来源（或全部）里可以显示的，还没按分类和规则筛。 */
-    val settled: List<Notification> by derivedStateOf {
+    /** 上一页没取到的来源。 */
+    private var missed = emptySet<NotificationSource>()
+    /** 点中的来源（或全部）里，各来源都翻到了的部分。 */
+    private val aligned: List<Notification> by derivedStateOf {
         settledNotices(notifications.filter(::inFocus), reached.filterKeys { focusedSource == null || it == focusedSource })
     }
-    /** 列表末尾那条：翻一页后没变，就是新来的都看不到。 */
-    private fun lastShown(): String? = settled.lastOrNull(::visibleInList)?.link
+    /** 列表里显示的，还没按分类和规则筛。只有一个来源时不用等别的，全部显示，置顶的旧通知也在。 */
+    val settled: List<Notification> by derivedStateOf {
+        if (focusedSource != null || selectedSources.size == 1) settledNotices(notifications.filter(::inFocus), emptyMap()) else aligned
+    }
+    /** 翻到的末尾那条：翻一页后没变，就是没翻出能接着看的。 */
+    private fun lastShown(): String? = aligned.lastOrNull(::visibleInList)?.link
     var isLoading by mutableStateOf(true); private set
     var isLoadingMore by mutableStateOf(false); private set
     var errorMessage by mutableStateOf<UiText?>(null); private set
@@ -203,6 +209,7 @@ internal class NotificationViewModel(
         hasMorePages = true
         loadMoreFailed = false
         idlePages = 0
+        missed = emptySet()
         isLoadingMore = false
         val key = cacheKey
         cache[key]?.let(::show)
@@ -212,7 +219,7 @@ internal class NotificationViewModel(
         requests.restart {
             if (cache[key] == null) pages?.read<List<Notification>>(PAGE_KEY + key)?.let { last ->
                 if (!isCurrent || last.value.isEmpty()) return@let
-                val feed = Feed(last.value, page = 1, reached = emptyMap(), savedAt = last.at)
+                val feed = Feed(placeUndated(last.value), page = 1, reached = emptyMap(), savedAt = last.at)
                 cache[key] = feed
                 show(feed)
                 savedAt = last.at
@@ -257,22 +264,21 @@ internal class NotificationViewModel(
                     s.skippedSourcesNotice(skipped.joinToString(s.listSeparator) { it.localizedName(s) })
                 }
             }
-            if (append && fetched.nothingFetched()) {
-                loadMoreFailed = true
-                return
-            }
             if (append) {
                 val end = lastShown()
-                val seen = notifications.mapTo(HashSet()) { it.link }
-                val fresh = fetched.items.filter { it.link !in seen }
-                if (fresh.isEmpty()) {
-                    hasMorePages = false
-                    reached = emptyMap()
-                } else {
-                    notifications = notifications + fresh
-                    hasMorePages = fetched.hasMore
-                    reached = advanceReached(reached, fetched.reached)
+                val before = reached
+                reached = advanceReached(before, fetched, missed)
+                missed = fetched.skipped
+                if (fetched.nothingFetched()) {
+                    loadMoreFailed = true
+                    return
                 }
+                val seen = notifications.mapTo(HashSet()) { it.link }
+                val fresh = placeUndated(fetched.items, before).filter { it.link !in seen }
+                notifications = notifications + fresh
+                // 还在等的来源这一页没取到，不算翻完
+                hasMorePages = (fetched.hasMore && fresh.isNotEmpty()) || fetched.skipped.any { it in reached }
+                if (!hasMorePages) reached = emptyMap()
                 if (lastShown() != end) idlePages = 0
             } else if (fetched.nothingFetched()) {
                 // 一条都没拉到、又有来源失败（多半断网）：别拿空页把列表和缓存冲掉，有上次的就留着
@@ -287,7 +293,7 @@ internal class NotificationViewModel(
                 hasMorePages = kept != null
                 return
             } else {
-                notifications = fetched.items
+                notifications = placeUndated(fetched.items)
                 reached = fetched.reached
                 hasMorePages = fetched.hasMore
             }
@@ -322,7 +328,7 @@ internal class NotificationViewModel(
         try {
             val sources = selectedSources.toList()
             val r = api.search(sources, kw)
-            searchResults = r.items
+            searchResults = placeUndated(r.items)
             searchNotice = r.skipped.takeIf { it.isNotEmpty() }?.let { skipped ->
                 UiText.dynamic { lang ->
                     val s = NoticeStrings.of(lang)

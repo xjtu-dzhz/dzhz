@@ -23,7 +23,7 @@ class NoticeGroupsTest {
         assertEquals(
             listOf(
                 NoticePeriod.Day(0) to listOf("今天"),
-                NoticePeriod.Day(1) to listOf("昨天"),
+                NoticePeriod.Day(1) to listOf("昨天", "跟着昨天那条"),
                 NoticePeriod.ThisWeek to listOf("周三", "周一"),
                 NoticePeriod.LastWeek to listOf("上周日", "上周一"),
                 NoticePeriod.Month(LocalDate(2026, 12, 1)) to listOf("上上周日"),
@@ -31,9 +31,10 @@ class NoticeGroupsTest {
             ),
             layout(
                 listOf(
-                    notice("没写日期", today, dated = false),
+                    notice("没写日期", NoDate, dated = false),
                     notice("今天", today),
                     notice("昨天", LocalDate(2026, 12, 31)),
+                    notice("跟着昨天那条", LocalDate(2026, 12, 31), dated = false),
                     notice("周三", LocalDate(2026, 12, 30)),
                     notice("周一", LocalDate(2026, 12, 28)),
                     notice("上周日", LocalDate(2026, 12, 27)),
@@ -59,7 +60,7 @@ class NoticeGroupsTest {
     }
 
     @Test fun titlesNeverRepeatInOneList() {
-        val days = (-3..800).map { notice("$it", today.minus(it, DateTimeUnit.DAY)) } + notice("没写日期", today, dated = false)
+        val days = (-3..800).map { notice("$it", today.minus(it, DateTimeUnit.DAY)) } + notice("没写日期", NoDate, dated = false)
         val titles = groupNotices(days, today).map { it.period.title(strings) }
         assertEquals(titles.distinct(), titles)
     }

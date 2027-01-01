@@ -6,6 +6,7 @@ import com.xjtu.toolbox.notification.NoticeSource
 import com.xjtu.toolbox.notification.Notification
 import com.xjtu.toolbox.notification.NotificationPage
 import com.xjtu.toolbox.notification.NotificationSource
+import com.xjtu.toolbox.notification.settleUndated
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.isNull
@@ -48,8 +49,11 @@ class CampusNoticeApi(
                 sourceOf(element.jsonObject["source"].safeString())
             }.toSet()
         }
+        val items = parseItems(data)
         val merged = MergedNotificationPage(
-            items = parseItems(data),
+            // campus-api 没写日期的没有安排位置，在这里跟着同一来源相邻的那条；serve 已经安排过
+            items = if (mode == ApiMode.SERVE) items
+                else items.groupBy { it.source }.values.flatMap { it.settleUndated() }.sortedByDescending { it.date },
             skipped = skipped,
             hasMore = data["hasMore"].safeBoolean(),
         )

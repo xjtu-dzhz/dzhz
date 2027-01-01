@@ -227,7 +227,7 @@ class NotificationViewModelTest {
 
     private fun NotificationViewModel.shown() = settled.map { it.title }
 
-    /** 电气更新慢，一页就到去年；教务后面几页全比它新，也只接在末尾。教务翻完后，压着的旧通知放出来。 */
+    /** 电气更新慢，一页就到去年；教务后面几页全比它新，也只接在末尾。教务翻完后，压着的旧通知放出来。没写日期的跟着相邻那条，不压。 */
     @Test fun laterPagesOnlyExtendTheEnd() = runTest(dispatcher) {
         val jwc = NotificationSource.JWC
         val ee = NotificationSource.EE
@@ -246,7 +246,7 @@ class NotificationViewModelTest {
         preferences.putStringSet("sources", setOf(jwc.name, ee.name))
         val vm = NotificationViewModel(api, preferences).also { store.put("notices", it) }
         runCurrent()
-        val first = listOf("JWC 2026-12-10", "EE 2026-12-09", "JWC 2026-12-08")
+        val first = listOf("JWC 2026-12-10", "EE 2026-12-09", "JWC 2026-12-08", "没写日期")
         assertEquals(first, vm.shown())
         vm.loadMore()
         runCurrent()
@@ -254,7 +254,7 @@ class NotificationViewModelTest {
         assertEquals(second, vm.shown())
         vm.loadMore()
         runCurrent()
-        assertEquals(second + listOf("JWC 2026-12-02", "EE 2025-11-01", "没写日期"), vm.shown())
+        assertEquals(second + listOf("JWC 2026-12-02", "EE 2025-11-01"), vm.shown())
     }
 
     /** 先翻完的来源不再压着别的。 */
@@ -291,6 +291,83 @@ class NotificationViewModelTest {
         vm.loadMore()
         runCurrent()
         assertEquals(stopped + 1, api.loaded)
+    }
+
+    /** 刷新以后重新数，不因为上一轮停过就不再自动翻页。 */
+    @Test fun refreshingLetsPagingStartAgain() = runTest(dispatcher) {
+        val page = MergedNotificationPage(emptyList(), emptySet(), true, emptyMap())
+        val days = (1..9).map { page.copy(items = on(NotificationSource.JWC, "2026-11-0$it")) }
+        val api = PagedNotices(listOf(page.copy(items = on(NotificationSource.JWC, "2020-01-01"))) + days)
+        val vm = NotificationViewModel(api, preferences).also { store.put("notices", it) }
+        runCurrent()
+        repeat(8) { vm.loadMore(); runCurrent() }
+        assertFalse(vm.autoLoad)
+        vm.refresh()
+        runCurrent()
+        assertTrue(vm.autoLoad)
+    }
+
+    /** 只有一个来源时没有别的要等：没写日期的和置顶的旧通知第一页就在，后面的页接在置顶旧通知之前，照样自动翻。 */
+    @Test fun aSingleSourceShowsEverythingItLoaded() = runTest(dispatcher) {
+        val jwc = NotificationSource.JWC
+        fun day(text: String) = LocalDate.parse(text)
+        val undated = Notification("没写日期", "https://example.invalid/undated", jwc, date = day("2026-12-10"), dated = false)
+        val first = MergedNotificationPage(on(jwc, "2026-12-10") + undated + on(jwc, "2026-12-02", "2024-03-01"), emptySet(), true, mapOf(jwc to day("2026-12-02")))
+        val later = (1..8).map { n -> "2026-11-${(20 - n)}".let { MergedNotificationPage(on(jwc, it), emptySet(), true, mapOf(jwc to day(it))) } }
+        val vm = NotificationViewModel(PagedNotices(listOf(first) + later), preferences).also { store.put("notices", it) }
+        runCurrent()
+        assertEquals(listOf("JWC 2026-12-10", "没写日期", "JWC 2026-12-02", "JWC 2024-03-01"), vm.shown())
+        repeat(8) { vm.loadMore(); runCurrent() }
+        assertTrue(vm.autoLoad)
+        assertEquals(listOf("JWC 2026-11-12", "JWC 2024-03-01"), vm.shown().takeLast(2))
+    }
+
+    /** 电气这边整个来源都没写日期：不压，也不冒充今天的，单独放在最后一组。点中一个来源时，它被压着的也都显示。 */
+    @Test fun undatedSourcesComeLastAndFocusingASourceShowsAllOfIt() = runTest(dispatcher) {
+        val jwc = NotificationSource.JWC
+        val ee = NotificationSource.EE
+        val gs = NotificationSource.GS
+        val undated = Notification("没写日期", "https://example.invalid/undated", ee, dated = false)
+        val page = MergedNotificationPage(listOf(undated) + on(jwc, "2026-12-10") + on(gs, "2026-12-09", "2025-11-01"), emptySet(), true)
+        preferences.putStringSet("sources", setOf(jwc.name, ee.name, gs.name))
+        val vm = NotificationViewModel(PagedNotices(listOf(page)), preferences).also { store.put("notices", it) }
+        runCurrent()
+        assertEquals(listOf("JWC 2026-12-10", "没写日期"), vm.shown())
+        assertEquals(NoticePeriod.Undated, groupNotices(vm.settled, LocalDate.parse("2026-12-11")).last().period)
+        vm.focusSource(gs)
+        assertEquals(listOf("GS 2026-12-09", "GS 2025-11-01"), vm.shown())
+    }
+
+    /** 电气有一页没取到，教务又正好翻完：不算翻到底，也先不放出更早的；再一次没取到才不等它。 */
+    @Test fun aSourceThatMissesTwoPagesIsNoLongerWaitedFor() = runTest(dispatcher) {
+        val jwc = NotificationSource.JWC
+        val ee = NotificationSource.EE
+        val api = PagedNotices(
+            listOf(
+                MergedNotificationPage(on(jwc, "2026-12-10", "2026-11-01") + on(ee, "2026-12-09"), emptySet(), true),
+                MergedNotificationPage(on(jwc, "2026-10-01"), setOf(ee), false),
+                MergedNotificationPage(emptyList(), setOf(ee), false),
+            ),
+        )
+        preferences.putStringSet("sources", setOf(jwc.name, ee.name))
+        val vm = NotificationViewModel(api, preferences).also { store.put("notices", it) }
+        runCurrent()
+        val held = listOf("JWC 2026-12-10", "EE 2026-12-09")
+        assertEquals(held, vm.shown())
+        vm.loadMore()
+        runCurrent()
+        assertEquals(held, vm.shown())
+        assertTrue(vm.hasMorePages)
+        vm.loadMore()
+        runCurrent()
+        assertEquals(held + listOf("JWC 2026-11-01", "JWC 2026-10-01"), vm.shown())
+    }
+
+    @Test fun addingASourceRecordsTheDayItWasAdded() = runTest(dispatcher) {
+        val vm = NotificationViewModel(FakeNotices(), preferences).also { store.put("notices", it) }
+        runCurrent()
+        vm.selectSources(setOf(NotificationSource.JWC, NotificationSource.EE))
+        assertEquals(setOf(NotificationSource.EE), vm.reads.joined.keys)
     }
 
     /** 通知页开着时从推送、小组件打开一条，圆点跟着消失；别的网页不记。 */
