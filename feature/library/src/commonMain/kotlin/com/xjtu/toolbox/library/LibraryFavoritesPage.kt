@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.library.l10n.LibraryStrings
 import com.xjtu.toolbox.library.l10n.LibraryStringsTable
@@ -139,8 +140,8 @@ internal fun LibraryFavoritesPage(
         checking = candidates.mapTo(mutableSetOf()) { it.key }
         try {
             vm.readFavoriteAvailability(candidates) { keys, states ->
-                availability = (availability - keys.toSet()) + states
-                checking = checking - keys.toSet()
+                availability = availability - keys + states
+                checking = checking - keys
             }
         } finally {
             checking = emptySet()
@@ -173,67 +174,16 @@ internal fun LibraryFavoritesPage(
                 onSelect = { filter = it.name },
                 label = { when (val name = it.name) { null -> common.all; "" -> strings.uncategorizedSeats; else -> name } },
             )
-            val listState = rememberLazyListState()
-            ReportScrollPosition(listState)
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().overScrollVertical(),
-                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp + bottomInset)),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (shown.isEmpty()) item {
-                    if (saved.keys.isEmpty()) {
-                        EmptyState(strings.noFavoriteSeats, subtitle = strings.favoriteSeatsEmptyHint, modifier = Modifier.fillParentMaxSize())
-                    } else {
-                        EmptyState(strings.noSeatsInCategory, modifier = Modifier.fillParentMaxSize()) {
-                            TextLink(strings.showAllFavoriteSeats, onClick = { filter = null })
-                        }
-                    }
-                }
-                items(shown, key = { it.key }) { seat ->
-                    val legacy = seat.areaCode == null
-                    val link = {
-                        if (vm.canLinkLegacy(seat)) linkSeat = LegacyLink(seat, vm.selectedAreaCode, vm.currentFavoriteLocation())
-                        else showBriefMessage(strings.linkLegacySeatHint)
-                    }
-                    SolidCard(Modifier.fillMaxWidth()) {
-                        ListRow(
-                            title = strings.favoriteSeatNumber(seat.seatId),
-                            note = vm.favoriteNote(seat, strings),
-                            onClick = if (legacy) link else { { onPick(seat) } },
-                            onClickLabel = if (legacy) strings.linkLegacySeat else strings.locateFavoriteSeat,
-                            trailing = {
-                                val available = availability[seat.key]
-                                Text(
-                                    when (available) {
-                                        true -> strings.listSeatFree
-                                        false -> strings.listSeatUnavailable
-                                        null -> if (seat.key in checking) strings.favoriteStatusLoading else strings.favoriteStatusUnknown
-                                    },
-                                    style = DzhzTheme.type.note,
-                                    color = if (available == true) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
-                                )
-                                FavoriteSeatMenu(
-                                    categories = categories,
-                                    selected = saved.category(seat),
-                                    onCategory = { category ->
-                                        vm.updateFavorites { current ->
-                                            val arrangement = current.arrangement
-                                            if (seat.key !in current.keys) arrangement
-                                            else arrangement.copy(categoryBySeat = when {
-                                                category == null -> arrangement.categoryBySeat - seat.key
-                                                category in arrangement.categories -> arrangement.categoryBySeat + (seat.key to category)
-                                                else -> arrangement.categoryBySeat
-                                            })
-                                        }
-                                    },
-                                    onLink = link.takeIf { legacy },
-                                    onRemove = { removeSeat = seat },
-                                )
-                            },
-                        )
-                    }
-                }
+            FavoriteSeatList(shown, saved.keys.isEmpty(), bottomInset, onShowAll = { filter = null }) { seat ->
+                FavoriteSeatRow(
+                    vm = vm,
+                    seat = seat,
+                    available = availability[seat.key],
+                    checking = seat.key in checking,
+                    onPick = { onPick(seat) },
+                    onLink = { linkSeat = it },
+                    onRemove = { removeSeat = seat },
+                )
             }
         }
     }
@@ -287,6 +237,91 @@ internal fun LibraryFavoritesPage(
             shortlist = null
         },
     )
+}
+
+@Composable
+private fun FavoriteSeatList(
+    seats: List<FavoriteSeat>,
+    noFavorites: Boolean,
+    bottomInset: Dp,
+    onShowAll: () -> Unit,
+    row: @Composable (FavoriteSeat) -> Unit,
+) {
+    val strings = LibraryStrings.current
+    val state = rememberLazyListState()
+    ReportScrollPosition(state)
+    LazyColumn(
+        state = state,
+        modifier = Modifier.fillMaxSize().overScrollVertical(),
+        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp + bottomInset)),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (seats.isEmpty()) item {
+            if (noFavorites) {
+                EmptyState(strings.noFavoriteSeats, subtitle = strings.favoriteSeatsEmptyHint, modifier = Modifier.fillParentMaxSize())
+            } else {
+                EmptyState(strings.noSeatsInCategory, modifier = Modifier.fillParentMaxSize()) {
+                    TextLink(strings.showAllFavoriteSeats, onClick = onShowAll)
+                }
+            }
+        }
+        items(seats, key = { it.key }) { seat -> row(seat) }
+    }
+}
+
+@Composable
+private fun FavoriteSeatRow(
+    vm: LibraryViewModel,
+    seat: FavoriteSeat,
+    available: Boolean?,
+    checking: Boolean,
+    onPick: () -> Unit,
+    onLink: (LegacyLink) -> Unit,
+    onRemove: () -> Unit,
+) {
+    val strings = LibraryStrings.current
+    val saved = vm.savedFavorites
+    val legacy = seat.areaCode == null
+    val link = {
+        if (vm.canLinkLegacy(seat)) onLink(LegacyLink(seat, vm.selectedAreaCode, vm.currentFavoriteLocation()))
+        else showBriefMessage(strings.linkLegacySeatHint)
+    }
+    SolidCard(Modifier.fillMaxWidth()) {
+        ListRow(
+            title = strings.favoriteSeatNumber(seat.seatId),
+            note = vm.favoriteNote(seat, strings),
+            onClick = if (legacy) link else onPick,
+            onClickLabel = if (legacy) strings.linkLegacySeat else strings.locateFavoriteSeat,
+            trailing = {
+                Text(
+                    when (available) {
+                        true -> strings.listSeatFree
+                        false -> strings.listSeatUnavailable
+                        null -> if (checking) strings.favoriteStatusLoading else strings.favoriteStatusUnknown
+                    },
+                    style = DzhzTheme.type.note,
+                    color = if (available == true) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
+                )
+                FavoriteSeatMenu(
+                    categories = saved.arrangement.categories,
+                    selected = saved.category(seat),
+                    onCategory = { category ->
+                        vm.updateFavorites { current ->
+                            val arrangement = current.arrangement
+                            if (seat.key !in current.keys) arrangement
+                            else arrangement.copy(categoryBySeat = when {
+                                category == null -> arrangement.categoryBySeat - seat.key
+                                category in arrangement.categories -> arrangement.categoryBySeat + (seat.key to category)
+                                else -> arrangement.categoryBySeat
+                            })
+                        }
+                    },
+                    onLink = link.takeIf { legacy },
+                    onRemove = onRemove,
+                )
+            },
+        )
+    }
 }
 
 @Composable
