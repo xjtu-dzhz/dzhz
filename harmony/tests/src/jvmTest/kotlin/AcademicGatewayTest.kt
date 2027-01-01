@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.inbox.SchoolInboxEndpoint
 import com.xjtu.toolbox.jwapp.JwappEndpoints
 import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import com.xjtu.toolbox.ywtb.YwtbProfile
@@ -53,7 +54,11 @@ class AcademicGatewayTest {
         assertNull(mobile.wire(Url(JwappEndpoints.SCORE_DETAIL + "?extra=1")))
         assertNull(teaching.wire(Url(term.replace("dqxnxq", "unrelated"))))
         assertFalse(teaching.canPost(Url(XJTULogin.JWXT_URL)))
-        assertFalse(portal.canPost(Url(YwtbProfile.URL)))
+        for (page in SchoolInboxEndpoint.entries.map { it.url } + YwtbProfile.URL) {
+            assertEquals(Url(page), portal.logical(assertNotNull(portal.wire(Url(page)))), page)
+            assertFalse(portal.canPost(Url(page)))
+            assertNull(teaching.wire(Url(page)))
+        }
         assertNull(portal.wire(Url(OfficialServicesQuery.headers().getValue("Referer"))))
         val login = Url(YwtbLogin.YWTB_LOGIN_URL)
         assertFailsWith<CasOriginRejected> {
