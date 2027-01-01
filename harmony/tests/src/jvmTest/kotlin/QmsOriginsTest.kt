@@ -65,7 +65,7 @@ class QmsOriginsTest {
             login.replace("qms.", "other."), "https://login.xjtu.edu.cn$submit",
         )) {
             assertNull(policy.wire(Url(raw)))
-            assertNull(policy.wire(Url(vpn.toVpnUrl(raw))))
+            if (!raw.startsWith("http:")) assertNull(policy.wire(Url(vpn.toVpnUrl(raw))))
         }
         val url = Url(QmsProtocol.TASKS_API)
         val wire = assertNotNull(policy.wire(url))

@@ -279,10 +279,10 @@ class CampusSessionTest {
         )
         try {
             session.loginSite(LoginType.LMS, interactive = false)
-            val warmup = async { session.prepareLmsBrowserSso() }
+            val warmup = async { runCatching { session.prepareLmsBrowserSso() } }
             withTimeout(5_000) { probeStarted.await() }
             session.close()
-            assertFailsWith<CancellationException> { withTimeout(5_000) { warmup.await() } }
+            assertIs<AccountSwitchedException>(withTimeout(5_000) { warmup.await() }.exceptionOrNull())
             Unit
         } finally {
             holdProbe.complete(Unit)
@@ -393,19 +393,19 @@ class CampusSessionTest {
             }) { session ->
                 withContext(Dispatchers.IO) {
                     withTimeout(5_000) {
-                        val verifying = async { session.verify(includeYwtb = false) }
+                        val verifying = async { runCatching { session.verify(includeYwtb = false) } }
                         mfa.awaitingMfaInput.first { it }
                         // The same dispatcher lets this operation enter the mutex before async returns.
                         val waiting = async(start = CoroutineStart.UNDISPATCHED) {
-                            session.requestJwxt(CasRequest(JWXT_QUERY), false)
+                            runCatching { session.requestJwxt(CasRequest(JWXT_QUERY), false) }
                         }
                         assertFalse(waiting.isCompleted)
                         session.close()
-                        assertFailsWith<CancellationException> { verifying.await() }
-                        assertFailsWith<CancellationException> { waiting.await() }
+                        assertIs<AccountSwitchedException>(verifying.await().exceptionOrNull())
+                        assertIs<AccountSwitchedException>(waiting.await().exceptionOrNull())
                         assertNull(mfa.activeMfaRequest.value)
                         assertFalse(mfa.awaitingMfaInput.value)
-                        assertFailsWith<CancellationException> { session.requestJwxt(CasRequest(JWXT_QUERY), false) }
+                        assertFailsWith<AccountSwitchedException> { session.requestJwxt(CasRequest(JWXT_QUERY), false) }
                     }
                 }
             }
@@ -431,10 +431,10 @@ class CampusSessionTest {
             }
         }) { session ->
             withTimeout(5_000) {
-                val request = async { session.requestJwxt(CasRequest(JWXT_QUERY), false) }
+                val request = async { runCatching { session.requestJwxt(CasRequest(JWXT_QUERY), false) } }
                 started.await()
                 session.close()
-                assertFailsWith<CancellationException> { request.await() }
+                assertIs<AccountSwitchedException>(request.await().exceptionOrNull())
                 stopped.await()
             }
         }
@@ -723,12 +723,12 @@ class CampusSessionTest {
                 else -> error("unexpected destination")
             }
         }) { session ->
-            val opening = async { session.prepareBrowserSso() }
+            val opening = async { runCatching { session.prepareBrowserSso() } }
             withTimeout(5_000) { started.await() }
-            val queued = async(start = CoroutineStart.UNDISPATCHED) { session.prepareBrowserSso() }
+            val queued = async(start = CoroutineStart.UNDISPATCHED) { runCatching { session.prepareBrowserSso() } }
             session.close()
-            assertFailsWith<CancellationException> { opening.await() }
-            assertFailsWith<CancellationException> { queued.await() }
+            assertIs<AccountSwitchedException>(opening.await().exceptionOrNull())
+            assertIs<AccountSwitchedException>(queued.await().exceptionOrNull())
             assertEquals(2, visits)
         }
     }
@@ -975,10 +975,10 @@ class CampusSessionTest {
             started.complete(Unit)
             awaitCancellation()
         }) { session ->
-            val waiting = async { session.directoryOffCampus("auto") { true } }
+            val waiting = async { runCatching { session.directoryOffCampus("auto") { true } } }
             withTimeout(2000) { started.await() }
             session.close()
-            assertFailsWith<CancellationException> { waiting.await() }
+            assertIs<AccountSwitchedException>(waiting.await().exceptionOrNull())
         }
         Unit
     }
