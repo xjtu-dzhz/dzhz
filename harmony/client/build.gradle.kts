@@ -183,7 +183,7 @@ kotlin {
             modules.sources("commonMain").forEach { kotlin.srcDir(it) }
             kotlin.srcDir(rootProject.file(".deps/icons"))
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
-            // Coil 没有鸿蒙版，图片由 CommunityImages.kt、MarkdownPicturesBinding.kt 加载
+            // Coil 没有鸿蒙版，图片由 CommunityPictures.kt、MarkdownPicturesBinding.kt 加载
             kotlin.exclude("**/ui/markdown/GithubCoil.kt")
             kotlin.exclude("**/community/CommunityCoil.kt")
             kotlin.exclude("**/DefaultMarkdownBackend.kt")
