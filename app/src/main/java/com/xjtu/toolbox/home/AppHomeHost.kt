@@ -31,7 +31,6 @@ import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.sharedview.SeamlessOpener
 import com.xjtu.toolbox.sharedview.seamlessOpener
 import com.xjtu.toolbox.schedule.HolidayApi
-import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.schedule.toCustomCourse
@@ -136,7 +135,7 @@ internal fun rememberAppHome(
         HomeSignals.scheduleReminder = focus?.startAt?.let { HomeSignals.ScheduleFocus(focus.title, it.toJavaTime()) }
     }
 
-    // 首帧就显示上次的内容，不从空白跳过来；冷启动时已在后台读进内存（见 HomeStats.preloadSnapshot）
+    // 首帧就显示上次的内容，不从空白跳过来；冷启动时已在后台读进内存（见 [HomeStats.snapshot]）
     val demoBooking = demo?.library?.currentBooking?.collectAsState(initial = demo.library.bookingInfo())?.value
     var homeStats by remember(loginState.accountId) { mutableStateOf(demo?.homeStats() ?: HomeStats.snapshot(context)) }
     LaunchedEffect(
@@ -156,10 +155,7 @@ internal fun rememberAppHome(
         }
         val owner = AccountContext.activeAccountId
         val epoch = AccountContext.switchEpoch
-        val term = withContext(Dispatchers.IO) {
-            runCatching { ScheduleCache.readCurrentTerm(DataCache(context, owner)) }.getOrNull()
-        }
-        val fresh = HomeStats.collect(context, term)
+        val fresh = HomeStats.collect(context)
         if (fresh == homeStats) return@LaunchedEffect
         com.xjtu.toolbox.nav.awaitHomeSettled()
         if (AccountContext.activeAccountId != owner || AccountContext.switchEpoch != epoch) return@LaunchedEffect
