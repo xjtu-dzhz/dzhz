@@ -35,7 +35,7 @@ class AgentPdfReaderTest {
 
     @Test fun scannedPagesBecomeImagesAndTheRestAreListed() {
         val pdf = FakePdf(listOf("第一章", "", "", "", "", ""))
-        val doc = read(pdf)
+        val doc = read(pdf, pages = "1-6")
         assertContains(doc.text, "【PDF 第 1 页】\n第一章")
         assertContains(doc.text, "image_pages_pending: 6")
         assertEquals(listOf(2, 3, 4, 5), pdf.rendered)
