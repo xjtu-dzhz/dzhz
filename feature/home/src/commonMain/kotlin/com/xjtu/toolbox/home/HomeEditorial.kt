@@ -83,9 +83,9 @@ internal data class HomeServiceRow(
     val onSeamlessClick: ((SeamlessCardSource) -> Unit)? = null,
     val stat: String? = null,
     val statDetail: String? = null,
-    /** [stat]、[statDetail] 是不是金额，见 [HomeStat.amount]。 */
-    val amount: Boolean = false,
-    val detailAmount: Boolean = false,
+    /** [stat]、[statDetail] 要不要遮，见 [HomeStat.sensitive]。 */
+    val sensitive: Boolean = false,
+    val detailSensitive: Boolean = false,
     val tone: HomeTone = HomeTone.NORMAL,
     /** 大尺寸小组件里列的明细（最近几笔、今天的课……）。 */
     val lines: List<HomeLine> = emptyList(),

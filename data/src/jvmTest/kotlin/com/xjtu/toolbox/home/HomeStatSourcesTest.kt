@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.nav.AppRoute
@@ -14,6 +15,13 @@ import kotlinx.datetime.LocalDateTime
 class HomeStatSourcesTest {
     private inline fun <reified T> unused(): T =
         Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, _, _ -> error("建来源时不该取数") } as T
+
+    /** 成绩卡的明细写着分数，要跟着「隐藏余额和成绩」遮住。 */
+    @Test
+    fun gradeLinesCarryScoresAndAreMarkedSensitive() {
+        val line = gradeLines(listOf(ScoreItem(courseName = "高等数学", score = "91"))).single()
+        assertTrue("91" in line.text && line.sensitive)
+    }
 
     /** 登记漏了的话，取回来的内容首页永远显示不出来，后台还每轮白取。 */
     @Test

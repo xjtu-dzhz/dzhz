@@ -223,8 +223,8 @@ internal fun buildFaces(
             id to serviceRow(service, colorByKey[id], click).copy(
                 stat = shown?.value,
                 statDetail = shown?.detail,
-                amount = shown?.amount == true,
-                detailAmount = shown?.detailAmount == true,
+                sensitive = shown?.sensitive == true,
+                detailSensitive = shown?.detailSensitive == true,
                 onLink = host::onOpenLink,
                 tone = glance?.tone ?: HomeTone.NORMAL,
                 lines = if (withStats) HomeCards.linesOf(id, stats) else emptyList(),

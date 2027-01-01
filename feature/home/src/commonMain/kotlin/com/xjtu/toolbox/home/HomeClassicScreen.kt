@@ -106,8 +106,8 @@ fun HomeClassicScreen(
         return serviceRow(service, colorByKey[id], clicks[id] ?: TileClicks.of(host, service)).copy(
             stat = stat?.value,
             statDetail = stat?.detail,
-            amount = stat?.amount == true,
-            detailAmount = stat?.detailAmount == true,
+            sensitive = stat?.sensitive == true,
+            detailSensitive = stat?.detailSensitive == true,
             lines = stat?.lines.orEmpty().ifEmpty { HomeCards.linesOf(id, emptyMap()) },
         )
     }
@@ -143,8 +143,8 @@ fun HomeClassicScreen(
         val shown = (if (stat != null) HomeStat(stat, detail) else glance?.toStat() ?: own)?.let {
             when {
                 it.detail != null -> it
-                glance?.caption != null -> it.copy(detail = glance.caption, detailAmount = glance.captionAmount)
-                else -> it.copy(detail = own?.detail, detailAmount = own?.detailAmount == true)
+                glance?.caption != null -> it.copy(detail = glance.caption, detailSensitive = glance.captionSensitive)
+                else -> it.copy(detail = own?.detail, detailSensitive = own?.detailSensitive == true)
             }
         }
         return rowOf(service, shown.takeIf { HomeCard.CATEGORY_STATS in honored })
@@ -348,7 +348,7 @@ private fun IndexEntry(row: HomeServiceRow, modifier: Modifier = Modifier) {
                     )
                 }
                 // 余额和最近消费一起揭开
-                if (row.amount || row.detailAmount) PrivacyGroup(body) else body()
+                if (row.sensitive || row.detailSensitive) PrivacyGroup(body) else body()
             }
         }
     }

@@ -322,7 +322,7 @@ internal class IosHomeHost(
                 add(
                     HomeGlanceItem(
                         HomeIcons.of(AppRoute.CampusCard), IosStrings.current.homeCardBalance, card.value, card.detail,
-                        route = AppRoute.CampusCard, amount = card.amount, captionAmount = card.detailAmount,
+                        route = AppRoute.CampusCard, sensitive = card.sensitive, captionSensitive = card.detailSensitive,
                     ),
                 )
             }

@@ -87,9 +87,9 @@ object MobileHomeSummary {
                 recent != null -> strings.summaryRecentMerchant(recent.displayMerchant.take(8), signed(recent.amount))
                 else -> strings.summaryCardBalance
             },
-            lines = transactions.take(4).map { t -> HomeLine(t.displayMerchant.take(10) + "  " + signed(t.amount), amount = true) },
-            amount = true,
-            detailAmount = recent != null,
+            lines = transactions.take(4).map { t -> HomeLine(t.displayMerchant.take(10) + "  " + signed(t.amount), sensitive = true) },
+            sensitive = true,
+            detailSensitive = recent != null,
         )
     }
 }

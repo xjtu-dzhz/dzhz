@@ -31,7 +31,7 @@ class HomeAmountPrivacyTest {
         val opened = mutableListOf<AppRoute>()
         override val audience = AccountType.UNDERGRADUATE
         override val honoredCards = setOf(HomeCard.SERVICE_GRID, HomeCard.CATEGORY_STATS, HomeCard.GLANCE)
-        override val openableRouteIds = setOf(AppRoute.CampusCard.id)
+        override val openableRouteIds = setOf(AppRoute.CampusCard.id, AppRoute.JwappScore.id)
         override val greetingName = ""
         override val dateLabel = ""
         override val weekNumber = 0
@@ -42,9 +42,9 @@ class HomeAmountPrivacyTest {
 
     @AfterTest fun restore() { PrivateThings.hidesAmounts = false }
 
-    private fun face(host: HomeHost) = AppServices.homeFor(host.audience).let { catalog ->
+    private fun face(host: HomeHost, route: AppRoute = AppRoute.CampusCard) = AppServices.homeFor(host.audience).let { catalog ->
         buildFaces(host, catalog, emptyMap(), host.honoredCards, catalog.associate { it.route.id to TileClicks.of(host, it) })
-            .getValue(AppRoute.CampusCard.id)
+            .getValue(route.id)
     }
 
     @Test fun cardsMarkEveryAmountAndNothingElse() {
@@ -62,6 +62,14 @@ class HomeAmountPrivacyTest {
         val glance = face(Host(emptyMap(), MobileHomeSummary.glances(true, 50.2f, -1f, emptyMap())))
         assertEquals("¥50.20", glance.stat)
         assertNotNull(glance.statVeil)
+    }
+
+    /** 读屏念的名字按卡片来：校园卡的明细是消费，成绩卡的是成绩。 */
+    @Test fun coveredLinesAreNamedAfterTheirCard() {
+        val scores = Host(mapOf(AppRoute.JwappScore.id to HomeStat("1 门", lines = listOf(HomeLine("高等数学  91", sensitive = true)))))
+        assertEquals("最近成绩", face(scores, AppRoute.JwappScore).lines.single().veil?.label)
+        assertNull(face(scores, AppRoute.JwappScore).statVeil)
+        assertEquals("最近消费", face(host(50.2)).lines.single().veil?.label)
     }
 
     @Test fun classicHomeCoversAmountsUntilTappedWithoutOpeningTheCard() = SwingUtilities.invokeAndWait {

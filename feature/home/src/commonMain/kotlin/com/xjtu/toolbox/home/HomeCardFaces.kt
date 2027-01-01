@@ -28,7 +28,7 @@ internal fun HomeServiceRow.toFace(openCard: (ZoomOrigin) -> Unit): CardFace {
             HomeTone.ALERT -> CardTone.ALERT
             HomeTone.MUTED -> CardTone.MUTED
         },
-        lines = lines.map { CardLine(it.text, it.link, it.detail, it.badge, if (it.amount) spendVeil() else null) },
+        lines = lines.map { CardLine(it.text, it.link, it.detail, it.badge, if (it.sensitive) recentVeil else null) },
         onLink = onLink,
         heroIsTitle = heroIsTitle,
         sentence = key in LIST_TILES,
@@ -38,15 +38,25 @@ internal fun HomeServiceRow.toFace(openCard: (ZoomOrigin) -> Unit): CardFace {
     )
 }
 
-/** 大字、说明是金额时怎么遮，两种首页共用；读屏念「校园卡余额，已隐藏」。 */
-internal val HomeServiceRow.statVeil: CardVeil? get() = if (amount) CardVeil(PrivateThings.Amounts, HomeStrings.current.summaryCardBalance) else null
-internal val HomeServiceRow.detailVeil: CardVeil? get() = if (detailAmount) spendVeil() else null
+/** 大字、说明要遮时怎么遮，两种首页共用；读屏念「校园卡余额，已隐藏」。 */
+internal val HomeServiceRow.statVeil: CardVeil?
+    get() = if (sensitive) CardVeil(PrivateThings.Amounts, if (key == AppRoute.CampusCard.id) HomeStrings.current.summaryCardBalance else title) else null
+internal val HomeServiceRow.detailVeil: CardVeil? get() = if (detailSensitive) recentVeil else null
 
-private fun spendVeil() = CardVeil(PrivateThings.Amounts, HomeStrings.current.summaryRecentSpend)
+/** 说明和明细写的都是最近几条：校园卡是消费，成绩是分数。 */
+private val HomeServiceRow.recentVeil: CardVeil
+    get() = CardVeil(
+        PrivateThings.Amounts,
+        when (key) {
+            AppRoute.CampusCard.id -> HomeStrings.current.summaryRecentSpend
+            AppRoute.JwappScore.id -> HomeStrings.current.summaryRecentGrades
+            else -> title
+        },
+    )
 
 /** 速览格的内容按状态排进卡片、分类行。 */
 internal fun HomeGlanceItem.toStat() =
-    HomeStat(number?.let { yuanText(it.toFloat()) } ?: value, caption, amount = amount, detailAmount = captionAmount)
+    HomeStat(number?.let { yuanText(it.toFloat()) } ?: value, caption, sensitive = sensitive, detailSensitive = captionSensitive)
 
 /**
  * 状态天生是一句话、不适合当大字数字排的功能（空教室「今日暂无空教室」、通知「3 条未读」）。

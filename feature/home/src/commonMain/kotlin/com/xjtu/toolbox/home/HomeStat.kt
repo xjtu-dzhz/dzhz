@@ -16,10 +16,10 @@ data class HomeStat(
     val startAt: String? = null,
     /** 思源格专用：作业的截止时刻（epoch 毫秒）。摘要会存一整天，「明天」「已截止」要在读出来时按当下重写。 */
     val dueAt: Long? = null,
-    /** [value] 是金额，跟着「隐藏余额和成绩」遮住。 */
-    val amount: Boolean = false,
-    /** [detail] 里写着金额，同上。 */
-    val detailAmount: Boolean = false,
+    /** [value] 是余额或分数，跟着「隐藏余额和成绩」遮住。 */
+    val sensitive: Boolean = false,
+    /** [detail] 里写着这类内容，同上。 */
+    val detailSensitive: Boolean = false,
     /** 本轮只拿到部分数据。保留可用内容，但按失败间隔重试，不把调度状态写进摘要缓存。 */
     @kotlinx.serialization.Transient val needsRetry: Boolean = false,
 )
@@ -27,7 +27,7 @@ data class HomeStat(
 /**
  * 小组件里的一条明细；[link] 非空时点这一行直接打开它（如某条通知的原文）。
  * [badge] 是窄卡里代替 [detail] 的短标记（如回复数），没有就照常显示 [detail]。
- * [amount] 为 true 时这一条写着金额，跟着「隐藏余额和成绩」遮住。
+ * [sensitive] 为 true 时这一条写着消费金额或分数，跟着「隐藏余额和成绩」遮住。
  */
 @Serializable
 data class HomeLine(
@@ -35,7 +35,7 @@ data class HomeLine(
     val link: String? = null,
     val detail: String? = null,
     val badge: String? = null,
-    val amount: Boolean = false,
+    val sensitive: Boolean = false,
 )
 
 /** 最近一场考试（名称 + 倒计时）在 `HomeStats.collect` 结果里的键。 */
