@@ -18,6 +18,9 @@ import com.xjtu.toolbox.util.singletonState
 import io.github.dzhz.ui.overlay.LocalOverlayHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 
 /** 刚从哪一页回到主界面，用过一次就清掉。栈里的返回由主导航记，安卓关掉独立窗口时由那边记。 */
@@ -29,13 +32,18 @@ object HomeReturn {
     }
 }
 
-/** 从这些页回来不问：付款码是赶着用的，设置和反馈不算用功能。 */
-internal fun asksAfter(route: AppRoute): Boolean =
-    route != AppRoute.PaymentCode && route != AppRoute.Settings && route != AppRoute.Feedback
+/** 从这些页（也可能放在底栏上）回来不问：付款码是赶着用的，设置和反馈不算用功能。 */
+private val QUIET = setOf(AppRoute.PaymentCode.id, AppRoute.Settings.id, AppRoute.Feedback.id)
+
+internal fun asksAfter(pageId: String): Boolean = pageId !in QUIET
+
+/** 底栏从 [before] 换到 [now]：切回首页时是从哪一格来的，别的换法是 null。刚打开就停在首页的没有 [before]。 */
+internal fun tabLeftForHome(before: String?, now: String): String? = before?.takeIf { now == BottomTab.HOME.name && it != now }
 
 /**
- * 用完一个功能、回到首页时，问一次用得怎么样。不在刚打开时问：那会儿多半赶着付款、看教室，只会顺手划掉。
- * 放在主界面的弹层里；首页没露全、切到了别的页签、已经开着别的面板（更新、公告）就不问，等下次回来。
+ * 用完一个功能、回到首页时，问一次用得怎么样：从功能页退回来，或者从底栏别的页签切回来。
+ * 不在刚打开时问：那会儿多半赶着付款、看教室，只会顺手划掉。
+ * 放在主界面的弹层里；首页没露全、又切走了、已经开着别的面板（更新、公告）就不问，等下次回来。
  */
 @Composable
 fun FeedbackOnReturn(source: FeedbackSource, versionCode: Int, versionName: String, tabs: MainTabState) {
@@ -44,8 +52,13 @@ fun FeedbackOnReturn(source: FeedbackSource, versionCode: Int, versionName: Stri
     val cover by rememberUpdatedState(LocalShellCover.current)
     LaunchedEffect(versionCode) {
         withContext(Dispatchers.Default) { FeedbackStore.versionSeen(versionCode) }
-        snapshotFlow { HomeReturn.from }.filterNotNull().collect { from ->
+        val fromPage = snapshotFlow { HomeReturn.from }.filterNotNull().map { page ->
             HomeReturn.from = null
+            page.id
+        }
+        var tab: String? = null
+        val fromTab = snapshotFlow { tabs.selectedId }.mapNotNull { now -> tabLeftForHome(tab, now).also { tab = now } }
+        merge(fromPage, fromTab).collect { from ->
             if (ask || !asksAfter(from)) return@collect
             val due = withContext(Dispatchers.Default) { FeedbackStore.shouldPrompt(versionCode, source.isConfigured) }
             if (!due) return@collect
