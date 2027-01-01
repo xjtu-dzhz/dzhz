@@ -59,6 +59,9 @@ class ServiceSearchTest {
             "什么时候放假" to AppRoute.SchoolCalendar, "我要请假" to AppRoute.Attendance, "怎么去创新港" to AppRoute.CampusBus,
         )
         for ((query, route) in spoken) assertEquals(route, first(query), query)
+        // 目录里搜得到的排在前面、顺序不变；两个字母不猜
+        assertEquals("空闲教室", GlobalSearchIndex.search("空闲教室").first().title)
+        assertTrue(GlobalSearchIndex.search("at").none { it is SearchEntry.Screen })
         // 这一端打不开的不出
         assertTrue(GlobalSearchIndex.search("挂科", openable = setOf(AppRoute.CampusCard.id)).isEmpty())
     }
@@ -94,6 +97,11 @@ class ServiceSearchTest {
         assertEquals("¥32.10", answers[0].value)
         assertEquals("线性代数", answers[2].title)
         assertEquals("高等数学", answers[3].title)
+        // 当天、近几天有好几场、三天以后，都要看得到几点
+        for ((day, label) in listOf("2027-01-04" to "今天考试", "2027-01-04" to "近 7 天 3 场", "2027-01-08" to "还有 4 天")) {
+            val exam = HomeStat("高等数学", "$label · 09:00 · 主楼A-101", startAt = "${day}T09:00")
+            assertTrue("09:00" in searchAnswers("考试", Home(stats = mapOf(EXAM_KEY to exam)), now).single().note, label)
+        }
     }
 
     @Test

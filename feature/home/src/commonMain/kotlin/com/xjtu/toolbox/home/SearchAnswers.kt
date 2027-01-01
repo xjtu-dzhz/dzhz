@@ -14,6 +14,12 @@ internal data class SearchAnswer(
     val amount: Boolean = false,
 )
 
+/** 哪天几点；学校只给了日期的就只写日期。 */
+private fun HomeExam.at(now: LocalDateTime): String = listOfNotNull(
+    HomeHero.dateLabel(startAt.date, now.date),
+    HomeHero.clock(startAt.hour * 60 + startAt.minute).takeIf { hasClock },
+).joinToString(" ")
+
 /** [query] 问的是首页已经有的数据就直接答，不取数；没有数据的不出。 */
 internal fun searchAnswers(query: String, home: HomeHost, now: LocalDateTime): List<SearchAnswer> {
     val strings = HomeStrings.current
@@ -35,7 +41,7 @@ internal fun searchAnswers(query: String, home: HomeHost, now: LocalDateTime): L
             SearchWords.Answer.exam -> home.exam?.let {
                 SearchAnswer(
                     AppRoute.Schedule, it.title,
-                    overline = strings.summaryNextExam, note = listOfNotNull(it.whenText(now), it.place).joinToString(" · "),
+                    overline = strings.summaryNextExam, note = listOfNotNull(it.at(now), it.place).joinToString(" · "),
                 )
             }
         }

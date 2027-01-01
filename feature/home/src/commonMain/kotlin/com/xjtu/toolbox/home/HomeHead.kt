@@ -352,7 +352,7 @@ private fun HeadItem.title(): String = when (this) {
 }
 
 /** 正在考的那场还没结束，不能说「已逾期」：当天的用考试自己的说法。 */
-internal fun HomeExam.whenText(now: LocalDateTime): String? =
+private fun HomeExam.whenText(now: LocalDateTime): String? =
     if (startAt.date <= now.date) label else HomeHeadlines.whenText(startAt, now, hasClock)
 
 /** 自己当主角时标题下面那句：从哪来、什么时候。null = 这一条只占一行。 */

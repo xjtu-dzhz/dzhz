@@ -37,7 +37,11 @@ abstract class EmbedJsonTask : DefaultTask() {
         }
         val text = data.replace("\\", "\\\\").replace("\"", "\\\"")
             .replace("$", "\\$").replace("\r", "\\r").replace("\n", "\\n")
-        outputDir.get().asFile.resolve("${constantName.get()}.kt")
+        // 改过常量名时旧文件还在，两份会重名
+        val dir = outputDir.get().asFile
+        dir.deleteRecursively()
+        dir.mkdirs()
+        dir.resolve("${constantName.get()}.kt")
             .writeText("package ${packageName.get()}\n\ninternal const val ${constantName.get()} = \"$text\"\n")
     }
 }
