@@ -639,5 +639,7 @@
   "system_calendar_preferences_content_select_other_calendars": "选择其他日历",
   "system_calendar_preferences_content_show_device_calendar_events_today": "把手机日历各账户里的日程合进今日、「接下来」、周视图和首页的下一项；只读取，不会改动系统日历",
   "system_calendar_preferences_content_system_requests_access_all_calendars": "系统会请求读取所有日历。这里只读取你勾选的日历和课表范围",
-  "zip_illegal_path": "压缩包包含非法路径"
+  "zip_illegal_path": "压缩包包含非法路径",
+  "archive_zip_too_large": "存档过大",
+  "archive_zip_corrupted": "压缩包已损坏或格式不支持"
 }

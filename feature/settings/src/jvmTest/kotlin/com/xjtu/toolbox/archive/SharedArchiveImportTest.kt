@@ -93,7 +93,7 @@ class SharedArchiveImportTest {
             "accounts/_2253415556/files/agent_sessions/index.json" to """[{"title":"测试📖"}]""",
             AppearanceImport.optionalPath to """{"format":"$ARCHIVE_STORE_FORMAT","version":1,"store":"app_settings","suffix":"","keys":{}}""",
         )
-        val storedZip = StoredArchiveZip.encode(entries)
+        val storedZip = ArchiveZip.encodeText(entries)
         assertEquals(entries, SharedArchiveImport.readZipEntries(storedZip, TestJvmZipCodec))
 
         val deflated = deflateZip(

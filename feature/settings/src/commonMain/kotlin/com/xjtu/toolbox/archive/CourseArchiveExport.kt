@@ -21,6 +21,6 @@ object CourseArchiveExport {
             createdBy = platform, appVersion = version, stores = emptyList(),
             files = listOf(ArchiveFile("", ArchiveRowFamilies.CUSTOM_COURSES_REL, content.toString())),
         )
-        return StoredArchiveZip.encode(files).takeIf { current() }
+        return ArchiveZip.encodeText(files).takeIf { current() }
     }
 }

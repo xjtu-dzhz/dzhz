@@ -639,5 +639,7 @@
   "system_calendar_preferences_content_select_other_calendars": "Select other calendars",
   "system_calendar_preferences_content_show_device_calendar_events_today": "Show device calendar events in Today, Up next, week view and the next item on the home screen. The system calendar is read-only.",
   "system_calendar_preferences_content_system_requests_access_all_calendars": "The system requests access to all calendars. Only selected calendars within the timetable range are read.",
-  "zip_illegal_path": "Archive contains illegal path"
+  "zip_illegal_path": "Archive contains illegal path",
+  "archive_zip_too_large": "The archive is too large",
+  "archive_zip_corrupted": "The ZIP file is damaged or uses an unsupported format"
 }

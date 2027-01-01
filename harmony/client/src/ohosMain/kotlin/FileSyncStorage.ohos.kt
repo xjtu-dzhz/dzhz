@@ -13,7 +13,7 @@ import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportPlan
 import com.xjtu.toolbox.archive.ArchiveInspection
 import com.xjtu.toolbox.archive.ArchiveNames
-import com.xjtu.toolbox.archive.ArchivePaths
+import com.xjtu.toolbox.archive.ArchiveZipSyncCodec
 import com.xjtu.toolbox.archive.ArchivePlanOutcome
 import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
@@ -23,7 +23,6 @@ import com.xjtu.toolbox.archive.PhoneArchiveImportTarget
 import com.xjtu.toolbox.archive.PhoneArchiveStores
 import com.xjtu.toolbox.archive.phoneSyncAcceptsFile
 import com.xjtu.toolbox.archive.phoneSyncAcceptsStore
-import com.xjtu.toolbox.archive.SharedArchiveImport
 import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.archiveSourceOfBytes
@@ -42,13 +41,11 @@ import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncRollbackStorage
 import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
 import com.xjtu.toolbox.archive.sync.SyncTrigger
-import com.xjtu.toolbox.archive.sync.SyncZipCodec
 import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.archive.sync.WebDavSyncTransport
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.platform.AnonymousId
-import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.SystemZipCodec
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
@@ -74,85 +71,7 @@ private const val WEBDAV_WORK_TIMEOUT_MS = 85_000L
 private val syncEngineLock = SynchronizedObject()
 private var cachedSyncEngine: UnifiedSyncEngine? = null
 
-/** Pure-KMP STORE(method=0) ZIP32 encoder + BoundedZip(SystemZipCodec) decoder supporting binary avatars. */
-internal object HarmonySyncZipCodec : SyncZipCodec {
-    override fun encode(entries: Map<String, ByteArray>): ByteArray {
-        require(entries.size <= 0xFFFF) { "压缩包条目数超出 ZIP32 上限" }
-        val local = LeBuf()
-        val cd = LeBuf()
-        var offset = 0L
-        entries.forEach { (name, data) ->
-            require(ArchivePaths.isSafeRelativePath(name)) { "档案包含非法相对路径：$name" }
-            val nameBytes = name.encodeToByteArray()
-            require(nameBytes.size <= 0xFFFF) { "文件名过长：$name" }
-            val size = data.size.toLong()
-            require(offset + 30L + nameBytes.size + size <= 0xFFFFFFFFL) { "压缩包超出 ZIP32 上限" }
-            val crc = if (data.isEmpty()) 0 else SystemZipCodec.crc32(0u, data, data.size).toInt()
-            val localOffset = offset.toInt()
-            local.u32(0x04034b50).u16(20).u16(0x0800).u16(0).u16(0).u16(0x0021)
-                .u32(crc).u32(data.size).u32(data.size).u16(nameBytes.size).u16(0)
-                .bytes(nameBytes).bytes(data)
-            cd.u32(0x02014b50).u16(20).u16(20).u16(0x0800).u16(0).u16(0).u16(0x0021)
-                .u32(crc).u32(data.size).u32(data.size).u16(nameBytes.size).u16(0).u16(0).u16(0).u16(0)
-                .u32(0).u32(localOffset).bytes(nameBytes)
-            offset += 30L + nameBytes.size + size
-        }
-        val cdBytes = cd.toByteArray()
-        require(offset + cdBytes.size + 22L <= 0xFFFFFFFFL) { "压缩包超出 ZIP32 上限" }
-        return LeBuf()
-            .bytes(local.toByteArray())
-            .bytes(cdBytes)
-            .u32(0x06054b50).u16(0).u16(0).u16(entries.size).u16(entries.size)
-            .u32(cdBytes.size).u32(offset.toInt()).u16(0)
-            .toByteArray()
-    }
-
-    override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> = withContext(Dispatchers.Default) {
-        val zip = BoundedZip(
-            bytes = bytes,
-            maxEntries = SharedArchiveImport.MAX_ZIP_ENTRIES,
-            maxEntryBytes = SharedArchiveImport.MAX_ZIP_TOTAL_BYTES,
-            codec = SystemZipCodec,
-        )
-        var total = 0L
-        val out = linkedMapOf<String, ByteArray>()
-        for (name in zip.names) {
-            val isDir = name.endsWith('/')
-            val normalized = if (isDir) name.removeSuffix("/") else name
-            require(ArchivePaths.isSafeRelativePath(normalized)) { "压缩包包含非法路径" }
-            val size = zip.size(name)
-            total += size
-            require(total <= SharedArchiveImport.MAX_ZIP_TOTAL_BYTES) { "压缩包解压总大小超过上限" }
-            if (isDir) {
-                require(size == 0) { "压缩包目录条目异常" }
-                continue
-            }
-            val content = ByteArray(size)
-            var offset = 0
-            zip.read(name) { chunk, count ->
-                chunk.copyInto(content, offset, 0, count)
-                offset += count
-            }
-            out[name] = content
-        }
-        out
-    }
-
-    private class LeBuf {
-        private var buf = ByteArray(256)
-        private var len = 0
-        private fun grow(add: Int) {
-            if (len + add <= buf.size) return
-            var next = buf.size * 2
-            while (next < len + add) next *= 2
-            buf = buf.copyOf(next)
-        }
-        fun u16(v: Int) = apply { grow(2); buf[len++] = v.toByte(); buf[len++] = (v ushr 8).toByte() }
-        fun u32(v: Int) = apply { u16(v); u16(v ushr 16) }
-        fun bytes(b: ByteArray) = apply { grow(b.size); b.copyInto(buf, len); len += b.size }
-        fun toByteArray(): ByteArray = buf.copyOf(len)
-    }
-}
+internal val HarmonySyncZipCodec = ArchiveZipSyncCodec(SystemZipCodec)
 
 private fun syncGeneration(): String? {
     val path = "${Host.directory}/$SYNC_HISTORY.generation"

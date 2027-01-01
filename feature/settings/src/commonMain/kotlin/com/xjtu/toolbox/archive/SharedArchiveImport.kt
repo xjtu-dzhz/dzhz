@@ -60,8 +60,8 @@ class KeyValueArchiveImportLedger(
 object SharedArchiveImport {
     const val LEDGER_STORE = "archive_import_ledger"
     const val KEY_IDENTITIES = "imported_identities"
-    const val MAX_ZIP_ENTRIES = 2_000
-    const val MAX_ZIP_TOTAL_BYTES = 64L * 1024 * 1024
+    const val MAX_ZIP_ENTRIES = ArchiveZip.MAX_ENTRIES
+    const val MAX_ZIP_TOTAL_BYTES = ArchiveZip.MAX_TOTAL_BYTES
     const val MAX_ARCHIVE_TEXT_BYTES = 32L * 1024 * 1024
 
     /** 档案唯一身份：与 Android / 桌面端保持同一口径。 */

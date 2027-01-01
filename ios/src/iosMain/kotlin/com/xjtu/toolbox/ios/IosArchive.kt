@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.archive.ArchiveZip
 import com.xjtu.toolbox.archive.AppearanceImport
 import com.xjtu.toolbox.archive.ArchiveBinaryPaths
 import com.xjtu.toolbox.archive.ArchiveImportMode
@@ -47,7 +48,7 @@ internal object IosArchive {
 
     fun export(): ByteArray {
         val accounts = IosArchiveSnapshot.accounts()
-        return IosZip.encode(
+        return ArchiveZip.encode(
             StoreArchive.exportBinary(
                 accounts = accounts,
                 createdBy = CREATED_BY,
@@ -59,7 +60,7 @@ internal object IosArchive {
     }
 
     /** 读一份存档，本机什么都不动。读不出来抛异常，消息可以直接给用户看。 */
-    fun open(zip: ByteArray, workspace: IosWorkspace?): IosArchiveImport = open(IosZip.decode(zip), workspace)
+    fun open(zip: ByteArray, workspace: IosWorkspace?): IosArchiveImport = open(ArchiveZip.decode(zip, iosZipCodec), workspace)
 
     /** 云端备份的预览：只留这台手机上有的账号的、认得出来的。 */
     fun forPreview(entries: Map<String, ByteArray>): Map<String, ByteArray> {
@@ -101,7 +102,7 @@ internal object IosArchive {
 
     /** 只取外观、触感、阅读和场馆收藏这几项，且只补本机没设过的。完整的存档也能拿来读。 */
     fun openPreferences(zip: ByteArray, workspace: IosWorkspace?): IosPreferenceImport {
-        val entries = IosZip.decode(zip)
+        val entries = ArchiveZip.decode(zip, iosZipCodec)
         val appearance = AppearanceImport.preview(
             entries = entries.texts(AppearanceImport.paths),
             store = iosSnapshotStore(SettingsStore.APP_SETTINGS_FILE),
@@ -123,7 +124,7 @@ internal object IosArchive {
         store = ::iosSnapshotStore,
     )
 
-    fun courseEntries(zip: ByteArray): Map<String, String> = IosZip.decode(zip).texts(CourseArchiveImport.paths)
+    fun courseEntries(zip: ByteArray): Map<String, String> = ArchiveZip.decode(zip, iosZipCodec).texts(CourseArchiveImport.paths)
 
     private fun Map<String, ByteArray>.texts(paths: Set<String>): Map<String, String> =
         filterKeys { it in paths }.mapValues { it.value.decodeToString() }
@@ -227,7 +228,7 @@ internal suspend fun pickIosZip(): ByteArray? {
                 is NSNumber -> raw.longLongValue
                 else -> 0L
             }
-            require(size <= IosZip.MAX_TOTAL_BYTES) { IosStrings.current.archiveFileTooLarge }
+            require(size <= ArchiveZip.MAX_TOTAL_BYTES) { IosStrings.current.archiveFileTooLarge }
             requireNotNull(NSData.dataWithContentsOfURL(url)) { IosStrings.current.commonFileReadFailed }.toByteArray()
         } finally {
             // 系统拷进来的副本，读完就用不上了

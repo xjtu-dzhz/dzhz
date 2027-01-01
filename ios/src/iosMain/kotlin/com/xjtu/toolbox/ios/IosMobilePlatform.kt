@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.archive.ArchiveZip
 import com.xjtu.toolbox.schedule.CustomCourseDraft
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
@@ -711,7 +712,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         override suspend fun pickArchiveEntries(): Map<String, String>? {
             val zip = pickIosZip() ?: return null
             return withContext(Dispatchers.IO) {
-                IosZip.decode(zip).mapValues { it.value.decodeToString() }
+                ArchiveZip.decode(zip, iosZipCodec).mapValues { it.value.decodeToString() }
             }
         }
         override fun importLedger(): ArchiveImportLedger =
@@ -756,7 +757,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     override suspend fun pickZipText(paths: Set<String>): Map<String, String>? {
         val zip = pickIosZip() ?: return null
         return withContext(Dispatchers.IO) {
-            IosZip.decode(zip).filterKeys { it in paths }.mapValues { it.value.decodeToString() }
+            ArchiveZip.decode(zip, iosZipCodec).filterKeys { it in paths }.mapValues { it.value.decodeToString() }
         }
     }
     override suspend fun publicRequest(url: String, form: String?): String =
