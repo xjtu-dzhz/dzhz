@@ -6,15 +6,26 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import com.xjtu.toolbox.account.venues
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.faculty.FacultyUrls
@@ -27,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -34,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -45,6 +58,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -54,9 +72,17 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.account.AccountProfileContent
 import com.xjtu.toolbox.account.BrowserLoginScope
+import com.xjtu.toolbox.account.PROFILE_GAP
+import com.xjtu.toolbox.account.ProfileAccountsRow
+import com.xjtu.toolbox.account.ProfileDownloadsRow
+import com.xjtu.toolbox.account.ProfileFeedbackRow
+import com.xjtu.toolbox.account.ProfileHeroCard
 import com.xjtu.toolbox.account.ProfileMenuGroup
+import com.xjtu.toolbox.account.ProfileMenuRow
+import com.xjtu.toolbox.account.ProfileSponsorOnce
+import com.xjtu.toolbox.account.ProfileTipsRow
+import com.xjtu.toolbox.account.rememberProfileAvatar
 import com.xjtu.toolbox.account.coupons
 import com.xjtu.toolbox.account.degree
 import com.xjtu.toolbox.account.ktorFitnessSource
@@ -97,11 +123,13 @@ import com.xjtu.toolbox.community.SecureGithubSession
 import com.xjtu.toolbox.community.communityClient
 import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.degree.DegreeScreen
+import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.demo.DemoBusSource
 import com.xjtu.toolbox.demo.DemoScoreSupplement
 import com.xjtu.toolbox.demo.DemoTextbooks
 import com.xjtu.toolbox.emptyroom.EmptyRoomScreen
 import com.xjtu.toolbox.emptyroom.publicRoomSource
+import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.faculty.FacultyDirectSource
 import com.xjtu.toolbox.faculty.FacultyKtor
 import com.xjtu.toolbox.faculty.FacultyScreen
@@ -176,6 +204,9 @@ import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.profile.StudentInfoCache
 import com.xjtu.toolbox.profile.StudentInfoDoc
 import com.xjtu.toolbox.profile.StudentInfoError
+import com.xjtu.toolbox.profile.StudentInfoField
+import com.xjtu.toolbox.profile.StudentInfoPart
+import com.xjtu.toolbox.profile.StudentInfoPrivacy
 import com.xjtu.toolbox.profile.StudentInfoScreen
 import com.xjtu.toolbox.profile.StudentInfoVerifyResult
 import com.xjtu.toolbox.auth.helloProfile
@@ -185,6 +216,7 @@ import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.schedule.ScheduleWallpaperEditor
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
+import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.social.KtorMatchHost
 import com.xjtu.toolbox.social.MobileMatchScreen
 import com.xjtu.toolbox.social.scanMatchQrImage
@@ -198,20 +230,31 @@ import com.xjtu.toolbox.yellowpage.mobileYellowPageApi
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
 import com.xjtu.toolbox.zyxf.ZyxfTopBarSortChips
+import com.xjtu.toolbox.ui.components.BuildNotice
+import com.xjtu.toolbox.ui.components.LocalBuildNotices
+import com.xjtu.toolbox.ui.components.ReportToPidai
+import com.xjtu.toolbox.ui.components.pidaiSnapshot
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.glass.LocalGlassStyle
 import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.lists.SettingsIcon
+import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.nav.PageEntries
 import io.github.dzhz.ui.nav.PageTransition
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.surface.SolidCard
 import com.xjtu.toolbox.account.l10n.AccountStrings
 import com.xjtu.toolbox.campus.l10n.CampusStrings
 import io.github.dzhz.ui.background.ImageCropContent
@@ -226,6 +269,7 @@ import kotlin.reflect.KClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -479,7 +523,15 @@ private fun KtorStudentInfoPage(context: KtorPageContext) {
         }
     }
     val demoDoc = remember(demo) {
-        demo?.let { StudentInfoDoc(emptyList()) }
+        demo?.let { student ->
+            val fields = listOf(
+                "姓名" to student.name, "学号" to student.studentId, "学院" to student.department, // l10n-ignore
+                "专业" to student.major, "书院" to student.academy, "校区" to student.campus, // l10n-ignore
+                "年级" to "${student.grade}级", "学制" to "${student.schoolingYears}年", "班级" to student.className, // l10n-ignore
+                "校园卡号" to student.cardNumber, // l10n-ignore
+            ).map { (caption, value) -> StudentInfoField(caption, caption, value, StudentInfoPrivacy.levelOf(caption)) }
+            StudentInfoDoc(listOf(StudentInfoPart("基本信息", listOf(fields), false))) // l10n-ignore
+        }
     }
     StudentInfoScreen(
         accountId = accountId,
@@ -517,6 +569,27 @@ private fun KtorStudentInfoPage(context: KtorPageContext) {
             }
         },
         onAcquirePrivacy = workspace.platform::acquireWindowPrivacy,
+        onReportSnapshot = { p, publicFields ->
+            ReportToPidai(
+                title = AccountStrings.current.profileStudentInfoTitle,
+                screenshotAllowed = { false },
+            ) {
+                pidaiSnapshot {
+                    p?.let {
+                        val gradeLine = listOfNotNull(
+                            it.grade.takeIf { g -> g > 0 }?.let { g -> "${g}级" }, // l10n-ignore
+                            it.schoolingLen.takeIf { l -> l > 0 }?.let { l -> "${l}年" }, // l10n-ignore
+                        ).joinToString("·")
+                        note("身份：" + listOf(it.departmentName, it.professionName, gradeLine, it.className, it.academyName, it.campusName) // l10n-ignore
+                            .filter(String::isNotBlank).joinToString("｜"))
+                        if (it.counselorName.isNotBlank()) note("辅导员：${it.counselorName}") // l10n-ignore
+                        if (it.classTeacherName.isNotBlank()) note("班主任：${it.classTeacherName}") // l10n-ignore
+                    }
+                    publicFields.forEach { f -> filter(f.caption, f.value) }
+                    note("个人与敏感信息不在页面快照里") // l10n-ignore
+                }
+            }
+        },
     )
 }
 
@@ -677,70 +750,304 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
     val demo = workspace.demo?.student
     val loggedIn = workspace.isLoggedIn
     val state by workspace.accounts.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    val dataStrings = DataStrings.current
+    val accountStrings = AccountStrings.current
     var confirming by remember { mutableStateOf(false) }
-    var avatarVersion by remember { mutableIntStateOf(0) }
-    var pendingCrop by remember { mutableStateOf<ImageBitmap?>(null) }
-    var savingCrop by remember { mutableStateOf(false) }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var loggingIn by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf<String?>(null) }
+
+    val pageVisible = LocalPageVisible.current
     val accountId = if (loggedIn) (demo?.studentId ?: workspace.accountId) else ""
-    val avatarStorage = remember(workspace, demo, loggedIn) {
+    val avatarStorage = remember(workspace, demo, loggedIn, accountId) {
         if (!loggedIn || demo != null || accountId.isEmpty()) null
         else workspace.platform.profile.createAvatarStorage(workspace.epoch, accountId)
     }
-    val customAvatar by produceState<ImageBitmap?>(null, avatarStorage, avatarVersion) {
-        value = avatarStorage?.let { storage -> runCatching { storage.readCustom()?.image }.getOrNull() }
+    var defaultPortrait by remember(workspace, demo, loggedIn, accountId) { mutableStateOf<ImageBitmap?>(null) }
+    var helloProfile by remember(workspace, demo, loggedIn, accountId) {
+        mutableStateOf(
+            if (!loggedIn || demo != null || accountId.isEmpty()) null
+            else workspace.accounts.profileFor(workspace.epoch, accountId)?.value,
+        )
     }
-    val cachedAvatar by produceState<ImageBitmap?>(null, workspace, demo, loggedIn, accountId, customAvatar) {
-        value = if (customAvatar != null || !loggedIn || demo != null || accountId.isEmpty()) null
-        else runCatching { workspace.platform.profile.cachedAccountAvatar(accountId, workspace::isCurrent) }.getOrNull()
+    LaunchedEffect(workspace, demo, loggedIn, accountId, avatarStorage) {
+        if (!loggedIn || demo != null || accountId.isEmpty()) return@LaunchedEffect
+        val cached = runCatching { workspace.platform.profile.cachedAccountAvatar(accountId, workspace::isCurrent) }.getOrNull()
+        if (workspace.isCurrent()) defaultPortrait = cached
+        snapshotFlow { pageVisible.value }.first { it }
+        if (!workspace.isCurrent()) return@LaunchedEffect
+        launch { runCatching { workspace.accounts.refreshProfile(workspace.epoch) } }
+        val loaded = runCatching { workspace.accounts.withAccount(workspace.epoch) { it.helloProfile() } }.getOrNull()
+        if (loaded != null && workspace.isCurrent()) {
+            helloProfile = loaded
+            val portraitUrl = loaded.pictureUrl
+            if (avatarStorage != null && portraitUrl.isNotBlank()) {
+                val portrait = runCatching { avatarStorage.schoolPortrait(portraitUrl) }.getOrNull()
+                if (portrait != null && workspace.isCurrent()) defaultPortrait = portrait
+            }
+        }
     }
-    val helloProfile by produceState<HelloProfile?>(null, workspace, demo, loggedIn) {
-        value = if (!loggedIn || demo != null) null
-        else runCatching { workspace.accounts.withAccount(workspace.epoch) { it.helloProfile() } }.getOrNull()
+    val avatarState = if (avatarStorage != null) {
+        key(avatarStorage) {
+            rememberProfileAvatar<ByteArray>(
+                defaultPortrait = defaultPortrait,
+                isCurrent = { avatarStorage.isCurrent() },
+                rememberPicker = { onSelected ->
+                    {
+                        workspace.scope.launch {
+                            val bytes = runCatching {
+                                workspace.platform.pickSystemPhotos(
+                                    maxCount = 1,
+                                    maxEdge = workspace.platform.profile.profileAvatarDecodeEdge,
+                                ).firstOrNull()
+                            }.getOrNull() ?: return@launch
+                            onSelected(bytes)
+                        }
+                    }
+                },
+                decode = { bytes ->
+                    runCatching {
+                        io.github.dzhz.ui.platform.decodeImageSize(bytes)?.let { size ->
+                            io.github.dzhz.ui.platform.decodeImage(
+                                bytes,
+                                size,
+                                workspace.platform.profile.profileAvatarDecodeEdge,
+                            )
+                        }
+                    }.getOrNull()
+                },
+                readCustom = { runCatching { avatarStorage.readCustom() }.getOrNull() },
+                writeCustom = { cropped -> runCatching { avatarStorage.writeCustom(cropped) }.getOrDefault(false) },
+                removeCustom = { runCatching { avatarStorage.removeCustom() }.getOrDefault(false) },
+            )
+        }
+    } else null
+
+    val downloadSummary by produceState<String?>(null, workspace, demo, loggedIn, accountId) {
+        if (!loggedIn || demo != null || accountId.isEmpty()) {
+            value = null
+            return@produceState
+        }
+        val count = withContext(Dispatchers.IO) {
+            runCatching { workspace.exportedFiles.records().size }.getOrDefault(0)
+        }
+        value = if (count > 0) dataStrings.ktorProfileDownloadsCount(count) else dataStrings.ktorProfileDownloadsNone
     }
-    val profileSubtitle = when {
-        !loggedIn -> DataStrings.current.ktorLoginSubtitle
-        demo != null -> demo.department
-        else -> listOfNotNull(
-            helloProfile?.departmentName?.takeIf { it.isNotBlank() },
-            helloProfile?.professionName?.takeIf { it.isNotBlank() },
-        ).joinToString(" · ").ifBlank { workspace.accountType.displayName }
+
+    val displayName = if (loggedIn) {
+        demo?.name ?: helloProfile?.name?.takeIf { it.isNotBlank() } ?: workspace.nickname ?: accountId
+    } else {
+        accountStrings.appName
     }
-    Box(Modifier.nestedScroll(frame.scrollBehavior.nestedScrollConnection)) {
-        AccountProfileContent(
-            name = if (loggedIn) (demo?.name ?: helloProfile?.name?.takeIf { it.isNotBlank() } ?: workspace.nickname ?: accountId) else DataStrings.current.ktorAppName,
-            accountId = accountId,
-            subtitle = profileSubtitle,
-            accountCount = state.accounts.size + if (demo != null) 1 else 0,
-            bottomPadding = frame.bottomPadding,
-            topPadding = frame.topPadding,
-            avatar = customAvatar ?: cachedAvatar,
-            avatarVersion = avatarVersion,
-            onAvatarClick = avatarStorage?.let {
-                {
-                    workspace.scope.launch {
-                        val bytes = runCatching {
-                            workspace.platform.pickSystemPhotos(
-                                maxCount = 1,
-                                maxEdge = 2048,
-                            ).firstOrNull()
-                        }.getOrNull() ?: return@launch
-                        val bitmap = runCatching {
-                            io.github.dzhz.ui.platform.decodeImageSize(bytes)?.let { size ->
-                                io.github.dzhz.ui.platform.decodeImage(bytes, size, 2048)
+    val heroSubtitle = if (loggedIn) {
+        listOfNotNull(
+            accountId,
+            (demo?.major ?: helloProfile?.professionName)?.takeIf { it.isNotBlank() },
+        ).joinToString("\n")
+    } else {
+        accountStrings.heroLoginPrompt
+    }
+    val heroTags = if (loggedIn) {
+        listOfNotNull(
+            (demo?.academy ?: helloProfile?.academyName)?.takeIf { it.isNotBlank() },
+            (demo?.className ?: helloProfile?.className)?.takeIf { it.isNotBlank() },
+        )
+    } else {
+        emptyList()
+    }
+    val accountCount = state.accounts.size + if (demo != null || workspace.options.added) 1 else 0
+
+    ReportToPidai(
+        title = accountStrings.appName,
+        screenshotAllowed = { loggedIn && demo == null },
+    ) {
+        if (!loggedIn) return@ReportToPidai "未登录统一身份认证，页面上有账号密码输入框。" // l10n-ignore
+        pidaiSnapshot {
+            note("已登录：$displayName（$accountId，${workspace.accountType.displayName}）") // l10n-ignore
+            helloProfile?.let { p ->
+                val parts = listOfNotNull(
+                    p.departmentName.takeIf { it.isNotBlank() },
+                    p.academyName.takeIf { it.isNotBlank() },
+                    p.professionName.takeIf { it.isNotBlank() },
+                    p.className.takeIf { it.isNotBlank() },
+                    p.campusName.takeIf { it.isNotBlank() },
+                )
+                if (parts.isNotEmpty()) note("学籍：" + parts.joinToString("｜")) // l10n-ignore
+            }
+            downloadSummary?.let { note("下载：$it") } // l10n-ignore
+            if (accountCount > 0) note("已保存账号：$accountCount 个") // l10n-ignore
+        }
+    }
+
+    fun submitLogin() {
+        val user = username.trim()
+        if (user.isBlank() || password.isBlank()) {
+            loginError = accountStrings.errorMissingCredentials
+            return
+        }
+        loggingIn = true
+        loginError = null
+        scope.launch {
+            try {
+                val result = workspace.accounts.loginFromProfile(user, password, AccountType.UNDERGRADUATE)
+                result.fold(
+                    onSuccess = {
+                        password = ""
+                        loginError = null
+                        workspace.scope.launch { runCatching { workspace.accounts.refreshProfile(workspace.epoch) } }
+                    },
+                    onFailure = { error ->
+                        loginError = FriendlyError.of(error, accountStrings.actionLogin)
+                    },
+                )
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                loginError = FriendlyError.of(e, accountStrings.actionLogin)
+            } finally {
+                loggingIn = false
+            }
+        }
+    }
+
+    val scroll = rememberReportedScrollState(frame.scrollBehavior)
+    Column(
+        Modifier
+            .fillMaxSize()
+            .overScrollVertical()
+            .nestedScroll(frame.scrollBehavior.nestedScrollConnection)
+            .verticalScroll(scroll),
+    ) {
+        Spacer(Modifier.height(frame.topPadding))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(top = 8.dp),
+        ) {
+            ProfileHeroCard(
+                isLoggedIn = loggedIn,
+                name = displayName,
+                subtitle = heroSubtitle,
+                tags = heroTags,
+                avatar = avatarState?.image,
+                avatarVersion = avatarState?.version ?: 0,
+                onAvatarClick = when {
+                    !loggedIn -> null
+                    demo != null -> { { showBriefMessage(DEMO_UNAVAILABLE) } }
+                    else -> avatarState?.edit
+                },
+                onClick = { context.open(AppRoute.Accounts) },
+                modifier = Modifier.enterOnce(),
+            )
+            Spacer(Modifier.height(PROFILE_GAP))
+
+            if (!loggedIn) {
+                SolidCard(Modifier.enterOnce().fillMaxWidth(), padding = PaddingValues(20.dp)) {
+                    Text(dataStrings.ktorProfileLoginTitle, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
+                    Text(
+                        dataStrings.ktorProfileLoginSubtitle,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
+                    )
+                    BuildNotice(LocalBuildNotices.current.login, Modifier.padding(top = 12.dp))
+                    Spacer(Modifier.height(18.dp))
+                    TextField(
+                        value = username,
+                        onValueChange = { username = it; loginError = null },
+                        label = accountStrings.fieldUsernameLabel,
+                        singleLine = true,
+                        enabled = !loggingIn,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    TextField(
+                        value = password,
+                        onValueChange = { password = it; loginError = null },
+                        label = accountStrings.fieldPasswordLabel,
+                        singleLine = true,
+                        enabled = !loggingIn,
+                        modifier = Modifier.fillMaxWidth().sensitive(),
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            AppIconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
+                                Icon(
+                                    if (passwordVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                    contentDescription = if (passwordVisible) accountStrings.hidePassword else accountStrings.showPassword,
+                                )
                             }
-                        }.getOrNull() ?: return@launch
-                        if (workspace.isCurrent()) pendingCrop = bitmap
+                        },
+                    )
+                    loginError?.let { msg ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(msg, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note, modifier = Modifier.padding(start = 4.dp))
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    PillButton(
+                        accountStrings.loginButton,
+                        onClick = ::submitLogin,
+                        modifier = Modifier.fillMaxWidth(),
+                        primary = true,
+                        phase = if (loggingIn) ButtonPhase.Busy else ButtonPhase.Idle,
+                        busyText = accountStrings.loginBusy,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.6f))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            dataStrings.ktorProfilePasswordLocalHint,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted.copy(alpha = 0.6f),
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
-            },
-            onNavigate = context.open,
-            sponsor = loggedIn && demo == null,
-        ) {
-            if (loggedIn) {
-                ProfileMenuGroup {
-                    val s = DataStrings.current
+                Spacer(Modifier.height(PROFILE_GAP))
+                ProfileMenuGroup(Modifier.enterOnce()) {
+                    ProfileTipsRow(SettingsColors.Orange, context.open)
+                }
+                Spacer(Modifier.height(PROFILE_GAP))
+                ProfileMenuGroup(Modifier.enterOnce()) {
+                    ProfileFeedbackRow(SettingsColors.Blue, context.open)
+                }
+            } else {
+                ProfileMenuGroup(Modifier.enterOnce()) {
+                    ProfileMenuRow(
+                        Icons.Default.School, SettingsColors.Blue, accountStrings.profileStudentInfoTitle,
+                        onClick = { context.open(AppRoute.StudentInfo) },
+                        subtitle = dataStrings.ktorProfileStudentInfoSubtitle,
+                        route = AppRoute.StudentInfo,
+                    )
+                }
+                Spacer(Modifier.height(PROFILE_GAP))
+                ProfileMenuGroup(Modifier.enterOnce()) {
+                    ProfileAccountsRow(SettingsColors.Indigo, accountCount, context.open)
+                    ProfileDownloadsRow(SettingsColors.Orange, downloadSummary, context.open)
+                    ProfileMenuRow(
+                        Icons.Default.Extension, SettingsColors.Teal, dataStrings.ktorPluginsTitle,
+                        onClick = { context.open(AppRoute.Plugins) },
+                        subtitle = dataStrings.ktorProfilePluginsSubtitle,
+                        route = AppRoute.Plugins,
+                    )
+                    ProfileTipsRow(SettingsColors.Orange, context.open)
+                }
+                Spacer(Modifier.height(PROFILE_GAP))
+                ProfileMenuGroup(Modifier.enterOnce()) {
+                    ProfileFeedbackRow(SettingsColors.Blue, context.open)
+                }
+                if (demo == null) {
+                    ProfileSponsorOnce(SettingsColors.Orange, context.open, Modifier.enterOnce(), gap = PROFILE_GAP)
+                }
+                Spacer(Modifier.height(PROFILE_GAP))
+                ProfileMenuGroup(Modifier.enterOnce()) {
                     PreferenceItem(
-                        if (demo != null) s.ktorExitDemoMode else s.ktorLogoutCurrentAccount,
+                        if (demo != null) dataStrings.ktorExitDemoMode else dataStrings.ktorLogoutTitle,
                         icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) },
                         danger = true,
                         onClick = { confirming = true },
@@ -748,49 +1055,17 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
                 }
             }
         }
-    }
-    val cropTarget = pendingCrop
-    val storage = avatarStorage
-    if (cropTarget != null && storage != null) {
-        RoundDialog(
-            show = true,
-            onDismissRequest = { if (!savingCrop) pendingCrop = null },
-            title = AccountStrings.current.avatarCropTitle,
-        ) {
-            ImageCropContent(
-                image = cropTarget,
-                busy = savingCrop,
-                aspect = 1f,
-                circular = true,
-                maxOutput = workspace.platform.profile.profileAvatarDecodeEdge.coerceAtLeast(512),
-                onCancel = { if (!savingCrop) pendingCrop = null },
-                onCrop = { cropped ->
-                    if (savingCrop) return@ImageCropContent
-                    savingCrop = true
-                    workspace.scope.launch {
-                        try {
-                            if (runCatching { storage.writeCustom(cropped) }.getOrDefault(false)) {
-                                avatarVersion++
-                            }
-                        } finally {
-                            savingCrop = false
-                            pendingCrop = null
-                        }
-                    }
-                },
-            )
-        }
+        Spacer(Modifier.height(PROFILE_GAP + frame.bottomPadding))
     }
     if (confirming) {
-        val s = DataStrings.current
         RoundDialog(
             show = true,
             onDismissRequest = { confirming = false },
-            title = if (demo != null) s.ktorExitDemoMode else s.ktorLogoutTitle,
-            summary = if (demo != null) s.ktorLogoutDemoSummary else s.ktorLogoutSummary,
+            title = if (demo != null) dataStrings.ktorExitDemoMode else dataStrings.ktorLogoutTitle,
+            summary = if (demo != null) dataStrings.ktorLogoutDemoSummary else dataStrings.ktorLogoutSummary,
         ) {
             DialogButtons(
-                confirm = s.ktorConfirm,
+                confirm = if (demo != null) dataStrings.ktorConfirm else dataStrings.ktorLogoutTitle,
                 onConfirm = {
                     confirming = false
                     workspace.scope.launch {
@@ -800,12 +1075,13 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
                         } catch (cancel: CancellationException) {
                             throw cancel
                         } catch (e: Exception) {
-                            showFailure(workspace.platform.errorMessage(e, s.ktorLogoutFailed))
+                            showFailure(workspace.platform.errorMessage(e, dataStrings.ktorLogoutFailed))
                         }
                     }
                 },
-                cancel = s.ktorCancel,
+                cancel = dataStrings.ktorCancel,
                 onCancel = { confirming = false },
+                danger = true,
             )
         }
     }

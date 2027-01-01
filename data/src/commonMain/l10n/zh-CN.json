@@ -469,5 +469,14 @@
   "ktor_diag_logs_cleared": "已清空本地诊断日志",
   "ktor_diag_telemetry_title": "匿名使用统计",
   "ktor_diag_telemetry_on": "已允许（不含学号、账号或业务内容）",
-  "ktor_diag_telemetry_off": "默认关闭，不会上报使用统计"
+  "ktor_diag_telemetry_off": "默认关闭，不会上报使用统计",
+  "ktor_profile_login_title": "统一身份认证",
+  "ktor_profile_login_subtitle": "用学号（或手机号）和统一认证密码登录",
+  "ktor_profile_password_local_hint": "密码加密保存在本机，只发往学校统一认证",
+  "ktor_profile_student_info_subtitle": "学籍、老师与联系方式",
+  "ktor_profile_plugins_subtitle": "安装与管理功能扩展",
+  "ktor_profile_downloads_count": "{count} 个已保存文件",
+  "ktor_profile_downloads_none": "暂无下载",
+  "ktor_settings_dyn_lib_title": "图书馆座位倒计时通知",
+  "ktor_settings_dyn_lib_desc": "待签到或暂离期间，在实况窗显示静默倒计时"
 }

@@ -567,7 +567,7 @@ private fun rememberKtorPidaiStage(
                 source = source,
                 noScreenshot = {
                     val route = top()
-                    route is AppRoute.Accounts || route is AppRoute.PaymentCode || route is AppRoute.Settings
+                    route is AppRoute.Accounts || route is AppRoute.PaymentCode || route is AppRoute.Settings || route is AppRoute.StudentInfo
                 },
             ),
             routeTitle = { pidaiPageTitle(top(), tabTitle) },

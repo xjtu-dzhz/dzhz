@@ -35,7 +35,7 @@ class SettingsBrowserWallpaperWiringTest(unittest.TestCase):
     def test_data_privacy_section_preserves_shared_groups_and_archives(self):
         text = SETTINGS.read_text(encoding="utf-8")
         self.assertIn("DataPrivacySections(", text)
-        for slot in ("localData =", "individual =", "cloudBackup =", "privacy ="):
+        for slot in ("localData =", "individual = null", "cloudBackup =", "privacy ="):
             self.assertIn(slot, text)
         self.assertIn("WebDavBackupPreference(", text)
         self.assertIn("visitAppCache(", text)
@@ -43,12 +43,9 @@ class SettingsBrowserWallpaperWiringTest(unittest.TestCase):
         self.assertIn("SharedArchiveImport.plan(", text)
         self.assertIn("skipCredentialStores = true", text)
         self.assertIn("ArchiveImportDialog(", text)
-        self.assertIn("PortablePreferences.export(", text)
-        self.assertIn("CourseArchiveExport.prepare(", text)
-        self.assertIn("CourseArchiveImport.preview(", text)
         self.assertIn("ScheduleCards.showExamPlace()", text)
         self.assertIn("ScheduleCards.setShowExamPlace(", text)
-        self.assertIn("calendarHost.requestRead()", text)
+        self.assertIn("SystemCalendarReadPreferences(", text)
 
     def test_shortcuts_and_updates_are_wired(self):
         settings = SETTINGS.read_text(encoding="utf-8")

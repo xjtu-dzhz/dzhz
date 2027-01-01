@@ -34,6 +34,16 @@ import kotlin.time.Clock
 internal object KtorCampusLiveActivity {
     private const val IDLE_TICK_MS = 30_000L
     private const val RUN_TICK_MS = 5_000L
+    private const val PREFS_NAME = "library_countdown"
+    private const val PREFS_KEY_ENABLED = "enabled"
+
+    fun isLibraryCountdownEnabled(): Boolean =
+        com.xjtu.toolbox.platform.keyValueStore(PREFS_NAME).getBoolean(PREFS_KEY_ENABLED, true)
+
+    fun setLibraryCountdownEnabled(enabled: Boolean) {
+        com.xjtu.toolbox.platform.keyValueStore(PREFS_NAME).putBoolean(PREFS_KEY_ENABLED, enabled)
+        notifyChanged()
+    }
 
     private val activeRunFlow = MutableStateFlow<Pair<String, CampusLiveActivityPolicy.Snapshot.SportsRun>?>(null)
     private val refreshTicks = MutableStateFlow(0L)
@@ -75,10 +85,12 @@ internal object KtorCampusLiveActivity {
         val accountId = workspace.accountId
 
         val activeRun = activeRunFlow.value?.takeIf { it.first == accountId }?.second
-        val librarySeat = CampusLiveActivityPolicy.fromLibraryTimer(
-            workspace.platform.notifications.loadLibraryTimer(accountId),
-            nowMs,
-        )
+        val librarySeat = if (isLibraryCountdownEnabled()) {
+            CampusLiveActivityPolicy.fromLibraryTimer(
+                workspace.platform.notifications.loadLibraryTimer(accountId),
+                nowMs,
+            )
+        } else null
         val timed = runCatching { TimedReminders.all(accountId, nowMs) }.getOrDefault(emptyList())
         val buses = CampusLiveActivityPolicy.busesFromTimedReminders(timed, campusNow.date, nowMs)
         val venues = CampusLiveActivityPolicy.venuesFromTimedReminders(timed, campusNow.date, nowMs)

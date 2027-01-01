@@ -4,6 +4,7 @@ import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Tune
@@ -12,6 +13,14 @@ import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.SwitchPreference
+
+data class LibraryCountdownPreference(
+    val title: String,
+    val summary: String,
+    val checked: Boolean,
+    val available: Boolean = true,
+    val onCheckedChange: (Boolean) -> Unit,
+)
 
 data class BulletinQuietPreference(
     val checked: Boolean,
@@ -38,6 +47,7 @@ fun DynamicSchedulePreferenceContent(
     grantedSettingsSummary: String = SettingsStrings.current.settingsDynSysOn,
     available: Boolean = true,
     bulletinQuiet: BulletinQuietPreference? = null,
+    libraryCountdown: LibraryCountdownPreference? = null,
 ) {
     val enabled = controls.enabled
     SmallTitle(SettingsStrings.current.settingsDynGroup)
@@ -50,6 +60,16 @@ fun DynamicSchedulePreferenceContent(
             onCheckedChange = { controls.changeEnabled(it, canPost, requestPermission) },
             enabled = available || enabled,
         )
+        libraryCountdown?.let { lib ->
+            SwitchPreference(
+                title = lib.title,
+                summary = lib.summary,
+                checked = lib.checked,
+                startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Orange) },
+                onCheckedChange = lib.onCheckedChange,
+                enabled = lib.available || lib.checked,
+            )
+        }
         if (enabled && available) {
             SwitchPreference(
                 title = SettingsStrings.current.settingsDynWalkTitle,

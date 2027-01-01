@@ -7,14 +7,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,9 +33,6 @@ import com.xjtu.toolbox.agent.AgentSettingsStandalone
 import com.xjtu.toolbox.archive.ArchiveImportDialog
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportPrompt
-import com.xjtu.toolbox.archive.CourseArchiveExport
-import com.xjtu.toolbox.archive.CourseArchiveImport
-import com.xjtu.toolbox.archive.PortablePreferences
 import com.xjtu.toolbox.archive.SharedArchiveImport
 import com.xjtu.toolbox.archive.SharedArchiveImportOutcome
 import com.xjtu.toolbox.archive.SharedArchivePlanOutcome
@@ -48,6 +41,7 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.MobileUpdateStatus
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.demo.accounts
+import com.xjtu.toolbox.demo.isAvailableInDemo
 import com.xjtu.toolbox.demo.rememberGuestSettingsHost
 import com.xjtu.toolbox.demo.withDemoCapabilities
 import com.xjtu.toolbox.demo.withDeveloperOptions
@@ -58,19 +52,17 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.officialservices.OFFICIAL_SERVICE_ICON_CACHE_DIR
 import com.xjtu.toolbox.officialservices.visitOfficialServicesCache
-import com.xjtu.toolbox.platform.ProcessSnapshotStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.readBundledText
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
-import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.settings.BulletinQuietPreference
-import com.xjtu.toolbox.settings.CalendarReadPermission
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.ChangelogSource
 import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.DynamicSchedulePreferenceContent
+import com.xjtu.toolbox.settings.LibraryCountdownPreference
 import com.xjtu.toolbox.settings.LmsReminderFilterPreference
 import com.xjtu.toolbox.settings.MobileBackgroundCheckPreferences
 import com.xjtu.toolbox.settings.MobileNotificationPreferences
@@ -137,6 +129,8 @@ internal fun KtorAccountsPage(context: KtorPageContext) {
     AccountManagerScreen(
         accountManager = remember(accounts, workspace.options) { workspace.options.accounts(accounts) },
         activeAccountId = if (workspace.isDemo) DEMO_ACCOUNT_ID else workspace.accountId.ifEmpty { null },
+        canAddAccount = !workspace.isDemo,
+        canManageRealAccounts = !workspace.isDemo,
         accountPhoto = if (workspace.isDemo || workspace.isGuest) null else remember(workspace) {
             com.xjtu.toolbox.account.AccountPhotoSource { id ->
                 produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, workspace) {
@@ -145,7 +139,7 @@ internal fun KtorAccountsPage(context: KtorPageContext) {
             }
         },
         accountsRevision = state to workspace.options.added,
-        onOpenSettings = { context.open(AppRoute.Settings) },
+        onOpenSettings = if (!workspace.isLoggedIn) { { context.open(AppRoute.Settings) } } else null,
         onBack = context.back,
     )
 }
@@ -168,7 +162,9 @@ private class KtorSettingsHost(
     private val platform get() = workspace.platform
     override val accountType: AccountType get() = workspace.accountType
     override val versionText: String = mobileVersionText(platform.appVersion, platform.appVersionCode, preview = platform.appPreview)
-    override val honoredRows: Set<SettingsRow> = SettingsRow.entries.toSet()
+    override val honoredRows: Set<SettingsRow> = SettingsRow.entries.filterTo(LinkedHashSet()) {
+        it != SettingsRow.CHANNEL_BANNER || platform.appPreview
+    }
     override val changelog: List<ChangelogEntry> get() = changelogState.value
     override val scheduleSourceOptions: List<ScheduleSourceOption> =
         ScheduleSource.entries.map { ScheduleSourceOption(it.key, it.label) }
@@ -199,7 +195,7 @@ private class KtorSettingsHost(
     override val onNetworkModeChanged: (() -> Unit)? = {
         workspace.scope.launch {
             runCatching {
-                workspace.accounts.onNetworkChanged(workspace.epoch, platform::isOnline)
+                workspace.accounts.applyNetworkMode()
             }.onFailure { error ->
                 if (error is CancellationException) throw error
                 showFailure(platform.errorMessage(error, DataStrings.current.ktorSettingsNetworkModeFailed))
@@ -217,8 +213,30 @@ private fun KtorLauncherShortcutPreference(workspace: KtorWorkspace) {
     val shortcuts = workspace.platform.shortcuts
     val scope = rememberCoroutineScope()
     val s = DataStrings.current
-    val candidates = remember(shortcuts) { shortcuts.candidates() }
-    var selected by remember(shortcuts, candidates) { mutableStateOf(shortcuts.selectedIds(candidates)) }
+    val candidates = remember(shortcuts, workspace.accountType, workspace.isDemo, ktorSettings.agentEnabled) {
+        shortcuts.candidates().filter { service ->
+            service.route.allows(workspace.accountType) &&
+                (!workspace.isDemo || service.route.isAvailableInDemo()) &&
+                (ktorSettings.agentEnabled || service.route != AppRoute.Agent)
+        }
+    }
+    val demoShortcutStore = remember { keyValueStore("harmony_launcher_shortcuts_demo") }
+    var selected by remember(shortcuts, candidates, workspace.isDemo) {
+        mutableStateOf(
+            if (workspace.isDemo) {
+                val allowed = candidates.mapTo(HashSet()) { it.route.id }
+                demoShortcutStore.getString("selected_route_ids_demo")
+                    ?.split(',')
+                    ?.map(String::trim)
+                    ?.filter { it in allowed }
+                    ?.distinct()
+                    ?.take(LAUNCHER_SHORTCUT_LIMIT)
+                    ?: candidates.map { it.route.id }.take(LAUNCHER_SHORTCUT_LIMIT)
+            } else {
+                shortcuts.selectedIds(candidates)
+            },
+        )
+    }
     var supported by remember(shortcuts) { mutableStateOf<Boolean?>(null) }
     var show by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -272,15 +290,21 @@ private fun KtorLauncherShortcutPreference(workspace: KtorWorkspace) {
                     onClick = {
                         if (!canToggle) return@ListRow
                         val next = if (checked) selected - id else selected + id
-                        val saved = shortcuts.saveIds(next, candidates)
-                        selected = saved
-                        saving = true
-                        scope.launch {
-                            try {
-                                val result = runCatching { shortcuts.sync(shortcuts.toCsv(saved)) }.getOrDefault("failed")
-                                if (result != "ok") showBriefMessage(s.ktorSettingsShortcutsSyncFailed)
-                            } finally {
-                                saving = false
+                        if (workspace.isDemo) {
+                            val valid = next.distinct().take(LAUNCHER_SHORTCUT_LIMIT)
+                            demoShortcutStore.putString("selected_route_ids_demo", valid.joinToString(","))
+                            selected = valid
+                        } else {
+                            val saved = shortcuts.saveIds(next, candidates)
+                            selected = saved
+                            saving = true
+                            scope.launch {
+                                try {
+                                    val result = runCatching { shortcuts.sync(shortcuts.toCsv(saved)) }.getOrDefault("failed")
+                                    if (result != "ok") showBriefMessage(s.ktorSettingsShortcutsSyncFailed)
+                                } finally {
+                                    saving = false
+                                }
                             }
                         }
                     },
@@ -380,6 +404,7 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
         },
         dynamicSchedule = {
             val available = notifications.access != "unsupported"
+            var libraryCountdownOn by remember { mutableStateOf(KtorCampusLiveActivity.isLibraryCountdownEnabled()) }
             DynamicSchedulePreferenceContent(
                 controls = notifications.controls,
                 canPost = notifications.access == "enabled",
@@ -397,6 +422,16 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
                     onCheckedChange = { platform.notifications.setBulletinQuietEnabled(it) },
                     openSceneSettings = {
                         scope.launch { notifications.openSceneSettings() }
+                    },
+                ),
+                libraryCountdown = LibraryCountdownPreference(
+                    title = s.ktorSettingsDynLibTitle,
+                    summary = s.ktorSettingsDynLibDesc,
+                    checked = libraryCountdownOn,
+                    available = available,
+                    onCheckedChange = { enabled ->
+                        libraryCountdownOn = enabled
+                        KtorCampusLiveActivity.setLibraryCountdownEnabled(enabled)
                     },
                 ),
             )
@@ -445,13 +480,9 @@ internal fun KtorDataPrivacySection(
     val archive = platform?.archive
     val s = DataStrings.current
 
-    var cacheSizeText by remember(workspace) { mutableStateOf(s.ktorSettingsCacheCalculating) }
+    var cacheSizeText by remember(workspace, platform) { mutableStateOf(s.ktorSettingsCacheCalculating) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var widgetExamPlace by remember { mutableStateOf(ScheduleCards.showExamPlace()) }
-
-    val calendarHost = if (workspace != null && !workspace.isDemo) platform?.calendar?.readHost else null
-    var calendarEnabled by remember(calendarHost) { mutableStateOf(calendarHost?.preferences?.enabled == true) }
-    var calendarGranted by remember(calendarHost) { mutableStateOf(false) }
 
     var pendingEntries by remember { mutableStateOf<Map<String, String>?>(null) }
     var mergePlan by remember { mutableStateOf<SharedArchivePlanOutcome.Planned?>(null) }
@@ -459,37 +490,19 @@ internal fun KtorDataPrivacySection(
     var importNote by remember { mutableStateOf<String?>(null) }
     var importBusy by remember { mutableStateOf(false) }
 
-    var pendingCourseImport by remember { mutableStateOf<CourseArchiveImport?>(null) }
-    var courseImportBusy by remember { mutableStateOf(false) }
-
     suspend fun refreshCacheSize(): Long? {
-        if (workspace == null || platform == null) return null
+        val activePlatform = platform ?: return null
         return withContext(Dispatchers.IO) {
-            runCatching { visitKtorClearableCache(workspace, clear = false) }.getOrNull()
+            runCatching { visitKtorClearableCache(workspace, activePlatform, clear = false) }.getOrNull()
         }
     }
 
-    LaunchedEffect(workspace) {
-        if (workspace == null) {
+    LaunchedEffect(workspace, platform) {
+        if (platform == null) {
             cacheSizeText = s.ktorSettingsCacheUnavailable
             return@LaunchedEffect
         }
         cacheSizeText = refreshCacheSize()?.let(::formatByteSize) ?: s.ktorSettingsCacheUnavailable
-    }
-
-    LaunchedEffect(calendarHost) {
-        if (calendarHost == null) return@LaunchedEffect
-        calendarEnabled = calendarHost.preferences.enabled
-        calendarGranted = runCatching { calendarHost.hasReadPermission() }.getOrDefault(false)
-    }
-
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (calendarHost != null) {
-            scope.launch {
-                calendarEnabled = calendarHost.preferences.enabled
-                calendarGranted = runCatching { calendarHost.hasReadPermission() }.getOrDefault(false)
-            }
-        }
     }
 
     fun closeArchiveImport() {
@@ -500,15 +513,9 @@ internal fun KtorDataPrivacySection(
         importBusy = false
     }
 
-    val customCourseStore = remember(workspace) {
-        if (workspace != null && !workspace.isDemo) {
-            workspace.privateStorage.customCourses as? KeyValueCustomCourseStore
-        } else null
-    }
-
     DataPrivacySections(
         localData = {
-            if (workspace != null && platform != null) {
+            if (platform != null) {
                 ArrowPreference(
                     title = s.ktorSettingsCacheTitle,
                     summary = cacheSizeText,
@@ -534,7 +541,7 @@ internal fun KtorDataPrivacySection(
                     }
                 },
             )
-            if (workspace != null && archive != null) {
+            if (archive != null) {
                 ArrowPreference(
                     title = s.ktorSettingsImportArchive,
                     summary = s.ktorSettingsImportArchiveSummary,
@@ -553,97 +560,16 @@ internal fun KtorDataPrivacySection(
                 )
             }
         },
-        individual = if (workspace == null || platform == null) null else ({
-            ArrowPreference(
-                title = s.ktorSettingsExportPortable,
-                summary = s.ktorSettingsExportPortableSummary,
-                startAction = { SettingsIcon(Icons.Default.Palette, SettingsColors.Purple) },
-                onClick = {
-                    scope.launch {
-                        val zip = withContext(Dispatchers.IO) {
-                            runCatching {
-                                val appearance = keyValueStore(SettingsStore.APP_SETTINGS_FILE) as? ProcessSnapshotStore
-                                PortablePreferences.export(
-                                    platform = "harmony",
-                                    version = platform.appVersion,
-                                    appearance = appearance,
-                                    store = { name ->
-                                        keyValueStore(name) as? ProcessSnapshotStore
-                                            ?: error("Store is not a ProcessSnapshotStore: $name")
-                                    },
-                                )
-                            }.getOrNull()
-                        }
-                        if (zip == null) {
-                            showFailure(s.ktorSettingsExportPortableEmpty)
-                            return@launch
-                        }
-                        if (platform.saveZip("dzhz-preferences.zip", zip, workspace::isCurrent)) {
-                            showBriefMessage(s.ktorSettingsExportPortableDone)
-                        }
-                    }
-                },
-            )
-            if (customCourseStore != null) {
-                ArrowPreference(
-                    title = s.ktorSettingsExportCourses,
-                    summary = s.ktorSettingsExportCoursesSummary,
-                    startAction = { SettingsIcon(Icons.Default.CalendarMonth, SettingsColors.Teal) },
-                    onClick = {
-                        scope.launch {
-                            val zip = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    CourseArchiveExport.prepare(
-                                        account = workspace.accountId,
-                                        type = workspace.accountType.name,
-                                        platform = "harmony",
-                                        version = platform.appVersion,
-                                        store = customCourseStore,
-                                        current = workspace::isCurrent,
-                                    )
-                                }.getOrNull()
-                            }
-                            if (zip == null) {
-                                showFailure(s.ktorSettingsExportCoursesEmpty)
-                                return@launch
-                            }
-                            if (platform.saveZip("dzhz-custom-courses.zip", zip, workspace::isCurrent)) {
-                                showBriefMessage(s.ktorSettingsExportCoursesDone)
-                            }
-                        }
-                    },
-                )
-                ArrowPreference(
-                    title = s.ktorSettingsImportCourses,
-                    summary = s.ktorSettingsImportCoursesSummary,
-                    startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Indigo) },
-                    onClick = {
-                        scope.launch {
-                            val entries = withContext(Dispatchers.IO) {
-                                runCatching { platform.pickZipText(CourseArchiveImport.paths) }.getOrNull()
-                            } ?: return@launch
-                            val preview = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    CourseArchiveImport.preview(entries, workspace.accountId, customCourseStore)
-                                }.getOrNull()
-                            }
-                            if (preview == null) {
-                                showFailure(s.ktorSettingsImportCoursesEmpty)
-                            } else {
-                                pendingCourseImport = preview
-                            }
-                        }
-                    },
-                )
-            }
-        }),
-        cloudBackup = if (workspace == null || workspace.isDemo) null else ({
-            val remoteHost = remember(workspace) {
-                workspace.platform.archive.createRemoteBackupHost(
+        individual = null,
+        cloudBackup = if (platform == null || workspace?.isDemo == true) null else ({
+            val remoteHost = remember(platform, workspace) {
+                platform.archive.createRemoteBackupHost(
                     allowCredentials = false,
                     onScheduleChanged = {
-                        workspace.scope.launch {
-                            workspace.platform.notifications.syncWebDavDeferredSchedule(workspace.accountId, workspace::isCurrent)
+                        if (workspace != null) {
+                            workspace.scope.launch {
+                                workspace.platform.notifications.syncWebDavDeferredSchedule(workspace.accountId, workspace::isCurrent)
+                            }
                         }
                     },
                 )
@@ -653,40 +579,6 @@ internal fun KtorDataPrivacySection(
             }
         }),
         privacy = {
-            if (calendarHost != null) {
-                SwitchPreference(
-                    title = s.ktorSettingsSyscalReadTitle,
-                    summary = s.ktorSettingsSyscalReadSummary,
-                    checked = calendarEnabled && calendarGranted,
-                    startAction = { SettingsIcon(Icons.Default.Event, SettingsColors.Teal) },
-                    onCheckedChange = { enabled ->
-                        if (!enabled) {
-                            calendarHost.preferences.enabled = false
-                            calendarEnabled = false
-                        } else if (calendarGranted) {
-                            calendarHost.preferences.enabled = true
-                            calendarEnabled = true
-                        } else {
-                            scope.launch {
-                                when (calendarHost.requestRead()) {
-                                    CalendarReadPermission.GRANTED -> {
-                                        calendarGranted = true
-                                        calendarHost.preferences.enabled = true
-                                        calendarEnabled = true
-                                    }
-                                    CalendarReadPermission.OPEN_SETTINGS -> {
-                                        showBriefMessage(s.ktorSettingsSyscalReadSettings)
-                                        calendarHost.openAppSettings()
-                                    }
-                                    CalendarReadPermission.DENIED -> {
-                                        showBriefMessage(s.ktorSettingsSyscalReadDenied)
-                                    }
-                                }
-                            }
-                        }
-                    },
-                )
-            }
             SwitchPreference(
                 title = s.ktorSettingsWidgetExamTitle,
                 summary = s.ktorSettingsWidgetExamSummary,
@@ -713,7 +605,7 @@ internal fun KtorDataPrivacySection(
         },
     )
 
-    if (showClearCacheDialog && workspace != null) {
+    if (showClearCacheDialog && platform != null) {
         RoundDialog(
             show = true,
             onDismissRequest = { showClearCacheDialog = false },
@@ -726,10 +618,12 @@ internal fun KtorDataPrivacySection(
                     showClearCacheDialog = false
                     scope.launch {
                         val cleared = withContext(Dispatchers.IO) {
-                            runCatching { visitKtorClearableCache(workspace, clear = true) }.getOrNull()
+                            runCatching { visitKtorClearableCache(workspace, platform, clear = true) }.getOrNull()
                         }
                         if (cleared != null) {
                             showBriefMessage(s.ktorSettingsCacheCleared(formatByteSize(cleared)))
+                            platform.refreshWidgets("schedule")
+                            KtorCampusLiveActivity.notifyChanged()
                         } else {
                             showFailure(s.ktorSettingsCacheClearFailed)
                         }
@@ -744,7 +638,8 @@ internal fun KtorDataPrivacySection(
     }
 
     val entries = pendingEntries
-    if (entries != null && workspace != null && archive != null) {
+    if (entries != null && archive != null) {
+        val isCurrentImport: () -> Boolean = workspace?.let { it::isCurrent } ?: { true }
         LaunchedEffect(entries) {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
@@ -754,7 +649,7 @@ internal fun KtorDataPrivacySection(
                         ledger = archive.importLedger(),
                         skipCredentialStores = true,
                         skipLocalPdfShelfRows = true,
-                        targetOf = { manifest -> archive.importTarget(manifest, workspace::isCurrent) },
+                        targetOf = { manifest -> archive.importTarget(manifest, isCurrentImport) },
                     )
                 }.getOrNull()
             }
@@ -781,7 +676,7 @@ internal fun KtorDataPrivacySection(
                                     ledger = archive.importLedger(),
                                     skipCredentialStores = true,
                                     skipLocalPdfShelfRows = true,
-                                    targetOf = { manifest -> archive.importTarget(manifest, workspace::isCurrent) },
+                                    targetOf = { manifest -> archive.importTarget(manifest, isCurrentImport) },
                                 )
                             }.getOrNull()
                         }
@@ -800,13 +695,13 @@ internal fun KtorDataPrivacySection(
                 importBusy = true
                 scope.launch {
                     val outcome = withContext(Dispatchers.IO) {
-                        SharedArchiveImport.apply(chosen, workspace::isCurrent)
+                        SharedArchiveImport.apply(chosen, isCurrentImport)
                     }
                     when (outcome) {
                         is SharedArchiveImportOutcome.Imported -> {
                             showBriefMessage(ArchiveImportPrompt.resultMessage(outcome.result))
                             KtorSignals.scheduleChanged()
-                            workspace.platform.refreshWidgets("schedule")
+                            platform?.refreshWidgets("schedule")
                             onAppearanceChanged()
                             closeArchiveImport()
                         }
@@ -824,52 +719,11 @@ internal fun KtorDataPrivacySection(
             onCancel = ::closeArchiveImport,
         )
     }
-
-    val coursePreview = pendingCourseImport
-    if (coursePreview != null && workspace != null && customCourseStore != null) {
-        val summary = coursePreview.summary
-        RoundDialog(
-            show = true,
-            onDismissRequest = { if (!courseImportBusy) pendingCourseImport = null },
-            title = s.ktorSettingsImportCoursesTitle,
-            summary = summary,
-        ) {
-            Column(Modifier.fillMaxWidth()) {
-                DialogButtons(
-                    confirm = s.ktorConfirm,
-                    onConfirm = {
-                        if (courseImportBusy) return@DialogButtons
-                        courseImportBusy = true
-                        scope.launch {
-                            val ok = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    coursePreview.applyTo(customCourseStore, workspace::isCurrent)
-                                }.isSuccess
-                            }
-                            courseImportBusy = false
-                            pendingCourseImport = null
-                            if (ok) {
-                                showBriefMessage(s.ktorSettingsImportCoursesDone)
-                                KtorSignals.scheduleChanged()
-                                workspace.platform.refreshWidgets("schedule")
-                            } else {
-                                showFailure(s.ktorSettingsImportCoursesFailed)
-                            }
-                        }
-                    },
-                    cancel = s.ktorCancel,
-                    onCancel = { if (!courseImportBusy) pendingCourseImport = null },
-                    enabled = !courseImportBusy,
-                )
-            }
-        }
-    }
 }
 
-private suspend fun visitKtorClearableCache(workspace: KtorWorkspace, clear: Boolean): Long {
-    val platform = workspace.platform
+private suspend fun visitKtorClearableCache(workspace: KtorWorkspace?, platform: KtorMobilePlatform, clear: Boolean): Long {
     var total = 0L
-    if (!workspace.isDemo) {
+    if (workspace != null && !workspace.isDemo) {
         total += runCatching {
             visitOfficialServicesCache(workspace.accountId, clear, platform::appCacheDirectory)
         }.getOrDefault(0L)
@@ -882,7 +736,7 @@ private suspend fun visitKtorClearableCache(workspace: KtorWorkspace, clear: Boo
         val disposable = setOf(
             LibraryPlanCache.DIRECTORY,
             platform.textbooks.textbookPageCacheDir,
-        ) + if (workspace.isDemo) setOf(OFFICIAL_SERVICE_ICON_CACHE_DIR) else emptySet()
+        ) + if (workspace == null || workspace.isDemo) setOf(OFFICIAL_SERVICE_ICON_CACHE_DIR) else emptySet()
         val tempPrefix = platform.textbooks.pageTempPrefix
         total += runCatching {
             visitAppCache(

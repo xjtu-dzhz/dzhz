@@ -469,5 +469,14 @@
   "ktor_diag_logs_cleared": "Local diagnostic logs cleared",
   "ktor_diag_telemetry_title": "Anonymous usage analytics",
   "ktor_diag_telemetry_on": "Enabled (no student IDs, accounts, or content)",
-  "ktor_diag_telemetry_off": "Off by default; no usage analytics are reported"
+  "ktor_diag_telemetry_off": "Off by default; no usage analytics are reported",
+  "ktor_profile_login_title": "Unified Identity Auth",
+  "ktor_profile_login_subtitle": "Sign in with student ID (or phone) and NetID password",
+  "ktor_profile_password_local_hint": "Password is encrypted locally and sent only to XJTU CAS",
+  "ktor_profile_student_info_subtitle": "Enrollment, advisors, and contact details",
+  "ktor_profile_plugins_subtitle": "Install and manage extensions",
+  "ktor_profile_downloads_count": "{count} saved files",
+  "ktor_profile_downloads_none": "No downloads",
+  "ktor_settings_dyn_lib_title": "Library seat countdown",
+  "ktor_settings_dyn_lib_desc": "Show a silent countdown live view while awaiting check-in or away"
 }
