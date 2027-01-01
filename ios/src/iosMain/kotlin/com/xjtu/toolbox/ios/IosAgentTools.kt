@@ -140,8 +140,8 @@ internal class IosAgentTools(
         val id = session.accountId
         val enrolled = ProvinceCode.enrollYear(id, todayOnCampus().year)
         return listOfNotNull(
-            // 只写怎么称呼，真实姓名不发给模型服务商
-            CallNames.of(id, workspace.fullName).ifEmpty { null }?.let { "- 称呼：$it" }, // l10n-ignore
+            // 只写怎么称呼，不带真实姓名（见 CallNames.forAgent）
+            CallNames.forAgent(id, workspace.fullName).ifEmpty { null }?.let { "- 称呼：$it" }, // l10n-ignore
             "- 常用校区：${UsualCampus.of(id).campus}", // l10n-ignore
             // 登录名可能是手机号，那就不当学号写
             id.takeUnless { it.length == 11 && it.startsWith("1") }

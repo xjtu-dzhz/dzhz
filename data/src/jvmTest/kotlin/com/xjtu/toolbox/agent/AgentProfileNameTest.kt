@@ -12,7 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
-/** 用户画像每段对话都发给模型服务商：只带称呼，不带真实姓名。 */
+/** 用户画像每段对话都发给模型服务商：没选过就不带真实姓名。 */
 class AgentProfileNameTest {
     init { FakeCampusProxy.installFakeUpstreams() }
 
@@ -45,7 +45,7 @@ class AgentProfileNameTest {
     @Test
     fun theRealNameStaysOnTheDevice() = runTest {
         val context = tools.userContext(allowNetwork = false)
-        assertTrue("- 称呼：建国" in context, context)
+        assertTrue("- 常用校区：" in context, context)
         assertFalse("张建国" in context, context)
     }
 }
