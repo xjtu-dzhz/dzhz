@@ -16,7 +16,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.app.l10n.AppStrings
-import com.xjtu.toolbox.report.WeeklyReport
 import com.xjtu.toolbox.settings.SettingsSubPage
 import io.github.dzhz.ui.controls.Switch
 import io.github.dzhz.ui.controls.Text
@@ -67,7 +66,7 @@ fun PidaiPushPreferences() {
 @Composable
 private fun WeeklyReportRow(enabled: Boolean) {
     val context = LocalContext.current
-    var on by rememberSaveable { mutableStateOf(WeeklyReport.isEnabled(context)) }
+    var on by rememberSaveable { mutableStateOf(WeeklyReportPreferences.isEnabled(null)) }
     Row(
         Modifier.fillMaxWidth().padding(
             horizontal = PreferenceSpec.rowPaddingHorizontal,
@@ -94,7 +93,7 @@ private fun WeeklyReportRow(enabled: Boolean) {
             enabled = enabled,
             onCheckedChange = {
                 on = it
-                WeeklyReport.setEnabled(context, it)
+                WeeklyReportPreferences.setEnabled(it, null)
             },
         )
     }

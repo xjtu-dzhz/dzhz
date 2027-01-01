@@ -61,10 +61,9 @@ object PidaiBriefRules {
     fun shouldSchedule(
         accountId: String?,
         level: ProactiveLevel,
-        hasTasks: Boolean,
     ): Boolean {
         if (accountId.isNullOrBlank() || accountId == DEMO_ACCOUNT_ID) return false
-        return hasTasks || level != ProactiveLevel.OFF
+        return level != ProactiveLevel.OFF
     }
 
     private fun storeFor(accountId: String) =

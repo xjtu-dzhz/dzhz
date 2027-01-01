@@ -2,7 +2,6 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.notification.ExamReminderPlan
 import com.xjtu.toolbox.schedule.ExamItem
-import kotlinx.datetime.plus
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.put
