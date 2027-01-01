@@ -38,14 +38,14 @@ fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
         coverSlide(),
         cohort?.let { cohortSlide(it) },
         // 后面好几页都会提到常去的食堂，要猜得放在前头
-        meals?.guessSlide(PAPER_FROM, PAPER_TO, monthColor(2)),
+        meals?.guessSlide(MealSpan.YEAR, PAPER_FROM, PAPER_TO, monthColor(2)),
     ) + story + listOfNotNull(
         gradesSlide(),
         journey?.let { j -> cohort?.let { journeySlide(j, it) } },
         spendSlide(),
-        meals?.receiptSlide(year, PAPER_FROM, PAPER_TO, monthColor(12)),
+        meals?.receiptSlide("$year 年", PAPER_FROM, PAPER_TO, monthColor(12)),
         meals?.monthlySlide(PAPER_FROM, PAPER_TO, monthColor(5)),
-        meals?.changedSlide(PAPER_FROM, PAPER_TO, monthColor(6)),
+        meals?.changedSlide(MealSpan.YEAR, PAPER_FROM, PAPER_TO, monthColor(6)),
         meals?.clockSlide(PAPER_FROM, PAPER_TO, monthColor(7)),
         bestsSlide(),
         rareMomentsSlide(),
@@ -258,7 +258,10 @@ private fun YearReport.bestsSlide(): String? {
     return slide("年度之最", PAPER_FROM, PAPER_TO, monthColor(9), null) {
         lead("medal", "年度之最")
         bests.forEach { (l, v, ic) -> fact(l, v, ic) }
+        val nonstop = courses?.sections?.let(Equivalents::nonstopLine)
+        nonstop?.let { note("clock", it) }
         quote(closing)
+        if (nonstop != null) foot(Equivalents.NONSTOP_NOTE)
     }
 }
 

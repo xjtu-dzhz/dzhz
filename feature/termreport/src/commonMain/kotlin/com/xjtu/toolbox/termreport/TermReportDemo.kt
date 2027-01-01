@@ -61,6 +61,25 @@ fun demoTermReport(): TermReport {
             longestMealDay = Triple(LocalDate(2025, 12, 23), "06:52", "23:18"),
             perWeekday = listOf(642.0, 588.0, 701.0, 615.0, 1102.0, 386.0, 252.5),
             quietStreak = LocalDate(2025, 10, 1) to 7,
+            swipes = 655,
+            eating = MealStory(
+                canteens = listOf("康桥苑" to 118, "梧桐苑" to 81, "南洋餐厅" to 46, "朗园" to 17),
+                streak = PlaceStreak("康桥二楼牛肉面", LocalDate(2025, 11, 24), 6),
+                faded = FadedPlace("梧桐苑二楼麻辣烫", 14, LocalDate(2025, 9, 10), LocalDate(2025, 10, 16)),
+                more = CanteenShare("南洋餐厅", 8, 24),
+                less = CanteenShare("梧桐苑", 39, 20),
+                clocks = listOf(
+                    MealClock("早餐", 6 * 60 + 48, 7 * 60 + 38, 10 * 60 + 12), MealClock("午餐", 11 * 60 + 4, 12 * 60 + 11, 14 * 60 + 20),
+                    MealClock("晚餐", 17 * 60 + 1, 17 * 60 + 49, 21 * 60 + 6),
+                ),
+                receipt = MealReceipt(
+                    listOf(
+                        ReceiptLine("康桥苑", 141, 1436.5), ReceiptLine("梧桐苑", 92, 902.0),
+                        ReceiptLine("南洋餐厅", 51, 528.0), ReceiptLine("朗园", 19, 190.5),
+                    ),
+                    ReceiptLine("其他 2 处", 9, 63.0), count = 312, amount = 3120.0,
+                ),
+            ),
         ),
         fitness = "82.6 分 · 良好",
         games = GameStats(
@@ -234,7 +253,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
             RareMoment(d(10, 14), "只去过一次", "12:18 在朗园吃了顿饭，今年只去过这一回，那天是刚好路过，还是去找谁了？"),
         ),
         note = "今年要把游泳学会，少熬夜",
-        meals = YearMeals(
+        meals = MealStory(
             canteens = listOf("康桥苑" to 214, "梧桐苑" to 143, "南洋餐厅" to 96, "朗园" to 41),
             monthly = listOf(
                 MonthPlace(1, "康桥苑一楼面食", 9), MonthPlace(3, "梧桐苑二楼麻辣烫", 14), MonthPlace(4, "梧桐苑二楼麻辣烫", 17),

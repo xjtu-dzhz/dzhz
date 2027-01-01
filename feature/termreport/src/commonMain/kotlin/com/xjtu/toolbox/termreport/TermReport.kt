@@ -25,6 +25,7 @@ import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.util.AppJson
@@ -80,6 +81,8 @@ data class TermReport(
     val previous: PreviousTerm? = null,
     /** 毕业那学期才有：抛帽和「在交大的最后一次」。 */
     val farewell: Farewell? = null,
+    /** 版权页上写谁著：用户给自己写过的称呼，没写过就是空的。 */
+    val author: String = "",
 ) {
     val termName get() = term.name
     val start get() = term.startDate
@@ -237,7 +240,15 @@ data class CardStats(
     val quietStreak: Pair<LocalDate, Int>? = null,
     /** 是否仅为不完整的快照流水（未拉满整学期且起始日明显晚于开学）。 */
     val isPartial: Boolean = false,
-)
+    /** 支出一共多少笔。 */
+    val swipes: Int = 0,
+    /** 吃饭的几页；流水不完整时没有，缺了开头算不准。 */
+    val eating: MealStory? = null,
+) {
+    /** 最常去的食堂。次数跟「先猜一下」那页同一口径（一顿算一次），免得两页对不上。 */
+    val topCanteen: Pair<String, Int>?
+        get() = meal?.canteen?.let { (name, n) -> name to (eating?.canteens?.firstOrNull { it.first == name }?.second ?: n) }
+}
 
 data class GameStats(
     val minutes: Long,
@@ -528,6 +539,8 @@ suspend fun loadTermReport(
         insights = runCatching { crossInsights(env, account, term, courses, card, study) }.getOrDefault(emptyList()),
         previous = runCatching { previousTermStats(env, account, term, calendar) }.getOrNull(),
         farewell = runCatching { farewellOf(env, account, term) }.getOrNull(),
+        // 这里拿不到学校登记的姓名，只用用户自己写过的称呼
+        author = CallNames.of(account, ""),
     )
 }
 
@@ -1008,6 +1021,11 @@ private suspend fun cardStats(
         perWeekday = (0..6).map { d -> byDay.filterKeys { it.dayOfWeek.ordinal == d }.values.sumOf { l -> l.sumOf { -it.amount } } },
         quietStreak = quiet,
         isPartial = isPartial,
+        swipes = spent.size,
+        eating = if (isPartial) null else {
+            val days = (until.toEpochDays() - start.toEpochDays() + 1).toInt()
+            mealStory(txs, days, split = start.plus(days / 2, DateTimeUnit.DAY))
+        },
     )
 }
 

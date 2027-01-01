@@ -10,7 +10,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class YearMealsTest {
+class MealStoryTest {
     private fun visit(month: Int, day: Int, place: String, minute: Int = 12 * 60, slot: String = "午餐") =
         MealVisit(LocalDate(2026, month, day), slot, minute, place, canteenOf(place))
 
@@ -49,10 +49,10 @@ class YearMealsTest {
     @Test
     fun `后来还在学校吃了很久，才说再没去过`() {
         val before = run(3, 1, 12, "梧桐苑二楼麻辣烫")
-        assertNull(fadedPlace(before + run(3, 20, 20, "康桥苑一楼面食")), "可能只是放假了")
+        assertNull(fadedPlace(before + run(3, 20, 20, "康桥苑一楼面食"), 40), "可能只是放假了")
         assertEquals(
             FadedPlace("梧桐苑二楼麻辣烫", 12, LocalDate(2026, 3, 1), LocalDate(2026, 3, 12)),
-            fadedPlace(before + run(3, 20, 60, "康桥苑一楼面食")),
+            fadedPlace(before + run(3, 20, 60, "康桥苑一楼面食"), 40),
         )
     }
 
@@ -60,10 +60,27 @@ class YearMealsTest {
     fun `上下半年比的是占比，吃得少的半年不比`() {
         val first = run(3, 1, 60, "康桥苑") + run(5, 1, 20, "朗园")
         val second = run(9, 1, 20, "康桥苑") + run(10, 1, 40, "朗园")
-        val (more, less) = canteenShares(first + second)
+        val (more, less) = canteenShares(first + second, LocalDate(2026, 7, 1))
         assertEquals(CanteenShare("朗园", 25, 67), more)
         assertEquals(CanteenShare("康桥苑", 75, 33), less)
-        assertEquals(null to null, canteenShares(first + run(9, 1, 39, "朗园")))
+        assertEquals(null to null, canteenShares(first + run(9, 1, 39, "朗园"), LocalDate(2026, 7, 1)))
+    }
+
+    @Test
+    fun `学期短，门槛跟着放低，前后两半按给的那天分`() {
+        fun lunches(from: LocalDate, n: Int, merchant: String) =
+            (0 until n).map { tx("${from.plus(it, DateTimeUnit.DAY)} 12:05:00", merchant) }
+        val txs = lunches(LocalDate(2026, 3, 1), 45, "梧桐苑二楼麻辣烫") + lunches(LocalDate(2026, 5, 1), 45, "康桥苑一楼面食")
+        val term = mealStory(txs, days = 130, split = LocalDate(2026, 5, 1))!!
+        assertEquals(CanteenShare("康桥苑", 0, 100), term.more)
+        assertNull(mealStory(txs, days = 365, split = LocalDate(2026, 7, 1))!!.more, "下半年还没吃")
+
+        val short = txs.take(20) + txs.takeLast(25)
+        assertEquals("梧桐苑二楼麻辣烫", mealStory(short, 130, LocalDate(2026, 5, 1))!!.faded?.place)
+        assertEquals(45, mealStory(short, 130, LocalDate(2026, 5, 1))!!.receipt?.count)
+        val year = mealStory(short, 365, LocalDate(2026, 7, 1))!!
+        assertNull(year.faded)
+        assertNull(year.receipt)
     }
 
     @Test
@@ -74,22 +91,22 @@ class YearMealsTest {
         assertEquals(listOf(MealClock("午餐", 11 * 60 + 30, 12 * 60, 12 * 60 + 30)), mealClocks(lunch + again + dinner))
     }
 
-    private fun report(meals: YearMeals?) = YearReport(2026, LocalDate(2026, 1, 1), LocalDate(2026, 12, 26),
+    private fun report(meals: MealStory?) = YearReport(2026, LocalDate(2026, 1, 1), LocalDate(2026, 12, 26),
         null, null, null, null, null, null, null, null, null, meals = meals, author = "<b>小明")
 
     @Test
     fun `猜食堂只标一个答案，名字转义，前两名一样多就不猜`() {
-        val html = report(YearMeals(canteens = listOf("康<桥苑" to 30, "梧桐苑" to 20, "朗园" to 10))).toHtml()
+        val html = report(MealStory(canteens = listOf("康<桥苑" to 30, "梧桐苑" to 20, "朗园" to 10))).toHtml()
         assertEquals(1, Regex("class=\"gs-o right\"").findAll(html).count())
         assertTrue("class=\"gs-o right\" data-n=\"30\"><span>康&lt;桥苑</span>" in html)
-        assertFalse("data-toc=\"先猜一下\"" in report(YearMeals(canteens = listOf("a" to 30, "b" to 30, "c" to 10))).toHtml())
+        assertFalse("data-toc=\"先猜一下\"" in report(MealStory(canteens = listOf("a" to 30, "b" to 30, "c" to 10))).toHtml())
     }
 
     @Test
     fun `小票的金额能打码，长度按一笔一行算`() {
         val receipt = MealReceipt(listOf(ReceiptLine("康桥苑", 612, 7458.7)), null, 612, 7458.7)
         assertEquals(244, receipt.lengthCm)
-        val html = report(YearMeals(receipt = receipt)).toHtml()
+        val html = report(MealStory(receipt = receipt)).toHtml()
         assertEquals(2, Regex("<span class=\"sens\">7458.70</span>").findAll(html).count())
         assertTrue("有 2.4 米长" in html)
     }
@@ -100,5 +117,32 @@ class YearMealsTest {
         assertTrue("二〇二六　岁在丙午" in html && "&lt;b&gt;小明　著" in html)
         assertFalse("写成<br>" in html)
         assertEquals("丁未", ganzhi(2027))
+    }
+
+    @Test
+    fun `学期手账用学期的叫法，猜过食堂就不再列一遍最常去`() {
+        val html = demoTermReport().toHtml()
+        assertTrue("这学期，<br>你在哪儿吃得最多？" in html && "前半学期常去梧桐苑，后半学期常去南洋餐厅" in html)
+        assertFalse("上半年" in html || "下半年" in html)
+        val meals = html.substringAfter("data-toc=\"吃饭\"").substringBefore("</section>")
+        assertTrue("一般 <em>12:11</em>" in meals)
+        assertFalse("最常去" in meals)
+        assertEquals("康桥苑" to 118, demoTermReport().card?.topCanteen, "海报、称号上的次数要和猜食堂那页一样")
+        assertTrue(".gs-o{" in html && ".rc{" in html && ".cp-f{" in html, "这几页的样式学期手账也要有")
+    }
+
+    @Test
+    fun `学期手账的末页按开学那年写干支`() {
+        val autumn = demoTermReport()
+        assertTrue("二〇二五年秋　岁在乙巳" in autumn.toHtml(), "放寒假时还没过年")
+        val spring = autumn.copy(term = autumn.term.copy(code = "2025-2026-2", start = "2026-03-02", end = "2026-07-12"))
+        assertTrue("二〇二六年春　岁在丙午" in spring.toHtml())
+    }
+
+    @Test
+    fun `课连着上要几天，不到三天不说`() {
+        assertEquals("486 节课，不吃不睡连着上，要上 17 天", Equivalents.nonstopLine(486))
+        assertNull(Equivalents.nonstopLine(86))
+        assertTrue("要上 28 天" in demoYearReport().toHtml())
     }
 }

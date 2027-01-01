@@ -7,16 +7,16 @@ import com.xjtu.toolbox.card.mealSlotOf
 import kotlinx.datetime.LocalDate
 
 /**
- * 年度手账里吃饭的几页：猜哪家去得最多、每个月的窗口、口味换了、一般几点吃、食堂小票。
+ * 手账里吃饭的几页：猜哪家去得最多、每个月的窗口、口味换了、一般几点吃、食堂小票。年度和学期共用。
  * 都从校园卡流水里算，次数不够的那一样就没有，不硬挑一个出来。
  */
-data class YearMeals(
+data class MealStory(
     /** 各食堂去了几次，多的在前。 */
     val canteens: List<Pair<String, Int>> = emptyList(),
     val monthly: List<MonthPlace> = emptyList(),
     val streak: PlaceStreak? = null,
     val faded: FadedPlace? = null,
-    /** 下半年去得明显多了的、少了的。 */
+    /** 后一半日子里去得明显多了的、少了的。 */
     val more: CanteenShare? = null,
     val less: CanteenShare? = null,
     val clocks: List<MealClock> = emptyList(),
@@ -32,7 +32,7 @@ data class PlaceStreak(val place: String, val from: LocalDate, val days: Int)
 /** 常去过一阵，[last] 之后再没去过。 */
 data class FadedPlace(val place: String, val times: Int, val first: LocalDate, val last: LocalDate)
 
-/** 占上半年、下半年全部顿数的百分之几。 */
+/** 占前一半、后一半全部顿数的百分之几。 */
 data class CanteenShare(val name: String, val before: Int, val after: Int)
 
 /** 一顿饭一般几点吃，都是当天的第几分钟。 */
@@ -69,21 +69,25 @@ internal fun mealVisits(txs: List<Transaction>): List<MealVisit> = meals(txs).ma
     MealVisit(date, mealSlotOf(hour) ?: "$hour 点", minute, place, canteenOf(place))
 }.sortedWith(compareBy({ it.date }, { it.minute })).distinctBy { Triple(it.date, it.slot, it.place) }
 
-internal fun yearMeals(txs: List<Transaction>): YearMeals? {
+/** [days] 是这份手账一共多少天；前后两半比口味时，[split] 那天起算后一半。 */
+internal fun mealStory(txs: List<Transaction>, days: Int, split: LocalDate): MealStory? {
     val visits = mealVisits(txs)
     if (visits.isEmpty()) return null
-    val (more, less) = canteenShares(visits)
-    return YearMeals(
+    val (more, less) = canteenShares(visits, split)
+    return MealStory(
         canteens = canteenVisits(visits).groupingBy { it.canteen }.eachCount().toList().sortedByDescending { it.second },
         monthly = monthlyPlaces(visits),
         streak = longestStreak(visits),
-        faded = fadedPlace(visits),
+        faded = fadedPlace(visits, scaled(40, days)),
         more = more,
         less = less,
         clocks = mealClocks(visits),
-        receipt = mealReceipt(txs),
+        receipt = mealReceipt(txs, scaled(60, days)),
     )
 }
+
+/** 按一年定的门槛，日子短的手账跟着往下折，最多折一半；三百天以上算一整年。 */
+internal fun scaled(yearly: Int, days: Int): Int = (yearly * (days / 300.0).coerceIn(0.5, 1.0)).toInt()
 
 /** 一顿饭跑了同一个食堂的几个窗口，也只算去了一次。 */
 private fun canteenVisits(visits: List<MealVisit>) = visits.distinctBy { Triple(it.date, it.slot, it.canteen) }
@@ -106,18 +110,18 @@ internal fun longestStreak(visits: List<MealVisit>): PlaceStreak? =
         runs
     }.filter { it.days >= 3 }.maxByOrNull { it.days }
 
-/** 去过好些次、后来再没去过的那一处。之后还得在学校吃了很久，不然只是放假或者毕业了。 */
-internal fun fadedPlace(visits: List<MealVisit>): FadedPlace? {
+/** 去过好些次、后来再没去过的那一处。之后还得在学校吃满 [daysAfter] 天，不然只是放假或者毕业了。 */
+internal fun fadedPlace(visits: List<MealVisit>, daysAfter: Int): FadedPlace? {
     val days = visits.map { it.date }.distinct()
     return visits.groupBy { it.place }.mapNotNull { (place, all) ->
         val last = all.maxOf { it.date }
-        if (all.size < 8 || days.count { it > last } < 40) null else FadedPlace(place, all.size, all.minOf { it.date }, last)
+        if (all.size < 8 || days.count { it > last } < daysAfter) null else FadedPlace(place, all.size, all.minOf { it.date }, last)
     }.maxByOrNull { it.times }
 }
 
-/** 下半年占比涨得最多、跌得最多的食堂。比的是占比，寒暑假长短不影响；哪半年吃得少都不比，差不到 8 个点也不说。 */
-internal fun canteenShares(visits: List<MealVisit>): Pair<CanteenShare?, CanteenShare?> {
-    val (first, second) = canteenVisits(visits).partition { it.date.monthNumber <= 6 }
+/** 后一半占比涨得最多、跌得最多的食堂。比的是占比，两半在校天数不一样也不影响；哪一半吃得少都不比，差不到 8 个点也不说。 */
+internal fun canteenShares(visits: List<MealVisit>, split: LocalDate): Pair<CanteenShare?, CanteenShare?> {
+    val (first, second) = canteenVisits(visits).partition { it.date < split }
     if (first.size < 40 || second.size < 40) return null to null
     fun share(half: List<MealVisit>, name: String) = (half.count { it.canteen == name } * 100.0 / half.size + 0.5).toInt()
     val all = visits.map { it.canteen }.distinct().map { CanteenShare(it, share(first, it), share(second, it)) }
@@ -131,9 +135,9 @@ internal fun mealClocks(visits: List<MealVisit>): List<MealClock> = MEAL_HOURS.k
     if (minutes.size < 20) null else MealClock(slot, minutes.min(), minutes.sum() / minutes.size, minutes.max())
 }
 
-internal fun mealReceipt(txs: List<Transaction>): MealReceipt? {
+internal fun mealReceipt(txs: List<Transaction>, least: Int): MealReceipt? {
     val all = meals(txs)
-    if (all.size < 60) return null
+    if (all.size < least) return null
     val lines = all.groupBy { canteenOf(it.displayMerchant) }
         .map { (name, same) -> ReceiptLine(name, same.size, same.sumOf { -it.amount }) }.sortedByDescending { it.count }
     val rest = lines.drop(RECEIPT_LINES)
