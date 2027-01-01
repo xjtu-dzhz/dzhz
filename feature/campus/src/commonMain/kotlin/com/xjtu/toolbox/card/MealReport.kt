@@ -103,7 +103,7 @@ data class MealReport(
             val avgMeal = CampusCardAnalysis.perMeal(times) ?: return null
             val dates = spends.mapNotNull { runCatching { LocalDate.parse(it.time.take(10)) }.getOrNull() }
             val clocked = meals.mapNotNull { tx -> clockOf(tx)?.let { tx to it } }
-            val stalls = countVisits(meals) { tx -> tx.displayMerchant.takeIf { it.isNotBlank() && it != "未知商户" } } // l10n-ignore
+            val stalls = countVisits(meals, ::merchantOf)
             return MealReport(
                 from = dates.min(),
                 to = dates.max(),

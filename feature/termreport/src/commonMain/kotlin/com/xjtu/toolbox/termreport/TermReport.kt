@@ -12,6 +12,7 @@ import com.xjtu.toolbox.card.MealReport
 import com.xjtu.toolbox.card.Transaction
 
 import com.xjtu.toolbox.card.categorizeSpending
+import com.xjtu.toolbox.card.analyzeMealTimes
 import com.xjtu.toolbox.card.categoryOf
 import com.xjtu.toolbox.card.uniqueKey
 
@@ -753,11 +754,8 @@ private suspend fun crossInsights(
         val windowStart = exStart.plus(-7, DateTimeUnit.DAY)
         val libCards = com.xjtu.toolbox.library.LibraryLog.readCards(account)
             .filter { c -> dateOf(c.date)?.let { it in windowStart..exEnd } == true }
-        val examNightMeals = meals.count { tx ->
-            val d = dateOf(tx.time) ?: return@count false
-            val h = tx.time.drop(11).take(2).toIntOrNull() ?: return@count false
-            d in windowStart..exEnd && (h >= 22 || h in 0..3)
-        }
+        val examNightMeals = analyzeMealTimes(meals.filter { tx -> dateOf(tx.time)?.let { it in windowStart..exEnd } == true })
+            .first["夜宵"]?.count ?: 0
         val parts = buildList {
             if (libCards.size >= 3) add("约了 ${libCards.size} 次图书馆座位")
             if (examNightMeals >= 3) add("吃了 $examNightMeals 顿夜宵")

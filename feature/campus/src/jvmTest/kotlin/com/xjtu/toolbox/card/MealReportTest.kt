@@ -54,6 +54,14 @@ class MealReportTest {
     }
 
     @Test
+    fun `没写商户名的是一顿饭，但不是一家档口`() {
+        val unnamed = (5..9).map { tx("2026-03-0$it 12:00:00", "电子账户", -12.0) }
+        val r = MealReport.build(sample + unnamed)!!
+        assertEquals(10, r.meals)
+        assertEquals("康桥苑一楼包子" to 2, r.stall)
+    }
+
+    @Test
     fun `没吃过饭返回 null`() {
         assertNull(MealReport.build(listOf(tx("2026-03-03 15:00:00", "超市", -30.0))))
     }
