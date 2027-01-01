@@ -530,9 +530,12 @@ object DesktopArchiveHost {
     /** 第二步：用户确认后才落地（镜像档中途失败已在共享层整体回滚）。 */
     fun confirmImport(planned: DesktopArchivePlanOutcome.Planned): DesktopImportOutcome {
         if (planned.plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline()
-        return DesktopArchiveImport.apply(planned).also {
-            if (it is DesktopImportOutcome.Imported && it.result.changedLocal) PrivateThings.reload()
-        }
+        return DesktopArchiveImport.apply(planned).also(::reloadPrivacy)
+    }
+
+    /** 导入直接改存储，隐藏开关要重读。 */
+    private fun reloadPrivacy(outcome: DesktopImportOutcome) {
+        if (outcome is DesktopImportOutcome.Imported && outcome.result.changedLocal) PrivateThings.reload()
     }
 
     /** 导入的触发点（`Main.kt` 启动时调一次，设置页那一行也走它）：有档案才跑，没有就静默返回 `null`。 */
@@ -553,7 +556,7 @@ object DesktopArchiveHost {
                 path,
                 entries,
                 DesktopArchiveImportTarget(boundAccountId = accountId),
-            )
+            ).also(::reloadPrivacy)
         }
         return PendingArchive(path, check, outcome)
     }

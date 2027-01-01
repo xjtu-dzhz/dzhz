@@ -28,6 +28,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.AppUsage
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.Dispatchers

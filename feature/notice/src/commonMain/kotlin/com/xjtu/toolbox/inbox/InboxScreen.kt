@@ -775,8 +775,9 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     }
 
     // 公告正文是 Markdown，列表里只放纯文本摘要
-    val body = remember(item.body, item.category) {
-        (if (item.category == InboxCategories.BULLETIN) markdownSummary(item.body) else item.body).replace('\n', ' ').trim()
+    val shown = item.shownBody()
+    val body = remember(shown, item.category) {
+        (if (item.category == InboxCategories.BULLETIN) markdownSummary(shown) else shown).replace('\n', ' ').trim()
     }
     // 学校不少消息的标题就是系统名，和来源重复，这时直接拿正文当标题
     val titleIsSource = item.title == item.source && body.isNotBlank()
@@ -929,7 +930,7 @@ private fun InboxDetailDialog(
                     GithubMarkdown(item.body, textStyle = DzhzTheme.type.small)
                 } else {
                     Text(
-                        item.body.ifBlank { item.title },
+                        item.shownBody().ifBlank { item.title },
                         style = DzhzTheme.type.small,
                     )
                 }

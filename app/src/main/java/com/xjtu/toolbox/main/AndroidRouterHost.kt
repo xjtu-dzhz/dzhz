@@ -45,7 +45,7 @@ private fun dropEmbeddedFocus(root: View) {
 
 /** 学期总结用：只记功能页，带参数的（网址、帖子号）不记。 */
 internal fun recordOpenUsage(route: AppRoute) {
-    if (route.id.none { it == '?' || it == '/' }) com.xjtu.toolbox.termreport.AppUsage.add("open:${route.id}")
+    if (route.id.none { it == '?' || it == '/' }) com.xjtu.toolbox.util.AppUsage.add("open:${route.id}")
 }
 
 /** 会话预热据此挑站点。 */

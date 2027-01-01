@@ -124,7 +124,7 @@
   "markdown_open_in_browser": "在浏览器中打开",
   "markdown_image_alt": "图片",
   "skin_cat_name": "小猫",
-  "theme_json_parse_error": "theme.json 读不出来：{detail}",
+  "theme_json_parse_error": "无法读取 theme.json：{detail}",
   "theme_api_unsupported": "这个主题需要更新版本的 App（themeApi {api}，当前支持到 {maxApi}）",
   "theme_api_missing": "没写，现在应该是 {expected}",
   "theme_id_invalid": "要小写字母开头，只能用字母、数字、点和下划线，2–32 位",
