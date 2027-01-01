@@ -417,7 +417,7 @@ private fun harmonySyncSnapshotProvider(
         return readCustomAvatars(accounts(), currentCheck)
     }
 
-    override val unreadableCourses: String? get() = unreadableCourses(accounts())
+    override val unreadableCourses: String? get() = readUnreadableCourses(accounts())
 
     override fun importTarget(): PhoneArchiveImportTarget {
         val epoch = AccountContext.switchEpoch
