@@ -22,7 +22,6 @@ internal class HarmonyTranscriptSaver(
     private val files: ExportedFileHistory,
 ) : TranscriptSaveSink {
     override val actionLabel = "另存为"
-    override val hint = "在系统文件选择器中选择保存位置，可用文件管理器或 PDF 阅读器打开。"
     override val locationLabel = "所选位置"
 
     private var saving = false

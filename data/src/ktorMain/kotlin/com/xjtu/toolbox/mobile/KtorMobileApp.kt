@@ -50,12 +50,21 @@ import com.xjtu.toolbox.agent.yellowPageAgentQuery
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.account.KtorAccounts
-import com.xjtu.toolbox.account.KtorScores
+import com.xjtu.toolbox.account.scores
+import com.xjtu.toolbox.account.siteChannel
+import com.xjtu.toolbox.account.timetable
+import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.auth.ktorCampusPublicClient
-import com.xjtu.toolbox.auth.markLmsRead
-import com.xjtu.toolbox.auth.requestLms
+import com.xjtu.toolbox.lms.AppLmsSource
+import com.xjtu.toolbox.lms.LmsApi
+import com.xjtu.toolbox.lms.LmsDownloadJob
+import com.xjtu.toolbox.lms.LmsDownloadResult
+import com.xjtu.toolbox.lms.LmsFiles
+import com.xjtu.toolbox.lms.LmsReplayVideo
+import com.xjtu.toolbox.lms.LmsUpload
+import com.xjtu.toolbox.lms.readLmsReplay
 import com.xjtu.toolbox.auth.webVpnAesCfb128
 import com.xjtu.toolbox.browser.BrowserReturnPositions
 import com.xjtu.toolbox.data.l10n.DataStrings
@@ -373,7 +382,7 @@ internal class KtorWorkspace(
         },
         grades = { term ->
             val all = withContext(Dispatchers.IO) {
-                KtorScores(accounts, epoch, interactive = false, preciseInteractive = false).reportedGrades()
+                accounts.scores(epoch, accountId, interactive = false, preciseInteractive = false).reportedGrades()
             }
             agentGrades(all, term)
         },
@@ -454,15 +463,31 @@ internal class KtorWorkspace(
         when {
             demo != null -> demo.lms
             isGuest -> null
-            else -> KtorLmsSource(
-                http = KtorLmsTransport { url, form ->
-                    accounts.withAccount(epoch) { it.requestLms(url, form, interactive = false) }
-                },
-                identity = KtorLmsIdentity(),
-                files = platform.media.createLmsFiles(epoch, accountId, exportedFiles),
-                postReceipt = { receipt -> accounts.withAccount(epoch) { it.markLmsRead(receipt) } },
-                rmsRequest = { request -> ktorCampusPublicClient.readLmsReplay(request) },
-            )
+            else -> {
+                val delegate = platform.media.createLmsFiles(epoch, accountId, exportedFiles)
+                AppLmsSource(
+                    siteProvider = { accounts.siteChannel(epoch, LoginType.LMS, interactive = false) },
+                    files = object : LmsFiles {
+                        override suspend fun image(url: String): ByteArray? = delegate.image(url)
+                        override suspend fun upload(upload: LmsUpload): ByteArray? = delegate.preview(upload)
+                        override val canSave: Boolean = true
+                        override suspend fun save(job: LmsDownloadJob): LmsDownloadResult = delegate.save(job)
+                        override fun publicPathLabel(): String = ""
+                        override val supportsVideoQueue: Boolean = false
+                        override suspend fun queueReplayVideos(
+                            courseName: String,
+                            activityTitle: String,
+                            activityId: Int,
+                            videos: List<LmsReplayVideo>,
+                        ): Int = 0
+                        override suspend fun replayDownloadStates(activityId: Int): Map<String, String> = emptyMap()
+                    },
+                    canAnswerRollcall = false,
+                    createApi = { site ->
+                        LmsApi(site) { request -> ktorCampusPublicClient.readLmsReplay(request) }
+                    },
+                )
+            }
         }
     }
 

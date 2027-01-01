@@ -15,26 +15,14 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
 
     val throughVpn: Boolean get() = vpn != null
 
-    protected open fun acceptsGatewayPath(path: String): Boolean = false
-    protected open fun upgradeRedirect(url: Url): Url = url
-
-    fun logical(url: Url): Url? = logical(url, redirectSource = null)
-
-    private fun logical(url: Url, redirectSource: Url?): Url? {
+    fun logical(url: Url): Url? {
         if (!url.isHttps || url.port != 443 || url.user != null || url.password != null) return null
         val host = url.host.lowercase()
         if (host == WebVpnUrl.INSTITUTION) {
             if (vpn == null) return null
-            if (WebVpnUrl.isGatewayRoot(url.encodedPath) || acceptsGatewayPath(url.encodedPath)) return url
+            if (WebVpnUrl.isGatewayRoot(url.encodedPath)) return url
             val plain = vpn.fromVpnUrl(url.toString())?.let(::casUrlOrNull) ?: return null
-            // CAS 有时把网关自己的登录回调也包了一层。仅在这一步还原，票据必须由网关本身签发。
-            if (redirectSource != null && redirectSource.isCasOrigin() &&
-                redirectSource.host == XJTULogin.CAS_HOST && XJTULogin.isCasLoginUrl(redirectSource) &&
-                plain.isCasOrigin() && plain.host == WebVpnUrl.INSTITUTION &&
-                WebVpnUrl.isLoginPath(plain.encodedPath) && plain.fragment.isEmpty()
-            ) return plain
-            val target = if (redirectSource == null) plain else upgradeRedirect(plain)
-            return target.takeIf(::accepts) ?: plain.upgradedToHttps()?.takeIf(::accepts)
+            return plain.takeIf(::accepts) ?: plain.upgradedToHttps()?.takeIf(::accepts)
         }
         return url.takeIf(::accepts)
     }
@@ -68,7 +56,9 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
         val raw = extractLocation(headers) ?: return headers
         val path = raw.substringBefore('?').substringBefore('#')
         val base = redirectBase(path, source, wireSource)
-        val next = resolveRedirectTarget(source, base, path, raw) ?: throw CasOriginRejected(rejectedAddress(base, raw))
+        val next = resolveRedirectTarget(base, path, raw) ?: throw CasOriginRejected(
+            rejectedAddress(base, raw), base.casResolve(raw)?.let(::isProxiedPage) == true,
+        )
         return replaceLocation(headers, next.toString())
     }
 
@@ -89,13 +79,12 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
         else -> source
     }
 
-    private fun resolveRedirectTarget(source: Url, base: Url, path: String, raw: String): Url? {
+    private fun resolveRedirectTarget(base: Url, path: String, raw: String): Url? {
         // Ktor 解析带新票据的根相对路径时可能得到空路径，因此直接基于已校验域名拼接。
         val resolved = if (path == "/") casUrlOrNull("${base.protocol.name}://${base.host}$raw") else base.casResolve(raw)
         if (resolved == null) return null
-        val target = upgradeRedirect(resolved)
-        if (target.protocol != URLProtocol.HTTP) return logical(target, source)
-        return wire(target)?.let { logical(it, source) } ?: target.upgradedToHttps()?.let { logical(it, source) }
+        if (resolved.protocol != URLProtocol.HTTP) return logical(resolved)
+        return wire(resolved)?.let(::logical) ?: resolved.upgradedToHttps()?.let(::logical)
     }
 
     /** 网关地址里主机名是密文，还原出来才看得懂。 */
@@ -119,9 +108,11 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
     protected fun acceptsCasPath(path: String) = CasEndpoint.accepts(path, post = false)
     protected fun canPostCasPath(path: String) = CasEndpoint.accepts(path, post = true)
 
-    private companion object {
-        val gatewayPath = Regex("^/https?(?:-[0-9]+)?/")
-        val unsafePathEscape = Regex("%(?:00|2e|2f|5c|25)", RegexOption.IGNORE_CASE)
+    companion object {
+        private val gatewayPath = Regex("^/https?(?:-[0-9]+)?/")
+        /** 是不是网关代理某个站点的地址，不是网关自己的页面。 */
+        fun isProxiedPage(url: Url): Boolean = url.host == WebVpnUrl.INSTITUTION && gatewayPath.containsMatchIn(url.encodedPath)
+        private val unsafePathEscape = Regex("%(?:00|2e|2f|5c|25)", RegexOption.IGNORE_CASE)
     }
 }
 

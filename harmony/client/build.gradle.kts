@@ -87,6 +87,7 @@ val stringTables = listOf(
     stringsTask("feature/home", "home", "HomeStrings"),
     stringsTask("feature/campus", "campus", "CampusStrings"),
     stringsTask("core", "core", "CoreStrings"),
+    stringsTask("feature/agent", "agent", "AgentStrings"),
     stringsTask("feature/account", "account", "AccountStrings"),
     stringsTask("feature/attendance", "attendance", "AttendanceStrings"),
     stringsTask("feature/community", "community", "CommunityStrings"),
@@ -105,7 +106,8 @@ val portableSources = tasks.register<Sync>("portableSources") {
         include("**/feedback/*.kt", "**/community/*.kt", "**/social/MatchScreen.kt")
         exclude("**/community/CommunityCoil.kt")
     }
-    from(repo.resolve("data/src/commonMain/kotlin")) { include("**/sports/MobileFitnessPage.kt", "**/notification/CommunityWatch.kt", "**/notification/ReminderState.kt", "**/notification/ReminderRules.kt", "**/notification/LmsNoticeHandoff.kt", "**/notification/LmsNoticeAckState.kt", "**/notification/CampusCardReminder.kt", "**/notification/GradeCursorStore.kt", "**/notification/GradeReminder.kt", "**/notification/CampusReminderWork.kt", "**/notification/ScheduleReminder.kt", "**/notification/ExamChangeTracker.kt", "**/notification/LmsReminder.kt", "**/notification/SelfTodoReminderPlan.kt", "**/notification/SelfTodoReminderBatch.kt", "**/lms/LmsDueInbox.kt", "**/lms/LmsHome.kt", "**/ss/SsActivityScreen.kt", "**/ss/SsActivityViewModel.kt", "**/agent/CommunityPostAgentTools.kt", "**/agent/AgentDocumentCache.kt", "**/agent/AgentDocumentPages.kt") }
+    from(repo.resolve("data/src/commonMain/kotlin")) { include("**/sports/MobileFitnessPage.kt", "**/notification/CommunityWatch.kt", "**/notification/ReminderState.kt", "**/notification/ReminderRules.kt", "**/notification/LmsNoticeHandoff.kt", "**/notification/LmsNoticeAckState.kt", "**/notification/CampusCardReminder.kt", "**/notification/GradeCursorStore.kt", "**/notification/GradeReminder.kt", "**/notification/CampusReminderWork.kt", "**/notification/ScheduleReminder.kt", "**/notification/ExamChangeTracker.kt", "**/notification/LmsReminder.kt", "**/notification/SelfTodoReminderPlan.kt", "**/notification/SelfTodoReminderBatch.kt", "**/lms/LmsDueInbox.kt", "**/lms/LmsHome.kt", "**/lms/LmsTermOrder.kt", "**/ss/SsActivityScreen.kt", "**/ss/SsActivityViewModel.kt", "**/agent/AgentDocumentCache.kt", "**/agent/AgentDocumentPages.kt") }
+    from(repo.resolve("data/src/jvmAndAndroidMain/kotlin")) { include("**/agent/CommunityPostAgentTools.kt") }
     into(layout.buildDirectory.dir("portable"))
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
 }
@@ -242,6 +244,7 @@ kotlin {
             kotlin.exclude("**/DefaultMarkdownBackend.kt")
             kotlin.exclude("**/plugin/PluginUiRenderer.kt")
             kotlin.exclude("**/plugin/UiNodeWireCodec.kt")
+            kotlin.exclude("**/plugin/PluginJsPageScreen.kt")
             kotlin.srcDir(portableSources)
             kotlin.srcDir(phoneVersion)
             kotlin.srcDir(embedQaDictionary)

@@ -902,6 +902,26 @@ private fun DetailSheet(
     }
 }
 
+/** 一次回复：谁、什么时候、说了什么。 */
+@Composable
+private fun ReplyBlock(item: FeedbackReplyItem) {
+    val strings = CommunityStrings.current
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AnswerBadge(size = 30.dp)
+            Column {
+                Text(item.by.ifBlank { strings.developerFallback }, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
+                Text(
+                    listOfNotNull(strings.developerReply, item.time.takeIf { it.isNotBlank() }).joinToString(" · "),
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                )
+            }
+        }
+        GithubMarkdown(item.text, textStyle = DzhzTheme.type.body)
+    }
+}
+
 @Composable
 private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackReply>, publicQa: List<FeedbackPublicQa>) {
     @Suppress("DEPRECATION")
@@ -950,47 +970,32 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
                             Text(text, style = DzhzTheme.type.body)
                         }
                     }
+                    if (detail is FeedbackDetail.Mine) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            strings.ticketIdLabel(detail.ticket.id),
+                            style = DzhzTheme.type.note,
+                            fontFamily = FontFamily.Monospace,
+                            color = colors.muted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        AppIconButton({ clipboard.setText(AnnotatedString(detail.ticket.id)); showBriefMessage(common.copied) }) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = strings.copyTicketId, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
         }
         item(key = "reply") {
             SolidCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                     if (reply == null) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(Icons.Outlined.Schedule, contentDescription = null, tint = SemanticColors.current.warning.foreground, modifier = Modifier.size(20.dp))
                             Text(strings.waitingForReply, style = DzhzTheme.type.small, color = colors.muted)
                         }
                     } else {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AnswerBadge(size = 30.dp)
-                            Column {
-                                Text(reply.by.ifBlank { strings.developerFallback }, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    listOfNotNull(strings.developerReply, reply.time.takeIf { it.isNotBlank() }).joinToString(" · "),
-                                    style = DzhzTheme.type.note,
-                                    color = colors.muted,
-                                )
-                            }
-                        }
-                        GithubMarkdown(reply.text, textStyle = DzhzTheme.type.body)
+                        reply.items.forEach { ReplyBlock(it) }
                     }
-                }
-            }
-        }
-        if (detail is FeedbackDetail.Mine) {
-            item(key = "ticket") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        strings.ticketIdLabel(detail.ticket.id),
-                        style = DzhzTheme.type.note,
-                        fontFamily = FontFamily.Monospace,
-                        color = colors.muted,
-                        modifier = Modifier.weight(1f),
-                    )
-                    AppIconButton({ clipboard.setText(AnnotatedString(detail.ticket.id)); showBriefMessage(common.copied) }) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = strings.copyTicketId, modifier = Modifier.size(18.dp))
-                }
                 }
             }
         }

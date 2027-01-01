@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.JwxtEndpoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -8,15 +9,26 @@ import kotlin.test.*
 class DirectSessionRoomsTest {
     private val campus = "兴庆校区"
     private val day = "2026-12-21"
-    private val buildings = setOf("主楼")
     private var active = true
-    private var clock = 123L
     private var student = true
     private var failAt = -1
     private var loseOwnerAt = -1
     private val calls = mutableListOf<JwxtEndpoint>()
-    private val rooms = DirectSessionRooms(CdnRoomSource { error("unexpected public request") },
-        { active }, { clock }) { request ->
+    private val store = object : EmptyRoomStore {
+        val rooms = mutableMapOf<String, List<RoomInfo>>()
+        val codes = mutableMapOf<String, Map<String, String>>()
+        override fun readJson(key: String, maxAgeDays: Int): String? = null
+        override fun writeJson(key: String, json: String) = Unit
+        override fun readJsonAnyAge(key: String): String? = null
+        override fun savedAt(key: String) = 0L
+        override fun readRoomList(key: String, maxAgeDays: Int) = rooms[key]
+        override fun readRoomListStale(key: String) = rooms[key]
+        override fun writeRoomList(key: String, rooms: List<RoomInfo>) { this.rooms[key] = rooms }
+        override fun readCodeMap(key: String, maxAgeDays: Int) = codes[key]
+        override fun writeCodeMap(key: String, data: Map<String, String>) { codes[key] = data }
+    }
+    private val rooms = DirectRooms(store) { request ->
+        if (!active) throw CancellationException("inactive")
         val endpoint = requireNotNull(JwxtEndpoint.resolve(request.url))
         calls += endpoint
         when (endpoint) {
@@ -41,37 +53,34 @@ class DirectSessionRoomsTest {
         }
     }
 
-    private suspend fun read(force: Boolean = false) = rooms.rooms(campus, buildings, day, true, force) { _, _ -> }
+    private suspend fun read(force: Boolean = false) = rooms.day(campus, "主楼", day, force)
 
-    @Test fun interactiveRoleAndCacheAreScopedToThePageSession() = runTest {
+    @Test fun interactiveRoleAndCacheAreScopedToTheSession() = runTest {
         student = false
         assertEquals(List(11) { 0 }, read().single().status)
         assertEquals(16, calls.size)
         assertEquals(1, calls.count { it == JwxtEndpoint.CHANGE_ROLE })
         read()
         assertEquals(16, calls.size)
-        clock++
         read(true)
-        assertEquals(29, calls.size)
+        assertEquals(28, calls.size)
         assertEquals(1, calls.count { it == JwxtEndpoint.CHANGE_ROLE })
-        assertEquals(clock, rooms.readStaleRooms(campus, buildings, day, true)?.second)
-        assertNull(rooms.readStaleRooms(campus, buildings + "其他楼", day, true))
+        assertNotNull(store.readRoomListStale(DirectRooms.resultKey(campus, "主楼", day)))
+        assertNull(store.readRoomListStale(DirectRooms.resultKey(campus, "其他楼", day)))
         active = false
-        assertNull(rooms.readStaleRooms(campus, buildings, day, true))
-        assertFailsWith<CancellationException> { read() }
-        assertEquals(29, calls.size)
+        assertFailsWith<CancellationException> { read(true) }
+        assertEquals(28, calls.size)
     }
 
     @Test fun failedOrSwitchedPeriodCannotPublishAnIncompleteDay() = runTest {
         failAt = 4
         assertFailsWith<IllegalStateException> { read() }
-        assertNull(rooms.readStaleRooms(campus, buildings, day, true))
+        assertNull(store.readRoomListStale(DirectRooms.resultKey(campus, "主楼", day)))
         calls.clear()
         failAt = -1
         loseOwnerAt = 2
         assertFailsWith<CancellationException> { read() }
         assertEquals(3, calls.count { it == JwxtEndpoint.ROOM_QUERY })
-        active = true
-        assertNull(rooms.readStaleRooms(campus, buildings, day, true))
+        assertNull(store.readRoomListStale(DirectRooms.resultKey(campus, "主楼", day)))
     }
 }

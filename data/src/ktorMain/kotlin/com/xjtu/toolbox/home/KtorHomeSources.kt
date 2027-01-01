@@ -1,16 +1,13 @@
 package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.account.KtorAccounts
+import com.xjtu.toolbox.account.siteChannel
 import com.xjtu.toolbox.attendance.AppAttendanceSource
-import com.xjtu.toolbox.attendance.AttendanceSite
-import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.libraryRequest
-import com.xjtu.toolbox.auth.readScores
 import com.xjtu.toolbox.data.l10n.DataStrings
-import com.xjtu.toolbox.degree.AppDegreeSourceCore
-import com.xjtu.toolbox.degree.DegreeJwxtRequest
-import com.xjtu.toolbox.degree.degreeGrades
-import com.xjtu.toolbox.jwapp.JwappApiCore
+import com.xjtu.toolbox.degree.AppDegreeSource
+import com.xjtu.toolbox.jwapp.JwappApi
 import com.xjtu.toolbox.library.LibraryLog
 import com.xjtu.toolbox.library.LibraryPages
 import com.xjtu.toolbox.library.LibraryService
@@ -30,17 +27,11 @@ internal class KtorHomeSources(
     private fun isCurrent() = accounts.ownsSession(epoch, account)
     private var pendingPlan: (suspend (() -> Boolean) -> Unit)? = null
 
-    private val attendance = AppAttendanceSource(AttendanceSite(accounts, epoch, interactive = false))
-    private val scores = JwappApiCore { url, json, _ ->
-        accounts.withAccount(epoch) { it.readScores(url, json, interactive = false) }
-    }
-    private val degree = AppDegreeSourceCore(
-        request = DegreeJwxtRequest { url, form, headers ->
-            accounts.withAccount(epoch) {
-                it.requestJwxt(CasRequest(url, headers, form?.toList()), interactive = false)
-            }
-        },
-        grades = { scores.getGrade().degreeGrades() },
+    private val attendance = AppAttendanceSource(accounts.siteChannel(epoch, LoginType.ATTENDANCE, interactive = false))
+    private val scores = JwappApi(accounts.siteChannel(epoch, LoginType.JWAPP, interactive = false))
+    private val degree = AppDegreeSource(
+        openJwxt = { accounts.siteChannel(epoch, LoginType.JWXT, interactive = false) },
+        openJwapp = { accounts.siteChannel(epoch, LoginType.JWAPP, interactive = false) },
     )
     private val library = LibraryService(
         exchange = { request ->

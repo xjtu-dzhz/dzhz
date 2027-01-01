@@ -23,7 +23,7 @@ class MobileLibraryTest {
                 paths += it.url.substringAfterLast('/')
                 LibraryResponse(it.url, 200, "", picture)
             })
-            val source = MobileLibrarySource(api, this, Dispatchers.Unconfined, cache) { current }
+            val source = AppLibrarySource(api, cache, this) { current }
             assertContentEquals(picture, source.planBase("room"))
             assertContentEquals(picture, File(root, "library_plan/room.jpg").readBytes())
             now = 7L * 24 * 3600 * 1000 - 1

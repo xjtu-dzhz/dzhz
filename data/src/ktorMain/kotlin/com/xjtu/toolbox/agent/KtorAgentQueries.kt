@@ -3,8 +3,10 @@ package com.xjtu.toolbox.agent
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.account.coupons
 import com.xjtu.toolbox.account.ktorFitnessSource
+import com.xjtu.toolbox.account.schoolCourses
+import com.xjtu.toolbox.account.siteChannel
 import com.xjtu.toolbox.attendance.AppAttendanceSource
-import com.xjtu.toolbox.attendance.AttendanceSite
+import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.ktorCampusPublicClient
 import com.xjtu.toolbox.error.AccountSwitchedFailure
@@ -28,7 +30,7 @@ import kotlinx.serialization.json.JsonObject
 internal suspend fun readAgentAttendance(
     accounts: KtorAccounts, epoch: Long, accountId: String, cache: ScheduleCacheStore, limit: Int,
 ): ScheduleAgentResult = AttendanceAgentQuery.query(
-    AppAttendanceSource(AttendanceSite(accounts, epoch, interactive = false)),
+    AppAttendanceSource(accounts.siteChannel(epoch, LoginType.ATTENDANCE, interactive = false)),
     cache, limit,
 ) { accounts.ownsSession(epoch, accountId) }
 

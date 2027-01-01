@@ -6,7 +6,7 @@ import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.attendance.AttendanceApi
 import com.xjtu.toolbox.attendance.AttendanceOwner
 import com.xjtu.toolbox.attendance.AttendanceRecordStore
-import com.xjtu.toolbox.attendance.attendanceSite
+import com.xjtu.toolbox.account.attendanceSite
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.withReminderSession
 import com.xjtu.toolbox.nav.AppRoute
@@ -303,7 +303,7 @@ private suspend fun checkSwipeBlock(
 
     return try {
         withReminderSession(owner, owns) { session ->
-            val api = AttendanceApi(attendanceSite(session, interactive = false))
+            val api = AttendanceApi(session.attendanceSite(interactive = false))
             val todayStreams = api.getStreams(block.date, block.date)
             if (!owns()) return@withReminderSession Verdict.UNKNOWN
             val first = SwipeReminderRules.judge(block, nowOnCampus().minuteOfDay, todayStreams, records = null)

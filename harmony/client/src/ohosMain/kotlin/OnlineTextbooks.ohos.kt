@@ -20,9 +20,7 @@ internal fun textbookDisk(accountId: String): Jiaocai1PageDisk {
 }
 
 /** The textbook server sends GB18030 on direct connections and UTF-8 through WebVPN. */
-internal fun decodeCampusText(bytes: ByteArray): String {
-    val utf8 = bytes.decodeToString()
-    if ('\uFFFD' !in utf8) return utf8
+internal fun decodeCampusGbkBytes(bytes: ByteArray): String {
     val output = ByteArray(bytes.size * 3)
     val length = bytes.usePinned { input ->
         output.usePinned { destination ->
@@ -32,4 +30,9 @@ internal fun decodeCampusText(bytes: ByteArray): String {
     }
     if (length < 0) throw IOException("无法解码校方响应")
     return output.decodeToString(endIndex = length.toInt())
+}
+
+internal fun decodeCampusText(bytes: ByteArray): String {
+    val utf8 = bytes.decodeToString()
+    return if ('\uFFFD' in utf8) decodeCampusGbkBytes(bytes) else utf8
 }

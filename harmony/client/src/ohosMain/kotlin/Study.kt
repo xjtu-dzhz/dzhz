@@ -50,19 +50,26 @@ internal class HarmonyStudyHost(
         false
     }
 
-    override fun isCurrent() = scope.isActive && AccountContext.switchEpoch == epoch &&
-        AccountContext.activeAccountId == account
+    override val io: CoroutineDispatcher = Dispatchers.IO
+
+    override suspend fun list(folderId: Int, sort: ZyxfApi.Sort, desc: Boolean) =
+        transfer.fetch(ZyxfApi.folderQuery(folderId, sort, desc))
+
+    override suspend fun search(keyword: String) =
+        transfer.fetch(ZyxfApi.searchQuery(keyword))
 
     override fun downloadedFiles() = files.records().filter { it.category == DownloadedFile.CATEGORY_ZYXF }.map {
         ZyxfLocalFile(it.zyxfFileId, it.name, it.size, it.uri)
     }
 
-    override val saver = ZyxfSaver { id ->
-        check(isCurrent())
+    override suspend fun download(entry: ZyxfApi.Entry): String? = saveFile(entry.id)
+
+    suspend fun saveFile(id: Int): String? {
+        if (!isCurrent()) return null
         val token = Uuid.random().toString()
         val path = "${Host.directory}/export-$token.part"
         val file = checkNotNull(fopen(path, "wbx"))
-        try {
+        return try {
             var complete = false
             val metadata = try {
                 transfer.download(id) { bytes ->
@@ -95,12 +102,16 @@ internal class HarmonyStudyHost(
         }
     }
 
+    internal fun isCurrent() = scope.isActive && AccountContext.switchEpoch == epoch &&
+        AccountContext.activeAccountId == account
+
     override val share: (ZyxfApi.Entry, String) -> Unit = { _, ref -> handOff("shareFile", ref) }
     override fun notifyDownloadComplete() { if (isCurrent()) Host.notify("已保存到所选位置") }
 
-    override suspend fun awaitOpenDownloaded(ref: String): Boolean {
+    override fun openDownloaded(ref: String): Boolean {
         val record = handOffRecord(ref) ?: return false
-        return awaitHandOff("openFile", record)
+        handOff("openFile", record.uri)
+        return true
     }
 
     private fun handOffRecord(ref: String): DownloadedFile? =

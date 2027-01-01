@@ -39,9 +39,9 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.venue.CaptchaData
 import com.xjtu.toolbox.venue.TrackPoint
 import com.xjtu.toolbox.venue.VenueCaptchaFixture
-import com.xjtu.toolbox.dzpz.AppTranscriptSource
+import com.xjtu.toolbox.dzpz.TranscriptApi
 import com.xjtu.toolbox.dzpz.DzpzDocuments
-import com.xjtu.toolbox.coupon.AppCouponSource
+import com.xjtu.toolbox.coupon.CouponApi
 import com.xjtu.toolbox.coupon.CouponFilter
 import com.xjtu.toolbox.coupon.CouponFakeUpstream
 import com.xjtu.toolbox.dzpz.DzpzFakeUpstream
@@ -700,7 +700,7 @@ class DesktopAuthLibraryJvmTest {
         val suffix = AccountContext.suffixFor(LibraryFakeUpstream.USERNAME)
         assertNotNull(AccountStore().get(LibraryFakeUpstream.USERNAME))
 
-        auth.logout()
+        runBlocking { auth.logout() }
 
         assertTrue(!auth.loggedIn, "退出后应回到登录页")
         assertTrue(AccountStore().list().isEmpty(), "退出登录要把这条账号的记录一并删掉")
@@ -772,7 +772,7 @@ class DesktopAuthLibraryJvmTest {
             "auth_token 来自 SSO 换令牌那一枪（CouponSession.onLoginSuccess 那两行）",
         )
 
-        val source = AppCouponSource(site)
+        val source = CouponApi(site)
         val pages = runBlocking {
             listOf(
                 source.queryCoupons(CouponFilter.USABLE),

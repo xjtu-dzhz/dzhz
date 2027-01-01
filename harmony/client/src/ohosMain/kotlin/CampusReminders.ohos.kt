@@ -1,5 +1,12 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.account.readReminderSchedule
+import com.xjtu.toolbox.account.reminderBalance
+import com.xjtu.toolbox.account.reminderCompletedHomework
+import com.xjtu.toolbox.account.reminderGrades
+import com.xjtu.toolbox.account.reminderLmsNotifications
+import com.xjtu.toolbox.account.reminderLmsTodos
+import com.xjtu.toolbox.account.reminderTimetable
 import com.xjtu.toolbox.auth.withReminderSession
 import com.xjtu.toolbox.notification.*
 import com.xjtu.toolbox.schedule.*

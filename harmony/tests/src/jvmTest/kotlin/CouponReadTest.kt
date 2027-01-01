@@ -5,7 +5,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.account.SyntheticAccountVault
-import com.xjtu.toolbox.account.coupons
+import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.CampusHttpError
 import com.xjtu.toolbox.auth.CampusSession
@@ -14,8 +14,10 @@ import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.CouponLogin
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.MfaCoordinator
-import com.xjtu.toolbox.auth.readCoupon
-import com.xjtu.toolbox.auth.readCouponImage
+import com.xjtu.toolbox.auth.SiteCall
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.SiteReply
+import com.xjtu.toolbox.auth.channel
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -93,20 +95,23 @@ class CouponReadTest {
                     assertNull(request.headers[HttpHeaders.Authorization])
                     respond(image)
                 }
+                request.url.toString() == CouponProtocol.ACTIVATE_URL -> {
+                    assertEquals(HttpMethod.Get, request.method)
+                    assertNull(request.headers[HttpHeaders.Authorization])
+                    respond("", HttpStatusCode.MethodNotAllowed)
+                }
                 request.url.encodedPath == "/cas/jwt/publicKey" -> respond(publicKey)
-                else -> error("Unexpected request in synthetic coupon fixture")
+                else -> error("Unexpected request in synthetic coupon fixture: ${request.url}")
             }
         })
         val session = CampusSession(Account("synthetic-account", "synthetic-password", fpVisitorId = "synthetic-visitor"), MfaCoordinator(), client)
         try {
-            val source = CouponApiCore(
-                read = { session.readCoupon(it, interactive = false) },
-                image = session::readCouponImage,
-            )
+            val channel = session.channel(LoginType.COUPON, interactive = false)
+            val source = CouponApi(channel, canActivate = false)
             assertFalse(source.canActivate)
             assertFailsWith<IllegalStateException> { source.activateCoupon("coupon-fixture") }
-            assertFailsWith<IllegalArgumentException> {
-                session.readCoupon(CasRequest(CouponProtocol.ACTIVATE_URL, CouponProtocol.headers, json = "{}"), false)
+            assertFailsWith<IllegalStateException> {
+                channel.send(CasRequest(CouponProtocol.ACTIVATE_URL, CouponProtocol.headers, json = "{}"), SiteCall.SUBMIT)
             }
             assertNull(source.loadImage("https://outside.invalid/coupon.png"))
             assertNull(source.loadImage(CouponProtocol.ACTIVATE_URL))
@@ -130,7 +135,17 @@ class CouponReadTest {
     fun allFiltersAndFriendlyErrorsUseTheSameParser() = runBlocking {
         var response = """{"code":"200","data":{"total":0,"records":[]}}"""
         val requests = mutableListOf<CasRequest>()
-        val source = CouponApiCore(read = { requests += it; response })
+        val source = CouponApi(object : SiteChannel {
+            override val siteName = "加餐券"
+            override val loginEpoch = 0L
+            override fun token(name: String): String? = null
+            override suspend fun ensureLogin(force: Boolean, staleEpoch: Long, userInitiated: Boolean, silent: Boolean) = Unit
+            override suspend fun send(request: CasRequest, call: SiteCall, method: String?, followRedirects: Boolean): SiteReply {
+                requests += request
+                return SiteReply(200, request.url, response.encodeToByteArray())
+            }
+            override suspend fun image(url: String, referer: String?): ByteArray? = null
+        })
         for (filter in CouponFilter.entries) {
             assertEquals(CouponPage(emptyList(), 0), source.queryCoupons(filter))
         }
@@ -167,7 +182,6 @@ class CouponReadTest {
             assertTrue(source.canActivate)
             assertFalse(background.canActivate)
             assertFailsWith<IllegalStateException> { background.activateCoupon(CARD_ID) }
-            assertFailsWith<AuthExpiredException> { source.activateCoupon(CARD_ID) }
             assertTrue(fixture.activations.isEmpty())
             assertEquals(0, fixture.logins)
 
@@ -176,6 +190,7 @@ class CouponReadTest {
             assertTrue(fixture.activations.isEmpty())
             source.activateCoupon(CARD_ID)
             assertEquals(listOf("eyJ.fixture-1"), fixture.activations)
+            assertEquals(1, fixture.logins)
 
             val started = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
@@ -212,7 +227,6 @@ class CouponReadTest {
                 assertTrue(expected.isInstance(failure), "Expected ${expected.simpleName}, got ${failure?.let { it::class.simpleName }}")
                 assertEquals(attempts + 1, fixture.activations.size)
                 assertEquals(logins, fixture.logins)
-                assertEquals(!expired, fixture.accounts.isSiteReady(epoch, LoginType.COUPON))
             }
 
             for (status in listOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden)) {
@@ -232,7 +246,7 @@ class CouponReadTest {
                 HttpStatusCode.PermanentRedirect to "https://outside.invalid/fixture",
             )) {
                 fixture.activationReply = { respond("", status, headersOf(HttpHeaders.Location, location)) }
-                checkFailure(CampusHttpError::class, expired = false)
+                checkFailure(IllegalStateException::class, expired = false)
             }
             fixture.activationReply = { throw IOException("synthetic disconnection") }
             checkFailure(IOException::class, expired = false)
@@ -260,6 +274,24 @@ class CouponReadTest {
         }
     }
 
+    private fun KtorAccounts.coupons(epoch: Long, interactive: Boolean): CouponSource = CouponApi(
+        object : SiteChannel {
+            override val siteName = LoginType.COUPON.label
+            override val loginEpoch: Long
+                get() = state.value.active?.accountId?.let { sessionFor(epoch, it)?.loginEpoch(LoginType.COUPON) } ?: -1L
+            override fun token(name: String): String? =
+                state.value.active?.accountId?.let { sessionFor(epoch, it)?.channel(LoginType.COUPON, interactive)?.token(name) }
+            override suspend fun ensureLogin(force: Boolean, staleEpoch: Long, userInitiated: Boolean, silent: Boolean) {
+                withAccount(epoch) { it.channel(LoginType.COUPON, interactive).ensureLogin(force, staleEpoch, userInitiated, silent) }
+            }
+            override suspend fun send(request: CasRequest, call: SiteCall, method: String?, followRedirects: Boolean): SiteReply =
+                withAccount(epoch) { it.channel(LoginType.COUPON, interactive).send(request, call, method, followRedirects) }
+            override suspend fun image(url: String, referer: String?): ByteArray? =
+                withAccount(epoch) { it.channel(LoginType.COUPON, interactive).image(url, referer) }
+        },
+        canActivate = interactive,
+    )
+
     private class ClaimFixture {
         var logins = 0
         val activations = mutableListOf<String>()
@@ -271,9 +303,13 @@ class CouponReadTest {
             upsert(Account(SECOND_ACCOUNT, "synthetic-password"))
         }
 
-        val accounts = KtorAccounts(store, {}, {}, {}) {
+        private val cookieVaults = mutableMapOf<String, SyntheticAccountVault>()
+        val accounts = KtorAccounts(
+            store, {}, {}, {},
+            cookieStore = { cookieVaults.getOrPut(it) { SyntheticAccountVault() } },
+            clientFactory = { cookies ->
             val token = "eyJ.fixture-${++clients}"
-            CasClient.create(engine = MockEngine { request ->
+            CasClient.create(cookies, engine = MockEngine { request ->
                 when (request.url.toString()) {
                     CouponLogin.buildCouponOAuthUrl() ->
                         respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, ORG_CALLBACK))
@@ -306,7 +342,7 @@ class CouponReadTest {
                     }
                 }
             })
-        }
+        })
     }
 
     private companion object {

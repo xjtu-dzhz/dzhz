@@ -570,7 +570,7 @@ private fun KtorInstallDialog(
             when {
                 flow.error != null -> NoticeBar(flow.error.orEmpty(), tone = NoticeTone.Danger)
                 flow.committing || manifest == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    LoadingArc()
+                    LoadingArc(size = 24.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = when {

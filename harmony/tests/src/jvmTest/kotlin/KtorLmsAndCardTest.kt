@@ -8,7 +8,7 @@ import com.xjtu.toolbox.account.SyntheticAccountVault
 import com.xjtu.toolbox.auth.CampusCardLogin
 import com.xjtu.toolbox.auth.CasClient
 import com.xjtu.toolbox.auth.XJTULogin
-import com.xjtu.toolbox.card.CampusCardApiCore
+import com.xjtu.toolbox.card.CampusCardApi
 import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.card.KtorCampusCard
 import com.xjtu.toolbox.card.Transaction
@@ -46,15 +46,16 @@ class KtorLmsAndCardTest {
     private val accountId = "lms-card-fixture-1"
     private val widgetDay = todayOnCampus()
 
+    private val cookieVaults = mutableMapOf<String, SyntheticAccountVault>()
     private val accounts = KtorAccounts(
         store = store,
         clearBrowser = {},
         clearMemory = {},
         deleteData = {},
-        hasAgentConfig = { false },
         clearAgentConfig = {},
-    ) {
-        CasClient.create(engine = MockEngine { req ->
+        cookieStore = { cookieVaults.getOrPut(it) { SyntheticAccountVault() } },
+        clientFactory = { cookies ->
+            CasClient.create(cookies, engine = MockEngine { req ->
             val url = req.url.toString()
             when {
                 url == CampusCardLogin.LOGIN_URL ->
@@ -65,7 +66,7 @@ class KtorLmsAndCardTest {
                     respond("""{"access_token":"tok"}""")
                 url == CampusCardLogin.USER_URL ->
                     respond("""{"code":200,"data":{"cardAccount":"card-1","name":"测试","sno":"2200"}}""")
-                url == CampusCardApiCore.CARD_URL ->
+                url == CampusCardApi.CARD_URL ->
                     respond("""{"code":200,"data":{"card":[{"elec_accamt":12345,"unsettle_amount":50,"barflag":0,"freezeflag":0,"expdate":"20300901","cardname":"学生卡"}]}}""")
                 url == XJTULogin.JWXT_URL ->
                     respondRedirect("https://login.xjtu.edu.cn/cas/login?service=fixture")
@@ -77,7 +78,7 @@ class KtorLmsAndCardTest {
                 else -> error("Unexpected request: $url")
             }
         })
-    }
+    })
 
     @BeforeTest fun setup() {
         AccountContext.activeAccountId = null

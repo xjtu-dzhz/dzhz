@@ -8,14 +8,18 @@ import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.account.KtorSports
 import com.xjtu.toolbox.account.SyntheticAccountVault
 import com.xjtu.toolbox.account.ktorFitnessSource
+import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.CasClient
+import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.ReminderSessions
 import com.xjtu.toolbox.auth.SsLogin
-import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.XJTULogin
+import com.xjtu.toolbox.auth.channel
 import com.xjtu.toolbox.auth.webVpnAesCfb128
 import com.xjtu.toolbox.auth.withReminderSession
 import com.xjtu.toolbox.fitness.FitnessWire
+import com.xjtu.toolbox.score.ScoreReportApi
+import com.xjtu.toolbox.ss.SsActivityApi
 import com.xjtu.toolbox.ss.SsActivityEndpoint
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import io.ktor.client.engine.mock.MockEngine
@@ -52,20 +56,21 @@ class KtorAdaptersTest {
     private val accountId = "adapter-fixture-1"
     private val activityActions = mutableListOf<Pair<String, String>>()
     private var detailJson = """
-        {"code":"0","data":{"rows":[{"HDDM":"hd-1","HDMC":"测试讲座","HDKSSJ":"2026-12-30 14:00:00","HDJSSJ":"2026-12-30 16:00:00","SFXYBM":"1","BMFS":"1","BMKSSJ":"2026-12-20 00:00:00","BMJSSJ":"2026-12-29 23:59:59","BMSH":"1","HASAPPLY":"0","SFZBMSJN":"1","SFZQDSJN":"0","SFXCQD":"0"}]}}
+        {"code":"0","data":{"rows":[{"HDDM":"hd-1","HDMC":"测试讲座","HDKSSJ":"2099-12-30 14:00:00","HDJSSJ":"2099-12-30 16:00:00","SFXYBM":"1","BMFS":"1","BMKSSJ":"2020-12-20 00:00:00","BMJSSJ":"2099-12-29 23:59:59","BMSH":"1","HASAPPLY":"0","SFZBMSJN":"1","SFZQDSJN":"0","SFXCQD":"0"}]}}
     """.trimIndent()
     private var failFitness = false
     private var calls = 0
 
+    private val cookieVaults = mutableMapOf<String, SyntheticAccountVault>()
     private val accounts = KtorAccounts(
         store = store,
         clearBrowser = {},
         clearMemory = {},
         deleteData = {},
-        hasAgentConfig = { false },
         clearAgentConfig = {},
-    ) {
-        CasClient.create(engine = MockEngine { req ->
+        cookieStore = { cookieVaults.getOrPut(it) { SyntheticAccountVault() } },
+        clientFactory = { cookies ->
+            CasClient.create(cookies, engine = MockEngine { req ->
             calls++
             when {
                 req.url.host == "jwxt.xjtu.edu.cn" && req.url.encodedPath == "/jwapp/sys/frReport2/show.do" -> {
@@ -125,7 +130,7 @@ class KtorAdaptersTest {
                 else -> error("Unexpected request: ${req.url}")
             }
         })
-    }
+    })
 
     private suspend fun login(): Long {
         store.upsert(Account(accountId, "synthetic", rsaPublicKey = publicKey, rsaKeyTime = System.currentTimeMillis()), setActive = true)
@@ -142,30 +147,29 @@ class KtorAdaptersTest {
 
     @Test fun readAgentGradesFormatsReportedGrades() = runBlocking {
         val epoch = login()
-        val result = readAgentGrades(accounts, epoch, "2025-2026-1")
-        assertTrue("高等数学" in result.text, result.text)
-        assertTrue("95" in result.text, result.text)
-        assertEquals(1, result.widget?.grades?.size)
+        val grades = accounts.withAccount(epoch) {
+            ScoreReportApi(it.channel(LoginType.JWXT, interactive = false)).getReportedGrade(accountId, listOf("2025-2026-1"))
+        }
+        assertEquals(1, grades.size)
+        assertEquals("高等数学", grades.single().courseName)
+        assertEquals("95", grades.single().score)
     }
 
     @Test fun readAgentActivitiesUsesSafeStringOrNullAndGuardsOwner() = runBlocking {
         val epoch = login()
         val staleBefore = calls
-        assertFailsWith<StaleSessionOperation> {
-            readAgentActivities(accounts, epoch + 1, accountId, buildJsonObject { put("action", "search") })
+        assertFailsWith<AccountSwitchedException> {
+            accounts.withAccount(epoch + 1) {
+                SsActivityAgentQuery(SsActivityApi(it.channel(LoginType.SS, interactive = false)))
+                    .query("search")
+            }
         }
         assertEquals(staleBefore, calls)
 
-        val text = readAgentActivities(
-            accounts,
-            epoch,
-            accountId,
-            buildJsonObject {
-                put("action", "search")
-                put("keyword", "讲座")
-                put("order", "hot")
-            },
-        )
+        val text = accounts.withAccount(epoch) {
+            SsActivityAgentQuery(SsActivityApi(it.channel(LoginType.SS, interactive = false)))
+                .query("search", keyword = "讲座", order = "hot")
+        }
         assertTrue("测试讲座" in text, text)
         val listCall = activityActions.last { it.first == SsActivityEndpoint.LIST.path.substringAfterLast('/') }
         assertTrue("讲座" in listCall.second, listCall.second)
@@ -174,23 +178,22 @@ class KtorAdaptersTest {
 
     @Test fun writeAgentActivityValidatesArgsAndHandlesApplyAndCancel() = runBlocking {
         val epoch = login()
-        val now = LocalDateTime(2026, 12, 24, 12, 0)
-        assertEquals(ToolReply.missing("id"), writeAgentActivity(accounts, epoch, accountId, "apply", "  ", now = { now }))
-        val beforeInvalidAction = calls
-        assertEquals(ToolReply.badValue("action", "apply, cancel"), writeAgentActivity(accounts, epoch, accountId, "unknown", "hd-1", now = { now }))
-        assertEquals(beforeInvalidAction, calls)
-        assertFailsWith<StaleSessionOperation> {
-            writeAgentActivity(accounts, epoch, accountId, "apply", "hd-1", isCurrent = { false }, now = { now })
+        val api = accounts.withAccount(epoch) { SsActivityApi(it.channel(LoginType.SS, interactive = true)) }
+        var shown: ActivityConfirmWidget? = null
+        assertEquals(ToolReply.missing("id"), changeAgentActivity(api, "apply", "  ", confirmed = true, ensureCurrent = {}, show = { shown = it }))
+        assertFailsWith<AccountSwitchedException> {
+            changeAgentActivity(api, "apply", "hd-1", confirmed = true, ensureCurrent = { throw AccountSwitchedException("switched") }, show = { shown = it })
         }
 
-        val applied = writeAgentActivity(accounts, epoch, accountId, "apply", "hd-1", now = { now })
+        val applied = changeAgentActivity(api, "apply", "hd-1", confirmed = true, ensureCurrent = {}, show = { shown = it })
         assertTrue(applied.startsWith("ok: applied; 测试讲座"), applied)
         assertTrue("需审核" in applied, applied)
+        assertNull(shown)
 
         detailJson = """
-            {"code":"0","data":{"rows":[{"HDDM":"hd-1","HDMC":"测试讲座","HDKSSJ":"2026-12-30 14:00:00","HDJSSJ":"2026-12-30 16:00:00","SFXYBM":"1","BMFS":"1","HASAPPLY":"1","SFZBMSJN":"1","SFZQDSJN":"0","SFXCQD":"0"}]}}
+            {"code":"0","data":{"rows":[{"HDDM":"hd-1","HDMC":"测试讲座","HDKSSJ":"2099-12-30 14:00:00","HDJSSJ":"2099-12-30 16:00:00","SFXYBM":"1","BMFS":"1","HASAPPLY":"1","SFZBMSJN":"1","SFZQDSJN":"0","SFXCQD":"0"}]}}
         """.trimIndent()
-        val cancelled = writeAgentActivity(accounts, epoch, accountId, "cancel", "hd-1", now = { now })
+        val cancelled = changeAgentActivity(api, "cancel", "hd-1", confirmed = true, ensureCurrent = {}, show = { shown = it })
         assertEquals("ok: cancelled; 测试讲座", cancelled)
     }
 

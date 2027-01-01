@@ -21,7 +21,7 @@ class CampusNoticeSiteTest {
             followRedirects = false
         }
         try {
-            val page = KtorNoticeSource(http).mergedWithin(listOf(source), 1, 100L)
+            val page = NotificationApi(KtorNoticePages(http)).getMergedNotificationsWithSkipped(listOf(source), 1, 100L)
             assertTrue(page.items.isEmpty())
             assertEquals(setOf(source), page.skipped)
         } finally { http.close() }
@@ -37,7 +37,7 @@ class CampusNoticeSiteTest {
             else respond("""<div><a href="/info/1002/9.htm">【考试】历史通知正文</a><span>2025-01-01</span></div>""")
         }) { followRedirects = false }
         try {
-            val result = KtorNoticeSource(http).search(listOf(source), "A+B")
+            val result = NotificationApi(KtorNoticePages(http)).search(listOf(source), "A+B")
             assertEquals(listOf("$origin/", "$origin/search.jsp?wbtreeid=123&searchScope=0&currentnum=1&newskeycode2=QStC"), urls)
             assertEquals("历史通知正文", result.items.single().title)
             assertEquals(listOf("考试"), result.items.single().tags)

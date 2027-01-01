@@ -10,13 +10,14 @@ import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.LoginType
-import com.xjtu.toolbox.auth.YwtbLogin
+import com.xjtu.toolbox.auth.SiteCall
+import com.xjtu.toolbox.auth.SiteRules
 import com.xjtu.toolbox.auth.YwtbToken
 import com.xjtu.toolbox.auth.campusIcon
 import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.auth.casText
+import com.xjtu.toolbox.auth.channel
 import com.xjtu.toolbox.auth.ktorCampusPublicClient
-import com.xjtu.toolbox.auth.readAuthenticated
 import com.xjtu.toolbox.browser.browserCarriesCampusSession
 import com.xjtu.toolbox.browser.browserHost
 import com.xjtu.toolbox.data.l10n.DataStrings
@@ -309,14 +310,17 @@ internal class KtorDirectory(
     override suspend fun fetchRaw(accountEpoch: Long): String {
         if (accountEpoch != epoch || !current(owner)) throw AccountSwitchedException("")
         return accounts.withAccount(epoch) { session ->
-            session.readAuthenticated(LoginType.YWTB, interactive = true, YwtbToken::expired) { site ->
-                val token = (site as YwtbLogin).idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
+            val channel = session.channel(LoginType.YWTB, interactive = true)
+            val token = channel.token(SiteRules.YWTB_TOKEN)?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
+            channel.send(
                 CasRequest(
                     OfficialServicesQuery.URL,
                     OfficialServicesQuery.headers(YwtbToken.subject(token)) + (YwtbToken.HEADER to token),
                     json = OfficialServicesQuery.BODY,
-                )
-            }.casText()
+                ),
+                SiteCall.READ,
+                followRedirects = false,
+            ).text
         }
     }
 

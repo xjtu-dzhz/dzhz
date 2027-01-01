@@ -15,7 +15,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.xjtu.toolbox.account.cachedOnCampusForPlugin
+import com.xjtu.toolbox.account.checkins
 import com.xjtu.toolbox.account.coupons
+import com.xjtu.toolbox.account.judge
+import com.xjtu.toolbox.account.paymentCode
 import com.xjtu.toolbox.account.ktorFitnessSource
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
@@ -62,7 +66,6 @@ import com.xjtu.toolbox.home.fitnessHomeStat
 import com.xjtu.toolbox.home.homeConnectionStatus
 import com.xjtu.toolbox.home.homeGlances
 import com.xjtu.toolbox.inbox.InboxStore
-import com.xjtu.toolbox.judge.judge
 import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.library.LibraryFocus

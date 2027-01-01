@@ -12,8 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.xjtu.toolbox.account.attendanceSite
 import com.xjtu.toolbox.attendance.AttendanceApi
-import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.card.CampusCardSource
 import com.xjtu.toolbox.data.l10n.DataStrings
@@ -215,7 +215,7 @@ private class KtorTermReportEnvAdapter(
     }
 
     override suspend fun attendance(): AttendanceApi? = try {
-        AttendanceApi(com.xjtu.toolbox.attendance.AttendanceSite(workspace.accounts, workspace.epoch, interactive = true))
+        AttendanceApi(workspace.accounts.attendanceSite(workspace.epoch, interactive = true))
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (_: Exception) {

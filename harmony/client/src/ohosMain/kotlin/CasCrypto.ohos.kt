@@ -195,3 +195,6 @@ private fun aes128(algorithm: String, key: ByteArray, iv: ByteArray, input: Byte
         generator.value?.let { OH_CryptoSymKeyGenerator_Destroy(it) }
     }
 }
+
+internal actual fun decodeCampusGbk(bytes: ByteArray): String =
+    com.xjtu.toolbox.harmony.decodeCampusGbkBytes(bytes)

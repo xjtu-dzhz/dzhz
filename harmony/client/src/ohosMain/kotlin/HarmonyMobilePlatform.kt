@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.Lifecycle
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.KtorAccounts
+import com.xjtu.toolbox.account.faceCheckInBrowserHandoff
 import com.xjtu.toolbox.account.PROFILE_AVATAR_DECODE_EDGE
 import com.xjtu.toolbox.account.ProfileCustomAvatar
 import com.xjtu.toolbox.agent.AcademicQueries
@@ -466,7 +467,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
                 override val host: ZyxfBrowseHost get() = study
                 override val files: ExportedFileHistory get() = study.files
                 override fun isCurrent(): Boolean = study.isCurrent()
-                override suspend fun saveZyxfFile(fileId: Int): String? = study.saver.save(fileId)
+                override suspend fun saveZyxfFile(fileId: Int): String? = study.saveFile(fileId)
             }
         }
         override fun createLmsFiles(epoch: Long, accountId: String, files: ExportedFileHistory): KtorLmsFileDelegate =

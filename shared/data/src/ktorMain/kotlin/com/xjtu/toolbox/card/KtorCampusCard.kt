@@ -2,6 +2,12 @@ package com.xjtu.toolbox.card
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.KtorAccounts
+import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.SiteCall
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.SiteReply
+import com.xjtu.toolbox.auth.channel
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.widget.BalanceCardStore
 import kotlin.time.Clock
@@ -16,7 +22,7 @@ internal class KtorCampusCard private constructor(
     private val accounts: KtorAccounts,
     private val epoch: Long,
     private val store: KtorCardMemory,
-) : CampusCardSource by accounts.campusCard(epoch, store) {
+) : CampusCardSource by AppCampusCardSource(accounts.cardChannel(epoch, interactive = true), store) {
     constructor(
         accounts: KtorAccounts,
         epoch: Long,
@@ -29,7 +35,21 @@ internal class KtorCampusCard private constructor(
 
     fun homeSnapshot(accountId: String): CampusCardSnapshot? = store.current(accountId)
 
-    fun homeSource(): CampusCardSource = accounts.campusCard(epoch, store.homeStore(), interactive = false)
+    fun homeSource(): CampusCardSource = AppCampusCardSource(accounts.cardChannel(epoch, interactive = false), store.homeStore())
+}
+
+private fun KtorAccounts.cardChannel(epoch: Long, interactive: Boolean): SiteChannel = object : SiteChannel {
+    private fun current() = state.value.active?.accountId?.let { sessionFor(epoch, it)?.channel(LoginType.CAMPUS_CARD, interactive) }
+    override val siteName: String get() = LoginType.CAMPUS_CARD.label
+    override val loginEpoch: Long get() = current()?.loginEpoch ?: -1L
+    override fun token(name: String): String? = current()?.token(name)
+    override suspend fun ensureLogin(force: Boolean, staleEpoch: Long, userInitiated: Boolean, silent: Boolean) {
+        withAccount(epoch) { it.channel(LoginType.CAMPUS_CARD, interactive).ensureLogin(force, staleEpoch, userInitiated, silent) }
+    }
+    override suspend fun send(request: CasRequest, call: SiteCall, method: String?, followRedirects: Boolean): SiteReply =
+        withAccount(epoch) { it.channel(LoginType.CAMPUS_CARD, interactive).send(request, call, method, followRedirects) }
+    override suspend fun image(url: String, referer: String?): ByteArray? =
+        withAccount(epoch) { it.channel(LoginType.CAMPUS_CARD, interactive).image(url, referer) }
 }
 
 private class KtorCardMemory(

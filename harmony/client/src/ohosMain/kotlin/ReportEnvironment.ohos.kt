@@ -2,8 +2,9 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.KtorAccounts
-import com.xjtu.toolbox.account.KtorScores
-import com.xjtu.toolbox.attendance.attendance
+import com.xjtu.toolbox.account.attendance
+import com.xjtu.toolbox.account.fetchSchedule
+import com.xjtu.toolbox.account.scores
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.helloProfile
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
@@ -72,7 +73,7 @@ internal class HarmonyReportEnvironment(
     private val installedAt: () -> LocalDate?,
 ) : ReportPageEnv {
     private val current = schedule.captureSession()
-    private val scores = KtorScores(accounts, epoch, interactive = false, preciseInteractive = false)
+    private val scores = accounts.scores(epoch, reportAccountId.orEmpty(), interactive = false, preciseInteractive = false)
     private val sports = com.xjtu.toolbox.account.KtorSports(accounts, epoch)
     override val calendar get() = reports.calendar
 

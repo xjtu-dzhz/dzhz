@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.account.timetable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures

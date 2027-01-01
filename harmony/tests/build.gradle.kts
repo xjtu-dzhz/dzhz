@@ -47,7 +47,6 @@ val campusSources = tasks.register<Sync>("campusSources") {
     }
     from("../../feature/settings/src/commonMain/kotlin") { include("**/archive/StoredArchiveZip.kt") }
     from("../../feature/campus/src/commonMain/kotlin") { include("**/officialservices/OfficialServicesQuery.kt") }
-    from("../../data/src/commonMain/kotlin") { include("**/archive/ArchiveIo.kt") }
     from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt", "**/ScheduleDiff.kt", "**/ScheduleL10nHelpers.kt") }
     from("../../shared/data/src/commonMain/kotlin") {
         exclude("**/plugin/PluginExtendedCapabilities.kt", "**/plugin/PluginSharedCapabilityHost.kt", "**/plugin/PluginSubscriptionStore.kt")
@@ -76,6 +75,9 @@ val jvmActualSources = tasks.register<Sync>("jvmActualSources") {
     from("../../shared/data/src/ktorMain/kotlin")
     from("../../shared/data/src/jvmAndAndroidMain/kotlin") {
         include("**/auth/CasJvmCrypto.kt", "**/plugin/PluginJvmCrypto.kt")
+    }
+    from("../../data/src/jvmAndAndroidMain/kotlin") {
+        include("**/archive/ArchiveIo.kt")
     }
     into(layout.buildDirectory.dir("jvmActualSources"))
 }

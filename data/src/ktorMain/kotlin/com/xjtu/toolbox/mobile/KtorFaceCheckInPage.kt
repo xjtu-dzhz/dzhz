@@ -17,8 +17,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.agent.PidaiHideOrb
+import com.xjtu.toolbox.account.attendanceSite
 import com.xjtu.toolbox.attendance.AppAttendanceSource
-import com.xjtu.toolbox.attendance.AttendanceSite
 import com.xjtu.toolbox.attendance.FACE_CHECK_IN_URL
 import com.xjtu.toolbox.attendance.FaceCheckInContent
 import com.xjtu.toolbox.attendance.FaceCheckInTarget
@@ -48,7 +48,7 @@ internal fun KtorFaceCheckInPage(context: KtorPageContext) {
     }
     KtorSiteGate(context, LoginType.ATTENDANCE) { workspace ->
         val source = remember(workspace) {
-            AppAttendanceSource(AttendanceSite(workspace.accounts, workspace.epoch))
+            AppAttendanceSource(workspace.accounts.attendanceSite(workspace.epoch))
         }
         FaceCheckInContent(
             source = source,

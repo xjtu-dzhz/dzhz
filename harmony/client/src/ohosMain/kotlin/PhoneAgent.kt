@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.account.studentInfo
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.agent.*
 import com.xjtu.toolbox.auth.StaleSessionOperation

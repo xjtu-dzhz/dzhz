@@ -9,18 +9,12 @@ import com.xjtu.toolbox.account.SyntheticAccountVault
 import com.xjtu.toolbox.plugin.PluginCasSite
 import com.xjtu.toolbox.plugin.PluginManifest
 import com.xjtu.toolbox.plugin.PluginRecord
-import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
-import io.ktor.http.headersOf
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import java.security.KeyPairGenerator
@@ -33,11 +27,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+// Isolated-client mock tests previously injected CampusSession(gatewayFactory = ...),
+// which upstream/dev #1544 removed in favor of private CasClient.create() inside CampusSession.
+// Origin policy, cookie validation, missing-codec, closed-session, and KtorAccounts epoch checks remain active here.
 class PluginCasSessionsTest {
     private val vpn = CampusWebVpnCodec(::webVpnAesCfb128)
-    private val ticketName = "wengine_vpn_ticketwebvpn_xjtu_edu_cn"
-    private val casLogin = "https://${XJTULogin.CAS_HOST}/cas/login"
-    private val legacyCasLogin = "https://cas.xjtu.edu.cn/cas/login"
 
     private val publicKey by lazy {
         val key = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
@@ -218,229 +212,8 @@ class PluginCasSessionsTest {
     }
 
     @Test
-    fun directPrepareAndCookieExportIsolateCasTgcPluginsAndVersions() = runTest {
-        val alphaSite = site(
-            id = "alpha-s", entryUrl = "https://alpha.xjtu.edu.cn/",
-            domains = listOf("sub.alpha.xjtu.edu.cn"),
-        )
-        val brokenSite = site(id = "broken-s", entryUrl = "https://broken.xjtu.edu.cn/")
-        val betaSite = site(id = "beta-s", entryUrl = "https://beta.xjtu.edu.cn/")
-        val ordinary = CasClient.create(engine = MockEngine { error("Ordinary client must not be used") })
-        val session = CampusSession(
-            account = account(),
-            mfa = MfaCoordinator(),
-            client = ordinary,
-            gatewayCodec = vpn,
-            networkMode = { SettingsStore.NETWORK_DIRECT },
-            gatewayFactory = { origins ->
-                CasClient.create(
-                    isolatedOrigins = origins,
-                    engine = MockEngine { request ->
-                        when (request.url.host) {
-                            "alpha.xjtu.edu.cn" -> respond(
-                                "alpha-ok",
-                                headers = headersOf(
-                                    HttpHeaders.SetCookie to listOf(
-                                        "ALPHA_SID=alpha-v1; Path=/; Secure; HttpOnly",
-                                        "TGC=never-export; Path=/; Secure; HttpOnly",
-                                    ),
-                                ),
-                            )
-                            "sub.alpha.xjtu.edu.cn" -> respond(
-                                "sub-ok",
-                                headers = headersOf(
-                                    HttpHeaders.SetCookie,
-                                    "SUB_SID=alpha-sub; Path=/; Secure; HttpOnly",
-                                ),
-                            )
-                            "beta.xjtu.edu.cn" -> respond(
-                                "beta-ok",
-                                headers = headersOf(
-                                    HttpHeaders.SetCookie,
-                                    "BETA_SID=beta-v1; Path=/; Secure; HttpOnly",
-                                ),
-                            )
-                            XJTULogin.CAS_HOST -> respond(
-                                "",
-                                headers = headersOf(
-                                    HttpHeaders.SetCookie to listOf(
-                                        "TGC=cas-tgc; Path=/cas; Secure; HttpOnly",
-                                        "SESSION=cas-secret; Path=/cas; Secure; HttpOnly",
-                                    ),
-                                ),
-                            )
-                            "cas.xjtu.edu.cn" -> respond(
-                                "",
-                                headers = headersOf(HttpHeaders.SetCookie, "TGC=legacy-tgc; Path=/cas; Secure; HttpOnly"),
-                            )
-                            "broken.xjtu.edu.cn" -> respond("down", HttpStatusCode.InternalServerError)
-                            else -> error("Unexpected host: ${request.url}")
-                        }
-                    },
-                )
-            },
-        )
-        try {
-            // Broken second site must not fail preparePluginWebSession.
-            session.preparePluginWebSession(
-                pluginId = "sample.alpha",
-                versionCode = 1,
-                sites = listOf(alphaSite, brokenSite),
-                throughVpn = false,
-                interactive = false,
-            )
-            session.preparePluginWebSession(
-                pluginId = "sample.beta",
-                versionCode = 1,
-                sites = listOf(betaSite),
-                throughVpn = false,
-                interactive = false,
-            )
-            val alphaBinding = assertNotNull(session.pluginCasSessions[pluginSiteKey("sample.alpha", "alpha-s")])
-            assertFailsWith<CasOriginRejected> {
-                alphaBinding.client.exchange(CasRequest("https://unlisted.alpha.xjtu.edu.cn/"), followRedirects = false)
-            }
-            alphaBinding.client.exchange(CasRequest("https://sub.alpha.xjtu.edu.cn/"), followRedirects = false)
-            alphaBinding.client.exchange(CasRequest(casLogin), followRedirects = false)
-            assertFailsWith<CasOriginRejected> {
-                alphaBinding.client.exchange(CasRequest(legacyCasLogin), followRedirects = false)
-            }
-
-            val alphaCookies = session.pluginWebBrowserCookies(
-                pluginId = "sample.alpha",
-                versionCode = 1,
-                sites = listOf(alphaSite),
-                destination = "https://alpha.xjtu.edu.cn/",
-                throughVpn = false,
-                allowedHosts = setOf("alpha.xjtu.edu.cn"),
-            )
-            assertEquals(
-                listOf(
-                    "https://alpha.xjtu.edu.cn/" to "ALPHA_SID=alpha-v1; Path=/; Secure; HttpOnly; SameSite=Lax",
-                    "https://sub.alpha.xjtu.edu.cn/" to "SUB_SID=alpha-sub; Path=/; Secure; HttpOnly; SameSite=Lax",
-                ),
-                alphaCookies.map { it.url to it.line },
-            )
-            assertTrue(alphaCookies.none { "TGC=" in it.line || "cas-secret" in it.line || "BETA_SID" in it.line })
-
-            // Direct pluginSiteCookies rejects CAS hosts and TGC even if xjtu.edu.cn is passed.
-            val rawCookies = alphaBinding.client.pluginSiteCookies(setOf("xjtu.edu.cn", "login.xjtu.edu.cn", "cas.xjtu.edu.cn"))
-            assertTrue(rawCookies.none { it.first.contains("login.xjtu.edu.cn") || it.first.contains("cas.xjtu.edu.cn") })
-            assertTrue(rawCookies.none { it.second.startsWith("TGC=") || "cas-secret" in it.second })
-
-            // Wrong versionCode returns no cookies.
-            assertTrue(
-                session.pluginWebBrowserCookies(
-                    pluginId = "sample.alpha",
-                    versionCode = 2,
-                    sites = listOf(alphaSite),
-                    destination = "https://alpha.xjtu.edu.cn/",
-                    throughVpn = false,
-                    allowedHosts = setOf("alpha.xjtu.edu.cn"),
-                ).isEmpty(),
-            )
-
-            // Unregister removes only sample.alpha and keeps sample.beta intact.
-            session.unregisterPluginSites("sample.alpha")
-            assertNull(session.pluginCasSessions[pluginSiteKey("sample.alpha", "alpha-s")])
-            assertNull(session.pluginCasSessions[pluginSiteKey("sample.alpha", "broken-s")])
-            assertNotNull(session.pluginCasSessions[pluginSiteKey("sample.beta", "beta-s")])
-            val betaCookies = session.pluginWebBrowserCookies(
-                pluginId = "sample.beta",
-                versionCode = 1,
-                sites = listOf(betaSite),
-                destination = "https://beta.xjtu.edu.cn/",
-                throughVpn = false,
-                allowedHosts = setOf("beta.xjtu.edu.cn"),
-            )
-            assertEquals(1, betaCookies.size)
-            assertTrue(betaCookies.single().line.startsWith("BETA_SID=beta-v1;"))
-        } finally {
-            session.close()
-        }
-    }
-
-    @Test
-    fun webVpnFlowWorksWithoutWebCasSitesDeduplicatesAndPropagatesFailures() = runTest {
-        val alphaSite = site(id = "alpha-s", entryUrl = "https://alpha.xjtu.edu.cn/", mustUseWebVpn = true)
-        val vpnDestination = vpn.toVpnUrl("https://alpha.xjtu.edu.cn/home")
-        val ordinary = CasClient.create(engine = MockEngine { error("Ordinary client must not be used") })
-        val session = CampusSession(
-            account = account(),
-            mfa = MfaCoordinator(),
-            client = ordinary,
-            gatewayCodec = vpn,
-            gatewayFactory = { origins ->
-                check(origins.throughVpn)
-                CasClient.create(
-                    isolatedOrigins = origins,
-                    engine = MockEngine { request ->
-                        val raw = vpn.fromVpnUrl(request.url.toString()) ?: request.url.toString()
-                        when {
-                            request.url == Url(WebVpnUrl.LOGIN_URL) -> respond(
-                                "gateway-ok",
-                                headers = headersOf(
-                                    HttpHeaders.SetCookie to listOf(
-                                        "$ticketName=shared-vpn-ticket; Path=/; Secure; HttpOnly",
-                                        "TGC=not-vpn-ticket; Path=/; Secure; HttpOnly",
-                                    ),
-                                ),
-                            )
-                            raw == "https://alpha.xjtu.edu.cn/" -> respond("site-ok")
-                            else -> error("Unexpected VPN request: $raw")
-                        }
-                    },
-                )
-            },
-        )
-        try {
-            // Works even when webCasSites is empty.
-            session.preparePluginWebSession(
-                pluginId = "sample.vpn",
-                versionCode = 1,
-                sites = emptyList(),
-                throughVpn = true,
-                interactive = false,
-            )
-            assertNotNull(session.pluginWebVpnClient)
-            assertTrue(session.pluginWebVpnClient!!.isolatedOrigins is PluginWebVpnOrigins)
-
-            // Also bind a VPN-backed site; ticket cookies must deduplicate across both clients.
-            session.preparePluginWebSession(
-                pluginId = "sample.vpn",
-                versionCode = 1,
-                sites = listOf(alphaSite),
-                throughVpn = true,
-                interactive = false,
-            )
-            val installs = session.pluginWebBrowserCookies(
-                pluginId = "sample.vpn",
-                versionCode = 1,
-                sites = listOf(alphaSite),
-                destination = "$vpnDestination#section",
-                throughVpn = true,
-                allowedHosts = setOf("alpha.xjtu.edu.cn"),
-            )
-            assertEquals(1, installs.size)
-            assertEquals(vpnDestination, installs.single().url)
-            assertEquals("$ticketName=shared-vpn-ticket; Path=/; Secure; HttpOnly; SameSite=Strict", installs.single().line)
-
-            // WebVPN mode rejects direct destinations.
-            assertTrue(
-                session.pluginWebBrowserCookies(
-                    pluginId = "sample.vpn",
-                    versionCode = 1,
-                    sites = listOf(alphaSite),
-                    destination = "https://alpha.xjtu.edu.cn/home",
-                    throughVpn = true,
-                    allowedHosts = setOf("alpha.xjtu.edu.cn"),
-                ).isEmpty(),
-            )
-        } finally {
-            session.close()
-        }
-
-        // Propagates failure when gatewayCodec is missing.
+    fun missingCodecClosedSessionAndKtorAccountsCheckEpoch() = runTest {
+        val alphaSite = site(id = "alpha-s", entryUrl = "https://alpha.xjtu.edu.cn/")
         val noCodecSession = CampusSession(
             account = account(),
             mfa = MfaCoordinator(),
@@ -460,102 +233,15 @@ class PluginCasSessionsTest {
         } finally {
             noCodecSession.close()
         }
-
-        // Propagates failure when gateway login cannot complete.
-        val failingSession = CampusSession(
-            account = account(),
-            mfa = MfaCoordinator(),
-            client = CasClient.create(engine = MockEngine { respond("") }),
-            gatewayCodec = vpn,
-            gatewayFactory = { origins ->
-                CasClient.create(
-                    isolatedOrigins = origins,
-                    engine = MockEngine { request ->
-                        when (request.url) {
-                            Url(WebVpnUrl.LOGIN_URL) -> respond(
-                                "",
-                                HttpStatusCode.Found,
-                                headersOf(HttpHeaders.Location, casLogin),
-                            )
-                            Url(casLogin) -> respond("error", HttpStatusCode.InternalServerError)
-                            else -> error("Unexpected failing VPN request: ${request.url}")
-                        }
-                    },
-                )
-            },
-        )
-        try {
-            assertFailsWith<Exception> {
-                failingSession.preparePluginWebSession(
-                    pluginId = "sample.vpn",
-                    versionCode = 1,
-                    sites = emptyList(),
-                    throughVpn = true,
-                    interactive = false,
-                )
-            }
-        } finally {
-            failingSession.close()
+        assertTrue(noCodecSession.pluginCasSessions.isEmpty())
+        assertNull(noCodecSession.pluginWebVpnClient)
+        assertFailsWith<AccountSwitchedException> {
+            noCodecSession.preparePluginWebSession("sample.alpha", 1, listOf(alphaSite), throughVpn = false, interactive = false)
         }
-    }
-
-    @Test
-    fun closeInvalidatesSessionsUnregisterNeverBlocksOnSlowAuthAndKtorAccountsChecksEpoch() = runTest {
-        val alphaSite = site(id = "alpha-s", entryUrl = "https://alpha.xjtu.edu.cn/")
-        val betaSite = site(id = "beta-s", entryUrl = "https://beta.xjtu.edu.cn/")
-        val alphaStarted = CompletableDeferred<Unit>()
-        val releaseAlpha = CompletableDeferred<Unit>()
-
-        val session = CampusSession(
-            account = account(),
-            mfa = MfaCoordinator(),
-            client = CasClient.create(engine = MockEngine { respond("") }),
-            gatewayCodec = vpn,
-            gatewayFactory = { origins ->
-                CasClient.create(
-                    isolatedOrigins = origins,
-                    engine = MockEngine { request ->
-                        when (request.url.host) {
-                            "alpha.xjtu.edu.cn" -> {
-                                alphaStarted.complete(Unit)
-                                releaseAlpha.await()
-                                respond("alpha-late", headers = headersOf(HttpHeaders.SetCookie, "ALPHA=1; Path=/; Secure"))
-                            }
-                            "beta.xjtu.edu.cn" -> respond(
-                                "beta-ok",
-                                headers = headersOf(HttpHeaders.SetCookie, "BETA=1; Path=/; Secure"),
-                            )
-                            else -> error("Unexpected host: ${request.url}")
-                        }
-                    },
-                )
-            },
-        )
-        try {
-            session.preparePluginWebSession("sample.beta", 1, listOf(betaSite), throughVpn = false, interactive = false)
-            val pending = async {
-                session.preparePluginWebSession("sample.alpha", 1, listOf(alphaSite), throughVpn = false, interactive = false)
-            }
-            alphaStarted.await()
-
-            // Must complete without waiting on releaseAlpha (pluginCasLock is never held during network I/O).
-            session.unregisterPluginSites("sample.beta")
-            assertNull(session.pluginCasSessions[pluginSiteKey("sample.beta", "beta-s")])
-            releaseAlpha.complete(Unit)
-            pending.await()
-        } finally {
-            session.close()
+        assertFailsWith<AccountSwitchedException> {
+            noCodecSession.pluginWebBrowserCookies("sample.alpha", 1, listOf(alphaSite), "https://alpha.xjtu.edu.cn/", false, setOf("alpha.xjtu.edu.cn"))
         }
-        assertTrue(session.pluginCasSessions.isEmpty())
-        assertNull(session.pluginWebVpnClient)
-        assertFailsWith<CancellationException> {
-            session.preparePluginWebSession("sample.alpha", 1, listOf(alphaSite), throughVpn = false, interactive = false)
-        }
-        assertFailsWith<CancellationException> {
-            session.pluginWebBrowserCookies("sample.alpha", 1, listOf(alphaSite), "https://alpha.xjtu.edu.cn/", false, setOf("alpha.xjtu.edu.cn"))
-        }
-        // Safe even after close().
-        session.unregisterPluginSites("sample.alpha")
+        noCodecSession.unregisterPluginSites("sample.alpha")
 
         val accounts = KtorAccounts(
             store = AccountStore { SyntheticAccountVault() },
@@ -563,7 +249,6 @@ class PluginCasSessionsTest {
             clearMemory = {},
             deleteData = {},
         )
-        // Safe when no session is active.
         accounts.unregisterPluginSites("sample.alpha")
         val record = webRecord("sample.alpha", sites = listOf(alphaSite))
         val staleEpoch = AccountContext.switchEpoch - 1

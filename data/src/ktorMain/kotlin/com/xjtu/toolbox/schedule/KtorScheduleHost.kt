@@ -2,10 +2,12 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.account.KtorAccounts
+import com.xjtu.toolbox.account.courseLinks
+import com.xjtu.toolbox.account.emptyRooms
+import com.xjtu.toolbox.account.fetchSchedule
+import com.xjtu.toolbox.account.timetable
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.data.l10n.DataStrings
-import com.xjtu.toolbox.emptyroom.directRoomSource
-import com.xjtu.toolbox.emptyroom.sessionRooms
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.inbox.InboxStore
@@ -62,23 +64,18 @@ internal class KtorScheduleHost(
         }
     }
 
-    private val sessionRooms by lazy {
-        val owner = if (source != null && accountId.isNotBlank() && accountId != DEMO_ACCOUNT_ID) {
-            accounts.sessionFor(epoch, accountId)
-        } else null
-        owner?.let { it to it.sessionRooms(::isCurrent) }
-    }
     val roomPage by lazy {
-        val active = sessionRooms
-        if (active == null) publicFeeds.rooms
-        else active.first.directRoomSource(active.second.source(publicFeeds.rooms, interactive = true), ::isCurrent)
+        if (source == null || accountId.isBlank() || accountId == DEMO_ACCOUNT_ID) publicFeeds.rooms
+        else accounts.emptyRooms(epoch, publicFeeds.rooms, interactive = true)
     }
-    val roomTools get() = sessionRooms?.second?.source(publicFeeds.rooms, interactive = false) ?: publicFeeds.rooms
+    val roomTools get() = if (source == null || accountId.isBlank() || accountId == DEMO_ACCOUNT_ID) {
+        publicFeeds.rooms
+    } else accounts.emptyRooms(epoch, publicFeeds.rooms, interactive = false)
 
     override suspend fun roomSeatCount(location: String): Int? = publicFeeds.rooms.seatCount(location)
 
     override val courseLinks: CourseLinkAccess? = if (source == null || accountId.isEmpty() || lms == null) null
-    else accounts.courseLinks(epoch, accountId, accountType, lms, ::isCurrent)
+    else accounts.courseLinks(epoch, accountId)
 
     override val honored: Set<ScheduleCapability> = setOf(
         ScheduleCapability.SHARE_FILE,

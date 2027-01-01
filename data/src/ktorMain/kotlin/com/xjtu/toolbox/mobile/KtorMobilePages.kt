@@ -20,11 +20,21 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.OpenInBrowser
+import com.xjtu.toolbox.account.activitySite
+import com.xjtu.toolbox.account.attendanceSite
+import com.xjtu.toolbox.account.checkins
+import com.xjtu.toolbox.account.judge
+import com.xjtu.toolbox.account.loginFromProfile
+import com.xjtu.toolbox.account.paymentCode
+import com.xjtu.toolbox.account.schoolCourses
+import com.xjtu.toolbox.account.scores
+import com.xjtu.toolbox.account.studentInfo
+import com.xjtu.toolbox.account.timetable
+import com.xjtu.toolbox.account.transcript
 import com.xjtu.toolbox.account.venues
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.faculty.FacultyUrls
 import com.xjtu.toolbox.ss.SsActivityScreen
-import com.xjtu.toolbox.ss.activitySite
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -84,7 +94,6 @@ import com.xjtu.toolbox.attendance.AttendanceRecordStore
 import com.xjtu.toolbox.attendance.AttendanceScreen
 import com.xjtu.toolbox.attendance.AttendanceSource
 import com.xjtu.toolbox.attendance.AttendanceWaterRecord
-import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.LoginType
@@ -153,7 +162,6 @@ import com.xjtu.toolbox.jiaocai.currentTermTextbooks
 import com.xjtu.toolbox.judge.JudgeListScreen
 import com.xjtu.toolbox.judge.JudgeViewModel
 import com.xjtu.toolbox.judge.QmsQuestionnaire
-import com.xjtu.toolbox.judge.judge
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.library.LibraryFocus
@@ -202,7 +210,6 @@ import com.xjtu.toolbox.profile.StudentInfoPrivacy
 import com.xjtu.toolbox.profile.StudentInfoScreen
 import com.xjtu.toolbox.profile.StudentInfoVerifyResult
 import com.xjtu.toolbox.auth.helloProfile
-import com.xjtu.toolbox.auth.studentInfo
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -980,37 +987,16 @@ private fun KtorScorePage(context: KtorPageContext) {
         return
     }
     val workspace = context.workspace
-    val scoreSource = remember(workspace) {
-        object : com.xjtu.toolbox.jwapp.JwappScoreSource {
-            override suspend fun getGrade(termCode: String?) =
-                workspace.accounts.withAccount(workspace.epoch) {
-                    com.xjtu.toolbox.account.KtorScores(it).getGrade(termCode)
-                }
-            override suspend fun getScoreDetail(courseId: String) =
-                workspace.accounts.withAccount(workspace.epoch) {
-                    com.xjtu.toolbox.account.KtorScores(it).getScoreDetail(courseId)
-                }
-        }
-    }
-    val scoreSupplement = remember(workspace) {
-        object : com.xjtu.toolbox.jwapp.JwxtScoreSupplement {
-            override suspend fun preciseScores() =
-                workspace.accounts.withAccount(workspace.epoch) {
-                    com.xjtu.toolbox.account.KtorScores(it).preciseScores()
-                }
-            override suspend fun reportedGrades() =
-                workspace.accounts.withAccount(workspace.epoch) {
-                    com.xjtu.toolbox.account.KtorScores(it).reportedGrades()
-                }
-        }
+    val scoreBundle = remember(workspace) {
+        workspace.accounts.scores(workspace.epoch, workspace.accountId, interactive = true, preciseInteractive = false)
     }
     JwappScoreScreen(
-        source = scoreSource,
+        source = scoreBundle,
         onBack = context.back,
         onOpenTranscript = if (workspace.accountType == AccountType.UNDERGRADUATE) {
             { context.open(AppRoute.Transcript) }
         } else null,
-        jwxt = scoreSupplement,
+        jwxt = scoreBundle,
         cache = remember(workspace) { StoreJwappScoreCache(workspace.cache, Dispatchers.IO) },
     )
 }
@@ -1146,7 +1132,7 @@ private fun KtorAttendancePage(context: KtorPageContext) {
             source = remember(workspace) {
                 KtorRecordingAttendanceSource(
                     delegate = com.xjtu.toolbox.attendance.AppAttendanceSource(
-                        com.xjtu.toolbox.attendance.AttendanceSite(workspace.accounts, workspace.epoch),
+                        workspace.accounts.attendanceSite(workspace.epoch),
                     ),
                     accountId = workspace.accountId,
                     postgraduate = workspace.accountType == AccountType.POSTGRADUATE,
@@ -1382,7 +1368,7 @@ private fun KtorVenuePage(context: KtorPageContext) {
     KtorSiteGate(context, LoginType.VENUE) { workspace ->
         MobileVenuePage(
             source = remember(workspace) {
-                workspace.accounts.venues(workspace.epoch, workspace.platform::decodeCampusText)
+                workspace.accounts.venues(workspace.epoch)
             },
             onBack = context.back,
             onOpenBrowser = { url, then -> context.open(AppRoute.Browser(url, then)) },
@@ -1423,7 +1409,7 @@ private fun KtorSsActivityPage(context: KtorPageContext) {
     if (context.isDemo) return KtorNoDemoPage(CampusStrings.current.ssActivityTitle, context)
     KtorSiteGate(context, LoginType.SS) { workspace ->
         SsActivityScreen(
-            source = remember(workspace) { com.xjtu.toolbox.ss.SsActivityApi(workspace.accounts.activitySite(workspace.epoch)) },
+            source = remember(workspace) { workspace.accounts.activitySite(workspace.epoch) },
             onBack = context.back,
             onOpenWeb = context::openWeb,
             locate = { context.platform.foregroundFix(radius = 200) },
@@ -1454,7 +1440,11 @@ private fun KtorFacultyPage(context: KtorPageContext) {
 private fun KtorNotificationPage(context: KtorPageContext) {
     val demo = context.demo != null
     val source = remember {
-        com.xjtu.toolbox.notification.KtorNoticeSource(ktorCampusPublicClient)
+        com.xjtu.toolbox.notification.AppNoticeSource(
+            com.xjtu.toolbox.notification.NotificationApi(
+                com.xjtu.toolbox.notification.KtorNoticePages(ktorCampusPublicClient),
+            ),
+        )
     }
     NotificationScreen(
         source = source,
@@ -1646,16 +1636,13 @@ private fun KtorTextbooksBody(context: KtorPageContext, route: AppRoute, online:
     val importScope = rememberCoroutineScope()
     MobileTextbookPage(
         catalog = remember(workspace, online) {
-            if (online) workspace.accounts.textbooks(workspace.epoch, workspace.platform::decodeCampusText) else null
+            if (online) workspace.accounts.textbooks(workspace.epoch) else null
         },
         library = remember(workspace, online) {
             if (online) {
                 workspace.accounts.textbookLibrary(
                     epoch = workspace.epoch,
-                    accountId = workspace.accountId,
                     disk = bridge.disk(workspace.accountId),
-                    unwrapVpn = workspace.vpn::fromVpnUrl,
-                    decode = workspace.platform::decodeCampusText,
                 )
             } else null
         },
@@ -1719,10 +1706,7 @@ private fun KtorTextbookReaderPage(context: KtorPageContext, route: AppRoute.Jia
                     remember(ws) {
                         ws.accounts.textbookLibrary(
                             epoch = ws.epoch,
-                            accountId = ws.accountId,
                             disk = bridge.disk(ws.accountId),
-                            unwrapVpn = ws.vpn::fromVpnUrl,
-                            decode = ws.platform::decodeCampusText,
                         )
                     },
                 )

@@ -3,6 +3,7 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.http.*
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
@@ -12,8 +13,8 @@ class AccountGatewayTicketsTest {
     private val ticket = requireNotNull(officialLoginCookie(WebVpnUrl.INSTITUTION))
 
     @Test fun onlyTheAccountGatewaySessionIsShared() = runTest {
-        val account = AccountGatewayTickets()
-        val other = AccountGatewayTickets()
+        val account = AccountGatewayTickets(AcceptAllCookiesStorage())
+        val other = AccountGatewayTickets(AcceptAllCookiesStorage())
         val seen = mutableListOf<String?>()
         fun site(pool: AccountGatewayTickets) = CasClient.create(pool.siteStorage(), MockEngine { request ->
             seen += request.headers[HttpHeaders.Cookie]
@@ -34,7 +35,7 @@ class AccountGatewayTicketsTest {
         val a = site(account)
         val b = site(account)
         val c = site(other)
-        val d = site(AccountGatewayTickets())
+        val d = site(AccountGatewayTickets(AcceptAllCookiesStorage()))
         try {
             suspend fun read(client: CasClient, url: String): String? {
                 client.exchange(CasRequest(url), followRedirects = false)
@@ -55,7 +56,7 @@ class AccountGatewayTicketsTest {
             } finally {
                 e.close()
             }
-            val domainPool = AccountGatewayTickets()
+            val domainPool = AccountGatewayTickets(AcceptAllCookiesStorage())
             val d1 = site(domainPool)
             val d2 = site(domainPool)
             try {

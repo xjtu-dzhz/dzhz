@@ -1,8 +1,11 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.auth.AuthExpiredException
-import com.xjtu.toolbox.card.CampusCardApiCore
-import com.xjtu.toolbox.card.CampusCardReply
+import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.auth.SiteCall
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.SiteReply
+import com.xjtu.toolbox.card.CampusCardApi
 import com.xjtu.toolbox.calendar.SchoolCalendarSourceCore
 import com.xjtu.toolbox.emptyroom.*
 import com.xjtu.toolbox.lms.LMS_TODOS_PATH
@@ -81,10 +84,25 @@ class CampusServicesTest {
         assertEquals(2, calls)
     }
 
-    private fun cardApi(body: String) = CampusCardApiCore { url ->
-        assertEquals("https://ncard.xjtu.edu.cn/berserker-app/ykt/tsm/queryCard?synAccessSource=h5", url)
-        CampusCardReply(body, "fixture", "tester", "123")
+    private fun cardChannel(
+        tokens: Map<String, String> = emptyMap(),
+        reply: (String) -> String,
+    ) = object : SiteChannel {
+        override val siteName = "校园卡"
+        override val loginEpoch = 0L
+        override fun token(name: String) = tokens[name]
+        override suspend fun ensureLogin(force: Boolean, staleEpoch: Long, userInitiated: Boolean, silent: Boolean) = Unit
+        override suspend fun send(request: CasRequest, call: SiteCall, method: String?, followRedirects: Boolean): SiteReply =
+            SiteReply(200, request.url, reply(request.url).encodeToByteArray())
+        override suspend fun image(url: String, referer: String?): ByteArray? = null
     }
+
+    private fun cardApi(body: String) = CampusCardApi(
+        cardChannel(mapOf("card_account" to "fixture", "user_name" to "tester", "student_no" to "123")) { url ->
+            assertEquals("https://ncard.xjtu.edu.cn/berserker-app/ykt/tsm/queryCard?synAccessSource=h5", url)
+            body
+        },
+    )
 
     @Test
     fun cardBalancesUseCentsAndRespectLossAndFreezeFlags() = runTest {
@@ -112,13 +130,15 @@ class CampusServicesTest {
     fun turnoverUsesOriginalDatesAndRejectsInvalidCounts() = runTest {
         var count = "31"
         var calls = 0
-        val api = CampusCardApiCore { url ->
-            calls++
-            assertEquals("https://ncard.xjtu.edu.cn/berserker-search/search/personal/turnover" +
-                "?size=30&current=2&timeFrom=2026-01-01&timeTo=2026-01-02&synAccessSource=h5", url)
-            CampusCardReply("""{"code":200,"data":{"total":$count,"records":[
-                {"tranamt":125,"typeFrom":"2","cardBalance":750}]}}""", "", "", "")
-        }
+        val api = CampusCardApi(
+            cardChannel { url ->
+                calls++
+                assertEquals("https://ncard.xjtu.edu.cn/berserker-search/search/personal/turnover" +
+                    "?size=30&current=2&timeFrom=2026-01-01&timeTo=2026-01-02&synAccessSource=h5", url)
+                """{"code":200,"data":{"total":$count,"records":[
+                    {"tranamt":125,"typeFrom":"2","cardBalance":750}]}}"""
+            },
+        )
         val from = LocalDate(2026, 1, 1)
         val to = LocalDate(2026, 1, 2)
         assertFailsWith<IllegalArgumentException> { api.getTransactions(to, from, 2, 30) }

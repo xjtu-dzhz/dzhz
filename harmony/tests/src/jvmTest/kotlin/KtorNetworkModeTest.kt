@@ -2,11 +2,14 @@ package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.CasClient
+import com.xjtu.toolbox.auth.webVpnAesCfb128
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlin.test.assertNull
@@ -34,9 +37,14 @@ class KtorNetworkModeTest {
         var probes = 0
         var started = CompletableDeferred<Unit>()
         var release = CompletableDeferred<Unit>()
+        val cookieVaults = mutableMapOf<String, SyntheticAccountVault>()
         val accounts = KtorAccounts(
-            store, clearBrowser = {}, clearMemory = {}, deleteData = {}, networkMode = { mode },
-            allSitesViaWebVpn = { allSites }, clientFactory = {
+            store, clearBrowser = {}, clearMemory = {}, deleteData = {},
+            vpn = CampusWebVpnCodec(::webVpnAesCfb128),
+            networkMode = { mode },
+            allSitesViaWebVpn = { allSites },
+            cookieStore = { cookieVaults.getOrPut(it) { SyntheticAccountVault() } },
+            clientFactory = {
                 CasClient.create(engine = MockEngine { request ->
                     assertEquals(HttpMethod.Get, request.method)
                     assertEquals("https://ywtb.xjtu.edu.cn/portal-api/v2/service/networkCheck", request.url.toString())
@@ -52,10 +60,15 @@ class KtorNetworkModeTest {
             accounts.restore()
             val epoch = accounts.state.value.epoch
             val owner = checkNotNull(accounts.sessionFor(epoch, a.accountId))
+            suspend fun awaitCondition(check: () -> Boolean) {
+                withTimeout(5000) {
+                    while (!check()) delay(20)
+                }
+            }
             suspend fun pending(action: suspend () -> Unit) {
                 started = CompletableDeferred()
                 release = CompletableDeferred()
-                val job = launch { accounts.onNetworkChanged(epoch) { true } }
+                val job = launch { accounts.onNetworkChanged(true) }
                 try {
                     withTimeout(5000) { started.await(); action() }
                 } finally {
@@ -63,42 +76,50 @@ class KtorNetworkModeTest {
                     job.join()
                 }
             }
-            pending { accounts.onNetworkChanged(epoch) { true } }
-            assertEquals(true, owner.cachedOnCampusForPlugin())
+            pending { accounts.onNetworkChanged(true) }
+            awaitCondition { owner.cachedOnCampus() == true }
+            assertEquals(true, owner.cachedOnCampus())
             assertEquals(epoch, accounts.state.value.epoch)
-            // Losing the network while a check is in flight invalidates it without issuing another GET.
             assertEquals(2, probes)
-            pending { accounts.onNetworkChanged(epoch) { false } }
-            assertNull(owner.cachedOnCampusForPlugin())
+            // Losing the network while a check is in flight cancels it and advances the revision.
+            pending { accounts.onNetworkChanged(false) }
+            assertNull(owner.cachedOnCampus())
             assertEquals(3, probes)
 
             // Reconnect off campus, then switch back without replacing the account session.
             pending {}
-            assertEquals(false, owner.cachedOnCampusForPlugin())
-            accounts.onNetworkChanged(epoch) { true }
-            assertEquals(true, owner.cachedOnCampusForPlugin())
+            awaitCondition { owner.cachedOnCampus() == false }
+            assertEquals(false, owner.cachedOnCampus())
+            accounts.onNetworkChanged(true)
+            awaitCondition { owner.cachedOnCampus() == true }
+            assertEquals(true, owner.cachedOnCampus())
             assertSame(owner, accounts.sessionFor(epoch, a.accountId))
 
             pending { allSites = true }
-            assertNull(owner.cachedOnCampusForPlugin())
+            delay(700)
+            assertNull(owner.cachedOnCampus())
             val beforeMismatch = probes
             assertEquals(6, beforeMismatch)
-            accounts.onNetworkChanged(epoch) { true }
+            accounts.onNetworkChanged(true)
+            delay(700)
             assertEquals(beforeMismatch, probes)
             allSites = false
 
             pending { mode = SettingsStore.NETWORK_DIRECT }
-            assertNull(owner.cachedOnCampusForPlugin())
-            accounts.onNetworkChanged(epoch) { true }
+            delay(700)
+            assertNull(owner.cachedOnCampus())
+            accounts.onNetworkChanged(true)
+            delay(700)
             mode = SettingsStore.NETWORK_VPN
-            accounts.onNetworkChanged(epoch) { true }
+            accounts.onNetworkChanged(true)
+            delay(700)
             assertEquals(beforeMismatch + 1, probes)
             mode = SettingsStore.NETWORK_AUTO
             pending { accounts.switchTo(b.accountId) }
             val next = accounts.state.value.epoch
             assertTrue(accounts.ownsSession(next, b.accountId))
-            accounts.onNetworkChanged(epoch) { true }
-            assertNull(accounts.sessionFor(next, b.accountId)?.cachedOnCampusForPlugin())
+            awaitCondition { probes >= beforeMismatch + 2 }
+            assertNull(accounts.sessionFor(next, b.accountId)?.cachedOnCampus())
             assertEquals(beforeMismatch + 2, probes)
         } finally {
             accounts.logout()
@@ -121,10 +142,12 @@ class KtorNetworkModeTest {
         var allSites = false
         var cacheResets = 0
         var clients = 0
+        val cookieVaults = mutableMapOf<String, SyntheticAccountVault>()
         val accounts = KtorAccounts(
             store, clearBrowser = {}, clearMemory = { cacheResets++ }, deleteData = {},
             networkMode = { mode },
             allSitesViaWebVpn = { allSites },
+            cookieStore = { cookieVaults.getOrPut(it) { SyntheticAccountVault() } },
             clientFactory = {
                 clients++
                 CasClient.create(engine = MockEngine { error("Rebinding must not contact a server") })

@@ -19,7 +19,8 @@ class AccountTransactionsTest {
     private val firstId = "fixture-current"
     private val secondId = "fixture-candidate"
     private val host = Host()
-    private val transactions = AccountTransactions(store, host)
+    private val verifier = Verifier()
+    private val transactions = AccountTransactions(store, host, verifier)
 
     @BeforeTest fun setup() {
         store.upsert(Account(firstId), setActive = true)
@@ -32,7 +33,7 @@ class AccountTransactionsTest {
     }
 
     @Test fun isolatedVerificationAdoptsOnlyAfterBothVaultWrites() = runBlocking {
-        host.verify = {
+        verifier.verify = {
             assertEquals(firstId, host.loadedAccountId)
             assertEquals(firstId, AccountContext.activeAccountId)
             assertEquals(firstId, store.activeAccountId())
@@ -43,12 +44,12 @@ class AccountTransactionsTest {
         assertEquals("fixture", account.nickname)
         assertEquals(secondId, AccountContext.activeAccountId)
         assertEquals(secondId, host.loadedAccountId)
-        assertEquals(listOf("verify", "clear", "web", "adopt", "load"), host.events)
+        assertEquals(listOf("verify", "web", "clear", "adopt", "load"), host.events)
     }
 
     @Test fun cancellingIsolatedVerificationDiscardsOnlyTheCandidate() = runBlocking {
         val started = CompletableDeferred<Unit>()
-        host.verify = {
+        verifier.verify = {
             started.complete(Unit)
             awaitCancellation()
         }
@@ -65,29 +66,29 @@ class AccountTransactionsTest {
     @Test fun failedActivationRemovalRestoresTheRowBeforeAnyCleanup() = runBlocking {
         vault.rejectActivationRemoval = true
         assertFailsWith<SecureStoreUnavailable> { transactions.removeAccount(firstId, deleteCache = true) }
-        assertTrue(host.events.isEmpty())
+        assertFalse("wipe" in host.events)
         assertEquals(firstId, store.activeAccount()?.accountId)
         assertEquals(firstId, host.loadedAccountId)
         assertEquals(firstId, AccountContext.activeAccountId)
 
+        host.events.clear()
         vault.rejectActivationRemoval = false
         assertTrue(transactions.removeAccount(firstId, deleteCache = true))
         assertNull(store.activeAccountId())
         assertNull(AccountContext.activeAccountId)
-        assertEquals(listOf("auth", "web", "wipe", "clear"), host.events)
+        assertEquals(listOf("auth", "web", "clear", "wipe"), host.events)
     }
 
     private suspend fun add() = transactions.addAccount(secondId, "synthetic", AccountType.POSTGRADUATE)
 
-    private inner class Host : IsolatedAccountVerificationHost {
+    private inner class Host : AccountTransactionHost {
         val events = mutableListOf<String>()
-        var verify: suspend () -> AccountVerification = { AccountVerification() }
         override var loadedAccountId: String? = firstId
         override fun clearInMemorySessionState() {
             events += "clear"
             loadedAccountId = null
         }
-        override fun clearWebStorage() { events += "web" }
+        override fun clearWebStorage(ownerChanged: Boolean) { events += "web" }
         override fun reconfigureForAccount(suffix: String) = Unit
         override fun reconfigureForAnonymous() = Unit
         override fun loadIdentityFromAccount(account: Account) {
@@ -96,21 +97,24 @@ class AccountTransactionsTest {
         }
         override fun clearCurrentAuth() { events += "auth" }
         override fun updateActivePassword(accountId: String, newPassword: String) = Unit
-        override suspend fun verifyAccount(account: Account): AccountVerification {
-            events += "verify"
-            return verify()
-        }
-        override fun adoptPreparedAccount() {
-            assertEquals(secondId, store.activeAccountId())
-            assertEquals(secondId, store.get(secondId)?.accountId)
-            events += "adopt"
-        }
-        override fun discardPreparedAccount() { events += "discard" }
-        override suspend fun existingAccountData(accountId: String): Set<String> = error("unexpected")
-        override suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean, keep: Set<String>) {
-            assertNull(store.get(accountId))
+        override suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean) {
+            assertNotNull(store.get(accountId))
             events += "wipe"
         }
+    }
+
+    private inner class Verifier : AccountVerifier {
+        var verify: suspend () -> AccountVerification = { AccountVerification() }
+        override suspend fun verify(account: Account, withYwtb: Boolean): AccountVerification {
+            host.events += "verify"
+            return verify()
+        }
+        override fun adopt(account: Account) {
+            assertEquals(secondId, store.activeAccountId())
+            assertEquals(secondId, store.get(secondId)?.accountId)
+            host.events += "adopt"
+        }
+        override fun discard() { host.events += "discard" }
     }
 }
 

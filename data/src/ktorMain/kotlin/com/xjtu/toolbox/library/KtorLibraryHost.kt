@@ -175,8 +175,11 @@ internal class KtorLibraryHost(
         }
     }
 
-    val source = MobileLibrarySource(
-        service, scope, Dispatchers.IO, plans, ::isCurrent,
+    val source = AppLibrarySource(
+        service = service,
+        images = plans,
+        restoreScope = scope,
+        current = ::isCurrent,
     )
 
     suspend fun reAuthenticate() {

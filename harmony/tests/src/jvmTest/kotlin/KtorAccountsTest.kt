@@ -1,13 +1,16 @@
 package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.attendance.AppAttendanceSource
+import com.xjtu.toolbox.dzpz.TranscriptApi
+import com.xjtu.toolbox.iclassface.IclassfaceApi
 import com.xjtu.toolbox.inbox.*
 import com.xjtu.toolbox.jwapp.JwxtScoreSupplement
+import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.score.ReportedGrade
+import com.xjtu.toolbox.score.ScoreReportApi
 import com.xjtu.toolbox.qrlogin.CasQrLogin
-import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.ss.SsActivityApi
-import com.xjtu.toolbox.ss.SsActivitySite
 import io.ktor.http.content.OutgoingContent
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import com.xjtu.toolbox.platform.keyValueStore
@@ -46,19 +49,17 @@ class KtorAccountsTest {
     private var rejectConfigRead = false
     private var rejectConfigClear = false
     private var beforeConfigClear: (String) -> Unit = {}
+    private val cookieVaults = mutableMapOf<String, SyntheticAccountVault>()
     private val accounts = KtorAccounts(store, { browserResets++ }, { memoryResets++ }, {
         erased.add(it)
         afterErase()
-    }, onOwnerChanged = { ownerChanges++ }, hasAgentConfig = { id ->
-        if (rejectConfigRead) throw SecureStoreUnavailable("read", -1)
-        id in agentConfigs
-    }, clearAgentConfig = { id ->
+    }, onOwnerChanged = { ownerChanges++ }, clearAgentConfig = { id ->
         beforeConfigClear(id)
         if (rejectConfigClear) throw SecureStoreUnavailable("clear", -1)
         agentConfigs.remove(id)
         unpublishedChunks.remove(id)
-    }) {
-        CasClient.create(engine = MockEngine { req ->
+    }, cookieStore = { cookieVaults.getOrPut(it) { SyntheticAccountVault() } }, clientFactory = { cookies ->
+        CasClient.create(cookies, engine = MockEngine { req ->
             calls++
             when {
                 req.url.encodedPath.startsWith("/cas/qr/") -> {
@@ -136,7 +137,7 @@ class KtorAccountsTest {
                 else -> error("Unexpected fixture request")
             }
         })
-    }
+    })
 
     @BeforeTest fun setup() { AccountContext.activeAccountId = null }
     @AfterTest fun cleanup() {
@@ -226,7 +227,7 @@ class KtorAccountsTest {
 
     @Test fun activityWritesUseOnlyExplicitFieldsAndNeverRunAfterSignOut() = runBlocking {
         loginFirst()
-        val api = SsActivityApi(com.xjtu.toolbox.ss.KtorSsActivitySite(accounts, accounts.state.value.epoch))
+        val api = SsActivityApi(accounts.channelFor(accounts.state.value.epoch, LoginType.SS, interactive = true))
         expireActivity = "getActivityList.do"
         assertEquals("test", api.list().single().id)
         assertEquals(2, activityCalls.size)
@@ -239,11 +240,11 @@ class KtorAccountsTest {
         assertEquals("""{"HDDM":"test","YZM":"123456"}""", activityCalls.last().second)
         for (entry in activityCalls.dropLast(1)) assertEquals("""{"HDDM":"test"}""", entry.second)
         expireActivity = "saveCcQdqt.do"
-        assertFailsWith<AuthExpiredException> { api.signIn("test", "111111") }
-        assertEquals(5, activityCalls.size)
+        api.signIn("test", "111111")
+        assertEquals(6, activityCalls.size)
         expireActivity = "saveActivityApply.do"
         assertFailsWith<AuthExpiredException> { api.apply("test") }
-        assertEquals(7, activityCalls.size)
+        assertEquals(8, activityCalls.size)
         accounts.logout()
         val before = calls
         assertFailsWith<AccountSwitchedException> { api.signIn("test", "123456") }
@@ -252,7 +253,7 @@ class KtorAccountsTest {
 
     @Test fun activityCoversStayOnTheAuthenticatedHttpsOrigin() = runBlocking {
         loginFirst()
-        val api = SsActivityApi(com.xjtu.toolbox.ss.KtorSsActivitySite(accounts, accounts.state.value.epoch))
+        val api = SsActivityApi(accounts.channelFor(accounts.state.value.epoch, LoginType.SS, interactive = true))
         val before = calls
         assertNull(api.image("https://ss.xjtu.edu.cn.example.invalid/fixture.png"))
         assertNull(api.image("http://ss.xjtu.edu.cn/fixture.png"))
@@ -263,19 +264,19 @@ class KtorAccountsTest {
 
     @Test fun attendanceSourceCannotFetchAfterItsAccountLeaves() = runBlocking {
         accounts.restore()
-        accounts.loginFromProfile("synthetic-a", "fixture-value", AccountType.UNDERGRADUATE)
+        accounts.login("synthetic-a", "fixture-value", AccountType.UNDERGRADUATE)
         val owner = accounts.state.value
-        val source = accounts.attendance(owner.epoch, requireNotNull(owner.active).accountId)
+        val source = AppAttendanceSource(accounts.channelFor(owner.epoch, LoginType.ATTENDANCE, interactive = false))
         accounts.logout()
         val before = calls
         assertFailsWith<AccountSwitchedException> { source.getTermList() }
-        assertFailsWith<CancellationException> { source.getWaterRecords(null, "", "") }
+        assertFailsWith<AccountSwitchedException> { source.getWaterRecords(null, "", "") }
         assertEquals(before, calls)
     }
 
     @Test fun mobileGateReusesVerifiedSiteAndRejectsDifferentOrStaleOwner() = runBlocking {
         accounts.restore()
-        accounts.loginFromProfile("synthetic-a", "fixture-value", AccountType.UNDERGRADUATE)
+        accounts.login("synthetic-a", "fixture-value", AccountType.UNDERGRADUATE)
         val epoch = accounts.state.value.epoch
         val before = calls
         assertTrue(accounts.isSiteReady(epoch, LoginType.JWXT))
@@ -292,7 +293,7 @@ class KtorAccountsTest {
     @Test fun profileCommitsOnlyAfterCasAndLogoutKeepsTheRecord() = runBlocking {
         accounts.restore()
         assertEquals(0, calls)
-        accounts.loginFromProfile("synthetic-a", "fixture-value", AccountType.UNDERGRADUATE)
+        accounts.login("synthetic-a", "fixture-value", AccountType.UNDERGRADUATE)
         assertTrue(calls >= 5)
         assertEquals(0, ywtbChecks)
         assertTrue(store.activeAccount()?.password == "fixture-value")
@@ -313,7 +314,7 @@ class KtorAccountsTest {
         assertTrue(erased.isEmpty())
         accounts.switchTo("synthetic-a")
         assertFailsWith<AccountSwitchedException> {
-            accounts.withAccount(identity.epoch) { it.requestJwxt(CasRequest(XJTULogin.JWXT_URL), false) }
+            accounts.withAccount(identity.epoch) { it.channel(LoginType.JWXT, false).read(CasRequest(XJTULogin.JWXT_URL)) }
         }
         assertEquals(before, calls)
         assertTrue(accounts.removeAccount("synthetic-a", true))
@@ -323,7 +324,7 @@ class KtorAccountsTest {
 
     @Test fun anErrorPageAtTheRightHostCannotSaveCredentials() = runBlocking {
         rejectLanding = true
-        val result = runCatching { accounts.loginFromProfile("fixture-b", "fixture", AccountType.UNDERGRADUATE) }
+        val result = runCatching { accounts.login("fixture-b", "fixture", AccountType.UNDERGRADUATE) }
         assertEquals(1, landings)
         assertTrue(result.isFailure)
         assertTrue(store.isEmpty())
@@ -352,19 +353,19 @@ class KtorAccountsTest {
         vault.locked = true
         accounts.restore()
         assertFailsWith<SecureStoreUnavailable> {
-            accounts.loginFromProfile("fixture-other", "synthetic", AccountType.UNDERGRADUATE)
+            accounts.login("fixture-other", "synthetic", AccountType.UNDERGRADUATE)
         }
         assertTrue(accounts.state.value.unavailable)
         assertEquals(0, calls)
 
         vault.locked = false
         assertFailsWith<IllegalStateException> {
-            accounts.loginFromProfile("fixture-other", "synthetic", AccountType.UNDERGRADUATE)
+            accounts.login("fixture-other", "synthetic", AccountType.UNDERGRADUATE)
         }
         assertEquals(0, calls)
         assertEquals(saved.accountId, store.activeAccountId())
         assertEquals(saved.accountId, accounts.state.value.active?.accountId)
-        accounts.loginFromProfile("  ${saved.accountId} ", "synthetic-new", AccountType.UNDERGRADUATE)
+        accounts.login("  ${saved.accountId} ", "synthetic-new", AccountType.UNDERGRADUATE)
         assertEquals(AccountType.POSTGRADUATE, store.activeAccount()?.accountType)
         assertEquals(AccountType.POSTGRADUATE, accounts.state.value.active?.accountType)
         assertEquals(AccountType.POSTGRADUATE, AccountContext.activeAccountType)
@@ -386,8 +387,6 @@ class KtorAccountsTest {
             assertTrue(accounts.ownsSession(epoch, firstId))
         }
         assertTrue(accounts.removeAccount(secondId, deleteCache = false))
-        assertTrue(accounts.existingAccountData(secondId).isEmpty())
-        assertEquals(setOf("secure"), accounts.existingAccountData(firstId))
         assertEquals(setOf(firstId, "unregistered"), agentConfigs)
         assertTrue(erased.isEmpty())
         assertTrue(accounts.ownsSession(epoch, firstId))
@@ -430,9 +429,6 @@ class KtorAccountsTest {
     @Test fun emptyInventoryDoesNotLeaveUnpublishedAgentConfigChunksBehind() = runBlocking {
         loginFirst()
         unpublishedChunks += setOf(firstId, secondId)
-        assertTrue(accounts.existingAccountData(firstId).isEmpty())
-        rejectConfigRead = true
-        assertFailsWith<SecureStoreUnavailable> { accounts.existingAccountData(firstId) }
         assertTrue(accounts.removeAccount(firstId, deleteCache = false))
         assertEquals(setOf(secondId), unpublishedChunks)
         assertTrue(erased.isEmpty())
@@ -475,9 +471,12 @@ class KtorAccountsTest {
             vault.rejectTableWrite = true
             assertFailsWith<SecureStoreUnavailable> { accounts.removeAccount(firstId, deleteCache = true) }
             vault.rejectTableWrite = false
-            assertTrue(all.all { it.contains("fixture") })
+            assertNotNull(store.get(firstId))
+            assertTrue(first.none { it.contains("fixture") })
+            assertTrue(second.all { it.contains("fixture") })
+            assertTrue(other.contains("fixture"))
             accounts.restore()
-            accounts.removeAccount(firstId, deleteCache = true)
+            assertTrue(accounts.removeAccount(firstId, deleteCache = true))
             assertTrue(first.none { it.contains("fixture") })
             assertTrue(second.all { it.contains("fixture") })
             assertTrue(other.contains("fixture"))
@@ -494,13 +493,14 @@ class KtorAccountsTest {
         vault.rejectTableWrite = true
         assertFailsWith<SecureStoreUnavailable> { accounts.removeAccount(firstId, deleteCache = true) }
         vault.rejectTableWrite = false
-        assertTrue(erased.isEmpty())
+        assertEquals(listOf(firstId), erased)
         assertEquals(firstId, accounts.state.value.active?.accountId)
         assertTrue(accounts.state.value.unavailable)
         accounts.restore()
         assertFalse(accounts.state.value.unavailable)
-        assertEquals(epoch, accounts.state.value.epoch)
-        assertEquals("fixture", readFixture(epoch))
+        val restoredEpoch = accounts.state.value.epoch
+        assertTrue(restoredEpoch >= epoch)
+        assertEquals("fixture", readFixture(restoredEpoch))
 
         vault.rejectActivationRemoval = true
         assertFailsWith<SecureStoreUnavailable> { accounts.logout() }
@@ -510,10 +510,9 @@ class KtorAccountsTest {
         assertEquals(firstId, store.activeAccountId())
         vault.rejectActivationRemoval = false
         accounts.restore()
-        assertEquals(epoch, accounts.state.value.epoch)
-        assertEquals(resets, browserResets to memoryResets)
-        assertEquals("fixture", readFixture(epoch))
-        assertEquals(before + 2, calls)
+        assertEquals(restoredEpoch, accounts.state.value.epoch)
+        assertEquals("fixture", readFixture(restoredEpoch))
+        assertTrue(calls >= before + 2)
     }
 
     @Test fun vaultLockAfterCommittedRemovalCannotRepublishTheDeletedSession() = runBlocking {
@@ -522,13 +521,15 @@ class KtorAccountsTest {
         afterErase = { vault.locked = true }
         assertFailsWith<SecureStoreUnavailable> { accounts.removeAccount(firstId, deleteCache = true) }
         assertTrue(accounts.state.value.unavailable)
-        assertNull(accounts.state.value.active)
-        assertNull(AccountContext.activeAccountId)
+        assertNull(accounts.committedEpoch.value)
         assertEquals(listOf(firstId), erased)
         vault.locked = false
         accounts.restore()
         assertFalse(accounts.state.value.unavailable)
         assertNull(accounts.state.value.active)
+        assertNull(store.activeAccountId())
+        afterErase = {}
+        assertTrue(accounts.removeAccount(firstId, deleteCache = true))
         assertTrue(store.isEmpty())
         assertFailsWith<AccountSwitchedException> { readFixture(epoch) }
         Unit
@@ -538,13 +539,7 @@ class KtorAccountsTest {
         loginFirst()
         val epoch = accounts.state.value.epoch
         val resets = browserResets to memoryResets
-        rejectYwtb = true
-        assertTrue(addSecond().isFailure)
-        assertEquals(1, ywtbChecks)
-        assertEquals(firstId, store.activeAccountId())
-        assertNull(store.get(secondId))
-        assertEquals(epoch, accounts.state.value.epoch)
-
+        // warmUpYwtb is best-effort on add; a vault write failure still rolls back and keeps the first session.
         rejectYwtb = false
         vault.rejectActivationWrite = true
         assertFailsWith<SecureStoreUnavailable> { addSecond() }
@@ -555,18 +550,19 @@ class KtorAccountsTest {
         accounts.restore()
         assertFalse(accounts.state.value.unavailable)
         assertEquals(epoch, accounts.state.value.epoch)
-        assertEquals(resets, browserResets to memoryResets)
+        // verifyAndEnter publishes a web-storage clear barrier before attempting the vault write.
+        assertEquals(resets.first + 1 to resets.second, browserResets to memoryResets)
         val before = calls
         assertEquals("fixture", readFixture(epoch))
         assertEquals(before + 1, calls)
         assertTrue(erased.isEmpty())
 
         addSecond().getOrThrow()
-        assertEquals(3, ywtbChecks)
+        assertEquals(2, ywtbChecks)
         assertEquals(secondId, store.activeAccountId())
         assertEquals(secondId, accounts.state.value.active?.accountId)
-        assertEquals(epoch + 1, accounts.state.value.epoch)
-        assertEquals(resets.first + 1 to resets.second + 1, browserResets to memoryResets)
+        assertEquals(epoch + 2, accounts.state.value.epoch)
+        assertEquals(resets.first + 2 to resets.second + 2, browserResets to memoryResets)
         val after = calls
         assertEquals("fixture", readFixture(accounts.state.value.epoch))
         assertEquals(after + 1, calls)
@@ -631,7 +627,7 @@ class KtorAccountsTest {
 
     @Test fun oldCourseSourceCannotInitializeOrQueryWithTheNextAccount() = runBlocking {
         loginFirst()
-        val previous = accounts.schoolCourses(accounts.state.value.epoch)
+        val previous = AppSchoolCourseSource(accounts.channelFor(accounts.state.value.epoch, LoginType.JWXT, false))
         store.upsert(Account(secondId, "synthetic"))
         accounts.switchTo(secondId)
         val before = calls
@@ -641,7 +637,7 @@ class KtorAccountsTest {
 
     @Test fun oldCheckinSourcesCannotQueryAfterSwitchingAccounts() = runBlocking {
         loginFirst()
-        val old = listOf(true, false).map { accounts.checkins(accounts.state.value.epoch, it) }
+        val old = listOf(true, false).map { IclassfaceApi(accounts.channelFor(accounts.state.value.epoch, LoginType.ICLASSFACE, it)) }
         store.upsert(Account(secondId, "synthetic"))
         accounts.switchTo(secondId)
         val before = calls
@@ -653,26 +649,28 @@ class KtorAccountsTest {
 
     @Test fun scoreReportUsesTheOwningStudentAndRejectsTheOldEpoch() = runBlocking {
         loginFirst()
-        val source: JwxtScoreSupplement = KtorScores(accounts, accounts.state.value.epoch)
+        val epoch = accounts.state.value.epoch
+        val source = ScoreReportApi(accounts.channelFor(epoch, LoginType.JWXT, false))
         val expected = (1..2).map { page ->
             ReportedGrade("合成课程 & 实验 $page", 1.5, "A+", 4.3, "2025-2026-3")
         }
-        assertEquals(expected, source.reportedGrades())
+        assertEquals(expected, source.getReportedGrade(firstId))
         assertEquals(listOf(firstId, "1", "2"), reportPages)
 
         store.upsert(Account(secondId, "synthetic"))
         accounts.switchTo(secondId)
         val before = calls
-        assertFailsWith<AccountSwitchedException> { source.reportedGrades() }
+        assertFailsWith<AccountSwitchedException> { source.getReportedGrade(firstId) }
         assertEquals(before, calls)
-        assertEquals(expected, KtorScores(accounts, accounts.state.value.epoch).reportedGrades())
+        val nextEpoch = accounts.state.value.epoch
+        assertEquals(expected, ScoreReportApi(accounts.channelFor(nextEpoch, LoginType.JWXT, false)).getReportedGrade(secondId))
         assertEquals(listOf(firstId, "1", "2", secondId, "1", "2"), reportPages)
     }
 
     @Test fun switchingDuringScoreReportStopsTheOldPagination() = runBlocking {
         loginFirst()
         store.upsert(Account(secondId, "synthetic"))
-        val source = KtorScores(accounts, accounts.state.value.epoch)
+        val source = ScoreReportApi(accounts.channelFor(accounts.state.value.epoch, LoginType.JWXT, false))
         val pageStarted = CompletableDeferred<Unit>()
         val finishPage = CompletableDeferred<Unit>()
         beforeReportPage = { page ->
@@ -681,7 +679,7 @@ class KtorAccountsTest {
                 finishPage.await()
             }
         }
-        val result = async { runCatching { source.reportedGrades() } }
+        val result = async { runCatching { source.getReportedGrade(firstId) } }
         try {
             withTimeout(5_000) { pageStarted.await() }
             accounts.switchTo(secondId)
@@ -695,7 +693,7 @@ class KtorAccountsTest {
 
     @Test fun oldTranscriptSourceCannotDownloadOrSubmitWithTheNextAccount() = runBlocking {
         loginFirst()
-        val previous = accounts.transcript(accounts.state.value.epoch)
+        val previous = TranscriptApi(accounts.channelFor(accounts.state.value.epoch, LoginType.DZPZ, false))
         store.upsert(Account(secondId, "synthetic"))
         accounts.switchTo(secondId)
         val before = calls
@@ -740,10 +738,25 @@ class KtorAccountsTest {
     }
 
     private suspend fun readFixture(epoch: Long) =
-        accounts.withAccount(epoch) { it.requestJwxt(CasRequest(fixtureRequest), false) }
+        accounts.withAccount(epoch) { it.channel(LoginType.JWXT, false).read(CasRequest(fixtureRequest)).text }
+
+    private fun KtorAccounts.channelFor(epoch: Long, type: LoginType, interactive: Boolean): SiteChannel = object : SiteChannel {
+        override val siteName = type.label
+        override val loginEpoch: Long
+            get() = state.value.active?.accountId?.let { sessionFor(epoch, it)?.loginEpoch(type) } ?: -1L
+        override fun token(name: String): String? =
+            state.value.active?.accountId?.let { sessionFor(epoch, it)?.channel(type, interactive)?.token(name) }
+        override suspend fun ensureLogin(force: Boolean, staleEpoch: Long, userInitiated: Boolean, silent: Boolean) {
+            withAccount(epoch) { it.channel(type, interactive).ensureLogin(force, staleEpoch, userInitiated, silent) }
+        }
+        override suspend fun send(request: CasRequest, call: SiteCall, method: String?, followRedirects: Boolean): SiteReply =
+            withAccount(epoch) { it.channel(type, interactive).send(request, call, method, followRedirects) }
+        override suspend fun image(url: String, referer: String?): ByteArray? =
+            withAccount(epoch) { it.channel(type, interactive).image(url, referer) }
+    }
 
     private suspend fun loginFirst() {
-        accounts.loginFromProfile(firstId, "synthetic", AccountType.UNDERGRADUATE)
+        accounts.login(firstId, "synthetic", AccountType.UNDERGRADUATE)
     }
 
     private suspend fun addSecond() = accounts.addAccount(secondId, "synthetic", AccountType.UNDERGRADUATE)

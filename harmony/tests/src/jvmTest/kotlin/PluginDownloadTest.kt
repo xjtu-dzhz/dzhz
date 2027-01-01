@@ -39,7 +39,7 @@ class PluginDownloadTest {
                 respond("", HttpStatusCode.TemporaryRedirect, headersOf(HttpHeaders.Location, target))
             }, { null }, {})
             try {
-                assertFailsWith<IllegalArgumentException> { client.download(entry.copy(mirrors = emptyList())) }
+                assertFailsWith<IOException> { client.download(entry.copy(mirrors = emptyList())) }
                 assertEquals(1, calls)
             } finally { client.close() }
         }

@@ -47,7 +47,11 @@ internal object NoticeWatchBinding {
         owner: String?, current: () -> Boolean, notifications: NoticeDelivery?, force: Boolean = false,
         background: ((List<Notification>) -> Unit)? = null,
     ): com.xjtu.toolbox.notification.NoticeWatchResult {
-        val source = com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient)
+        val source = com.xjtu.toolbox.notification.AppNoticeSource(
+            com.xjtu.toolbox.notification.NotificationApi(
+                com.xjtu.toolbox.notification.KtorNoticePages(campusPublicClient),
+            ),
+        )
         val selection = prefs.withFreshSnapshot {
             if (background != null && (!current() || !NoticeWatchSchedule.enabled(state))) null
             else state.sources() to state.keywords()
