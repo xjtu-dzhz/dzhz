@@ -65,7 +65,7 @@ class PrivateScheduleStorage(
     }
 
     /** Only server snapshots, never the custom courses in this same partition. */
-    internal fun visitCachedEntries(clear: Boolean): Long = synchronizedBlock(lock) {
+    fun visitCachedEntries(clear: Boolean): Long = synchronizedBlock(lock) {
         requireCurrent()
         file.withFreshSnapshot {
             val bytes = file.keysForEviction().filter(::isEvictableKey).sumOf { key ->
@@ -114,7 +114,7 @@ class PrivateScheduleStorage(
     }
 
     /** Backing store view for `KeyValueScheduleCacheStore` bound to this account generation. */
-    internal fun cacheStore(): KeyValueStore = object : KeyValueStore {
+    fun cacheStore(): KeyValueStore = object : KeyValueStore {
         override fun getString(key: String): String? = read(key)
         override fun putString(key: String, value: String?) = write(key, value)
         override fun putStringDurably(key: String, value: String?) = write(key, value)

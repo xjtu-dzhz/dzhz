@@ -128,7 +128,7 @@ actual class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
     }
 }
 
-@Volatile internal var communityClient: GithubAuthClient? = null
+@Volatile var communityClient: GithubAuthClient? = null
 
 internal actual val githubTransport = GithubHttpTransport { url, headers, body ->
     checkNotNull(communityClient).post(url, headers, body)

@@ -118,6 +118,7 @@ import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.AlbumHandoff
 import com.xjtu.toolbox.platform.BleGatt
+import com.xjtu.toolbox.platform.PermissionResult
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
@@ -167,6 +168,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.io.files.Path
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSBundle
+import platform.Foundation.NSData
 import platform.Foundation.NSDate
 import platform.Foundation.NSError
 import platform.Foundation.NSFileCreationDate
@@ -176,6 +178,7 @@ import platform.Foundation.NSURL
 import platform.Foundation.NSURLErrorDomain
 import platform.Foundation.NSURLErrorFileDoesNotExist
 import platform.Foundation.NSURLRequest
+import platform.Foundation.dataWithContentsOfURL
 import platform.Foundation.timeIntervalSince1970
 import platform.UIKit.UIColor
 import platform.UIKit.UIDevice
@@ -258,7 +261,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         iosKeyWindow?.endEditing(true)
     }
 
-    override fun onAppearanceApplied(darkMode: Int) {
+    override fun onAppearanceApplied(darkMode: String) {
         iosKeyWindow?.overrideUserInterfaceStyle = when (darkMode) {
             SettingsStore.DARK_MODE_DARK -> UIUserInterfaceStyle.UIUserInterfaceStyleDark
             SettingsStore.DARK_MODE_LIGHT -> UIUserInterfaceStyle.UIUserInterfaceStyleLight
@@ -377,7 +380,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             val transport = IosBleGatt()
             return object : KtorBleTransportHandle {
                 override val gatt: BleGatt get() = transport
-                override suspend fun requestPermission(): Boolean = transport.requestPermission()
+                override suspend fun requestPermission(): Boolean = transport.requestPermission() == PermissionResult.Granted
                 override fun close() = transport.close()
             }
         }
@@ -1101,7 +1104,7 @@ private suspend fun pickIosIcsText(): String? {
     return withContext(Dispatchers.IO) {
         val path = url.path ?: return@withContext null
         try {
-            platform.Foundation.NSData.dataWithContentsOfURL(url)?.toByteArray()?.decodeToString()
+            NSData.dataWithContentsOfURL(url)?.toByteArray()?.decodeToString()
         } finally {
             NSFileManager.defaultManager.removeItemAtPath(path, null)
         }
