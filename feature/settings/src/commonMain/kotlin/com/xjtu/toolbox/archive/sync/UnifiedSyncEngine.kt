@@ -131,7 +131,10 @@ class UnifiedSyncEngine(
             val supportsRowFamily = target::supportsRowFamily
             val stored = reconcileBaseline ?: baselineStorage.load(destKey)
             val remoteVersion = fetched.state?.schemaVersion ?: 1
-            if (stored != null && remoteVersion < stored.minimumSchemaVersion) {
+            // 云端空了、或者由别的设备重建了，不算回退：不用旧基线，两边都保留
+            val replaced = if (fetched.state == null) !fetched.migratedLegacy
+                else fetched.state.directoryId.let { it.isNotEmpty() && it != stored?.directoryId }
+            if (stored != null && !replaced && remoteVersion < stored.minimumSchemaVersion) {
                 return failWithBackoff(SettingsStrings.current.syncErrVersionDowngrade)
             }
             val knownAccountIds = fetched.state?.accountIds.orEmpty() + stored?.accountIds.orEmpty() + stored?.localAccountIds.orEmpty()
@@ -217,9 +220,11 @@ class UnifiedSyncEngine(
             val version = maxOf(remoteVersion, requiredVersion(remote.held.addRowsTo(merged.mergedSharedFiles), merged.mergedAccountIds))
             val upgrade = version > remoteVersion
             val shouldPush = upgrade || merged.remoteChanged || fetched.state == null || fetched.migratedLegacy
-            // 旧版本写回时会丢掉编号，还是原来的目录就补上原来的；不上传时照云端现在的记
-            val directoryId = fetched.state?.directoryId.orEmpty().ifEmpty {
-                if (shouldPush) stored?.directoryId.orEmpty().takeIf { sameDirectory && it.isNotEmpty() } ?: "$deviceShort-${nowMs()}" else ""
+            // 只在新建目录时定编号。旧版本写回时会丢掉，本机还记着就一直记着，下次上传补回去
+            val directoryId = when {
+                fetched.state == null -> "$deviceShort-${nowMs()}"
+                sameDirectory -> fetched.state.directoryId.ifEmpty { stored?.directoryId.orEmpty() }
+                else -> fetched.state.directoryId
             }
             val ok = merged.copy(
                 nextBaseline = merged.nextBaseline.copy(

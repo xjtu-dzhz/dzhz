@@ -602,6 +602,59 @@ class SyncOtherAccountsTest {
     }
 
     @Test
+    fun `编号被旧版设备丢掉期间只下载过一次，接着改，别的设备照常收到`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
+        phone.sync()
+        val tablet = client("tablet", AccountDevice(listOf(a)))
+        tablet.sync()
+        val id = state().directoryId
+        // 旧版设备改了内容并写回，编号没了
+        editCloud { entries ->
+            val path = ArchivePaths.storePath(memory, a.suffix)
+            entries + (path to ArchiveCodec.encodeStore(StoreSnapshot(memory + a.suffix, mapOf("facts" to StoreValue.S("旧版写的"))), memory, a.suffix).encodeToByteArray())
+        }
+        transport.putDirect(SyncPaths.STATE_FILE, AppJson.encodeToString(state().copy(directoryId = "")).encodeToByteArray())
+        tablet.sync()
+        tablet.device.rows = emptyList()
+        tablet.sync()
+
+        assertEquals(id, state().directoryId)
+        phone.sync()
+        assertTrue(phone.device.rows.isEmpty())
+    }
+
+    @Test
+    fun `旧版建的目录没有编号，新版不补发，删除照常同步`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
+        phone.sync()
+        val tablet = client("tablet", AccountDevice(listOf(a)))
+        tablet.sync()
+        transport.putDirect(SyncPaths.STATE_FILE, AppJson.encodeToString(state().copy(directoryId = "")).encodeToByteArray())
+        for (device in listOf(phone, tablet)) {
+            device.baseline.save(destination, checkNotNull(device.baseline.load(destination)).copy(directoryId = ""))
+        }
+
+        tablet.device.rows = emptyList()
+        tablet.sync()
+        assertEquals("", state().directoryId)
+        phone.sync()
+        assertTrue(phone.device.rows.isEmpty())
+    }
+
+    @Test
+    fun `云端有两个账号时目录被清空，也不用换目录，重新传上去`() = runTest {
+        val home = homeWithBoth()
+        transport.objects.clear()
+        // 只登录一个账号的设备先重建，版本比原来低，也不算回退
+        client("phone", AccountDevice(listOf(a)).apply { fill(a) }).sync()
+        home.sync()
+        home.device.assertHas(a)
+        home.device.assertHas(b)
+        assertCloudHas(a)
+        assertCloudHas(b)
+    }
+
+    @Test
     fun `连着撤销两次，云端都不动，下次同步全部取回`() = runTest {
         val home = client("home", AccountDevice(listOf(a)).apply { fill(a) })
         home.sync()
