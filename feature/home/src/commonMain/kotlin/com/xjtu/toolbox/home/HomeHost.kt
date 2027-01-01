@@ -81,6 +81,10 @@ data class HomeGlanceItem(
     val number: Double? = null,
     val tone: HomeTone = HomeTone.NORMAL,
     val route: AppRoute? = null,
+    /** [value] 是余额或分数，跟着「隐藏余额和成绩」遮住。 */
+    val sensitive: Boolean = number != null,
+    /** [caption] 里写着这类内容，同上。 */
+    val captionSensitive: Boolean = false,
 )
 
 /** 「下一项安排」那一格的内容。 */

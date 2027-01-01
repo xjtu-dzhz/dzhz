@@ -71,7 +71,7 @@ class ProtectedKeyValueStoreJvmTest {
             .putString("password", ENVELOPE + "fake:" + Base64.getEncoder().encodeToString(tampered))
 
         val failure = assertFailsWith<SecretProtectionException> { store(fake).getString("password") }
-        assertTrue(failure.message!!.contains("解不开"), "失败信息要说清是解不开：${failure.message}")
+        assertTrue(failure.message!!.contains("无法解密"), "失败信息要说清是无法解密：${failure.message}")
     }
 
     @Test

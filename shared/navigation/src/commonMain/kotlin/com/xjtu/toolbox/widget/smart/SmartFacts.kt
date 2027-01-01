@@ -18,7 +18,7 @@ import com.xjtu.toolbox.widget.WidgetCourse
  * `SmartWidgetUpdater.factsOf`，判「这一屏画什么」留在 [SmartArbiter]——于是仲裁那套
  * 顺序表能在普通 JVM 单测里逐条摆事实、断言结果，不用起模拟器、也不碰任何存储。
  *
- * 每一项都允许缺失（null / 空表），因为**拿不到就不画**是这张卡片的底线（§9.1）：
+ * 每一项都允许缺失（null / 空表），因为**拿不到就不画**是这张卡片的底线：
  * 谁缺了谁那一档退让，绝不画占位符、也绝不把「没数据」显示成「没有事」。
  */
 data class SmartFacts(

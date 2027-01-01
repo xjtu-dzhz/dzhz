@@ -10,7 +10,7 @@ import kotlinx.io.IOException
 const val MAX_PLUGIN_DOWNLOAD_BYTES = MAX_PACKAGE_BYTES + 8L * 1024 * 1024
 
 fun checkPluginDownloadSize(size: Long) {
-    if (size > MAX_PLUGIN_DOWNLOAD_BYTES) throw IOException("插件包大得离谱，已停止下载")
+    if (size > MAX_PLUGIN_DOWNLOAD_BYTES) throw IOException("插件包超过大小上限，已停止下载")
 }
 
 /** 在该回调完成摘要校验前，临时存储归传输层所有。 */
@@ -19,7 +19,7 @@ suspend fun <T> MarketEntry.downloadVerified(
     digest: (T) -> String,
     discard: (T) -> Unit,
 ): T {
-    require(sha256.matches(Regex("[0-9a-f]{64}"))) { "目录里这个插件没给 sha256，不能安装" }
+    require(sha256.matches(Regex("[0-9a-f]{64}"))) { "插件目录没有提供这个插件的 sha256 校验值，不能安装" }
     var last: Exception? = null
     for (url in listOf(download) + mirrors) {
         currentCoroutineContext().ensureActive()

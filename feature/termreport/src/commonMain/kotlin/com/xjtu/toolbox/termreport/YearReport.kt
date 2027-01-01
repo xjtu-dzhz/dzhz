@@ -11,6 +11,7 @@ import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.readStaleAs
 import com.xjtu.toolbox.score.ScoreCalculator
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.todayOnCampus
@@ -72,6 +73,8 @@ object YearReportReminder {
 
     /** 该发就返回那条提醒；发出去之后调 commit 记下，没发出去下一轮再试。 */
     fun notificationIfDue(account: String?, today: LocalDate = todayOnCampus()): ReportReminder? {
+        // 关了记录就看不了，不提醒
+        if (!SettingsStore().yearRecords) return null
         fun key(y: Int) = "notified:${account.orEmpty()}:$y"
         val year = dueYear(today) { store.getString(key(it)) != null } ?: return null
         return ReportReminder("$year 年度手账写好了", "今年的早八、食堂和晚归的夜，都替你收进这几页了") {

@@ -5,7 +5,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.UsageLog
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -60,23 +62,24 @@ internal class NoticeReadStore(private val preferences: KeyValueStore) {
         runCatching {
             preferences.putString(SINCE, updated.since.toString())
             preferences.putStringSet(JOINED, updated.joined.map { (source, date) -> "$date ${source.name}" }.toSet())
-            preferences.putStringSet(OPENED, updated.opened.map { (link, date) -> "$date $link" }.toSet())
-        }
+            preferences.putString(OPENED, updated.opened.entries.joinToString("\n") { (link, date) -> "$date $link" })
+            preferences.remove(OPENED_SET)
+        }.onFailure { Log.w("NoticeReads", "看过的通知没有记下", it) } // l10n-ignore
         revision++
     }
 
     private fun stored(): NoticeReads? {
         val since = preferences.getString(SINCE)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
-        val joined = dates(JOINED)
+        val joined = dates(preferences.getStringSet(JOINED).orEmpty())
         return NoticeReads(
             since,
             NotificationSource.entries.mapNotNull { source -> joined[source.name]?.let { source to it } }.toMap(),
-            dates(OPENED),
+            dates(preferences.getString(OPENED)?.lines() ?: preferences.getStringSet(OPENED_SET).orEmpty()),
         )
     }
 
     /** 每条是「日期 空格 名字」。 */
-    private fun dates(key: String): Map<String, LocalDate> = preferences.getStringSet(key).orEmpty().mapNotNull { line ->
+    private fun dates(lines: Collection<String>): Map<String, LocalDate> = lines.mapNotNull { line ->
         runCatching { line.substringAfter(' ') to LocalDate.parse(line.substringBefore(' ')) }.getOrNull()
     }.toMap()
 
@@ -87,13 +90,17 @@ internal class NoticeReadStore(private val preferences: KeyValueStore) {
 
         private const val SINCE = "read_since"
         private const val JOINED = "read_joined"
-        private const val OPENED = "read_opened"
+        /** 一行一条。网页版的字符串集合按逗号拼接，网址里有逗号会被切断，不能用它存。 */
+        private const val OPENED = "read_links"
+        /** 以前用字符串集合存的，只读。 */
+        private const val OPENED_SET = "read_opened"
     }
 }
 
-/** 从推送、桌面小组件、消息收纳等处打开了 [url]：是通知来源站点的网页就记为看过。 */
+/** 不论从哪儿打开了 [url]：是通知来源站点的网页就记为看过，并给手账记下是哪个来源。 */
 fun recordNoticeOpened(url: String) {
-    if (NotificationSource.entries.none { siteOf(it.baseUrl) == siteOf(url) }) return
+    val source = NotificationSource.entries.firstOrNull { siteOf(it.baseUrl) == siteOf(url) } ?: return
+    UsageLog.add(UsageLog.NOTICES, source.name)
     val today = todayOnCampus()
     NoticeReadStore(noticePreferences()).update(today) { it.open(url, today) }
 }
