@@ -9,6 +9,7 @@ import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
@@ -60,6 +61,7 @@ internal class BusViewModel(
         get() = BusRules.search(runs.orEmpty(), query).filter { run -> category.let { it == null || run.category == it } }
 
     private var job: Job? = null
+    private var checkJob: Job? = null
 
     /** 线路名 → 分类，从带标签的那几天学来。 */
     private val lineCategories = mutableMapOf<String, String>()
@@ -83,6 +85,20 @@ internal class BusViewModel(
         throw e
     } catch (_: Exception) {
         null
+    }
+
+    /** 改了重复的日子后就地核对一次时刻表；连着点几下只查最后一次。没查成的等每天那次。 */
+    fun checkSoon(check: suspend (BusSource) -> Unit) {
+        checkJob?.cancel()
+        checkJob = viewModelScope.launch {
+            delay(CHECK_DELAY_MS)
+            try {
+                check(source)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun load() {
@@ -139,5 +155,6 @@ internal class BusViewModel(
     private companion object {
         const val PAGE_KEY = "bus"
         const val DAY_COUNT = 3
+        const val CHECK_DELAY_MS = 600L
     }
 }

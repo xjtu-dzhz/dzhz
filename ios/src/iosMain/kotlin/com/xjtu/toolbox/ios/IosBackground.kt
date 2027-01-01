@@ -155,8 +155,11 @@ internal object IosRefreshRound {
     /** 每周重复的校车，每天核对一次时刻表，提醒跟着重排。 */
     private suspend fun buses(session: IosCampusSession, scope: CoroutineScope) {
         if (!BusTrips.needsCheck(session.accountId)) return
-        BusTrips.checkNearDays(session.accountId, iosBus)
+        val checked = runCatching { BusTrips.checkNearDays(session.accountId, iosBus) }
+        (checked.exceptionOrNull() as? CancellationException)?.let { throw it }
+        // 没查成的，提醒也往后排过了
         IosSystem.sync(IosWorkspace(iosAccounts, LocalDemoAccountSettings(), session, null, scope) {})
+        checked.getOrThrow()
     }
 
     // ── 要登录的几项 ──

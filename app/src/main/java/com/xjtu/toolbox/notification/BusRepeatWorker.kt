@@ -35,15 +35,21 @@ class BusRepeatWorker(context: Context, params: WorkerParameters) : CoroutineWor
     companion object {
         private const val UNIQUE = "bus_repeat"
 
-        /** 有重复的班次才每天查，没有就撤掉。 */
+        /** 这次运行里上回是替哪个账号排的。 */
+        @Volatile
+        private var arrangedFor: String? = null
+
+        /** 有重复的班次才每天查，没有就撤掉。换了账号从头排，不等上一个账号的周期走完。 */
         fun sync(context: Context, account: String?) {
             val work = WorkManager.getInstance(context)
             if (account == null || BusTrips.repeats(account).isEmpty()) {
                 work.cancelUniqueWork(UNIQUE)
                 return
             }
+            val switched = arrangedFor.let { it != null && it != account }
+            arrangedFor = account
             work.enqueueUniquePeriodicWork(
-                UNIQUE, ExistingPeriodicWorkPolicy.KEEP,
+                UNIQUE, if (switched) ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE else ExistingPeriodicWorkPolicy.KEEP,
                 PeriodicWorkRequestBuilder<BusRepeatWorker>(12, TimeUnit.HOURS)
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build(),
             )

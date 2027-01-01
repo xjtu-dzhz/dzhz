@@ -66,8 +66,11 @@ internal class BusTripUi(private val account: String, private val request: SeatR
     /** 每周重复的日子，空的是不重复；返回 [trip] 现在的样子。 */
     fun setDays(trip: BusTrip, days: List<Int>): BusTrip = BusTrips.setDays(account, trip, days)
 
-    /** 只有 [trip] 那天改坐 [run]。 */
-    fun change(trip: BusTrip, run: BusRun) = BusTrips.change(account, trip, run)
+    /** 只有 [trip] 那天改坐 [run]；返回改完的样子。 */
+    fun change(trip: BusTrip, run: BusRun): BusTrip = BusTrips.change(account, trip, run)
+
+    /** 查近几天的时刻表，核对重复的班次。 */
+    suspend fun checkNearDays(source: BusSource) = BusTrips.checkNearDays(account, source)
 
     /** 只取消那一天。 */
     fun leave(date: LocalDate, run: BusRun) {

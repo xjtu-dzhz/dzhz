@@ -1545,10 +1545,7 @@ internal suspend fun ScheduleHost.outsideEvents(from: Instant, to: Instant): Lis
     } catch (_: Exception) {
         emptyList()
     }
-    val buses = BusTrips.between(
-        account, from.toLocalDateTime(CampusTimeZone).date, to.toLocalDateTime(CampusTimeZone).date,
-        holidays = runCatching { holidays.peekCached(cache(account)).keys }.getOrDefault(emptySet()),
-    )
+    val buses = BusTrips.between(account, from.toLocalDateTime(CampusTimeZone).date, to.toLocalDateTime(CampusTimeZone).date)
     val own = (venues + buses.mapNotNull { it.toCalendarEvent() }).filter { it.end > from && it.begin < to }
     return if (own.isEmpty()) systemCalendarEvents(from, to) else (systemCalendarEvents(from, to) + own).sortedBy { it.begin }
 }
