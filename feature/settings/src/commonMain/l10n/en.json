@@ -633,7 +633,6 @@
   "store_archive_cannot_read_optional_appearance_settings": "Cannot read optional appearance settings",
   "system_calendar_panel_create_calendar_file_semester_classes": "Create a calendar file of this semester’s classes and events for the system calendar",
   "system_calendar_panel_import_export": "Import and export",
-  "system_calendar_panel_system_calendar_import": "System calendar and import",
   "system_calendar_preferences_content_include_titles_times_locations_selected": "Include titles, times and locations of selected events in daily and weekly timetable queries. Sent to your configured model only after confirmation each time.",
   "system_calendar_preferences_content_no_additional_calendars_available": "No additional calendars available",
   "system_calendar_preferences_content_no_permission_read_other_calendars": "No permission to read other calendars",

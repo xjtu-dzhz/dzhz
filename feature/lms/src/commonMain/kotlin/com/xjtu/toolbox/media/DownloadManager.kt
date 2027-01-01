@@ -333,7 +333,7 @@ class DownloadManager(
         lock.withLock {
             if (store.existsByFilePath(task.filePath) || !fileSystem.ownsPrivateDownload(task.filePath)) return
             engine.discardPartial(task.filePath)
-            if (fileSystem.ownsPrivateDownload(task.filePath)) fileSystem.deleteFile(task.filePath)
+            fileSystem.deleteFile(task.filePath)
         }
     }
 
