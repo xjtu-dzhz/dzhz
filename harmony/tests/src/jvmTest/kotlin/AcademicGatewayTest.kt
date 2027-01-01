@@ -75,8 +75,14 @@ class AcademicGatewayTest {
         val teaching = AcademicOrigins(LoginType.JWXT, vpn, CampusLifeSiteHooks)
         for (headers in listOf(YwtbProfile.headers, OfficialServicesQuery.headers("fixture"))) {
             for ((name, value) in headers) {
-                // 来源地址要换成网关的，不在这里核对
-                if (name != "Origin" && name != "Referer") assertEquals(value, portal.header(name.uppercase(), value), name)
+                // 来源地址换成网关里的，与安卓一致
+                val expected = when (name) {
+                    "Origin" -> "https://webvpn.xjtu.edu.cn"
+                    "Referer" -> vpn.toVpnUrl(value)
+                    else -> value
+                }
+                assertEquals(expected, portal.header(name.uppercase(), value), name)
+                if (name == "Referer") assertNull(teaching.header(name, value))
             }
         }
         for (field in listOf("x-terminal-info", "x-device-info", "User-Agent", "X-Requested-With", "Origin")) {
