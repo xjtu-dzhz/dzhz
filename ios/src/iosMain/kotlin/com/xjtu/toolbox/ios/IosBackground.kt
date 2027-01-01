@@ -340,7 +340,8 @@ internal object IosRefreshRound {
         suspend fun library(reader: IosReminderReader) {
             val askedAt = iosNowMs()
             val booking = reader.libraryBooking().getOrThrow()
-            if (!IosLibraryStatus(owner).accepts(askedAt)) return
+            // 和图书馆页、首页记进同一份，页面再把手里的旧预约发一遍时认得出来
+            if (!withContext(Dispatchers.Main) { saveIosLibrary(workspace, booking, askedAt) }) return
             IosSystem.recordLibraryBooking(workspace, booking)
             changed = true
         }

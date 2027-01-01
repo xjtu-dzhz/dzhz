@@ -78,7 +78,7 @@ fun LibraryScreen(
     /**
      * 拿到一份新的「我的预约」就往外发（`:app` = `LibraryStatus.publish`：后台提醒 + 首页信号 + 收纳待办）。
      * 第二个参数 = 这张是**在座位前扫码**约上的（人已在馆，只是还没签到），宿主用来判断要不要开自动勿扰。
-     * 第三个参数 = 页面什么时候拿到的。页面每次重新显示都会再发一遍，期间别处查到更新的，宿主按 [LibraryBookingOrder] 丢掉这份。
+     * 第三个参数 = 那次查询什么时候发出的。页面每次重新显示都会再发一遍，期间别处查到更新的，宿主按 [LibraryBookingOrder] 丢掉这份。
      */
     onBookingChanged: ((MyBookingInfo?, bookedAtDesk: Boolean, at: Long) -> Unit)? = null,
     /** 「重新认证」这一枪（`:app` = 读 App 的凭据 + `site.ensureLogin(force = true, userInitiated = true)`）。 */
@@ -90,8 +90,11 @@ fun LibraryScreen(
     onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)? = null,
     /** 宿主持久化的倒计时锚点初值（跨进出页面 / 首页 / 通知栏共用）。 */
     initialTimer: LibraryBookingTimer? = null,
-    /** 本 App 操作或刷新导致倒计时锚点变化时回调宿主落盘与同步通知。 */
-    onTimerChanged: ((LibraryBookingTimer?) -> Unit)? = null,
+    /**
+     * 用户在页面里约座、换座、签到、离开成功了，带上新的倒计时锚点。宿主落盘、同步通知，并记下操作时刻。
+     * 单纯刷新不调它：刷新后的锚点由宿主在 [onBookingChanged] 里合并。
+     */
+    onActed: ((LibraryBookingTimer?) -> Unit)? = null,
     demo: Boolean = false,
 ) {
     val strings = LibraryStrings.current
@@ -100,7 +103,7 @@ fun LibraryScreen(
     val seatPlanUi = remember { SeatPlanUiState() }
     // 换会话 = 换 source ⇒ 换 ViewModel。
     val vm: LibraryViewModel = viewModel(key = "library-${source.hashCode()}") {
-        LibraryViewModel(source, demo, initialTimer = initialTimer, onTimerChanged = onTimerChanged)
+        LibraryViewModel(source, demo, initialTimer = initialTimer, onActed = onActed)
     }
     com.xjtu.toolbox.ui.components.ReportToPidai(strings.pidaiTitle, hint = strings.pidaiHint) {
         val pidaiStrings = LibraryStrings.current

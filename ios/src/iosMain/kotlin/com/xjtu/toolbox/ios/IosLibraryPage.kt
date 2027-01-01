@@ -58,7 +58,7 @@ internal fun IosLibraryPage(context: IosPageContext) {
             // 扫码页把座位放进 LibraryFocus，回到这一页时公共页面自己去取
             onScan = { context.open(AppRoute.QrScan) },
             initialTimer = remember(status) { status.timer },
-            onTimerChanged = { timer -> workspace.publishIfCurrent { status.saveTimer(timer) } },
+            onActed = { timer -> workspace.publishIfCurrent { status.acted(timer) } },
         )
     }
 }
@@ -77,8 +77,8 @@ internal class IosLibraryStatus(accountId: String) {
 
     val timer: LibraryBookingTimer? get() = read<SavedTimer>(KEY_TIMER)?.toTimer()
 
-    /** 图书馆页里约座、签到、离开之后调；记下时刻，好认出更早发出的查询。 */
-    fun saveTimer(timer: LibraryBookingTimer?) {
+    /** 图书馆页里约座、签到、离开成功之后调；记下时刻，好认出更早发出的查询。 */
+    fun acted(timer: LibraryBookingTimer?) {
         writeTimer(timer)
         store.putLong(KEY_LOCAL, iosNowMs())
     }
@@ -135,6 +135,11 @@ private data class SavedTimer(
  * [askedAt] 是这次查询发出的时刻；已经不作数的不发。在主线程调。
  */
 internal fun publishIosLibrary(workspace: IosWorkspace, booking: MyBookingInfo?, askedAt: Long) {
+    if (saveIosLibrary(workspace, booking, askedAt)) IosSystem.onLibraryBooking(workspace, booking)
+}
+
+/** [publishIosLibrary] 里写本机的那一半，返回这份还作不作数。后台检查自己接着更新提醒，不能另开作业：时间一到就被取消了。 */
+internal fun saveIosLibrary(workspace: IosWorkspace, booking: MyBookingInfo?, askedAt: Long): Boolean {
     val accountId = workspace.accountId
     var accepted = false
     workspace.publishIfCurrent {
@@ -145,7 +150,7 @@ internal fun publishIosLibrary(workspace: IosWorkspace, booking: MyBookingInfo?,
             InboxStore.setTodos(InboxCategories.LIBRARY, todos, accountId)
         }
     }
-    if (accepted) IosSystem.onLibraryBooking(workspace, booking)
+    return accepted
 }
 
 /** 静默查一次预约并发出去。没查成抛异常，绝不当成「没有预约」。 */
