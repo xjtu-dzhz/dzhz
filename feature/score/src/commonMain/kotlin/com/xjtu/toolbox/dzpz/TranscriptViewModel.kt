@@ -35,6 +35,7 @@ internal class TranscriptViewModel(
         selectedType = value
         workflowState = WorkflowState.IDLE
         workflowProgressText = null
+        failureText = null
         downloadInfo = null
         pdfBytes = null
     }
@@ -42,6 +43,9 @@ internal class TranscriptViewModel(
     var workflowState by mutableStateOf(WorkflowState.IDLE); private set
     var workflowProgressText by mutableStateOf<UiText?>(null); private set
     val workflowProgress: String get() = workflowProgressText?.resolve().orEmpty()
+
+    /** 没办成的原因。 */
+    var failureText by mutableStateOf<UiText?>(null); private set
 
     /** 办完的步数占全部步数的几成。 */
     var workflowDone by mutableStateOf(0f); private set
@@ -54,6 +58,7 @@ internal class TranscriptViewModel(
         val workflowId = document.workflowId
         isLoading = true
         errorText = null
+        failureText = null
         workflowState = WorkflowState.IDLE
         downloadInfo = null
         pdfBytes = null
@@ -81,6 +86,7 @@ internal class TranscriptViewModel(
         val type = selectedType?.takeIf { value -> ctx.typeOptions.any { it.value == value && !it.cancelled } } ?: return
         if (workflowState == WorkflowState.RUNNING) return
         workflowState = WorkflowState.RUNNING
+        failureText = null
         val resuming = downloadInfo?.takeIf { pdfBytes == null && requestedType == type }
         viewModelScope.launch {
             try {
@@ -124,7 +130,7 @@ internal class TranscriptViewModel(
                 } else {
                     // 已经拿到的下载地址留着，下次点先拿它再下
                     workflowState = WorkflowState.ERROR
-                    workflowProgressText = FriendlyError.uiText(e) { ScoreStrings.of(it).actionSubmitApplication }
+                    failureText = FriendlyError.uiText(e) { ScoreStrings.of(it).actionSubmitApplication }
                 }
             }
         }

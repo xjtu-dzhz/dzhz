@@ -2,17 +2,23 @@ package com.xjtu.toolbox.dzpz
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -27,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -158,27 +165,35 @@ private fun TypeRow(name: String, selected: Boolean, enabled: Boolean, onSelect:
 @Composable
 private fun TranscriptDock(vm: TranscriptViewModel, sink: TranscriptSaveSink?) {
     val strings = ScoreStrings.current
-    val message = vm.workflowProgressText?.resolve(AppLocale.current).orEmpty()
+    val lang = AppLocale.current
+    val step = vm.workflowProgressText?.resolve(lang).orEmpty()
+    val failure = vm.failureText?.resolve(lang)
     val file = vm.downloadInfo?.takeIf { vm.workflowState == WorkflowState.SUCCESS }
     val pdf = vm.pdfBytes
     val running = vm.workflowState == WorkflowState.RUNNING
-    val filled = animateFloatAsState(vm.workflowDone, tween(400))
+    // 从头再来时直接归零，不往回缩
+    val filled = animateFloatAsState(vm.workflowDone, if (vm.workflowDone == 0f) snap() else tween(400))
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
+    // 按钮过一会儿才显示进度，这之前不换字
+    var label by remember { mutableStateOf("") }
+    if (!running) label = if (failure != null) strings.transcriptReapplyButton else strings.transcriptApplyButton
 
     Column(
-        Modifier.fillMaxWidth().background(DzhzTheme.colors.page).navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp).animateContentSize(),
+        // 从底边往上长，多出一行时按钮不动
+        Modifier.fillMaxWidth().animateContentSize(alignment = Alignment.BottomStart)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (vm.workflowState == WorkflowState.ERROR) {
-            Text(message, Modifier.padding(horizontal = 4.dp), color = DzhzTheme.colors.danger, style = DzhzTheme.type.small)
+        if (failure != null) {
+            Text(failure, Modifier.padding(horizontal = 4.dp), color = DzhzTheme.colors.danger, style = DzhzTheme.type.small)
         }
         if (file != null) {
             val place = sink?.locationLabel.orEmpty()
             ListRow(
                 file.filename,
-                overline = message,
+                overline = step,
                 note = if (file.filesize.isNotEmpty() && place.isNotEmpty()) strings.transcriptFilesizeLocation(file.filesize, place) else file.filesize,
                 leading = { IconTile(Icons.Default.PictureAsPdf, SemanticColors.current.info.foreground) },
                 contentPadding = PaddingValues(horizontal = 4.dp),
@@ -187,13 +202,12 @@ private fun TranscriptDock(vm: TranscriptViewModel, sink: TranscriptSaveSink?) {
         val modifier = Modifier.fillMaxWidth()
         if (file == null) {
             PillButton(
-                if (vm.workflowState == WorkflowState.ERROR) strings.transcriptReapplyButton else strings.transcriptApplyButton,
-                vm::start, modifier,
+                label, vm::start, modifier,
                 primary = true,
                 enabled = vm.selectedType != null,
                 phase = if (running) ButtonPhase.Busy else ButtonPhase.Idle,
                 progress = { filled.value },
-                busyText = message,
+                busyText = step,
             )
         } else if (sink != null && pdf != null) {
             PillButton(
@@ -205,7 +219,8 @@ private fun TranscriptDock(vm: TranscriptViewModel, sink: TranscriptSaveSink?) {
                 },
                 modifier,
                 primary = true,
-                enabled = !saving,
+                phase = if (saving) ButtonPhase.Busy else ButtonPhase.Idle,
+                busyText = strings.transcriptSaving,
             )
         }
     }

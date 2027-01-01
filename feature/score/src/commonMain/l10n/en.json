@@ -122,6 +122,7 @@
   "transcript_unsupported": "Applying for transcripts is not available here. Please use the mobile or desktop app.",
   "transcript_apply_button": "Apply for Transcript",
   "transcript_reapply_button": "Apply Again",
+  "transcript_saving": "Saving…",
   "transcript_filesize_location": "{size} · Saving to {location}",
   "transcript_progress_linkage": "Fetching student status…",
   "transcript_progress_submit": "Saving application…",

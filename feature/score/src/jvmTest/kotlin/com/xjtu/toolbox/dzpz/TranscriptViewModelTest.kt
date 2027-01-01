@@ -143,7 +143,8 @@ class TranscriptViewModelTest {
             source.calls,
         )
         // 文案来自 FriendlyError（不是异常原文），且停在失败那一步的标签上
-        assertNotNull(vm.workflowProgress)
+        assertEquals("正在保存申请…", vm.workflowProgress)
+        assertNotNull(vm.failureText)
         assertNull(vm.downloadInfo)
         assertNull(vm.pdfBytes)
     }
