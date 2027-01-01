@@ -2,7 +2,7 @@ package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.MEAL_HOURS
 import com.xjtu.toolbox.card.Transaction
-import com.xjtu.toolbox.card.categoryOf
+import com.xjtu.toolbox.card.countVisits
 import com.xjtu.toolbox.card.mealSlotOf
 import kotlinx.datetime.LocalDate
 
@@ -54,11 +54,7 @@ data class MealReceipt(val lines: List<ReceiptLine>, val others: ReceiptLine?, v
 /** 去吃了一顿。同一顿在同一处刷几次卡只算一次；[place] 认得出窗口就是窗口，认不出是食堂。 */
 internal data class MealVisit(val date: LocalDate, val slot: String, val minute: Int, val place: String, val canteen: String)
 
-/** 没带商户名的不算一处。 */
-private val NO_PLACE = listOf("电子账户", "未知商户")
-
-private fun meals(txs: List<Transaction>) =
-    txs.filter { tx -> tx.amount < 0 && categoryOf(tx) == "餐饮" && tx.displayMerchant.isNotBlank() && NO_PLACE.none { it in tx.displayMerchant } }
+private fun meals(txs: List<Transaction>) = txs.filter { it.amount < 0 && mealPlace(it) != null }
 
 internal fun mealVisits(txs: List<Transaction>): List<MealVisit> = meals(txs).mapNotNull { tx ->
     val date = dateOf(tx.time) ?: return@mapNotNull null
@@ -75,7 +71,7 @@ internal fun mealStory(txs: List<Transaction>, days: Int, split: LocalDate): Mea
     if (visits.isEmpty()) return null
     val (more, less) = canteenShares(visits, split)
     return MealStory(
-        canteens = canteenVisits(visits).groupingBy { it.canteen }.eachCount().toList().sortedByDescending { it.second },
+        canteens = countVisits(meals(txs), ::mealPlace).toList().sortedByDescending { it.second },
         monthly = monthlyPlaces(visits),
         streak = longestStreak(visits),
         faded = fadedPlace(visits, scaled(40, days)),

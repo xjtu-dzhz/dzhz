@@ -122,7 +122,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                         }
                     }
                     val mealFacts = buildList {
-                        if (guess == null) c.topCanteen?.let { add(Triple("最常去", "${it.first} · ${it.second} 次", "store")) }
+                        if (guess == null) m.canteen?.let { add(Triple("最常去", "${it.first} · ${it.second} 次", "store")) }
                         m.stall?.let { add(Triple("最爱档口", "${it.first} · ${it.second} 次", "heart")) }
                         if (m.breakfastDays > 0) add(Triple("早饭", "${m.breakfastDays} 天", "sun"))
                         if (m.lateNights > 0) add(Triple("夜宵", "${m.lateNights} 次", "moon"))
@@ -138,7 +138,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                         m.avgMeal > 0 && m.avgMeal <= 11 -> "食堂哪家好吃不贵，你心里早有数了"
                         else -> "一学期 ${m.meals} 顿饭，忙归忙，总算没饿着自己"
                     })
-                    foot("顿数按校园卡刷了几笔算，外卖不在其内。" + if (clocks.isNotEmpty()) "几点吃按每顿第一次刷卡算，$MEAL_HOURS_NOTE" else "")
+                    foot("一顿刷几次卡只算一顿，外卖不在其内。" + if (clocks.isNotEmpty()) "几点吃按每顿第一次刷卡算，$MEAL_HOURS_NOTE" else "")
                 })
             }
             c.eating?.changedSlide(MealSpan.TERM, "#1F1A13", "#43331C", "#FCD34D")?.let { add(it) }
@@ -253,7 +253,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     val d = g.gpa - p
                     when {
                         // 差不到 0.1 不算涨跌：一两门课的分数就能带出这点差
-                        d >= 0.3 -> "比上学期高了 %.2f，查分那天应该多看了两眼".fmt(d)
+                        d >= 0.3 -> "比上学期高了 %.2f，付出的心血都在成绩单上了".fmt(d)
                         d >= 0.1 -> "比上学期高了 %.2f，平时多花在书上的那些时间没有白费".fmt(d)
                         d <= -0.1 -> "比上学期低了 %.2f，难啃的课赶上同一学期，分数有起伏很正常".fmt(-d)
                         else -> "和上学期基本持平，发挥一直很稳"
@@ -290,7 +290,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                         note("star", "学分最重的是「${h.courseName}」（$credits 学分），拿了 ${scoreLabel(h)}")
                     }
                 }
-                quote("分数都出来了，考前翻旧的讲义可以收起来了")
+                quote("每一门分数的背后，都是考前翻旧的讲义和草稿纸")
             })
         }
 
@@ -358,7 +358,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             big(extras[0].first, 40)
             body(extras[0].second)
             extras.drop(1).forEach { (head, text, ic) -> note(ic, "$head：$text") }
-            quote("都是些小事，不写下来，过两年就忘了")
+            quote("正经课业之外，这些小事也陪你调剂了不少日子")
             cite(Quotes.POETIC)
         })
 
@@ -672,7 +672,7 @@ private fun librarySlide(l: LibraryStats): String = slide("图书馆", "#0F2030"
         vbars(l.perWeekday.mapIndexed { i, n -> weekdayName(i).drop(1) to n.toFloat() / max }, l.perWeekday.map { it.toString() })
     }
     if (l.leaves > 0) note("coffee", "中途暂离过 ${l.leaves} 次，出去透口气、接杯水再接着看")
-    if (l.days >= 20) quote("${l.days} 天泡在图书馆，闸机都认得你了")
+    if (l.days >= 20) quote("在图书馆待过的这 ${l.days} 天，外头再吵，翻开书的那一刻都是属于你自己的")
     cite(Quotes.LIBRARY)
     small("只算在这台手机上用盒子约的座")
 }

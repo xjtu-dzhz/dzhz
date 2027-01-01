@@ -152,7 +152,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
         card = YearCard(
             spend = 9168.0,
             monthly = listOf(612.0, 188.0, 902.0, 988.0, 1046.0, 876.0, 342.0, 96.0, 960.0, 1120.0, 1068.0, 970.0),
-            activeDays = 241, meals = 612, topCanteen = "康桥苑" to 268,
+            activeDays = 241, meals = 548, topCanteen = "康桥苑" to 214,
             termDaily = 33.6, vacationDaily = 9.4,
             priciestDay = d(11, 11) to 186.0,
             longestAway = d(7, 12) to 46,

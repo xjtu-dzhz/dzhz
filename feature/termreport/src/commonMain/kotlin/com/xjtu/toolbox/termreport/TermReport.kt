@@ -245,11 +245,7 @@ data class CardStats(
     val swipes: Int = 0,
     /** 吃饭的几页；流水不完整时没有，缺了开头算不准。 */
     val eating: MealStory? = null,
-) {
-    /** 最常去的食堂。次数跟「先猜一下」那页同一口径（一顿算一次），免得两页对不上。 */
-    val topCanteen: Pair<String, Int>?
-        get() = meal?.canteen?.let { (name, n) -> name to (eating?.canteens?.firstOrNull { it.first == name }?.second ?: n) }
-}
+)
 
 data class GameStats(
     val minutes: Long,
