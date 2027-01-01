@@ -6,22 +6,16 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.EventNote
-import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.notification.DynamicScheduleScheduler
@@ -37,13 +31,22 @@ import com.xjtu.toolbox.app.l10n.AppStrings
 @Composable
 internal fun DynamicSchedulePreference() {
     val context = LocalContext.current
-    var enabled by remember { mutableStateOf(DynamicScheduleScheduler.isEnabled(context)) }
     var exact by remember { mutableStateOf(DynamicScheduleScheduler.canScheduleExactly(context)) }
     var canPost by remember { mutableStateOf(DynamicScheduleNotifier.canPost(context)) }
     var libraryCountdownOn by remember { mutableStateOf(LibraryCountdownNotifier.isEnabled(context)) }
     var libraryCanPost by remember { mutableStateOf(LibraryCountdownNotifier.canPost(context)) }
     var dndOn by remember { mutableStateOf(AutoDndScheduler.isEnabled(context)) }
     var dndGranted by remember { mutableStateOf(AutoDndScheduler.hasAccess(context)) }
+    // 授权窗口开着时页面可能被系统重建，回来后仍要接上那次答复
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val controls = remember {
+        DynamicScheduleControls(
+            enabled = DynamicScheduleScheduler.isEnabled(context),
+            walkHint = DynamicScheduleScheduler.isWalkHintOn(context),
+            saveEnabled = { DynamicScheduleScheduler.setEnabled(context, it) },
+            saveWalkHint = { DynamicScheduleScheduler.setWalkHintOn(context, it) },
+        ).also { if (asking) it.restorePermissionRequest() }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         exact = DynamicScheduleScheduler.canScheduleExactly(context)
         canPost = DynamicScheduleNotifier.canPost(context)
@@ -54,18 +57,14 @@ internal fun DynamicSchedulePreference() {
         DynamicScheduleScheduler.requestRefresh(context)
         LibraryCountdownNotifier.syncFromStore(context)
     }
-    fun commit(value: Boolean) {
-        enabled = value
-        DynamicScheduleScheduler.setEnabled(context, value)
-    }
     fun commitLibraryCountdown(value: Boolean) {
         libraryCountdownOn = value
         LibraryCountdownNotifier.setEnabled(context, value)
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        asking = false
         canPost = DynamicScheduleNotifier.canPost(context)
-        if (granted) commit(true)
-        else com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsDynNoPermMain)
+        controls.finishPermission(granted)
     }
     val libraryPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         libraryCanPost = LibraryCountdownNotifier.canPost(context)
@@ -77,60 +76,29 @@ internal fun DynamicSchedulePreference() {
             com.xjtu.toolbox.platform.showFailure(AppStrings.current.settingsDynOpenSettingsFailed)
         }
     }
-    SmallTitle(AppStrings.current.settingsDynGroup)
-    SettingsCard {
-            SwitchPreference(
-                title = AppStrings.current.settingsDynScheduleTitle,
-                summary = AppStrings.current.settingsDynScheduleDesc,
-                checked = enabled,
-                startAction = { SettingsIcon(Icons.Default.EventNote, SettingsColors.Blue) },
-                onCheckedChange = { on ->
-                    if (on && !canPost) {
-                        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else commit(on)
-                },
-            )
-            SwitchPreference(
-                title = AppStrings.current.settingsDynLibTitle,
-                summary = AppStrings.current.settingsDynLibDesc,
-                checked = libraryCountdownOn,
-                startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Orange) },
-                onCheckedChange = { on ->
-                    if (on && !libraryCanPost) {
-                        libraryPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else commitLibraryCountdown(on)
-                },
-            )
-            if (enabled) {
-                var walkOn by remember { mutableStateOf(DynamicScheduleScheduler.isWalkHintOn(context)) }
-                SwitchPreference(
-                    title = AppStrings.current.settingsDynWalkTitle,
-                    summary = AppStrings.current.settingsDynWalkDesc,
-                    checked = walkOn,
-                    startAction = { SettingsIcon(Icons.Default.EventNote, SettingsColors.Green) },
-                    onCheckedChange = { on ->
-                        walkOn = on
-                        DynamicScheduleScheduler.setWalkHintOn(context, on)
-                    },
-                )
-                ArrowPreference(
-                    title = AppStrings.current.settingsDynExactTitle,
-                    summary = if (exact) AppStrings.current.settingsDynExactOn else AppStrings.current.settingsDynExactOff,
-                    startAction = { SettingsIcon(Icons.Default.Alarm, SettingsColors.Orange) },
-                    onClick = {
-                        openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
-                    },
-                )
-                ArrowPreference(
-                    title = AppStrings.current.settingsDynSysTitle,
-                    summary = if (canPost) AppStrings.current.settingsDynSysOn else AppStrings.current.settingsDynSysOff,
-                    startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Teal) },
-                    onClick = {
-                        openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                    },
-                )
-            }
-    }
+    fun openExactAlarm() = openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
+    DynamicSchedulePreferenceContent(
+        controls = controls,
+        canPost = canPost,
+        requestPermission = {
+            asking = true
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        },
+        openNotificationSettings = {
+            openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+        },
+        timing = if (exact) ScheduleTiming.EXACT else ScheduleTiming.APPROXIMATE,
+        openTimingSettings = ::openExactAlarm,
+        libraryCountdown = LibraryCountdownPreference(
+            title = AppStrings.current.settingsDynLibTitle,
+            summary = AppStrings.current.settingsDynLibDesc,
+            checked = libraryCountdownOn,
+            onCheckedChange = { on ->
+                if (on && !libraryCanPost) libraryPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else commitLibraryCountdown(on)
+            },
+        ),
+    )
     SmallTitle(AppStrings.current.settingsDndGroup)
     SettingsCard {
             SwitchPreference(
@@ -154,9 +122,7 @@ internal fun DynamicSchedulePreference() {
                     title = AppStrings.current.settingsDndExactTitle,
                     summary = AppStrings.current.settingsDndExactOff,
                     startAction = { SettingsIcon(Icons.Default.Alarm, SettingsColors.Orange) },
-                    onClick = {
-                        openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
-                    },
+                    onClick = ::openExactAlarm,
                 )
             }
     }
