@@ -1,15 +1,15 @@
 package com.xjtu.toolbox.feedback
 
-import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinApi
 import com.xjtu.toolbox.bulletin.BulletinRules
 import com.xjtu.toolbox.bulletin.BulletinStore
 import com.xjtu.toolbox.bulletin.PollResult
+import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 
-/** 反馈页投票区的 Android 实现：投票来自公告缓存，票写进 Cloudflare D1 并实时汇总结果。 */
-object AppFeedbackPolls : FeedbackPolls {
+/** 反馈页投票区：投票来自公告缓存，票写进 Cloudflare D1 并实时汇总结果。 */
+class BulletinFeedbackPolls(private val versionName: String, private val versionCode: Int) : FeedbackPolls {
     private val store by lazy { BulletinStore() }
 
     /** 进行中的（按版本、时间窗筛过），加往期最近 [HISTORY] 条。 */
@@ -17,28 +17,23 @@ object AppFeedbackPolls : FeedbackPolls {
         val now = Clock.System.now()
         val polls = all.filter { it.isPoll && it.active }
         val open = polls.filter {
-            !it.isClosedAt(now) && BulletinRules.isActive(it, now, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+            !it.isClosedAt(now) && BulletinRules.isActive(it, now, versionName, versionCode)
         }.sortedByDescending { it.id }
         val closed = polls.filter { it.isClosedAt(now) }.sortedByDescending { it.endsAt }.take(HISTORY)
         return open + closed
     }
 
-    private const val HISTORY = 10
-    private const val OTHER_OPTION = "其他" // l10n-ignore
-
     override fun cached(): List<Bulletin> = select(store.peekCached())
 
     override suspend fun refresh(): List<Bulletin>? {
-        val fetched = runCatching {
-            store.refreshFeed(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) {
-                BulletinApi.fetch(BuildConfig.VERSION_NAME)?.rawJson
-            }
-        }.getOrNull() ?: return null
+        val fetched = orNull {
+            store.refreshFeed(versionName, versionCode) { BulletinApi.fetch(versionName)?.rawJson }
+        } ?: return null
         val selected = select(fetched.items)
         val ids = selected.map { it.id }
         val before = ids.associateWith(store::myVote)
         val live = if (FeedbackApi.isConfigured && ids.isNotEmpty()) {
-            runCatching { FeedbackApi.pollResults(ids, FeedbackStore.anonId()) }.getOrDefault(emptyMap())
+            orNull { FeedbackApi.pollResults(ids, FeedbackStore.anonId()) }.orEmpty()
         } else {
             emptyMap()
         }
@@ -47,7 +42,7 @@ object AppFeedbackPolls : FeedbackPolls {
         return overlayLiveResults(selected, live)
     }
 
-    internal fun overlayLiveResults(
+    private fun overlayLiveResults(
         polls: List<Bulletin>,
         live: Map<String, FeedbackApi.PollLiveSummary>,
     ): List<Bulletin> {
@@ -78,5 +73,18 @@ object AppFeedbackPolls : FeedbackPolls {
             anonId = FeedbackStore.anonId(),
         )
         store.recordVote(poll.id, selected)
+    }
+
+    private suspend fun <T> orNull(read: suspend () -> T?): T? = try {
+        read()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    private companion object {
+        const val HISTORY = 10
+        const val OTHER_OPTION = "其他" // l10n-ignore
     }
 }

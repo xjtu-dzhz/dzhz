@@ -66,6 +66,7 @@ class SiteUsageStore(
 
     private fun read(now: Long): Map<String, SiteUsage.Entry> {
         store.getString(KEY_SITE_USAGE)?.let { return SiteUsage.decode(it) }
+        // 旧版只记了打开顺序，越新的给越高的起始分
         val legacy = store.getString(KEY_RECENT_SITES)?.split(',')?.filter { it.isNotBlank() }.orEmpty()
         return legacy.withIndex().associate { (index, key) ->
             key to SiteUsage.Entry((legacy.size - index).toDouble(), now)

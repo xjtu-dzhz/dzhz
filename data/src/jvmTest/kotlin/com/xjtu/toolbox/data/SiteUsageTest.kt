@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.data
 
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class SiteUsageTest {
     private val day = 24 * 60 * 60 * 1000L

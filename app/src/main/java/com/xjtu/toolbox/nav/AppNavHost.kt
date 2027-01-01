@@ -1053,7 +1053,11 @@ private class PageEnv(
                 },
                 onBack = back,
                 onOpenCommunity = if (demo == null) ({ router.open(AppRoute.Community) }) else null,
-                polls = com.xjtu.toolbox.feedback.AppFeedbackPolls,
+                polls = androidx.compose.runtime.remember {
+                    com.xjtu.toolbox.feedback.BulletinFeedbackPolls(
+                        com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.BuildConfig.VERSION_CODE,
+                    )
+                },
             )
             }
         }
