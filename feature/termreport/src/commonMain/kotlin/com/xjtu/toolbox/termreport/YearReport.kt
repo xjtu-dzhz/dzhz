@@ -610,11 +610,14 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
 }
 
 /**
- * 这一顿在哪儿吃的；不是吃饭的都是 null。两份手账要写「去了哪儿」只从这里取：
+ * 这一顿在哪儿吃的；不是吃饭的、流水里没写在哪儿的都是 null。两份手账要写「去了哪儿」只从这里取：
  * 哪天去洗了澡、在哪个超市买了东西、在补卡机上刷了一笔，都不值得写。
  */
 internal fun mealPlace(tx: Transaction): String? =
-    if (categoryOf(tx) == "餐饮") canteenOf(tx.displayMerchant).ifBlank { null } else null
+    canteenOf(tx.displayMerchant).takeIf { place -> categoryOf(tx) == "餐饮" && place.isNotBlank() && NO_PLACE.none { it in place } }
+
+/** 只有付款渠道、没带商户名的流水写的是这两个。 */
+private val NO_PLACE = listOf("电子账户", "未知商户")
 
 /** 商户名到「去处」：「康桥苑一楼 03 窗口」→「康桥苑」；拆不出来原样用。 */
 internal fun canteenOf(merchant: String): String {

@@ -87,6 +87,13 @@ class YearMomentsTest {
     }
 
     @Test
+    fun aMealWithoutAMerchantNameHasNoPlace() {
+        val lunch = tx(LocalDate(2026, 4, 18), "12:10", "电子账户")
+        assertEquals("餐饮", com.xjtu.toolbox.card.categoryOf(lunch))
+        assertNull(mealPlace(lunch))
+    }
+
+    @Test
     fun gapsOutsideHolidaysAreNotTrips() {
         val txs = listOf(tx(LocalDate(2026, 4, 1), "12:00", "康桥苑"), tx(LocalDate(2026, 4, 12), "12:00", "康桥苑"))
         assertTrue(trips(listOf(LocalDate(2026, 4, 2) to 10), txs).isEmpty(), "四月的空档多半是缺流水，不当离校")
