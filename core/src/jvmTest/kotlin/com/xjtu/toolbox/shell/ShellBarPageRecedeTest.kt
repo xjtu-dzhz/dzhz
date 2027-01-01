@@ -38,7 +38,7 @@ class ShellBarPageRecedeTest {
                     RecedePage({ depth }) {
                         ShellBarPage(
                             glass = false, ownTopBar = ownTopBar, statusTop = 0.dp,
-                            bar = if (ownTopBar) null else ({ mark("顶栏") }),
+                            bar = if (ownTopBar) null else { { mark("顶栏") } },
                             seed = BarHeightSeed(), wallpaper = null, solidBehindPage = true, frostCards = false,
                             ownBackground = false, sides = PaddingValues(0.dp),
                         ) { top ->
@@ -57,7 +57,7 @@ class ShellBarPageRecedeTest {
                 val rest = places()
                 depth = 1f
                 val back = places()
-                assertEquals(rest["顶栏"], back["顶栏"], "页面自己画顶栏=$ownTopBar")
+                assertEquals(rest.getValue("顶栏"), back.getValue("顶栏"), "页面自己画顶栏=$ownTopBar")
                 val from = rest.getValue("正文")
                 val to = back.getValue("正文")
                 assertEquals(180 + (from.x - 180) * Recede.SCALE, to.x, 0.5f)
