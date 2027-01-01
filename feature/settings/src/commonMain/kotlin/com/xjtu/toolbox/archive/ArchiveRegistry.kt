@@ -102,6 +102,9 @@ object ArchiveRegistry {
         "recent_site_keys",
     )
 
+    /** 「用得怎么样」认的是这台设备装的版本，各台不一样，同步了会互相覆盖。 */
+    private val feedbackDeviceLocalKeys = setOf("prompt_version_seen", "prompt_done_version", "prompt_first_seen")
+
     /**
      * 值语义是「字符串集合」的键：`store 名（base） → 键名`，键名以 `*` 结尾 = 前缀匹配。
      *
@@ -249,8 +252,13 @@ object ArchiveRegistry {
                 else -> SyncClass.CORE_SYNC
             }
         }
+        if (base == "feedback" && key in feedbackDeviceLocalKeys) return SyncClass.DEVICE_LOCAL
         return entryFor(base).syncClass
     }
+
+    /** 现在只留本机、旧版本还在同步的键：云端那份要原样留着，拿掉的话旧版本会当成被删。 */
+    fun isStillSyncedByOldVersions(base: String, key: String): Boolean =
+        base in usageCounters || base == "feedback" && key in feedbackDeviceLocalKeys
 
     /** 是否凭据族：默认不进档案，除非显式开关。 */
     fun isCredential(base: String): Boolean =

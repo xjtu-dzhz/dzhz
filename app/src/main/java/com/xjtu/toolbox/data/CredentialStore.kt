@@ -67,7 +67,7 @@ class CredentialStore(context: Context) {
         appPrefs.edit().putInt(KEY_EULA_VERSION, CURRENT_EULA_VERSION).apply()
     }
 
-    /** 用户是否已看过指定版本的更新公告（旧 API，仅 AutoUpdate 弹窗仍在用） */
+    /** 用户是否已看过指定版本的更新公告（旧 API，仅首页的更新条仍在用） */
     fun isUpdateNoticeSeen(versionName: String): Boolean =
         appPrefs.getBoolean("update_notice_$versionName", false)
 

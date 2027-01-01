@@ -206,7 +206,7 @@ object ThreeWayMerger {
     }
 
     /**
-     * 本机不参与同步、但远端得原样留着的：没开媒体同步时的图片，和旧版还在同步的手账计数
+     * 本机不参与同步、但远端得原样留着的：没开媒体同步时的图片，和旧版还在同步的手账计数、问卷记录
      * （从远端拿掉的话，还没升级的设备会当成被删，把自己那份也清掉）。
      */
     private fun keepRemoteEntries(
@@ -218,10 +218,9 @@ object ThreeWayMerger {
         val out = LinkedHashMap(merged)
         val ids = ArchiveNames.split(remoteStores.map { it.rawName }, suffixes)
         remoteStores.zip(ids).forEach { (snap, id) ->
-            val counters = id.base in ArchiveRegistry.usageCounters
-            if (!counters && (syncMedia || id.base != "app_settings")) return@forEach
             snap.keys.forEach { (k, v) ->
-                if (counters || ArchiveRegistry.syncClassForKey("app_settings", k) == SyncClass.OPTIONAL_HEAVY) {
+                val media = !syncMedia && id.base == "app_settings" && ArchiveRegistry.syncClassForKey("app_settings", k) == SyncClass.OPTIONAL_HEAVY
+                if (media || ArchiveRegistry.isStillSyncedByOldVersions(id.base, k)) {
                     val ek = SyncValueCodec.entryKey(snap.rawName, k)
                     if (!out.containsKey(ek)) out[ek] = TypedEntry(snap.rawName, id.base, id.suffix, k, v, snap.writtenAt[k], SyncValueCodec.hashValue(v))
                 }
