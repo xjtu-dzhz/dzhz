@@ -15,7 +15,6 @@ import com.xjtu.toolbox.settings.SettingsDestination
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.ui.skin.AppSkins
-import io.github.dzhz.ui.effect.PrivacyVeilPrefs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -129,8 +128,8 @@ class AgentAppSettings(
                 else -> value
             }
         }) { check(AppLocale.setPreference(AppLanguage.fromStorageKey(it))) })
-        if (hideAmounts) add(agentBooleanSetting("hide_amounts", "隐藏余额和成绩", { PrivacyVeilPrefs.hides(PrivateThings.Amounts) }) {
-            PrivacyVeilPrefs.setHides(PrivateThings.Amounts, it)
+        if (hideAmounts) add(agentBooleanSetting("hide_amounts", "隐藏余额和成绩", { PrivateThings.hidesAmounts }) {
+            PrivateThings.hidesAmounts = it
         })
         add(AgentSetting.Edit("call_name", "怎么称呼用户", { listOf("given", "full", "hidden") }, {
             when (val mode = CallNames.mode(account())) {

@@ -64,7 +64,8 @@ class GreetingTextTest {
                 shown = Shown(
                     texts.map { it.config[SemanticsProperties.Text].joinToString("") },
                     layouts.map { it.layoutInput.style.fontSize.value },
-                    layouts.any { it.hasVisualOverflow },
+                    // 语义里取到的排版宽度总按整行算，hasVisualOverflow 短名字也会是 true，这里自己比
+                    layouts.any { text -> text.didOverflowHeight || (0 until text.lineCount).any { text.isLineEllipsized(it) || text.getLineRight(it) > 280.5f } },
                     texts.maxOf { it.boundsInRoot.bottom },
                     nodes.single { it.config.getOrNull(SemanticsProperties.TestTag) == "below" }.boundsInRoot.top,
                 )
