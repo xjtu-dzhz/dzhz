@@ -1038,5 +1038,7 @@
   "plugins_access_caps_title": "声明能力",
   "plugins_access_caps_detail": "必需 {required} 项 · 可选 {optional} 项",
   "plugins_access_sensitive_upgrade_warn": "本次更新新增 {count} 项敏感能力，请确认后再更新：{caps}",
-  "plugins_access_sensitive_title": "敏感能力（需确认）"
+  "plugins_access_sensitive_title": "敏感能力（需确认）",
+  "share_document_broken": "文件损坏或已加密，未导入",
+  "share_document_oversized": "文件过大，解开后超出读取上限，未导入"
 }

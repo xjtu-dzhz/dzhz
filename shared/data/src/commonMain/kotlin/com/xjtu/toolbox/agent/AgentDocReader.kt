@@ -18,6 +18,12 @@ interface AgentOcrClient {
     suspend fun recognize(fileName: String, bytes: ByteArray): Result
 }
 
+/** 文档损坏或加了密码，解不开。 */
+class BrokenDocument(cause: Throwable) : IllegalArgumentException("文件损坏或已加密，无法读取", cause)
+
+/** 文档解开后超过读取上限。 */
+class OversizedDocument : IllegalArgumentException("文件过大，解开后超出读取上限")
+
 /** 读文档时要各端自己做的：解压、PDF、图片。 */
 interface AgentDocBackend {
     val zip: BoundedZip.Codec
@@ -344,7 +350,8 @@ object AgentDocReader {
 
     /** 元数据和内容共用解压预算，不能分两次读取各算一次上限。 */
     private class OfficeZip(bytes: ByteArray, codec: BoundedZip.Codec, private val strictUtf8: Boolean = false) {
-        private val zip = BoundedZip(bytes, MAX_ZIP_ENTRIES, Int.MAX_VALUE.toLong(), codec)
+        // 加了密码的 Office 文件不是压缩包，和损坏的一样在这里打不开
+        private val zip = intact { BoundedZip(bytes, MAX_ZIP_ENTRIES, Int.MAX_VALUE.toLong(), codec) }
         val names = zip.names.toSet()
         private var totalBytes = 0L
 
@@ -352,14 +359,22 @@ object AgentDocReader {
             require(name in names && !name.endsWith('/')) { "文档引用的部件缺失" }
             val expected = zip.size(name)
             totalBytes += expected
-            require(expected <= MAX_ENTRY_BYTES && totalBytes <= MAX_TOTAL_XML_BYTES) { "文档解压体积超限" }
-            val data = ByteArray(expected)
-            var offset = 0
-            zip.read(name) { chunk, count ->
-                chunk.copyInto(data, offset, 0, count)
-                offset += count
+            if (expected > MAX_ENTRY_BYTES || totalBytes > MAX_TOTAL_XML_BYTES) throw OversizedDocument()
+            return intact {
+                val data = ByteArray(expected)
+                var offset = 0
+                zip.read(name) { chunk, count ->
+                    chunk.copyInto(data, offset, 0, count)
+                    offset += count
+                }
+                data.decodeToString(0, offset, throwOnInvalidSequence = strictUtf8)
             }
-            return data.decodeToString(0, offset, throwOnInvalidSequence = strictUtf8)
+        }
+
+        private inline fun <T> intact(block: () -> T): T = try {
+            block()
+        } catch (failure: Exception) {
+            throw BrokenDocument(failure)
         }
     }
 

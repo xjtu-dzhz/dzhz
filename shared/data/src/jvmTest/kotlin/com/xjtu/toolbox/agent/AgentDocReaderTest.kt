@@ -191,7 +191,7 @@ class AgentDocReaderTest {
             "xl/a.xml" to xml,
             "xl/b.xml" to xml,
         )
-        assertTrue("文档解压体积超限" in readXlsx(bytes))
+        assertTrue("文件过大" in readXlsx(bytes))
     }
 
     @Test
@@ -291,8 +291,28 @@ class AgentDocReaderTest {
     fun oversizedPartsAreRefusedButUnreadMediaIsNot() = runTest {
         val big = " ".repeat(17 * 1024 * 1024)
         val body = "<w:p><w:t>正文</w:t></w:p>"
-        assertTrue("文档解压体积超限" in read("bomb.docx", makeZip(listOf("word/document.xml" to big))).text)
+        assertTrue("文件过大" in read("bomb.docx", makeZip(listOf("word/document.xml" to big))).text)
         assertTrue("正文" in read("video.docx", makeZip(listOf("word/document.xml" to body, "word/media/a.mp4" to big))).text)
+    }
+
+    /** 单个部件的上限是 16 MB，刚好到上限要能读，多一个字节才拒绝。 */
+    @Test
+    fun partSizeLimitIsExact() = runTest {
+        val body = "<w:p><w:t>正文</w:t></w:p>"
+        fun docx(extra: Int) = makeZip(
+            listOf("word/document.xml" to body + " ".repeat(16 * 1024 * 1024 - body.encodeToByteArray().size + extra)),
+        )
+        assertTrue("正文" in read("full.docx", docx(0)).text)
+        assertTrue("文件过大" in read("over.docx", docx(1)).text)
+    }
+
+    /** 加密的 docx 外面是 OLE 容器，不是压缩包；损坏的压缩包目录还在，内容解不开。 */
+    @Test
+    fun encryptedAndDamagedFilesAreExplained() = runTest {
+        val ole = byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(), 0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte()) + ByteArray(2048)
+        val damaged = makeZip(listOf("word/document.xml" to "<w:p><w:t>${"正文".repeat(200)}</w:t></w:p>"))
+        for (i in 50..60) damaged[i] = (damaged[i].toInt() xor 0x5A).toByte()
+        for (bytes in listOf(ole, damaged)) assertTrue("文件损坏或已加密" in read("a.docx", bytes).text)
     }
 
     @Test

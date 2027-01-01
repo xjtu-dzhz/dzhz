@@ -1038,5 +1038,7 @@
   "plugins_access_caps_title": "Declared capabilities",
   "plugins_access_caps_detail": "{required} required · {optional} optional",
   "plugins_access_sensitive_upgrade_warn": "This update adds {count} sensitive capability(ies). Review before updating: {caps}",
-  "plugins_access_sensitive_title": "Sensitive capabilities"
+  "plugins_access_sensitive_title": "Sensitive capabilities",
+  "share_document_broken": "The file is damaged or encrypted and wasn't imported",
+  "share_document_oversized": "The file is too large once unpacked and wasn't imported"
 }
