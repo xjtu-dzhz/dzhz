@@ -735,16 +735,15 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         override fun buildSettingsArchiveZip(): ByteArray? = IosArchive.export()
         override suspend fun pickArchiveEntries(): Map<String, String>? {
             val zip = pickIosZip() ?: return null
-            return withContext(Dispatchers.IO) {
-                IosZip.decode(zip).mapValues { it.value.decodeToString() }
-            }
+            val owner = cachedWorkspace?.accountId?.ifEmpty { null }
+            return withContext(Dispatchers.IO) { IosArchive.entriesForImport(zip, owner) }
         }
         override fun importLedger(): ArchiveImportLedger =
             KeyValueArchiveImportLedger(keyValueStore(SharedArchiveImport.LEDGER_STORE))
-        override fun importTarget(manifest: ArchiveManifest, isCurrent: () -> Boolean): ArchiveImportTarget {
-            val owner = cachedWorkspace?.accountId?.ifEmpty { null }
-            return IosArchiveTarget(owner, listOf(""), isCurrent) { owner }
-        }
+        override fun importTarget(manifest: ArchiveManifest, isCurrent: () -> Boolean): ArchiveImportTarget =
+            IosArchive.targetFor(manifest, cachedWorkspace?.accountId?.ifEmpty { null }, isCurrent)
+        override fun beforeReplacingLocal() = IosSync.forgetBaseline()
+        override fun onImported() = refreshAfterIosArchive(onAppearanceChanged)
         override fun createRemoteBackupHost(allowCredentials: Boolean, onScheduleChanged: () -> Unit): RemoteBackupHost =
             IosSync.host(cachedWorkspace?.takeIf { it.hasAccount }, onScheduleChanged)
     }
