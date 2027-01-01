@@ -165,7 +165,10 @@ class UsageLogTest {
         UsageLog.add("games", "2048", 1, before, account)
         UsageLog.add("games", "2048", 2, after, account)
         // 清空的日期从那台同步过来
-        synced.putString("cleared", cleared.toString())
+        synced.putString("cleared|pad", cleared.toString())
+        synced.putString("cleared|old", before.toString())
+        val onPad = """{"${before.toString().drop(8)}":{"2048":9}}"""
+        synced.putString("games|pad|${before.toString().take(7)}", onPad)
         val agent = DailyCounters("agent_usage", perAccount = true, mixedBefore = false)
         assertEquals(listOf(Triple(after, "msg", 2L)), agent.between(before, after))
         assertEquals(2L, total("games", before, after))
@@ -173,8 +176,21 @@ class UsageLogTest {
         // 下次并入时，清空前的内容从盘上删掉
         recent.putString("games", """{"${todayOnCampus().minus(3, DateTimeUnit.DAY)}":{"2048":4}}""")
         UsageLog.add("games", "2048", 1, account = account)
-        val monthBefore = synced.getString(synced.keys().single { it.endsWith(before.toString().take(7)) && it.startsWith("games|") })
+        val monthBefore = synced.getString(synced.keys().single { it.endsWith(before.toString().take(7)) && it.startsWith("games|") && "|pad|" !in it })
         assertTrue("\"${before.toString().drop(8)}\"" !in monthBefore.orEmpty())
         assertEquals("""{"$after|msg":2}""", keyValueStore("agent_usage_a").getString("counts"))
+        // 别的设备那份由它自己删：在这边改了，会盖掉它刚并进去的
+        assertEquals(onPad, synced.getString("games|pad|${before.toString().take(7)}"))
+    }
+
+    @Test
+    fun `删掉账号后，当前这一段不再写回去`() {
+        val session = AppSession.start(at(5, 8, 0))
+        session.record()
+        AppSession.forget("b")
+        assertEquals(session, AppSession.stop())
+        AppSession.start(at(5, 8, 0)).record()
+        AppSession.forget(account)
+        assertEquals(null, AppSession.stop())
     }
 }

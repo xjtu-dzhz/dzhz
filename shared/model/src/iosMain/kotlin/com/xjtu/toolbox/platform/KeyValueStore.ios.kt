@@ -57,8 +57,8 @@ private class IosFileKeyValueStore(
     private val lock = NSRecursiveLock()
     private var writable = true
 
-    /** 手账记录里的设备编号（见 `UsageLog`）：从备份恢复到新手机的话，两台会写同一份。 */
-    private val thisDeviceOnly = path.endsWith("/usage_device.json")
+    /** 手账记录里的设备编号和还没并进去的几天（见 `UsageLog`）：从备份恢复到新手机的话，两台会写同一份，或者算两遍。 */
+    private val thisDeviceOnly = path.substringAfterLast('/').let { it.startsWith("usage_device") || it.startsWith("usage_recent") }
     private var map: Map<String, String> = load()
 
     private fun <T> locked(block: () -> T): T {

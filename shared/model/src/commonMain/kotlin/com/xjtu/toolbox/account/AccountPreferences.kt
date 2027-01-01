@@ -2,6 +2,7 @@ package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.platform.collectionSuffix
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.AppSession
 
 /** 按账号隔离的普通偏好存储；凭据与社区数据各有独立生命周期。 */
 object AccountPreferences {
@@ -103,6 +104,7 @@ object AccountPreferences {
     }
 
     fun clearSavedData(accountId: String, savedIds: Collection<String>? = null) {
+        AppSession.forget(accountId)
         val cleanup = AccountCleanup()
         cleanup.step { clearFriends(accountId, savedIds) }
         for (name in cleanupNames) {

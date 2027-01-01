@@ -221,6 +221,7 @@ class AccountManager(
         if (cookiesOnly) return
         val savedIds = runCatching { accountStore.list().map { it.accountId } }.getOrNull()
         com.xjtu.toolbox.inbox.InboxStore.clearAccount(accountId)
+        com.xjtu.toolbox.util.AppSession.forget(accountId)
 
         val cleanup = AccountCleanup()
         // 放在最前面：后面任何一步没删成，也不会把这个账号的内容从云端一起删掉

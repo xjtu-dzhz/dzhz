@@ -3,6 +3,7 @@ package com.xjtu.toolbox.util
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.settings.SettingsStore
@@ -21,7 +22,7 @@ import kotlinx.datetime.minus
  * 今天和昨天的先放在 [RECENT]，不同步，之后再并过去：打开一次盒子就要记一笔，直接记进同步的那份，
  * 每次自动同步都得重新上传整个快照。昨天的也要等，凌晨四点前的使用还算在前一天。
  *
- * 清空时在同步的那份里留一个日期（[CLEARED]），那天和以前的一律不算：
+ * 清空时在同步的那份里留一个日期（[CLEARED] 加设备编号，几台都清过以最晚的为准），那天和以前的一律不算：
  * 别的设备当时可能正好有新的一份没同步，光删掉会被它带回来。
  */
 object UsageLog {
@@ -44,7 +45,7 @@ object UsageLog {
     private const val RECENT = "usage_recent"
     private const val DEVICE_STORE = "usage_device"
     private const val DEVICE_ID = "id"
-    private const val CLEARED = "cleared"
+    private const val CLEARED = "cleared|"
 
     /** 分设备之前的计数，见 [DailyCounters]；前四份还有没认出账号时另放的。 */
     private val countersBefore = listOf("app_usage", "game_playtime", "zyxf_usage", "room_queries", "agent_usage")
@@ -66,7 +67,7 @@ object UsageLog {
     fun edit(name: String, date: LocalDate, account: String?, change: (MutableMap<String, Long>) -> Unit) {
         if (account == null || account == DEMO_ACCOUNT_ID || !SettingsStore().yearRecords) return
         if (!counts(date, clearedThrough(account))) return
-        synchronizedBlock(lock) { runCatching {
+        runCatching { synchronizedBlock(lock) {
             settle(account)
             val recent = date >= settledBefore()
             val store = if (recent) recentStore(account) else store(account)
@@ -75,12 +76,14 @@ object UsageLog {
             val days = parse(store.getString(key)).toMutableMap()
             days[day] = days[day].orEmpty().toMutableMap().also(change)
             store.putString(key, encode(days))
-        } }
+        } }.onFailure { Log.w("UsageLog", "$name 没记下", it) } // l10n-ignore
     }
 
     /** 清空过的话，是哪天清的：那天和以前的都不算。 */
-    internal fun clearedThrough(account: String): LocalDate? =
-        store(account).getString(CLEARED)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    internal fun clearedThrough(account: String): LocalDate? = store(account).let { store ->
+        store.keys().filter { it.startsWith(CLEARED) }
+            .mapNotNull { key -> runCatching { LocalDate.parse(store.getString(key).orEmpty()) }.getOrNull() }.maxOrNull()
+    }
 
     internal fun counts(date: LocalDate, cleared: LocalDate?) = cleared == null || date > cleared
 
@@ -107,10 +110,10 @@ object UsageLog {
 
     /** [account] 今天和以前的手账记录全部清掉，包括分设备之前的计数，明天起重新记。写不进去会抛。 */
     fun clear(account: String) = synchronizedBlock(lock) {
-        store(account).putStringDurably(CLEARED, todayOnCampus().toString())
+        store(account).putStringDurably(CLEARED + deviceId(), todayOnCampus().toString())
         recentStore(account).clear()
         countersWaiting.forEach { keyValueStore(it).clear(); keyValueStore(it + AccountContext.suffixFor(null)).clear() }
-        dropOld(account)
+        dropOld(account, clearing = true)
     }
 
     /** 把前天和更早的并进各月那份。照原样写过去再删，中途被杀掉重来一遍结果也一样。 */
@@ -128,14 +131,18 @@ object UsageLog {
                 store.putStringDurably(key, encode(merged))
             }
             recent.putString(name, encode(days - done.keys))
-            dropOld(account)
+            dropOld(account, clearing = false)
         }
     }
 
     private fun settledBefore(): LocalDate = todayOnCampus().minus(1, DateTimeUnit.DAY)
 
-    /** 去掉太久以前的和清空过的。清空过的留下空的月份而不删键，删得多了，别的设备同步时会停下来要用户确认。 */
-    private fun dropOld(account: String) {
+    /**
+     * 去掉太久以前的和清空过的。清空过的留下空的月份而不删键，删得多了，别的设备同步时会停下来要用户确认。
+     * 平时只改本机的那几份：改了别的设备的，会盖掉它刚并进去、还没同步过来的。[clearing] 是用户正在清空，
+     * 这时各台的内容都在清空的日期以内。
+     */
+    private fun dropOld(account: String, clearing: Boolean) {
         val store = store(account)
         val months = store.keys().filter { it.count { c -> c == '|' } == 2 }
         val oldest = todayOnCampus().minus(KEEP_DAYS, DateTimeUnit.DAY).toString().take(MONTH_LENGTH)
@@ -144,6 +151,7 @@ object UsageLog {
         for (key in months) {
             val month = key.substringAfterLast('|')
             if (month < oldest || month > cleared) continue
+            if (!clearing && "|${deviceId()}|" !in key) continue
             store.dropFrom(key, parse(store.getString(key))) { "$month-$it" <= cleared }
         }
         for (name in countersBefore) {
