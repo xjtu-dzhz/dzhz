@@ -69,6 +69,13 @@ class HomeHeadlineTest {
     }
 
     @Test
+    fun `问几点放下手机只借熬夜那句的位置`() {
+        fun line(care: CareKind) = HomeHeadlines.of(course, emptyList(), null, emptyList(), null, true, now, care = care, askPhone = true).line as HeadItem.Hint
+        assertEquals(true, line(CareKind.LATE_NIGHT).asksPhone)
+        assertEquals(false, line(CareKind.BREAKFAST).asksPhone)
+    }
+
+    @Test
     fun `问称呼让着待办、考试和重要公告，排在普通公告和小贴士前面`() {
         val ask = HeadItem.AskName("建国")
         assertEquals(ask, of(ask = ask).line)

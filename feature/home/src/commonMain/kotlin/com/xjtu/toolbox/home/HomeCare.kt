@@ -128,6 +128,27 @@ object HomeCareRules {
         checkedAt?.let { it.date == now.date && now.minute1440 - it.minute1440 <= within } == true
 }
 
+/**
+ * 在首页问过几次要不要记每晚几点放下手机。显示出来就算问过一次，同一天只算一次；没答应就隔得越来越久再问，问满为止。
+ * [closed]：[last] 那天已经点了「以后再说」，当天不再出现。
+ */
+data class PhoneAsk(val times: Int = 0, val last: LocalDate? = null, val closed: Boolean = false) {
+    /** 这是最后一次问。 */
+    val isLast: Boolean get() = times > GAP_DAYS.size
+
+    fun due(today: LocalDate): Boolean = when (last) {
+        null -> true
+        today -> !closed
+        else -> !isLast && today >= last.plus(GAP_DAYS[times - 1], DateTimeUnit.DAY)
+    }
+
+    fun shown(today: LocalDate): PhoneAsk = if (last == today) this else PhoneAsk(times + 1, today)
+
+    private companion object {
+        val GAP_DAYS = listOf(7, 14, 28)
+    }
+}
+
 /** 明早八点比今早八点低几度；有一头不知道是 null。 */
 fun CampusWeather.morningDrop(today: LocalDate): Double? {
     val before = morning?.takeIf { it.campusTime.date == today } ?: return null
@@ -141,6 +162,7 @@ object HomeCare {
     private const val STORE = "home_care"
     private const val SHOWN = "shown"
     private const val LATE = "late_night"
+    private const val PHONE_ASK = "phone_ask"
     private const val KEEP_DAYS = 7
     private var changes by singletonState { mutableIntStateOf(0) }
 
@@ -160,6 +182,25 @@ object HomeCare {
         if (before[today] == kind) return
         val since = today.minus(KEEP_DAYS, DateTimeUnit.DAY)
         store(account).putString(SHOWN, (before.filterKeys { it > since } + (today to kind)).entries.joinToString(";") { "${it.key}=${it.value.key}" })
+        changes++
+    }
+
+    fun phoneAsk(account: String?): PhoneAsk {
+        val parts = store(account).getString(PHONE_ASK).orEmpty().split('|')
+        val times = parts.first().toIntOrNull()?.takeIf { it > 0 } ?: return PhoneAsk()
+        val last = parts.getOrNull(1)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return PhoneAsk()
+        return PhoneAsk(times, last, parts.getOrNull(2) == "closed")
+    }
+
+    /** 那句话真的显示出来了。 */
+    fun phoneAsked(account: String?, today: LocalDate) = savePhoneAsk(account, phoneAsk(account).shown(today))
+
+    /** 用户点了「以后再说」。 */
+    fun phoneAskClosed(account: String?) = savePhoneAsk(account, phoneAsk(account).copy(closed = true))
+
+    private fun savePhoneAsk(account: String?, ask: PhoneAsk) {
+        if (ask == phoneAsk(account)) return
+        store(account).putString(PHONE_ASK, listOfNotNull(ask.times, ask.last, "closed".takeIf { ask.closed }).joinToString("|"))
         changes++
     }
 

@@ -49,6 +49,7 @@ fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             zodiac, proofMetrics(taste), monthWheel(), true,
             luckyMonth()?.let { (m, what) -> "${zodiac?.let { "${it}的" } ?: ""}幸运月：$m 月 · $what" }, starLots(), "明年",
         ).toTypedArray(),
+        noteSlide(),
         nextYearSlide(),
         letterSlide(),
         posterSlide(logoDataUri),
@@ -244,8 +245,8 @@ private fun YearReport.bestsSlide(): String? {
     if (bests.size < 2) return null
     val closing = card?.topWindow?.let { (name, n) -> "${name}你去了 $n 次，窗口的阿姨大概都眼熟你了" }
         ?: card?.topCanteen?.takeIf { it.second >= 10 }?.let { (name, n) -> "${name}去了 $n 次，不知道吃什么的时候，脚步多半往那儿拐" }
-        ?: (library?.topSeat ?: library?.topArea)?.takeIf { it.second >= 15 }?.let { (name, n) -> "${name}你去了 $n 次，心里乱的时候，坐到那儿就踏实了" }
-        ?: "今年的 C 位，就是它们了"
+        ?: (library?.topSeat ?: library?.topArea)?.takeIf { it.second >= 15 }?.let { (name, n) -> "${name}你去了 $n 次，都快成专座了" }
+        ?: "这一年最多的都在这儿了"
     return slide("年度之最", PAPER_FROM, PAPER_TO, monthColor(9), null) {
         lead("medal", "年度之最")
         bests.forEach { (l, v, ic) -> fact(l, v, ic) }
@@ -284,7 +285,7 @@ private fun YearReport.extrasSlide(): String? {
     }
     if (extras.size < 2) return null
     val closing = when {
-        (agent?.messages ?: 0) >= 50 -> "和小岱聊的那 ${agent!!.messages} 句里，藏着不少半夜才冒出来的念头吧"
+        (agent?.messages ?: 0) >= 50 -> "和小岱聊了 ${agent!!.messages} 句" + agent.peakHour?.let { "，最常是${hourText(it)}" }.orEmpty()
         (games?.minutes ?: 0) >= 60 -> "课余玩了 ${games!!.minutes} 分钟小游戏，劳逸结合嘛"
         (todos?.done ?: 0) >= 20 -> "${todos!!.done} 件事一件件划掉，划掉的那一下，挺爽的吧"
         (library?.days ?: 0) >= 30 -> "去了 ${library!!.days} 天图书馆，有几天走出来，天已经黑透了吧"
@@ -313,7 +314,7 @@ private fun YearReport.usageSlide(): String? = usage?.let { u ->
             }
         }
         quote(
-            if (u.payCodeOpens >= 50) "赶早八、排队亮码的那些早晨，它一直在你兜里"
+            if (u.payCodeOpens >= 50) "付款码亮了这么多次，多半是在食堂排队"
             else "查课表、看成绩，点开它成了习惯"
         )
     }
@@ -332,6 +333,14 @@ private fun cnAge(n: Int): String {
         r % 10 == 0 -> d[r / 10] + "十"
         else -> d[r / 10] + "十" + d[r % 10]
     }
+}
+
+private fun hourText(h: Int) = when (h) {
+    in 0..4 -> "凌晨 $h 点"
+    in 5..11 -> "上午 $h 点"
+    12 -> "中午 12 点"
+    in 13..17 -> "下午 ${h - 12} 点"
+    else -> "晚上 ${h - 12} 点"
 }
 
 /** 第 n 年 → 「大四」；超出范围的说「第 n 年」。 */
@@ -370,7 +379,7 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同�
         c.enrollYear == y && c.fromProfile -> {
             celebrate = true
             big(intake?.people ?: "第 1 年", 64)
-            body("交大${cnAge(YearEvents.schoolAge(y))}岁这年，收到最好的礼物，是你们来了")
+            body("交大${cnAge(YearEvents.schoolAge(y))}岁这年，你们来了")
             intake?.note?.let { small(it) }
             note("heart", "也是西迁 ${YearEvents.westMigrationYears(y)} 周年")
         }
@@ -388,10 +397,7 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同�
         }
         c.fromProfile -> {
             big(gradeName(n), 80)
-            body(
-                if (c.graduatesNextYear(y)) "好多再普通不过的日子，都在悄悄变成最后一次"
-                else "课业最重的一段路，你正走在这中间"
-            )
+            if (c.graduatesNextYear(y)) body("明年就毕业了，想去的地方趁还在学校去一趟")
             intake?.let { note("calendar", "${c.enrollYear} 年秋天，你和 ${it.people}同学一起走进交大") }
             YearEvents.undergradIntake[y]?.let { note("heart", "今年 9 月，交大又来了 ${it.people}学弟学妹") }
             grad?.let { note("medal", "${grad.undergradDay.md()}，${grad.undergrad} 名学长学姐毕业了，也许有带过你的人，想他们就发个消息吧") }
@@ -477,13 +483,13 @@ private fun YearReport.nextYearSlide(): String? {
                 note(
                     "heart",
                     if ((lateNight?.nights ?: 0) >= 15) "今年熬了 ${lateNight!!.nights} 个深夜，祝明年写毕设时一切顺手，夜里都能早点睡个安稳觉"
-                    else "祝毕业前剩下的这半年不留遗憾，能去往你真正想去的地方"
+                    else "祝毕业顺利，去成想去的地方"
                 )
                 quote("能一块儿吃饭的人都还在，多约几顿吧")
             }
             c.postgraduate -> {
                 big("读研第 $next 年", 56)
-                body("工位和食堂都熟门熟路了，新的一年，也记得抬头看看天")
+                body("工位和食堂都走熟了，有空多出去走走")
                 note("heart", "祝明年手头的实验和论文都少走弯路，早点忙完出来晒晒太阳")
             }
             c.fromProfile -> {
@@ -497,7 +503,6 @@ private fun YearReport.nextYearSlide(): String? {
             }
             else -> {
                 big("第 $next 年", 72)
-                body("在交大的第 $next 年，慢慢走，好日子还长")
                 note("flower", "三月底樱花还会开，十一月梧桐还会黄")
                 note("heart", nextYearBlessing())
             }
@@ -521,7 +526,6 @@ private fun formatSeasonMomentYou(key: SeasonKey, span: String, you: String): St
     key == SeasonKey.SPRING && you.contains("图书馆") -> "樱花道上人挤人的那周，你$you"
     key == SeasonKey.AUTUMN && you.contains("图书馆") -> "彭康路铺满金黄的那周，你$you，走出门天大概都快黑了"
     key == SeasonKey.WINTER_END && you.startsWith("上了 ") -> "$span，踩着雪去$you，教室里暖气挺足的吧"
-    key == SeasonKey.WINTER_END && you.contains("吃了") -> "$span，你$you，还好有口热的"
     else -> "$span，你$you"
 }
 
@@ -593,18 +597,43 @@ private fun YearReport.nightSlide(n: LateNight): String {
         lead("moon", "这一年最晚的一夜")
         big(if (n.clock == "零点多") "零点多" else "凌晨 ${n.clock}", 56)
         body(buildString {
-            append("${n.date.md()}，你还醒着")
-            n.where?.let { append("，在${it}刷了一笔卡") }
+            append("${n.date.md()}，")
+            append(when {
+                n.where != null -> "你还醒着，在${n.where}刷了一笔卡"
+                n.byPhone -> "过了零点还没放下手机"
+                else -> "过了零点还在用盒子"
+            })
             if (n.examWeek) append("，那是期末周")
         })
-        if (n.nights > 1) note("moon", "这一年有 ${n.nights} 个晚上，过了零点你还没睡")
+        if (n.nights > 1) note("moon", when {
+            n.nights >= 60 -> "记到 ${n.nights} 个晚上过了零点，${howOften(n.nights, days)}，明年收一收"
+            n.nights >= 15 -> "记到 ${n.nights} 个晚上过了零点，比你以为的多吧"
+            n.phoneNights >= 200 -> "只有 ${n.nights} 个晚上过了零点，难得"
+            else -> "记到 ${n.nights} 个晚上过了零点"
+        })
         val nearDawn = n.clock.startsWith("3:") || n.clock.startsWith("4:")
         quote(when {
-            n.isMeal && nearDawn -> "快天亮了，还好有口热的"
+            n.isMeal && nearDawn -> "快天亮了，这顿算夜宵还是早饭"
             n.isMeal -> "这么晚了，还好有口热的"
-            n.examWeek -> "期末周的凌晨，宿舍楼里大概不止你一盏灯还亮着"
-            else -> "那天真的熬得太晚了，希望第二天你睡了个懒觉"
+            n.examWeek -> "期末周嘛，都懂"
+            nearDawn -> "再晚一点，就能直接去上早八了"
+            else -> "这个点，整栋楼也没剩几盏灯了"
         })
+    }
+}
+
+private fun howOften(nights: Int, days: Int): String = when {
+    nights * 4 >= days * 3 -> "几乎天天如此"
+    nights * 5 >= days * 2 -> "差不多隔天一次"
+    else -> "差不多每 ${(days + nights / 2) / nights} 天一次"
+}
+
+/** 留给自己的一句话，分享打码时一起遮住。 */
+private fun YearReport.noteSlide(): String? = note?.let { text ->
+    slide("留给自己的话", PAPER_FROM, PAPER_TO, monthColor(1), null) {
+        lead("heart", "这一年你留给自己的一句话")
+        raw("<div class=\"yr-letter\">" + text.lines().filter { it.isNotBlank() }
+            .mapIndexed { i, line -> "<p style=\"--i:$i\"><span class=\"sens\">${esc(line)}</span></p>" }.joinToString("") + "</div>")
     }
 }
 
@@ -618,12 +647,12 @@ private fun YearReport.letterSlide(): String? {
         courses?.sections?.takeIf { it > 0 }?.let { "上了 $it 节课" },
         card?.meals?.takeIf { it > 0 }?.let { "吃了 $it 顿饭" },
         library?.days?.takeIf { it > 0 }?.let { "跑了 $it 天图书馆" },
-        nights.takeIf { it > 0 }?.let { "还有 $it 个过了零点还没睡的晚上" },
+        nights.takeIf { it > 0 }?.let { "还有 $it 个过了零点的晚上" },
     )
     if (kept.size < 2) return null
     val lines = buildList {
-        add(if (until >= LocalDate(year, 12, 31)) "翻到这里，$year 年也就真的过完了。" else "翻到这里，$year 年也就快过完了。")
-        add("这一年你" + kept.joinToString("，") + "。说起来只是几个数，可都是你一天一天过出来的。")
+        add(if (until >= LocalDate(year, 12, 31)) "$year 年过完了。" else "$year 年快过完了。")
+        add("这一年你" + kept.joinToString("，") + "。")
         val stay = stays.firstOrNull()
         val failed = grades?.failed ?: 0
         val madeUp = journey?.madeUp ?: 0
@@ -634,11 +663,11 @@ private fun YearReport.letterSlide(): String? {
             stay != null -> add("那个安静的${stay.name}，食堂的灯也替你留着。")
             lateNight != null -> {
                 val at = if (lateNight.clock == "零点多") "零点多" else "凌晨 ${lateNight.clock}"
-                add("还有 ${lateNight.date.md()} 那个熬到 $at 的晚上，那天实在太晚了。")
+                add("${lateNight.date.md()} 那晚熬到$at，明年早点睡吧。")
             }
         }
         add(
-            if (cohort?.graduatedThisYear(year) == true) "走出校门后的第一个冬天，天冷了多穿点，按时吃饭。"
+            if (cohort?.graduatedThisYear(year) == true) "毕业后的第一个冬天，天冷多穿点，按时吃饭。"
             else "冬天冷，考完试好好睡几个懒觉。"
         )
         add("明年见。")
@@ -720,10 +749,10 @@ private fun YearReport.posterSlide(logo: String?): String {
         "满课" -> "课表排得满满当当，教学楼之间的路，闭着眼都能走"
         "早起" -> "那么多个早八，你见过这座校园最早醒来的样子"
         "丰收" -> "一年的课都过来了，出分那几天，总算能松口气"
-        "自习" -> "图书馆那个座位，陪你熬过了好多个下午"
+        "自习" -> "${library?.days ?: 0} 天泡在图书馆，闸机都认得你了"
         "守夜" -> "那么多个夜里还醒着，新的一年，早点睡吧"
-        "长伴" -> "一年到头，天天打卡"
-        "好奇" -> "这一年冒出来的许多好奇，你都认真去寻找过答案"
+        "长伴" -> "这一年没少打开盒子"
+        "好奇" -> "这一年问了小岱 ${agent?.messages ?: 0} 句，它答错的，多包涵"
         "计划" -> "再乱的日子，到你手里都能理出头绪"
         "手谈" -> "忙里偷闲下几盘棋，这一年也有慢下来的时候"
         else -> "普普通通的一年，回头看，也有不少想记住的时候"

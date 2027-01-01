@@ -24,8 +24,8 @@ sealed interface HeadItem {
     data class Exam(val exam: HomeExam) : HeadItem
     data class Notice(val bulletin: Bulletin, val urgent: Boolean) : HeadItem
 
-    /** 饭点、空堂这类顺带一提的建议，不算一件事。[care] 是关心的那几句里的哪一种。 */
-    data class Hint(val text: String, val care: CareKind? = null) : HeadItem
+    /** 饭点、空堂这类顺带一提的建议，不算一件事。[care] 是关心的那几句里的哪一种，[asksPhone] 是借它的位置问要不要记每晚几点放下手机。 */
+    data class Hint(val text: String, val care: CareKind? = null, val asksPhone: Boolean = false) : HeadItem
 
     /** 问一次怎么称呼用户；[suggestion] 是建议的叫法，没有为 null。 */
     data class AskName(val suggestion: String?) : HeadItem
@@ -81,6 +81,8 @@ object HomeHeadlines {
         seat: StudySeat? = null,
         askName: HeadItem.AskName? = null,
         care: CareKind? = null,
+        /** 该问要不要记每晚几点放下手机了；只在说熬夜那句的时候问。 */
+        askPhone: Boolean = false,
     ): HomeHeadline {
         val exams = listOfNotNull(exam)
         val timedTodos = todos.map { HeadItem.Todo(it, it.deadline()) }
@@ -103,7 +105,10 @@ object HomeHeadlines {
             ?: dated.firstOrNull { it.isPressing(now) }
             // 大卡里考场那一行已经很挤，开考时的天气写在它下面
             ?: leadExam?.weather?.let { HeadItem.Hint(it) }
-            ?: care?.let { HeadItem.Hint(it.text(), it) }
+            ?: care?.let {
+                if (askPhone && it == CareKind.LATE_NIGHT) HeadItem.Hint(HomeStrings.current.carePhoneRest, it, asksPhone = true)
+                else HeadItem.Hint(it.text(), it)
+            }
             ?: hint?.takeIf { it.isNotBlank() }?.let { HeadItem.Hint(it) }
             ?: dated.firstOrNull()
             ?: askName
