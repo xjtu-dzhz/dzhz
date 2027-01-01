@@ -130,6 +130,8 @@
   "ktor_home_empty_room_free_until": "Free until period {section}",
   "ktor_home_courses_count": "{count, plural, one {# course} other {# courses}}",
   "ktor_home_degree_required": "{required} credits required",
+  "ktor_home_degree_earned": "{plan} · Credits earned",
+  "ktor_home_degree_earned_short": "Credits earned",
   "ktor_home_library_reserved": "Reserved",
   "ktor_home_library_booking": "Library Reservation",
   "ktor_library_campus_unknown": "Unable to determine current campus",

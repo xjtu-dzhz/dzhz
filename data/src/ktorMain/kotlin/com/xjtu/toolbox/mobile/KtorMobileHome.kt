@@ -113,6 +113,16 @@ internal fun KtorHomeScreen(
     val pluginServices = plugins.host.homeServices()
     val demo = workspace.demo
     val loggedIn = workspace.isLoggedIn
+    val accountState by workspace.accounts.state.collectAsState()
+    val profileFlow = remember(workspace, loggedIn) {
+        if (demo != null || !loggedIn) null
+        else workspace.accounts.profileFor(workspace.epoch, workspace.accountId)
+    }
+    val profile = profileFlow?.collectAsState()?.value
+    val greetingName = demo?.student?.name
+        ?: profile?.name?.takeIf { it.isNotBlank() }
+        ?: accountState.active?.takeIf { it.accountId == workspace.accountId }?.nickname?.takeIf { it.isNotBlank() }
+        ?: workspace.accountId
     val demoBooking = demo?.library?.currentBooking?.collectAsState(demo.library.bookingInfo())?.value
     val cardSnapshot by workspace.card.snapshotFlow.collectAsState()
     val cardCache = remember(cardSnapshot, now.date) {
@@ -185,6 +195,7 @@ internal fun KtorHomeScreen(
 
     val settingsOpen = remember { mutableStateOf(false) }
     val todayNow = rememberUpdatedState(now.date)
+    val greetingNow = rememberUpdatedState(greetingName)
     val pluginServicesNow = rememberUpdatedState(pluginServices)
     val inboxNow = rememberUpdatedState(inboxSummary)
     val cardCacheNow = rememberUpdatedState(cardCache)
@@ -200,6 +211,7 @@ internal fun KtorHomeScreen(
             scope = scope,
             usageStore = usageStore,
             today = { todayNow.value },
+            greeting = { greetingNow.value },
             pluginServices = { pluginServicesNow.value },
             inboxProvider = { inboxNow.value },
             cardCache = { cardCacheNow.value },
@@ -545,6 +557,20 @@ internal class KtorHomeState(pinned: List<String>?) {
                     throw cancel
                 } catch (_: Exception) {
                 }
+                try {
+                    val inbox = workspace.accounts.schoolInbox(
+                        workspace.epoch,
+                        workspace.accountId,
+                        silent = true,
+                        online = { workspace.platform.isOnline() != false },
+                    )
+                    if (workspace.isCurrent() && (force || inbox.isDue(workspace.accountId, nowMs))) {
+                        inbox.refresh(workspace.accountId)
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                }
                 out
             }
             if (workspace.isCurrent()) {
@@ -567,6 +593,7 @@ internal class KtorHomeHost(
     private val scope: CoroutineScope,
     private val usageStore: SiteUsageStore,
     private val today: () -> LocalDate,
+    private val greeting: () -> String,
     private val pluginServices: () -> List<AppService>,
     private val inboxProvider: () -> HomeInboxSummary?,
     private val cardCache: () -> MobileHomeCardCache,
@@ -632,8 +659,7 @@ internal class KtorHomeHost(
     override fun weatherDay() = if (workspace.isLoggedIn) state.weatherDay else null
 
     override val greetingName: String
-        get() = demo?.student?.name
-            ?: workspace.nickname.orEmpty().ifBlank { workspace.accountId }
+        get() = greeting()
     override val dateLabel: String
         get() = today().let { "${L10nFormat.monthDay(it)} ${L10nFormat.weekdayFull(it.dayOfWeek)}" }
     override val weekNumber: Int get() = state.weekNumber

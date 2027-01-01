@@ -298,6 +298,7 @@ internal fun KtorMainShell(
     }
     if (!demo && loggedIn) {
         LaunchedEffect(workspace) { ChatterFactsLoader.recordOpen() }
+        LaunchedEffect(workspace) { runCatching { workspace.accounts.refreshProfile(workspace.epoch) } }
         LaunchedEffect(workspace, lifecycle) {
             workspace.platform.notifications.bindLocalReminders(lifecycle, workspace.epoch, workspace.accountId)
         }

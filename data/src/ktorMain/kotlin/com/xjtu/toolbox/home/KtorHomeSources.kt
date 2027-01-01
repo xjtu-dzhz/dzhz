@@ -95,8 +95,17 @@ internal class KtorHomeSources(
 
     suspend fun degree(): HomeStat? {
         val home = degree.fetchHome()
-        val required = home.required?.let { DataStrings.current.ktorHomeDegreeRequired(it) }
-        return HomeStat(value = DataStrings.current.ktorHomeCoursesCount(home.grades.size), detail = required ?: home.planName.ifBlank { null })
+        if (home.grades.isEmpty()) return null
+        val earned = home.grades.filter { it.passed }.distinctBy { it.code.ifEmpty { "NAME:" + it.name } }.sumOf { it.credit }
+        val value = home.required?.let { "${formatCredits(earned)}/${formatCredits(it)}" } ?: formatCredits(earned)
+        val detail = home.planName.takeIf { it.isNotBlank() }?.let(DataStrings.current::ktorHomeDegreeEarned)
+            ?: DataStrings.current.ktorHomeDegreeEarnedShort
+        return HomeStat(value = value, detail = detail)
+    }
+
+    private fun formatCredits(value: Double): String {
+        val tenths = kotlin.math.round(value * 10.0).toLong()
+        return if (tenths % 10L == 0L) (tenths / 10L).toString() else (tenths / 10.0).toString()
     }
 
     suspend fun library(): MyBookingInfo? {

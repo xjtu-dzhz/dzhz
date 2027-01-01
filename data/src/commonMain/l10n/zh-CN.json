@@ -130,6 +130,8 @@
   "ktor_home_empty_room_free_until": "空至第{section}节",
   "ktor_home_courses_count": "{count, plural, other {# 门}}",
   "ktor_home_degree_required": "需 {required} 学分",
+  "ktor_home_degree_earned": "{plan} · 已修学分",
+  "ktor_home_degree_earned_short": "已修学分",
   "ktor_home_library_reserved": "已预约",
   "ktor_home_library_booking": "图书馆预约",
   "ktor_library_campus_unknown": "无法确定当前校区",
