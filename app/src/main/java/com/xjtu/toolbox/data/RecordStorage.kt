@@ -83,8 +83,11 @@ private fun writeFile(file: File, value: String?) {
 }
 
 /**
+ * 业务记录分行存在独立的 `records.db`，哪些集合归它管见 [RecordCodec.handles]，其余仍在偏好或文件里。
+ *
  * 旧的同步接口需要写后即读。将导入、读写、回退串行化，避免归档和后台任务同时搬同一键。
- * 只在首次读到旧值时导入。先提交 Room，再删除旧副本；中断后以已提交的 Room 为准。
+ * 旧数据在首次读写那个键时才导入，没用过的功能可能一直是旧格式，所以导入代码不能当作一次性迁移删掉。
+ * 先提交 Room，再删除旧副本；中断后以已提交的 Room 为准。解析不了的旧值原样保留。
  */
 internal class RecordStorage(
     private val context: Context,

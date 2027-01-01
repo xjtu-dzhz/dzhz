@@ -154,7 +154,6 @@ Review 与合并：
 | [`docs/campus-sports.md`](docs/campus-sports.md) | Android 校园体育的接口、缓存和办理边界 |
 | [`docs/library-plan.md`](docs/library-plan.md) | 图书馆座位图：标注数据、工具、画法 |
 | [`docs/bundled-content.md`](docs/bundled-content.md) | 随包带的文本（校园指南等）：放哪、怎么读、各端怎么带 |
-| [`docs/android-record-storage.md`](docs/android-record-storage.md) | 安卓业务记录的存储、迁移与回退 |
 | [`docs/install.md`](docs/install.md) | 面向用户：macOS 首次打开、桌面端走代理、核对安装包签名 |
 | [`docs/ios.md`](docs/ios.md) | 在 iPhone、iPad 上安装 |
 | [`iosApp/README.md`](iosApp/README.md) | iOS 端：现状、运行方式、代码位置、开发提示 |
