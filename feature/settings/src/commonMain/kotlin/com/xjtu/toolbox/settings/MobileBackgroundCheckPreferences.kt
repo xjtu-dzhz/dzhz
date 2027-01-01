@@ -78,7 +78,7 @@ fun MobileBackgroundCheckPreferences(
     }
     LaunchedEffect(pending, resumeRevision) {
         if (pending == null) return@LaunchedEffect
-        delay(if (resumeRevision > 0) 1_500L else 60_000L)
+        delay(if (resumeRevision > 0) 1_500L else 300_000L)
         pending = null
         showFailure(SettingsStrings.current.notificationPermissionInterrupted)
     }

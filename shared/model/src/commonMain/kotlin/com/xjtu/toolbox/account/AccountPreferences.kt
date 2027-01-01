@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.collectionSuffix
 import com.xjtu.toolbox.platform.keyValueStore
@@ -69,20 +70,27 @@ object AccountPreferences {
             .flatMap { listOf("list$it", "overlay$it") }
 
     /**
-     * 好友课表和自选课程颜色的存储名换过一次规则，账号名含点、横线等符号时名字会变。各端冷启动时调一次，把旧名下的数据搬过来。
-     * 旧名可能被几个账号共用，这种分不清是谁的，不搬；新名下已有数据的以新的为准。
+     * 好友课表和自选课程颜色的存储名换过一次规则，账号名含点、横线等符号时名字会变。安卓和桌面冷启动时调一次，把旧名下的数据搬过来。
+     * 旧名可能被几个账号共用，这种分不清是谁的，不搬；新名下已有数据的以新的为准。搬不动（空间不足等）下次再搬。
      */
     fun adoptRenamed(savedIds: Collection<String>) {
         for (id in savedIds) {
             val legacy = legacySuffix(id, savedIds) ?: continue
-            val suffix = AccountContext.scheduleSuffix(id)
-            val friends = keyValueStore("friend_timetables")
-            for (key in listOf("list", "overlay")) move(friends, "$key$legacy", friends, "$key$suffix", ::copyText)
-            val colors = keyValueStore("course_colors$legacy")
-            val target = keyValueStore("course_colors$suffix")
-            for (course in colors.keys()) move(colors, course, target, course) { from, old, to, new -> to.putInt(new, from.getInt(old, 0)) }
-            move(keyValueStore("course_colors_seen$legacy"), "names", keyValueStore("course_colors_seen$suffix"), "names", ::copyText)
+            runCatching { adopt(id, legacy) }.onFailure { Log.w("AccountPreferences", "旧数据没有搬过来", it) } // l10n-ignore
         }
+    }
+
+    private fun adopt(id: String, legacy: String) {
+        val suffix = AccountContext.scheduleSuffix(id)
+        val friends = keyValueStore("friend_timetables")
+        // 好友是一整份列表，两边都有时分不出谁多谁少，旧的那份留着
+        for (key in listOf("list", "overlay")) if (!friends.contains("$key$suffix")) {
+            move(friends, "$key$legacy", friends, "$key$suffix", ::copyText)
+        }
+        val colors = keyValueStore("course_colors$legacy")
+        val target = keyValueStore("course_colors$suffix")
+        for (course in colors.keys()) move(colors, course, target, course) { from, old, to, new -> to.putInt(new, from.getInt(old, 0)) }
+        move(keyValueStore("course_colors_seen$legacy"), "names", keyValueStore("course_colors_seen$suffix"), "names", ::copyText)
     }
 
     private fun copyText(from: KeyValueStore, old: String, to: KeyValueStore, new: String) =

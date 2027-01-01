@@ -41,7 +41,7 @@ fun PidaiPushPreferences() {
         )
         WeeklyReportRow(enabled = ProactiveRules.proactiveLevel != ProactiveLevel.OFF)
         Text(
-            strings.agentProactiveBudgetNote(PidaiJobWorker.DAILY_BUDGET),
+            strings.agentProactiveBudgetNote(PidaiBriefRules.DAILY_BUDGET),
             modifier = inset.padding(vertical = 8.dp),
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,

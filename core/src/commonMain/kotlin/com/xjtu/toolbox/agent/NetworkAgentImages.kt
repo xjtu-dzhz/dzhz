@@ -55,9 +55,10 @@ class NetworkAgentImageLoader(
                 // 按宽度缩：按长边缩会把长截图缩得看不清
                 decodeImageDownToWidth(bytes, size, targetPx, halveSample = false)
             }
-        } catch (failure: Throwable) {
-            if (failure is CancellationException || failure is Error) throw failure
-            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            null // 很长的图解出来可能内存不够，按取不到处理
         }
         if (bitmap != null) {
             synchronizedBlock(lock) { cache[url] = bitmap }

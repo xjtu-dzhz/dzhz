@@ -689,20 +689,6 @@ object SmartArbiter {
 
     private fun timeRange(c: WidgetCourse): String =
         "${minuteOfDayText(c.startMinute)}–${minuteOfDayText(c.endMinute)}".takeIf { c.startMinute != c.endMinute }.orEmpty()
-}
-
-/**
- * 「从上一节课的楼走到下一节课的楼要几分钟」，用打包在应用里的 OSM 简图（`CampusMaps`）本地算，
- * 零联网、零请求。算不出来（楼名对不上 OSM）返回 null —— 那就**不写步行时间**，绝不编一个数字。
- */
-fun SmartFacts.walkMinutesTo(course: WidgetCourse): Int? {
-    if (course.location.isBlank()) return null
-    val from = courses.filter { it.endMinute <= nowMinute }.maxByOrNull { it.endMinute } ?: return null
-    if (from.location.isBlank()) return null
-    if (from.location == course.location) return 0
-    val a = com.xjtu.toolbox.campusmap.CampusMaps.find(from.location)?.second ?: return null
-    val b = com.xjtu.toolbox.campusmap.CampusMaps.find(course.location)?.second ?: return null
-    return com.xjtu.toolbox.campusmap.CampusMaps.walkMinutes(a, b)
 
     /**
      * 下一个场景边界（epoch 毫秒）：课前提醒起点、上课、**打卡窗口关**、下课、饭点起止、待办临近和截止、
@@ -735,4 +721,18 @@ fun SmartFacts.walkMinutesTo(course: WidgetCourse): Int? {
         }
         return boundaries.filter { it > facts.nowMs }.minOrNull() ?: midnight
     }
+}
+
+/**
+ * 「从上一节课的楼走到下一节课的楼要几分钟」，用打包在应用里的 OSM 简图（`CampusMaps`）本地算，
+ * 零联网、零请求。算不出来（楼名对不上 OSM）返回 null —— 那就**不写步行时间**，绝不编一个数字。
+ */
+fun SmartFacts.walkMinutesTo(course: WidgetCourse): Int? {
+    if (course.location.isBlank()) return null
+    val from = courses.filter { it.endMinute <= nowMinute }.maxByOrNull { it.endMinute } ?: return null
+    if (from.location.isBlank()) return null
+    if (from.location == course.location) return 0
+    val a = com.xjtu.toolbox.campusmap.CampusMaps.find(from.location)?.second ?: return null
+    val b = com.xjtu.toolbox.campusmap.CampusMaps.find(course.location)?.second ?: return null
+    return com.xjtu.toolbox.campusmap.CampusMaps.walkMinutes(a, b)
 }

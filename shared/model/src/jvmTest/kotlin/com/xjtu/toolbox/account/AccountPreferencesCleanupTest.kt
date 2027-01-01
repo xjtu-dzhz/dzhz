@@ -111,6 +111,7 @@ class AccountPreferencesCleanupTest {
             saveOld()
             AccountPreferences.adoptRenamed(listOf(id))
             assertEquals("[new]", friends.getString("list$suffix"), "新数据不能被旧的盖掉")
+            assertEquals("[old]", friends.getString("list$legacy"), "没搬的旧好友不能删")
         } finally {
             keyValueStoreRootOverride = previous
         }
