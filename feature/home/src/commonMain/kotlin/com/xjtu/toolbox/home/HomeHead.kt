@@ -2,6 +2,9 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.weather.CampusWeather
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import androidx.compose.ui.semantics.Role
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeOut
@@ -155,18 +158,23 @@ internal fun HomeGreeting(
         Row(Modifier.heightIn(min = lineHeight).padding(end = lineEnd), verticalAlignment = Alignment.CenterVertically) {
             val today = todayOnCampus()
             val week = host.weekNumber.takeIf { HomeCard.WEEK_NUMBER in host.honoredCards && it in 1..MAX_TEACHING_WEEK }
-            // 天气单独接收点击，日期可以省略，给右侧网络状态和版本按钮留出空间。
-            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
-                val date = if (week != null) strings.weekWithWeekday(week, L10nFormat.weekdayShort(today.dayOfWeek)) else host.dateLabel
-                Text(
-                    listOfNotNull(date, SolarTerms.today()).joinToString(" · "),
-                    fontSize = TextSizes.Note,
-                    color = head.head.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                GreetingWeather(host, head.head.muted, touchable)
+            // 先让出网络状态和版本按钮，剩下的不够写全时依次省掉节气、天气名、周次，星期和气温总是写全
+            val weekday = L10nFormat.weekdayShort(today.dayOfWeek)
+            val date = if (week != null) strings.weekWithWeekday(week, weekday) else host.dateLabel
+            // 节气只有中文名
+            val term = SolarTerms.today().takeIf { AppLocale.current == ResolvedLanguage.ZH_CN }
+            val forecast = rememberForecast(host)
+            val weather = forecast?.current?.shownLabel
+            val degrees = forecast?.current?.degrees?.takeIf { weather != null }
+            var sheetOpen by remember { mutableStateOf(false) }
+            if (touchable && sheetOpen && forecast != null) HomeWeatherSheet(forecast, host.weatherDay()) { sheetOpen = false }
+            FirstThatFits(Modifier.weight(1f, fill = false)) {
+                buildSet {
+                    if (term != null) add("$date · $term" to weather)
+                    add(date to weather)
+                    add(date to degrees)
+                    add(weekday to degrees)
+                }.forEach { (day, sky) -> DateAndWeather(day, sky, head.head.muted, { sheetOpen = true }.takeIf { touchable }) }
             }
             host.statusLine?.let {
                 Spacer(Modifier.width(10.dp))
@@ -470,27 +478,21 @@ private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
 }
 
 @Composable
-private fun GreetingWeather(host: HomeHost, tint: Color, touchable: Boolean) {
-    if (!host.showsCampusWeather) return
-    val strings = HomeStrings.current
+private fun rememberForecast(host: HomeHost): CampusWeather? {
     val weather by CampusWeatherStore.snapshots.collectAsState()
     val minute = rememberCampusNow()
-    val forecast = remember(weather, minute) {
-        weather?.takeIf { it.isUsable(Clock.System.now()) }
-    } ?: return
-    val label = forecast.current.label ?: return
-    var open by remember { mutableStateOf(false) }
-    if (touchable && open) {
-        HomeWeatherSheet(forecast, host.weatherDay()) { open = false }
-    }
-    Row(
-        modifier = if (touchable) Modifier.clickable(
-            onClickLabel = strings.weatherOpenSheetA11y,
-            role = androidx.compose.ui.semantics.Role.Button,
-        ) { open = true } else Modifier,
+    return remember(weather, minute) { weather?.takeIf { it.isUsable(Clock.System.now()) } }.takeIf { host.showsCampusWeather }
+}
+
+/** 日期和天气一行；天气单独接收点击。 */
+@Composable
+private fun DateAndWeather(date: String, weather: String?, tint: Color, onWeather: (() -> Unit)?) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(date, Modifier.weight(1f, fill = false), color = tint, fontSize = TextSizes.Note, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (weather != null) Row(
+        if (onWeather == null) Modifier else Modifier.clickable(onClickLabel = HomeStrings.current.weatherOpenSheetA11y, role = Role.Button, onClick = onWeather),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(" · $label", fontSize = TextSizes.Note, color = tint, maxLines = 1)
+        Text(" · $weather", color = tint, fontSize = TextSizes.Note, maxLines = 1)
         Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(14.dp), tint = tint)
     }
 }
