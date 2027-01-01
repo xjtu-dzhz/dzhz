@@ -416,6 +416,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
             initialPlace = route.place,
             onBack = context.back,
             locate = { context.platform.foregroundFix(radius = 200) },
+            cacheRoot = context.platform::appCacheDirectory,
         )
         AppRoute.Faculty -> KtorFacultyPage(context)
         AppRoute.Notification -> KtorNotificationPage(context)

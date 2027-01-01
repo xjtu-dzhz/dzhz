@@ -27,6 +27,12 @@ val embedSearchWords = tasks.register<EmbedJsonTask>("embedSearchWords") {
     constantName.set("SEARCH_WORDS_JSON")
     outputDir.set(layout.buildDirectory.dir("generated/searchWords/kotlin"))
 }
+// 测试不联网取底图，密钥留空。
+val generateBasemapKey = tasks.register<GenerateBasemapKeyTask>("generateBasemapKey") {
+    key.set("")
+    outputDir.set(layout.buildDirectory.dir("generated/basemapKey/kotlin"))
+}
+
 val embedQaDictionary = tasks.register<EmbedJsonTask>("embedQaDictionary") {
     sources.from(fileTree(repo.resolve("feature/community/dictionary")) { include("*.json") })
     packageName.set("com.xjtu.toolbox.feedback")
@@ -73,6 +79,7 @@ kotlin {
             kotlin.exclude("org/intellij/**")
             kotlin.srcDir(embedSearchWords.flatMap { it.outputDir })
             kotlin.srcDir(embedQaDictionary.flatMap { it.outputDir })
+            kotlin.srcDir(generateBasemapKey.flatMap { it.outputDir })
             stringTables.forEach { table -> kotlin.srcDir(table.flatMap { it.outputDir }) }
             resources.srcDir(repo.resolve("shared/model/src/commonMain/resources"))
             resources.srcDir(repo.resolve("feature/termreport/src/commonMain/resources"))
