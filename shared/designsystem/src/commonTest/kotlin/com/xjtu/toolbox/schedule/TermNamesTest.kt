@@ -16,6 +16,8 @@ class TermNamesTest {
         assertEquals("2026 Fall", termTitle("2026-2027 第一学期"))
         assertEquals("2026 Fall", termTitle("2026-2027学年 第一学期"))
         assertEquals("2027 Spring", termTitle("2026-2027 第二学期"))
+        assertEquals("2026 Fall", termTitle("2026-2027 第1学期"))
+        assertEquals("2027 Summer", termTitle("2026-2027 第3学期"))
         assertEquals("2026 Summer", termTitle("2025-2026学年 夏季小学期"))
         assertEquals("2025 级", termTitle("2025 级"))
     }

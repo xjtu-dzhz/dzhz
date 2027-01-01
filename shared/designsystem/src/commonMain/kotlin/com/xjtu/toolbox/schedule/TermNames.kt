@@ -14,9 +14,9 @@ fun shortTermName(name: String): String {
     val (first, second, rest) = SchoolTerm.find(name.trim())?.destructured ?: return name
     val strings = CommonStrings.current
     return when {
-        "第一" in rest || "秋" in rest -> strings.termAutumn(first) // l10n-ignore
-        "夏" in rest || "小学期" in rest -> strings.termSummer(second) // l10n-ignore
-        "第二" in rest || "春" in rest -> strings.termSpring(second) // l10n-ignore
+        "第一" in rest || "第1" in rest || "秋" in rest -> strings.termAutumn(first) // l10n-ignore
+        "第三" in rest || "第3" in rest || "夏" in rest || "小学期" in rest -> strings.termSummer(second) // l10n-ignore
+        "第二" in rest || "第2" in rest || "春" in rest -> strings.termSpring(second) // l10n-ignore
         else -> name
     }
 }
