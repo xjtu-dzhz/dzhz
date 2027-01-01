@@ -21,6 +21,8 @@ internal class BusViewModel(
     private val source: BusSource,
     today: LocalDate = todayOnCampus(),
     private val pages: SavedPages? = null,
+    /** 现查到了哪天的时刻表。 */
+    private val onLoaded: (LocalDate, List<BusRun>) -> Unit = { _, _ -> },
 ) : ViewModel() {
     /** 正显示着上次的班次（没有座位数），它是什么时候的。 */
     var savedAt by mutableStateOf<Long?>(null); private set
@@ -74,6 +76,15 @@ internal class BusViewModel(
         load()
     }
 
+    /** [day] 的班次，不换掉正在看的那天；没查到是 null。 */
+    suspend fun runsOn(day: LocalDate): List<BusRun>? = runs.takeIf { day == date && savedAt == null } ?: try {
+        source.runs(day)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
     fun load() {
         job?.cancel()
         isLoading = true
@@ -84,6 +95,7 @@ internal class BusViewModel(
                 if (runs == null) showSaved(target)
                 val loaded = source.runs(target)
                 savedAt = null
+                onLoaded(target, loaded)
                 loaded.forEach { if (it.category.isNotEmpty()) lineCategories[it.lineName] = it.category }
                 // 明后天的班次上游常常还没打分类标签：按线路名补上已知的分类，补不上就拿线路名当分类，
                 // 不然这两天整排筛选都不出来
