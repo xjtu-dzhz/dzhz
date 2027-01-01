@@ -43,6 +43,15 @@ class CallNamesTest {
     }
 
     @Test
+    fun theLimitIsByWidthAndOnlyForCustomNames() {
+        assertEquals("张".repeat(12), CallNames.clean("张".repeat(13)))
+        assertEquals("a".repeat(24), CallNames.clean("a".repeat(30)))
+        assertEquals("张".repeat(11) + "ab", CallNames.clean("张".repeat(11) + "abc"))
+        val long = "迪丽热巴·迪力木拉提·买买提江·阿卜杜热合曼"
+        assertEquals(long, CallNames.of("call_${Random.nextLong()}", long))
+    }
+
+    @Test
     fun anEmptyCustomNameFallsBackToTheDefault() {
         val account = "call_${Random.nextLong()}"
         val before = CallNames.of(account, "张建国")

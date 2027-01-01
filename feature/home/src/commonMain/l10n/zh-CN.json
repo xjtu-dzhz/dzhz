@@ -80,6 +80,7 @@
   "date_day_after_tomorrow": "后天",
   "week_with_weekday": "第 {week} 周 · {weekday}",
   "greeting_with_name": "{greeting}，{name}",
+  "greeting_line": "{greeting}，",
   "head_dnd_enabled": "上课勿扰已开",
   "head_configure_hero": "设置首页头图",
   "head_todo_prefix": "待办",

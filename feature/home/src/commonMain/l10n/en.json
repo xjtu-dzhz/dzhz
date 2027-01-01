@@ -80,6 +80,7 @@
   "date_day_after_tomorrow": "In 2 days",
   "week_with_weekday": "Week {week} · {weekday}",
   "greeting_with_name": "{greeting}, {name}",
+  "greeting_line": "{greeting},",
   "head_dnd_enabled": "Class DND enabled",
   "head_configure_hero": "Customize home header",
   "head_todo_prefix": "To-do",

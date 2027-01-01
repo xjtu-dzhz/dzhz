@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.overlay.morphSource
+import androidx.compose.ui.Modifier
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
@@ -25,13 +29,15 @@ import kotlinx.coroutines.withContext
 internal fun CallNamePreference(account: String, fullName: String) {
     val strings = CommonStrings.current
     var editing by remember { mutableStateOf(false) }
+    val anchor = rememberElementAnchor()
     ArrowPreference(
         title = strings.callNameSetting,
+        modifier = Modifier.morphSource(anchor, containerColor = AppCardColor),
         summary = CallNames.of(account, fullName).ifEmpty { strings.callNameHidden },
         startAction = { SettingsIcon(Icons.Default.Person, SettingsColors.Blue) },
         onClick = { editing = true },
     )
-    CallNameSheet(editing, account, fullName) { editing = false }
+    CallNameSheet(editing, account, fullName, anchor) { editing = false }
 }
 
 @Composable

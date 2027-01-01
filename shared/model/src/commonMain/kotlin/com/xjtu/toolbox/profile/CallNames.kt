@@ -46,7 +46,8 @@ enum class CallNameMode(val key: String) {
 
 /** 「怎么称呼你」：首页和小岱共用，按账号分开存在本机。 */
 object CallNames {
-    const val MAX_LENGTH = 12
+    /** 自己写的最多这么宽：一个汉字算两格，字母、数字算一格，即 12 个汉字或 24 个字母。 */
+    private const val MAX_WIDTH = 24
 
     /** 没选过时怎么叫。 */
     val DEFAULT = CallNameMode.FULL
@@ -123,7 +124,20 @@ object CallNames {
 
     /** 称呼会写进小岱的系统提示：只留一行，长度有限。 */
     fun clean(name: String): String =
-        name.map { if (it.isISOControl() || it == '\u2028' || it == '\u2029') ' ' else it }.joinToString("").trim().take(MAX_LENGTH).trim()
+        name.map { if (it.isISOControl() || it == '\u2028' || it == '\u2029') ' ' else it }.joinToString("").trim().let(::limit).trim()
+
+    /** 超出宽度的部分去掉，不拆开一个字。 */
+    fun limit(name: String): String {
+        var width = 0
+        var end = 0
+        while (end < name.length) {
+            val size = if (name[end].isHighSurrogate() && end + 1 < name.length) 2 else 1
+            width += if (name[end].code < 0x2E80) 1 else 2
+            if (width > MAX_WIDTH) break
+            end += size
+        }
+        return name.take(end)
+    }
 }
 
 /** 称呼和常用校区存在一起。名字不能改。 */

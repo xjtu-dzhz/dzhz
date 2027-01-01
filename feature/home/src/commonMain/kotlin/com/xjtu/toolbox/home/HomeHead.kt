@@ -2,6 +2,7 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.page.VisiblePageEffect
 import com.xjtu.toolbox.profile.callNameOf
 import com.xjtu.toolbox.profile.CallNames
@@ -41,7 +42,6 @@ import com.xjtu.toolbox.ui.rememberCampusNow
 import com.xjtu.toolbox.weather.CampusWeatherStore
 import kotlin.time.Clock
 import io.github.dzhz.ui.page.tabSwipeZone
-import io.github.dzhz.ui.effect.BlurRevealText
 import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ScrollState
@@ -94,7 +94,6 @@ import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.overlay.ElementSheet
 import io.github.dzhz.ui.overlay.morphSource
 import io.github.dzhz.ui.overlay.rememberElementAnchor
-import io.github.dzhz.ui.theme.Editorial
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.LocalDateTime
@@ -107,13 +106,17 @@ internal class HomeHeadState(val head: HeadState, val hero: HeroLook, private va
     /** 问好那几行的高度：下拉的刷新圈从它下面出来。 */
     var greetingPx by mutableIntStateOf(0)
 
-    /** 「怎么称呼你」开没开。 */
-    var naming by mutableStateOf(false)
+    /** 正文里那份问好有多宽（像素）：顶栏里那份照着它排，两份才会选中同一种写法。 */
+    var greetingWidth by mutableIntStateOf(0)
 
-    /** 从问候语或「想让我怎么称呼你」点开；点开过就不再问。 */
-    fun editName(account: String?) {
+    /** 「怎么称呼你」开没开，从哪儿长出来。 */
+    var naming by mutableStateOf(false)
+    var nameAnchor: ElementAnchor? = null
+        private set
+
+    fun editName(from: ElementAnchor) {
+        nameAnchor = from
         naming = true
-        CallNames.answered(account)
     }
 }
 
@@ -178,14 +181,12 @@ internal fun HomeGreeting(
             status?.let { HeroStatusLine(it, head.head.muted, Modifier.weight(1f, fill = false), bright = bright, busy = host.pullRefreshing, touchable = touchable) }
             badge?.let { HomeChannelBadgePill(it, host.onChannelBadgeTap.takeIf { touchable }, compact = true) }
         }
-        val hello = if (name.isBlank()) greeting else strings.greetingWithName(greeting, name)
-        val style = Editorial.masthead.copy(fontSize = TextSizes.Large, lineHeight = 38.sp)
+        val anchor = rememberElementAnchor()
+        val rename = if (touchable && host.studySeatAccount != null) {
+            Modifier.morphSource(anchor).clickable(null, null, onClickLabel = CommonStrings.current.callNameEdit, role = Role.Button) { head.editName(anchor) }
+        } else Modifier
         // 没有状态那一排的端，问好自己和右上角按钮同一排
-        val rename = if (touchable && host.studySeatAccount != null) Modifier.clickable(null, null, onClickLabel = CommonStrings.current.callNameEdit, role = Role.Button) { head.editName(host.studySeatAccount) } else Modifier
-        Box(if (statusRow) Modifier else firstLine, Alignment.CenterStart) {
-            if (drawn) BlurRevealText(hello, rename, style = style, color = head.head.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            else Text(hello, rename, style = style, color = head.head.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        Box(if (statusRow) Modifier else firstLine, Alignment.CenterStart) { GreetingText(greeting, name, head.head.ink, rename, drawn) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             val today = todayOnCampus()
             val week = host.weekNumber.takeIf { HomeCard.WEEK_NUMBER in host.honoredCards && it in 1..MAX_TEACHING_WEEK }
@@ -216,14 +217,18 @@ internal fun HeadSection(
 ) {
     val headline = rememberHeadline(host)
     // 放在大卡外面：选完那一行就没了，卡片可能跟着收走
-    CallNameSheet(state.naming, host.studySeatAccount, host.fullName) { state.naming = false }
+    CallNameSheet(state.naming, host.studySeatAccount, host.fullName, state.nameAnchor) {
+        state.naming = false
+        // 点开看过就不再问；收起时才记，那一行先留着，面板好收回去
+        CallNames.answered(host.studySeatAccount)
+    }
     HeadContent(state.head, contentMaxWidth, modifier) {
         Spacer(Modifier.height(contentTopPadding))
         when {
             HomeCard.GREETING !in host.honoredCards -> if (hasBar) Spacer(Modifier.height(BOARD_BAR_HEIGHT))
             hasBar -> HomeGreeting(
                 host, state,
-                Modifier.fillMaxWidth().onSizeChanged { state.greetingPx = it.height }.padding(horizontal = 20.dp)
+                Modifier.fillMaxWidth().onSizeChanged { state.greetingPx = it.height }.padding(horizontal = 20.dp).onSizeChanged { state.greetingWidth = it.width }
                     // 只是不画。用透明度的话读屏会把它当成隐藏的，而画出来的那份又不给读屏，结果两份都读不到
                     .drawWithContent { },
                 lineEnd = GREETING_END - 20.dp,
@@ -325,7 +330,7 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
                 onClick = when (line) {
                     is HeadItem.Todo -> ({ host.openTodo(line) })
                     is HeadItem.Exam -> ({ host.onRoute(AppRoute.Schedule) })
-                    is HeadItem.AskName -> ({ state.editName(host.studySeatAccount) })
+                    is HeadItem.AskName -> ({ state.editName(anchor) })
                     // 公告、小贴士要看正文、要能关掉，都在弹层里做
                     is HeadItem.Notice, HeadItem.Tip -> openSheet
                     is HeadItem.Hint, HeadItem.Empty -> if (solo) ({ host.onRoute(AppRoute.Schedule) }) else null

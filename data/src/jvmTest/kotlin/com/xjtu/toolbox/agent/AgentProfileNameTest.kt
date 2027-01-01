@@ -12,7 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
-/** 用户画像每段对话都发给模型服务商：没选过就不带真实姓名。 */
+/** 用户画像每段对话都发给模型服务商：不带真实姓名和学号。 */
 class AgentProfileNameTest {
     init { FakeCampusProxy.installFakeUpstreams() }
 
@@ -31,7 +31,6 @@ class AgentProfileNameTest {
             override fun nickname() = "张建国"
             override fun cardInfo() = demo.student.cardInfo
             override suspend fun ywtbIdentity(site: SiteSession): Pair<String, String>? = null
-            override fun profileLines(collegeKnown: Boolean) = emptyList<String>()
             override fun profileOrgs() = null to null
             override val docBackend: AgentDocBackend get() = error("unused")
             override val zyxfSaver = object : ZyxfSaver {
@@ -47,5 +46,6 @@ class AgentProfileNameTest {
         val context = tools.userContext(allowNetwork = false)
         assertTrue("- 常用校区：" in context, context)
         assertFalse("张建国" in context, context)
+        assertFalse(demo.student.studentId in context, context)
     }
 }

@@ -3,7 +3,6 @@ package com.xjtu.toolbox.agent
 import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.account.ProvinceCode
 import com.xjtu.toolbox.attendance.AppAttendanceSource
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AuthExpiredException
@@ -254,8 +253,8 @@ class AgentToolRegistry(
     private val YWTB_IDENTITY_KEY = "agent_ywtb_identity"
 
     /**
-     * 组装用户画像，注入首条 system prompt：称呼、常用校区、学号（解析入学年/年级·学期、生源地）、学院。
-     * 姓名/学院优先读缓存（昵称、校园卡），缺失则在线拉一网通办个人信息并缓存。
+     * 组装用户画像，注入首条 system prompt，写哪些见 [agentUserProfile]。
+     * 姓名（只用来算称呼）和学院优先读缓存（昵称、校园卡），缺失则在线拉一网通办个人信息并缓存。
      *
      * **不缓存拼好的结果。** 这段话是从昵称、校园卡、学籍档案几处**本地**存储拼出来的，
      * 重算一次只是几个磁盘读。缓存成品反而要在每个上游变化点手动失效，而以前一处都没有：
@@ -268,29 +267,17 @@ class AgentToolRegistry(
      */
     override suspend fun userContext(allowNetwork: Boolean): String = withContext(Dispatchers.IO) {
         if (demo != null) return@withContext demo.student.profileLines(CallNames.of(account, demo.student.name)).joinToString("\n")
-        val sid = env.activeUsername
         val (name, college) = nameAndCollege(allowNetwork)
-
-        val lines = mutableListOf<String>()
-        // 只写怎么称呼，不带真实姓名（见 CallNames.forAgent）
-        CallNames.forAgent(account, name.orEmpty()).takeIf { it.isNotEmpty() }?.let { lines.add("- 称呼：「$it」") } // l10n-ignore
-        lines.add("- 常用校区：${UsualCampus.of(account).campus}") // l10n-ignore
-        // 登录名是手机号时不当学号写进画像，也不从里面推年级和生源地
-        val enrolled = ProvinceCode.enrollYear(sid, todayOnCampus().year)
-        if (sid.isNotBlank() && !(sid.length == 11 && sid.startsWith("1"))) {
-            lines.add(studentIdLine(sid, enrolled))
-            if (enrolled != null) ProvinceCode.of(sid)?.let { lines.add("- 生源地：${it}省（学号省码${sid.substring(3, 5)}）") } // l10n-ignore
-        }
-        college?.let { lines.add("- 学院：$it") } // l10n-ignore
-
-        // 学籍档案（hello.xjtu.edu.cn，本地缓存，不联网）。
-        // **刻意不做成工具**：这些字段静态、在"我的"页面就摆着，让模型专门调一次工具去查
-        // 纯属绕远。它们的价值在于当**上下文**——比如推荐空教室时默认按校区过滤，
-        // 而不是把创新港的教室报给兴庆的用户。
-        lines += runCatching { env.profileLines(collegeKnown = !college.isNullOrBlank()) }.getOrDefault(emptyList())
-
-        if (lines.isEmpty()) return@withContext ""
-        lines.joinToString("\n")
+        agentUserProfile(
+            callName = CallNames.forAgent(account, name.orEmpty()),
+            campus = UsualCampus.of(account).campus,
+            accountType = env.accountType,
+            studentId = env.activeUsername,
+            term = ScheduleCache.readCurrentTerm(env.cache),
+            profile = runCatching { env.profile() }.getOrNull(),
+            college = college,
+            thisYear = todayOnCampus().year,
+        )
     }
 
     /** 姓名与学院：昵称、校园卡、记下的一网通办身份依次补，还缺且 [allowNetwork] 才联网拉一网通办。 */
@@ -325,28 +312,6 @@ class AgentToolRegistry(
         }
 
         return name to college
-    }
-
-    /** 学号一行：入学年，以及按课表缓存的当前学期算好的年级与学期。 */
-    private fun studentIdLine(sid: String, enrollYear: Int?): String = buildString {
-        append("- 学号：$sid") // l10n-ignore
-        enrollYear?.let { append("（${it} 级，$it 年秋入学）") } // l10n-ignore
-        // 年级和学期直接算好写出来，不让模型从入学年自己推（跨年、春季学期最容易推错）。
-        // 以课表缓存里的当前学期代码为准，如 2025-2026-2 → 学年起始 2025、第 2 学期
-        val y = enrollYear
-        val term = ScheduleCache.readCurrentTerm(env.cache)?.split("-")
-        val termStart = term?.getOrNull(0)?.toIntOrNull()
-        val termNo = term?.getOrNull(2)?.toIntOrNull()
-        if (y != null && termStart != null && termNo != null && termStart >= y) {
-            val grade = termStart - y + 1
-            val postgrad = runCatching {
-                env.accountType == AccountType.POSTGRADUATE
-            }.getOrDefault(false)
-            val names = if (postgrad) listOf("研一", "研二", "研三") else listOf("大一", "大二", "大三", "大四", "大五") // l10n-ignore
-            val gradeName = names.getOrElse(grade - 1) { "入学第 $grade 年" } // l10n-ignore
-            val half = when (termNo) { 1 -> "上"; 2 -> "下"; else -> "小学期" } // l10n-ignore
-            append("；当前 $gradeName$half（${term.joinToString("-")} 学期）") // l10n-ignore
-        }
     }
 
     // ── 动作 ──

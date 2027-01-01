@@ -3,7 +3,6 @@ package com.xjtu.toolbox.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,26 +18,29 @@ import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.AppCheckRow
 import io.github.dzhz.ui.controls.AppOptionGroup
 import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.overlay.ElementSheet
 
-/** 「怎么称呼你」：首页问候语和设置页打开的是同一处，点了就生效。[fullName] 是学校登记的姓名。 */
+/**
+ * 「怎么称呼你」：首页问候语、首页那句提问和设置页打开的是同一处，从点的地方（[anchor]）长出来。
+ * 选了就生效并收起，自己写的在面板里接着填。[fullName] 是学校登记的姓名。
+ */
 @Composable
-fun CallNameSheet(show: Boolean, account: String?, fullName: String, onDismiss: () -> Unit) {
+fun CallNameSheet(show: Boolean, account: String?, fullName: String, anchor: ElementAnchor?, onDismiss: () -> Unit) {
     val strings = CommonStrings.current
-    RoundSheet(show = show, title = strings.callNameTitle, onDismissRequest = onDismiss, halfFirst = false) {
+    ElementSheet(show, onDismissRequest = onDismiss, onDismissed = {}, anchor = anchor, title = strings.callNameTitle) {
         val mode = CallNames.mode(account)
         val given = callNameOf(fullName)
-        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val pick: (CallNameMode) -> Unit = { CallNames.set(account, it); onDismiss() }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AppOptionGroup(Modifier.selectableGroup()) {
                 val split = given != fullName.trim()
-                if (split) AppCheckRow(given, mode == CallNameMode.GIVEN, note = strings.callNameGivenNote, multiple = false) {
-                    CallNames.set(account, CallNameMode.GIVEN)
-                }
+                if (split) AppCheckRow(given, mode == CallNameMode.GIVEN, note = strings.callNameGivenNote, multiple = false) { pick(CallNameMode.GIVEN) }
                 if (fullName.isNotBlank()) AppCheckRow(
                     fullName.trim(), mode == CallNameMode.FULL || !split && mode == CallNameMode.GIVEN, note = strings.callNameFullNote, multiple = false,
-                ) { CallNames.set(account, CallNameMode.FULL) }
+                ) { pick(CallNameMode.FULL) }
                 AppCheckRow(strings.callNameCustom, mode == CallNameMode.CUSTOM, multiple = false) { CallNames.set(account, CallNameMode.CUSTOM) }
-                AppCheckRow(strings.callNameHidden, mode == CallNameMode.HIDDEN, multiple = false) { CallNames.set(account, CallNameMode.HIDDEN) }
+                AppCheckRow(strings.callNameHidden, mode == CallNameMode.HIDDEN, multiple = false) { pick(CallNameMode.HIDDEN) }
             }
             if (mode == CallNameMode.CUSTOM) {
                 // 输入框里留着原样的字，存下的是去掉首尾空格的
@@ -46,7 +48,7 @@ fun CallNameSheet(show: Boolean, account: String?, fullName: String, onDismiss: 
                 TextField(
                     text,
                     {
-                        text = it.take(CallNames.MAX_LENGTH)
+                        text = CallNames.limit(it)
                         CallNames.setCustom(account, text)
                     },
                     Modifier.fillMaxWidth(), label = strings.callNameCustomLabel, singleLine = true,
