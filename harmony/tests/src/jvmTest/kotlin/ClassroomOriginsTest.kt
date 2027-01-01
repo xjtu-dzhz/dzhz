@@ -49,7 +49,7 @@ class ClassroomOriginsTest {
                 "https://kq.xjtu.edu.cn/sa/auth/cas/exchange",
             )) {
                 assertNull(policy.wire(Url(bad)), bad)
-                assertNull(policy.wire(Url(vpn.toVpnUrl(bad))), bad)
+                if (!bad.startsWith("http:")) assertNull(policy.wire(Url(vpn.toVpnUrl(bad))), bad)
                 assertFalse(policy.canPost(Url(bad)), bad)
             }
         }

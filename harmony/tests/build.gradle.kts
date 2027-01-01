@@ -136,6 +136,7 @@ kotlin {
 }
 
 tasks.withType<Test>().configureEach {
+    testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     // Shared assertions use the Chinese catalog regardless of the runner locale.
     systemProperty("user.language", "zh")
     systemProperty("user.country", "CN")

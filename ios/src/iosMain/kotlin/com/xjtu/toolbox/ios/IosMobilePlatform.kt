@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.ios
 
 import com.xjtu.toolbox.schedule.CustomCourseDraft
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import com.xjtu.toolbox.termreport.TermReportHost
 import com.xjtu.toolbox.termreport.TermReportEnv
@@ -21,6 +22,7 @@ import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.account.ProfileCustomAvatar
 import com.xjtu.toolbox.agent.AcademicQueries
 import com.xjtu.toolbox.agent.AgentConfig
+import com.xjtu.toolbox.agent.AgentDocReader
 import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentMemory
@@ -36,7 +38,6 @@ import com.xjtu.toolbox.archive.SharedArchiveImport
 import com.xjtu.toolbox.archive.remote.RemoteBackupHost
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.decodeCampusText as sharedDecodeCampusText
-import com.xjtu.toolbox.bulletin.MobileUpdateStatus
 import com.xjtu.toolbox.bulletin.MobileUpdates
 import com.xjtu.toolbox.calendar.CalendarImageSaveResult
 import com.xjtu.toolbox.calendar.CalendarImageSource
@@ -180,6 +181,7 @@ import platform.Foundation.NSURLErrorFileDoesNotExist
 import platform.Foundation.NSURLRequest
 import platform.Foundation.dataWithContentsOfURL
 import platform.Foundation.timeIntervalSince1970
+import platform.Foundation.writeToFile
 import platform.UIKit.UIColor
 import platform.UIKit.UIDevice
 import platform.UIKit.UIDocumentPickerDelegateProtocol
@@ -485,13 +487,20 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             epoch: Long, accountId: String?, scope: CoroutineScope, files: ExportedFileHistory,
         ): TranscriptSaveSink {
             val ws = currentWorkspace(epoch, accountId.orEmpty(), accountId == null)
+            // 存进下载管理，再弹系统分享面板：打印、另存、发给别人都在里面
             return object : TranscriptSaveSink {
-                override val locationLabel: String = IosStrings.current.replaysFilesLocation
+                override val actionLabel get() = IosStrings.current.academicTranscriptSaveShare
+                override val locationLabel get() = IosStrings.current.academicLocationDownloads
                 override suspend fun save(filename: String, bytes: ByteArray) {
-                    val saved = runCatching {
-                        ws.study.files.save(filename, "application/pdf", bytes, DownloadedFile.CATEGORY_OTHER)
-                    }.getOrNull()
-                    if (saved == null) showFailure(IosStrings.current.commonSaveFailed)
+                    val saved = try {
+                        ws.study.files.save(filename, "application/pdf", bytes, DownloadedFile.CATEGORY_TRANSCRIPT)
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        showFailure(IosStrings.current.academicSaveCheckSpace)
+                        return
+                    }
+                    ws.study.files.shareUri(saved.uri)
                 }
             }
         }
@@ -762,7 +771,8 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         return object : KtorMobileAgentHandle {
             override val host: AgentHost get() = agent
             override val accountId: String get() = agent.accountId
-            override var greetingName: String = ws.nickname.orEmpty()
+            // 称呼由小岱自己按账号取，见 [IosAgentHost]
+            override var greetingNameProvider: () -> String = { agent.greetingName }
             override var onPidaiTasksChanged: (() -> Unit)? = null
             override var termWeekProvider: (() -> Int?)? = null
             override var loginKeyValue: String = accountId
@@ -787,7 +797,8 @@ internal object IosMobilePlatform : KtorMobilePlatform {
                 override suspend fun read(
                     name: String, bytes: ByteArray, pages: String?, mode: String, textOffset: Int, query: String?,
                 ): KtorAgentDocResult {
-                    val doc = IosAgentDocs.read(name, bytes, IosDocOptions(pages, mode, textOffset, query))
+                    val options = AgentDocReader.Options(pages = pages, mode = mode, textOffset = textOffset, query = query)
+                    val doc = AgentDocReader.read(IosAgentDocs, name, bytes, options, ocr = null)
                     return KtorAgentDocResult(doc.text, doc.images)
                 }
             }
@@ -812,15 +823,8 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     override fun consumePluginHandoff(): Boolean = pluginHostOrNull()?.consumePendingAgentHandoff() == true
     override fun consumePluginScheduleDraft(): CustomCourseDraft? = pluginHostOrNull()?.consumePendingScheduleDraft()
     private fun pluginHostOrNull() = cachedWorkspace?.takeIf { it.demo == null && it.accountId.isNotEmpty() }?.let(::ensureIosPluginHost)
-    override fun createUpdates(current: () -> Boolean): MobileUpdates = object : MobileUpdates {
-        override val status: StateFlow<MobileUpdateStatus> = MutableStateFlow(MobileUpdateStatus.Unavailable).asStateFlow()
-        override suspend fun check(onlyIfUnchecked: Boolean) = Unit
-        override suspend fun open(): Boolean {
-            withContext(Dispatchers.Main) { openInSafari(KTOR_RELEASES_URL) }
-            return true
-        }
-        override fun synthetic() = null
-    }
+    /** 没有接应用市场，检查更新由界面打开发布页。 */
+    override fun createUpdates(current: () -> Boolean) = MobileUpdates(appVersion, appVersionCode, channel = null, current)
     override fun sportsBgLocationBridgeEnabled(): Boolean = false
     override fun setSportsBgLocationBridgeEnabled(enabled: Boolean) = Unit
 }

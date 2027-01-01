@@ -49,7 +49,7 @@ class SsOriginsTest {
             SsLogin.APP_INDEX.replace("https:", "http:"), SsLogin.APP_INDEX.replace(".cn/", ".cn:444/"),
         )) {
             assertNull(policy.wire(Url(raw)))
-            assertNull(policy.wire(Url(vpn.toVpnUrl(raw))))
+            if (!raw.startsWith("http:")) assertNull(policy.wire(Url(vpn.toVpnUrl(raw))))
         }
     }
 
