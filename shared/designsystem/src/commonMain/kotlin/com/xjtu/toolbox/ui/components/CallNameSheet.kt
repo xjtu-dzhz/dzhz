@@ -27,9 +27,17 @@ import io.github.dzhz.ui.overlay.ElementSheet
  * 选了就生效并收起，自己写的在面板里接着填。[fullName] 是学校登记的姓名。
  */
 @Composable
-fun CallNameSheet(show: Boolean, account: String?, fullName: String, anchor: ElementAnchor?, onDismiss: () -> Unit) {
+fun CallNameSheet(
+    show: Boolean,
+    account: String?,
+    fullName: String,
+    anchor: ElementAnchor?,
+    /** 收完了。 */
+    onDismissed: () -> Unit = {},
+    onDismiss: () -> Unit,
+) {
     val strings = CommonStrings.current
-    ElementSheet(show, onDismissRequest = onDismiss, onDismissed = {}, anchor = anchor, title = strings.callNameTitle) {
+    ElementSheet(show, onDismissRequest = onDismiss, onDismissed = onDismissed, anchor = anchor, title = strings.callNameTitle) {
         val mode = CallNames.mode(account)
         val given = callNameOf(fullName)
         val pick: (CallNameMode) -> Unit = { CallNames.set(account, it); onDismiss() }

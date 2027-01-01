@@ -53,7 +53,6 @@ class GreetingTextTest {
                 repeat(2) { scene.render(it * 16_000_000L).close() }
                 val nodes = mutableListOf<SemanticsNode>()
                 fun walk(node: SemanticsNode) {
-                    if (!node.layoutInfo.isPlaced) return
                     nodes += node
                     node.children.forEach(::walk)
                 }
@@ -74,6 +73,29 @@ class GreetingTextTest {
             }
         }
         return shown
+    }
+
+    /** 出场演完就不该再要新的一帧，不然首页一直在重画。 */
+    @Test
+    fun `问好演完以后停下来`() {
+        for (name in listOf("张建国", "迪丽热巴·迪力木拉提·买买提江")) {
+            var settled = false
+            SwingUtilities.invokeAndWait {
+                val scene = ImageComposeScene(320, 400, Density(1f)) {
+                    DzhzTheme(dark = false, applySystemBars = false) {
+                        Column(Modifier.width(280.dp)) { GreetingText("下午好", name, Color.Black) }
+                    }
+                }
+                try {
+                    var frame = 0L
+                    repeat(300) { scene.render(frame++ * 16_000_000L).close() }
+                    settled = !scene.hasInvalidations()
+                } finally {
+                    scene.close()
+                }
+            }
+            assertTrue(settled, name)
+        }
     }
 
     @Test

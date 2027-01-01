@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive.sync
 
+import com.xjtu.toolbox.profile.reloadPersonalSettings
 import com.xjtu.toolbox.archive.ArchiveImportTarget
 import com.xjtu.toolbox.archive.ArchiveRedLines
 import com.xjtu.toolbox.archive.ArchiveRowFamilies
@@ -109,6 +110,7 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         val restored = restore(latest, target)
         if (restored.isSuccess) {
             storage.saveAll(AppJson.encodeToString(entries.drop(1)))
+            reloadPersonalSettings()
         }
         return restored
     }

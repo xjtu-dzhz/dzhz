@@ -22,7 +22,7 @@ fun agentUserProfile(
     profile: HelloProfile?,
     college: String?,
     thisYear: Int,
-): String = buildList {
+): String = buildList<String> {
     val postgraduate = accountType == AccountType.POSTGRADUATE
     fun line(name: String, value: String?) {
         if (!value.isNullOrBlank()) add("- $name：$value")

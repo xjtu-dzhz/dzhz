@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.todayOnCampus
@@ -157,6 +158,8 @@ object ScheduleCache {
         val optimized = filterByHolidays(fresh, startOfTerm, holidays)
         writeRawCourses(cache, termCode, fresh)
         writeOptimizedCourses(cache, termCode, optimized)
+        // 自动推算的常用校区看的是本学期的课
+        UsualCampus.reload()
         return optimized
     }
 

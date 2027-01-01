@@ -137,7 +137,7 @@ class AgentMemory(
         private const val RESERVED_PREFIX = "__"
         private const val KEY_ORDER = RESERVED_PREFIX + "order"
 
-        private val CAMPUS_KEY = Regex("(我|用户)?的?(所在|常用|主要|现在|目前)?的?校区")
+        private val CAMPUS_KEY = Regex("(我|用户)?的?(所在|常用|主要|现在|目前|常去|常在|常驻|上课|居住)?的?校区")
         private val NAME_KEY = Regex("(对?我|用户)?的?(怎么|如何)?称呼(我|用户|方式)?")
 
         /** 归设置管的那两项，只认几种直接的写法：「校区班车偏好」照常记。 */

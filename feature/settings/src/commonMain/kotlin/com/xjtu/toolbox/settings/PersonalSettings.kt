@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.settings
 
 import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.overlay.rememberElementAnchor
 import io.github.dzhz.ui.overlay.morphSource
 import androidx.compose.ui.Modifier
@@ -32,7 +33,7 @@ internal fun CallNamePreference(account: String, fullName: String) {
     val anchor = rememberElementAnchor()
     ArrowPreference(
         title = strings.callNameSetting,
-        modifier = Modifier.morphSource(anchor, containerColor = AppCardColor),
+        modifier = Modifier.morphSource(anchor, containerColor = AppCardColor, topCornerRadius = Corners.Card),
         summary = CallNames.of(account, fullName).ifEmpty { strings.callNameHidden },
         startAction = { SettingsIcon(Icons.Default.Person, SettingsColors.Blue) },
         onClick = { editing = true },

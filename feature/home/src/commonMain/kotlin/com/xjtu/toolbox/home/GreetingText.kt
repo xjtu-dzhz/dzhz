@@ -1,10 +1,13 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.home.l10n.HomeStrings
@@ -17,25 +20,25 @@ import io.github.dzhz.ui.theme.TextSizes
 @Composable
 internal fun GreetingText(greeting: String, name: String, ink: Color, modifier: Modifier = Modifier, drawn: Boolean = true) {
     val strings = HomeStrings.current
-    val line: @Composable (String, TextUnit, TextUnit) -> Unit = { text, size, height ->
-        val style = Editorial.masthead.copy(fontSize = size, lineHeight = height)
-        if (drawn) BlurRevealText(text, style = style, color = ink) else Text(text, style = style, color = ink)
-    }
     val whole = if (name.isBlank()) greeting else strings.greetingWithName(greeting, name)
-    FirstThatFits(modifier) {
-        line(whole, TextSizes.Large, 38.sp)
-        line(whole, TextSizes.Title, 28.sp)
-        if (name.isNotBlank()) Column {
-            line(strings.greetingLine(greeting), TextSizes.Title, 28.sp)
-            line(name, TextSizes.Title, 28.sp)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val width = constraints.maxWidth
+        fun fits(style: TextStyle) = measurer.measure(whole, style, softWrap = false, maxLines = 1).size.width <= width
+        // 先量好再写：出场的字要排过版才算演完，几种写法都放进来只画一种，剩下的会一直等
+        val (style, split) = remember(measurer, whole, width) {
+            val large = masthead(TextSizes.Large, 38.sp)
+            val small = masthead(TextSizes.Title, 28.sp)
+            if (fits(large)) large to false else small to (name.isNotBlank() && !fits(small))
         }
+        val line: @Composable (String) -> Unit = {
+            if (drawn) BlurRevealText(it, style = style, color = ink) else Text(it, style = style, color = ink)
+        }
+        if (split) Column {
+            line(strings.greetingLine(greeting))
+            line(name)
+        } else line(whole)
     }
 }
 
-/** 同一行字的几种写法，[content] 里从长到短排，画第一种不用折行就放得下的；都放不下画最后一种。 */
-@Composable
-internal fun FirstThatFits(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { options, constraints ->
-    val chosen = options.firstOrNull { it.maxIntrinsicWidth(constraints.maxHeight) <= constraints.maxWidth } ?: options.last()
-    val placeable = chosen.measure(constraints.copy(minWidth = 0, minHeight = 0))
-    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
-}
+private fun masthead(size: TextUnit, height: TextUnit) = Editorial.masthead.copy(fontSize = size, lineHeight = height)

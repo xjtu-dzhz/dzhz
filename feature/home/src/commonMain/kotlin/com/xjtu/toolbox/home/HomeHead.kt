@@ -100,7 +100,13 @@ import kotlinx.datetime.LocalDateTime
 
 /** 一页首页的头部：头图、用户选的外观，以及「设置首页头图」弹窗开没开。 */
 @Stable
-internal class HomeHeadState(val head: HeadState, val hero: HeroLook, private val appearance: MutableState<Boolean>) {
+internal class HomeHeadState(
+    val head: HeadState,
+    val hero: HeroLook,
+    private val appearance: MutableState<Boolean>,
+    /** 挂在画出来的那份问好上，称呼面板从它长出来。 */
+    val greetingAnchor: ElementAnchor,
+) {
     var showAppearance by appearance
 
     /** 问好那几行的高度：下拉的刷新圈从它下面出来。 */
@@ -114,9 +120,18 @@ internal class HomeHeadState(val head: HeadState, val hero: HeroLook, private va
     var nameAnchor: ElementAnchor? = null
         private set
 
+    /** 从大卡那一行点开的：面板收完之前那一行先留着，好缩回去。 */
+    var holdsNameLine by mutableStateOf(false)
+        private set
+
     fun editName(from: ElementAnchor) {
         nameAnchor = from
+        holdsNameLine = from !== greetingAnchor
         naming = true
+    }
+
+    fun nameSheetClosed() {
+        holdsNameLine = false
     }
 }
 
@@ -136,7 +151,8 @@ internal fun rememberHomeHead(host: HomeHost, scroll: ScrollState, refraction: B
     // 设置里裁剪头图时照首页此刻的样子画示意
     LaunchedEffect(head) { snapshotFlow { head.frame }.collect { if (it != null) HeroFrames.current = it } }
     val appearance = remember { mutableStateOf(false) }
-    return remember(head, hero, appearance) { HomeHeadState(head, hero, appearance) }
+    val greeting = rememberElementAnchor()
+    return remember(head, hero, appearance, greeting) { HomeHeadState(head, hero, appearance, greeting) }
 }
 
 /** 「设置首页头图」弹窗，长按大卡打开。 */
@@ -181,10 +197,11 @@ internal fun HomeGreeting(
             status?.let { HeroStatusLine(it, head.head.muted, Modifier.weight(1f, fill = false), bright = bright, busy = host.pullRefreshing, touchable = touchable) }
             badge?.let { HomeChannelBadgePill(it, host.onChannelBadgeTap.takeIf { touchable }, compact = true) }
         }
-        val anchor = rememberElementAnchor()
+        // 锚点要录下字的样子，挂在画出来的那份上；点击由能摸的那份接
+        val source = if (drawn) Modifier.morphSource(head.greetingAnchor) else Modifier
         val rename = if (touchable && host.studySeatAccount != null) {
-            Modifier.morphSource(anchor).clickable(null, null, onClickLabel = CommonStrings.current.callNameEdit, role = Role.Button) { head.editName(anchor) }
-        } else Modifier
+            source.clickable(null, null, onClickLabel = CommonStrings.current.callNameEdit, role = Role.Button) { head.editName(head.greetingAnchor) }
+        } else source
         // 没有状态那一排的端，问好自己和右上角按钮同一排
         Box(if (statusRow) Modifier else firstLine, Alignment.CenterStart) { GreetingText(greeting, name, head.head.ink, rename, drawn) }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -215,11 +232,14 @@ internal fun HeadSection(
     contentMaxWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val headline = rememberHeadline(host)
+    val headline = rememberHeadline(host, state.holdsNameLine)
     // 放在大卡外面：选完那一行就没了，卡片可能跟着收走
-    CallNameSheet(state.naming, host.studySeatAccount, host.fullName, state.nameAnchor) {
+    CallNameSheet(
+        state.naming, host.studySeatAccount, host.fullName, state.nameAnchor,
+        onDismissed = state::nameSheetClosed,
+    ) {
         state.naming = false
-        // 点开看过就不再问；收起时才记，那一行先留着，面板好收回去
+        // 点开看过就不再问
         CallNames.answered(host.studySeatAccount)
     }
     HeadContent(state.head, contentMaxWidth, modifier) {
@@ -251,7 +271,7 @@ internal fun HeadSection(
 private class Headline(val head: HomeHeadline, val tip: Tip?, val now: LocalDateTime)
 
 @Composable
-private fun rememberHeadline(host: HomeHost): Headline {
+private fun rememberHeadline(host: HomeHost, holdsNameLine: Boolean): Headline {
     val honored = host.honoredCards
     // 倒计时按分钟走：跨过截止、开课的那一刻自己换下一件
     val now = com.xjtu.toolbox.ui.rememberCampusNow()
@@ -272,13 +292,13 @@ private fun rememberHeadline(host: HomeHost): Headline {
         com.xjtu.toolbox.emptyroom.StudySeatStore.current(host.studySeatAccount, now)
     }
     val account = host.studySeatAccount
-    val askName = if (HomeCard.GREETING in honored && CallNames.shouldAsk(account, now.date)) {
+    val askName = if (HomeCard.GREETING in honored && (holdsNameLine || CallNames.shouldAsk(account, now.date))) {
         HeadItem.AskName(callNameOf(host.fullName).takeIf { it != host.fullName.trim() })
     } else null
     val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, askName, AppLocale.current) {
         HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat, askName = askName)
     }
-    if (head.line is HeadItem.AskName) VisiblePageEffect(account to now.date) { CallNames.asked(account, now.date) }
+    if (head.line is HeadItem.AskName && !holdsNameLine) VisiblePageEffect(account to now.date) { CallNames.asked(account, now.date) }
     return Headline(head, tip, now)
 }
 
