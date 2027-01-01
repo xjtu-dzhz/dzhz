@@ -6,23 +6,23 @@
 
 ## 1. 版本号
 
-- 正式版 `X.Y.Z`，测试版 `X.Y.Z-beta.N`，开发版 `X.Y.Z-dev.N`。后缀由 CI 生成，不得手写。
-- 普通 PR 不改版本号。有用户可见的改动时，更新 `shared/model/src/commonMain/resources/content/changelog.json` 里当前版本的条目。
-- 合入 `dev` 会自动发布一个开发版。不需要出包时在 PR 标题里加 `[skip dev]`；测试和检查照常运行，不得用它绕过检查。
-- 版本号怎么定、发版和热修复的步骤见 [`docs/release.md`](docs/release.md)。
+- 普通 PR 不需要改版本号，`-beta.N`、`-dev.N` 后缀由 CI 生成。
+- 用户能感受到的改动，请在 `shared/model/src/commonMain/resources/content/changelog.json` 最上方的版本里加一条，写用户看到的变化，不要另建新版本。重构、测试等不必写。
+- 合入 `dev` 后会自动发布开发版，只改文档时除外。不需要出包时，在 PR 标题里加 `[skip dev]`，测试照常运行。
+- 版本号如何确定、如何发版和热修复，见 [`docs/release.md`](docs/release.md)。
 
 ## 2. 分支与发布
 
-| 分支 | 用途 | CI |
-|---|---|---|
-| `main` | 正式版 | 构建并发布正式版 |
-| `dev` | 日常集成 | 每次推送发布开发版，测试版定时发布 |
-| `feat/*`、`fix/*`、`chore/*` 等 | 功能与修复 | 通过 PR 合回 `dev` |
+| 分支 | 用途 |
+|---|---|
+| `main` | 正式版，推送即发布 |
+| `dev` | 日常集成，推送发布开发版，测试版每 2 天一次 |
+| `feat/*`、`fix/*`、`chore/*` 等 | 从 `dev` 拉出，通过 PR 合回 `dev` |
 
-- 从 `dev` 拉分支，合回 `dev`。只有发版时才把 `dev` 合入 `main`。
+- 合入 `dev` 一律使用 squash，PR 标题会成为提交信息，请按[提交规范](#3-提交与-pr)填写。
 - 不得直接向 `main` 推送。进 `main` 的 PR 只收 `dev`、`hotfix/*` 和只改 `.github/` 的 `ci/*`，由 `main-guard` 检查。
-- `main` 上独有的提交当天合回 `dev`，暂时合不了的开 Issue 记录原因。
-- 讨论区命令、插件市场和投票统计由 [automation](https://github.com/xjtu-dzhz/automation) 仓库维护，欢迎到那里一起完善。本仓库只保留按 SHA 固定的入口，那边合入后更新 SHA 即可。
+- `main` 上独有的改动当天合回 `dev`，暂时合不了的开 Issue 说明。
+- 讨论区命令、插件市场和投票统计由 [automation](https://github.com/xjtu-dzhz/automation) 仓库维护，欢迎到那里一起完善。本仓库只保留按 SHA 固定的入口，合入后需更新 SHA。
 
 ### 应用内公告
 
@@ -45,20 +45,18 @@
 
 ### 合并前的真机检验
 
-影响安卓运行或界面的 PR，合并前**应当**安装本 PR 最新的 CI 构建包，在真机上完整走一遍改动涉及的流程，并在 PR 模板中填写机型和系统。
+影响安卓运行或界面的 PR，合并前**应当**安装本 PR 最新的 CI 构建包，在真机上完整走一遍改动涉及的流程，并在 PR 模板中填写机型和系统。之后又改了运行逻辑的，用新包再测一次。
 
-- **怎么装**：PR 会生成独立的「岱宗盒子 PR」应用，与正式版互不影响，可在 Dev 应用的开发者选项里安装，见 [`docs/release.md`](docs/release.md#pr-测试包)。草稿 PR 需贴 `ci/apk` 标签才出包。CI 故障或无法下载时，可改用本地构建的包并注明原因。
-- **没有安卓真机**：先用模拟器自测，再在 PR 中 `@xjtu-dzhz/dzhz-dev` 请有真机的同学帮忙验证。
-- **条件不足**：缺少特定系统或校园网环境时，至少确认相关界面能正常打开，并写明没有覆盖的部分。
+- **怎么装**：在 Dev 应用的开发者选项里安装「岱宗盒子 PR」，见 [`docs/release.md`](docs/release.md#pr-测试包)。CI 故障或无法下载时，可改用本地构建的包并注明原因。
+- **没有真机或条件不足**：先用模拟器自测，再在 PR 中 `@xjtu-dzhz/dzhz-dev` 请有真机的同学帮忙验证。缺少特定系统或校园网环境时，至少确认相关界面能正常打开，并写明没有覆盖的部分。
 - **不需要真机检验**：文档、注释、单元测试、Issue 模板，以及不影响安卓的改动（`server/`、`desktop/`、`web/`、`jvmMain`、`wasmJsMain`、非构建类脚本和 workflow）。会打进安装包的 `resources/content/`、依赖升级和构建脚本仍需检验。
-- **复测**：审查后又改了运行逻辑的，用新的构建包再测一次。合并的人确认已有人在真机上验证过。
 
 ### 审查与合并
 
+- 合并需满足三点：编译和测试通过；改代码的 PR，最后一版已由他人审过；已按上文完成真机检验，由合并的人确认。
 - 第一轮意见都要回应：修改，或说明不改的理由。
 - 第二轮起只处理会导致出错、崩溃、丢数据或安全隐患的问题，其余回复「这个 PR 不处理」即可，值得做的另开 Issue。
-- 代码风格不作为合并门槛，CodeFactor 标红不影响合并。
-- 合并需满足三点：编译和测试通过，审查走完一轮，已按上文完成真机检验。
+- 代码风格不作为合并门槛，包括 CodeFactor 的提示。
 - CodeRabbit 只在开 PR 时自动审一次，需要重审时评论 `@coderabbitai review`。
 
 ## 4. 构建与测试
@@ -72,10 +70,13 @@ cd dzhz
 ./gradlew :app:testDebugUnitTest    # 安卓单元测试
 ```
 
+- 克隆时没有带子模块，或更新后编译报缺少组件库，运行 `git submodule update --init`。
+- 只开发安卓时，可在用户目录的 `~/.gradle/gradle.properties` 写 `toolbox.ios=false`，省去 iOS 工具链的下载。不要写进仓库。
 - 提交前运行与改动相关的测试，桌面端用 `./gradlew :desktop:test`。修改构建配置时，再运行一次 `assemblePreview` 或 `minifyReleaseWithR8`。
 - 修改公共层后应当编译一次网页端，例如 `./gradlew :shared:model:compileKotlinWasmJs`。`String.format`、`toSortedMap`、`java.time`、`Dispatchers.IO` 在安卓上能编译，网页端不能。
 - 新增 `expect` 时在 `iosMain` 补上 `actual`，暂时做不了的可以返回空值并写明原因。
 - `pr-gate` 会编译并测试受影响的模块，并把公共层编译到 iOS，不通过不能合并。需要全量检查时贴 `ci/full` 标签。
+- 新增定时 workflow 时，分钟避开 0 和 30，并保留 `workflow_dispatch`：GitHub 的定时任务常会延迟，甚至漏跑。
 - 全仓库的规则检查在 [`guard/`](guard)，用 `./gradlew -p guard test` 运行。新增规则时加一个 `*GuardTest`，并附上能识别违规写法的用例；例外写进名单并注明原因。
 - 正式版构建（`assembleRelease`）默认不签名。需要签名时，用环境变量 `KEYSTORE_PATH`、`STORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`，或在本地放 `release.jks` 与 `keystore.properties`。
 
