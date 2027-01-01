@@ -176,7 +176,7 @@ private fun TranscriptDock(vm: TranscriptViewModel, sink: TranscriptSaveSink?) {
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     // 按钮过一会儿才显示进度，这之前不换字
-    var label by remember { mutableStateOf("") }
+    var label by remember { mutableStateOf(strings.transcriptApplyButton) }
     if (!running) label = if (failure != null) strings.transcriptReapplyButton else strings.transcriptApplyButton
 
     Column(
