@@ -95,8 +95,7 @@ class CasAuthenticationTest {
                 assertFailsWith<CasGate.ThrottledException> { login.login(WRONG_USERNAME, WRONG_PASSWORD) }
             }
         } finally {
-            CasGate.forgetRejected(WRONG_USERNAME)
-            CasGate.recordSuccess()
+            CasGate.resetForTest()
         }
     }
 
