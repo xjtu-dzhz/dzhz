@@ -40,8 +40,26 @@ class PersonalDataHintsTest {
         for (name in listOf("张小明", "%25E5%25BC%25A0%25E5%25B0%258F%25E6%2598%258E", "%E5%BC%A0小%E6%98%8E&x=%zz")) {
             assertEquals(listOf("姓名"), personalDataInUrl("https://example.com/?n=$name", own), name)
         }
-        assertEquals(listOf("手机号"), personalDataInUrl("https://example.com/?p=%31%33812345678", own))
-        assertEquals(listOf("身份证号"), personalDataInUrl("https://example.com/61010219990101123X", own))
+        assertEquals(listOf("疑似手机号"), personalDataInUrl("https://example.com/?p=%31%33812345678", own))
+        assertEquals(listOf("疑似手机号"), personalDataInUrl("https://example.com/?p=8613812345678", own))
+        assertEquals(listOf("疑似身份证号"), personalDataInUrl("https://example.com/61010219990101123X", own))
+    }
+
+    @Test
+    fun `字母写的姓名要整个对上`() {
+        val name = OwnIdentity(name = "Muhammad Ali")
+        for (url in listOf("https://example.com/?n=MUHAMMAD+ALI", "https://example.com/?n=muhammad%20ali")) {
+            assertEquals(listOf("姓名"), personalDataInUrl(url, name), url)
+        }
+        assertEquals(emptyList(), personalDataInUrl("https://www.alibaba.com/", OwnIdentity(name = "ALI")))
+        assertEquals(emptyList(), personalDataInUrl("https://example.com/wangling", OwnIdentity(name = "Wang")))
+    }
+
+    @Test
+    fun `用手机号登录时，按学籍里的学号比`() {
+        assertEquals("2203112345", OwnIdentity.of("13812345678", "张小明", "", "2203112345").studentId)
+        assertEquals("", OwnIdentity.of("13812345678", "张小明", null).studentId)
+        assertEquals("2203112345", OwnIdentity.of("2203112345", "张小明").studentId)
     }
 
     @Test

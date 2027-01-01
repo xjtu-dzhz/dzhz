@@ -179,6 +179,14 @@ class AgentRunner(
         )
     }
 
+    /** 有的要读本机缓存才知道该不该问，不在界面线程上读。 */
+    private suspend fun approvalOf(name: String, args: String, context: ToolCallContext): ToolApproval? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { tools.approvalFor(name, args, context) }
+
+    /** 查空教室是只读的，带上 `seat` 就要改座位，得按顺序来。 */
+    private fun changesSeat(call: ResolvedCall): Boolean =
+        call.name == "get_empty_rooms" && !AgentSchemaCheck.parseObject(call.arguments)?.argStr("seat").isNullOrBlank()
+
     /** 预先并行跑的一次调用：结果和它自己的产出格子（见 [AgentCallSink]）。 */
     private class Prefetched(
         val name: String,
@@ -214,9 +222,9 @@ class AgentRunner(
             val call = resolveCall(tc, deck, surfaced, attached, native)
             // 不执行的（参数错、未放出）和展示类不改数据，不挡后面的
             if (call.early != null || call.name in LOCAL_TOOLS) continue
-            if (!tools.runsInParallel(call.name)) break
+            if (!tools.runsInParallel(call.name) || changesSeat(call)) break
             // 要用户点头的调用由循环按顺序处理，它和它后面的都不预取
-            if (tools.approvalFor(call.name, call.arguments, context) != null) break
+            if (approvalOf(call.name, call.arguments, context) != null) break
             eligible += Triple(index, call.name, call.arguments)
         }
         val groups = eligible.groupBy { (index, name, _) -> tools.rateLimitKeyOf(name) ?: "#$index" }
@@ -528,10 +536,10 @@ class AgentRunner(
                 com.xjtu.toolbox.auth.checkSessionGuard()
                 // 要点头的先问用户（见 AgentTools.approvalFor）；不同意或没人能问就不执行
                 val gate = if (call.early == null && pre == null && name !in LOCAL_TOOLS)
-                    tools.approvalFor(name, args, callContext(messages + assistantMsg + toolResults)) else null
+                    approvalOf(name, args, callContext(messages + assistantMsg + toolResults)) else null
                 val refused = gate?.let { approval ->
                     when {
-                        approve == null -> "status: not_executed; reason: needs_user_approval; 这里没有用户能确认，这件事做不了，告诉用户到对话里再提"
+                        approve == null -> "status: not_executed; reason: needs_user_approval; 这里没有人能确认，这件事没有做，告诉用户可以新开一段对话再提"
                         !approve(approval) -> "status: declined_by_user; 用户没有同意，不要换个办法再做，直接告诉用户没做"
                         else -> null
                     }

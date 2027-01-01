@@ -2,21 +2,17 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.agent.l10n.AgentStrings
 import com.xjtu.toolbox.auth.StaleSessionOperation
+import com.xjtu.toolbox.emptyroom.StudySeat
 import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.platform.showFailure
-import com.xjtu.toolbox.platform.showUndo
 import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.ui.components.PidaiPageContext
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -96,25 +92,13 @@ abstract class AgentToolBase(
 
     // ── 直接改、改完能撤销的几件 ──
 
-    private val undoScope by lazy { CoroutineScope(SupervisorJob() + dispatcher) }
-
-    /**
-     * 小岱自己改完了，说一声并留几秒能点 [action]（不给就是「撤销」）。
-     * 卡片上用户自己点的不走调度循环，没有 [AgentCallSink]，不用再说；网页对话、后台没有界面，也不说。
-     */
-    private suspend fun tellDone(done: String, action: String? = null, onAction: suspend () -> Unit) {
-        if (!interactive || currentCoroutineContext()[AgentCallSink] == null) return
-        showUndo(done, action) {
-            undoScope.launch {
-                runCatching { onAction() }.onFailure { showFailure(AgentStrings.current.undoFailed) }
-            }
-        }
-    }
+    /** 卡片上用户自己点的不走调度循环，没有 [AgentCallSink]，不用再说；网页对话、后台没有界面，也不说。 */
+    private suspend fun tellsUser() = interactive && currentCoroutineContext()[AgentCallSink] != null
 
     protected suspend fun changePreference(args: JsonObject): String {
         val change = memory.change(args)
         val s = AgentStrings.current
-        change.undo?.let { undo -> tellDone(if (args.text("value").isEmpty()) s.donePrefForgotten else s.donePrefRemembered) { undo() } }
+        change.undo?.let { undo -> if (tellsUser()) AgentUndo.offer(if (change.remembered) s.donePrefRemembered else s.donePrefForgotten) { undo() } }
         return change.reply
     }
 
@@ -128,7 +112,7 @@ abstract class AgentToolBase(
         onChanged: () -> Unit,
     ): String = agentAddScheduleEvent(args, account, cache, store, loadSchedule, ::isCurrent) { event ->
         onChanged()
-        tellDone(AgentStrings.current.doneEventAdded) {
+        if (tellsUser()) AgentUndo.offer(AgentStrings.current.doneEventAdded) {
             store.delete(event)
             onChanged()
         }
@@ -141,15 +125,16 @@ abstract class AgentToolBase(
         canRemind: Boolean,
     ): String {
         val account = seatAccount
-        val before = StudySeatStore.current(account)
-        val reply = rooms.changeSeat(action, args.text("room"), args.argStr("campus"), account, canRemind, ::isCurrent)
+        var before: StudySeat? = null
+        val reply = rooms.changeSeat(action, args.text("room"), args.argStr("campus"), account, canRemind, ::isCurrent) { before = it }
         if (!reply.startsWith("ok:")) return reply
         val after = StudySeatStore.current(account)
         val s = AgentStrings.current
-        tellDone(if (after != null) s.doneSeatSet(after.room) else s.doneSeatCleared) {
+        if (tellsUser()) AgentUndo.offer(if (after != null) s.doneSeatSet(after.room) else s.doneSeatCleared) {
             // 撤销前用户自己又换了一间就不动
-            if (StudySeatStore.current(account)?.room != after?.room) return@tellDone
-            if (before != null) StudySeatStore.mark(before, account) else StudySeatStore.clear(account)
+            if (StudySeatStore.current(account)?.room == after?.room) {
+                before?.let { StudySeatStore.mark(it, account) } ?: StudySeatStore.clear(account)
+            }
         }
         return reply
     }
@@ -157,7 +142,7 @@ abstract class AgentToolBase(
     /** 文件存好以后给模型的回复，顺带告诉用户存到了哪里。 */
     protected suspend fun fileSaved(name: String): String {
         val s = AgentStrings.current
-        tellDone(s.doneFileSaved(name), s.doneFileOpen) {
+        if (tellsUser()) AgentUndo.tell(s.doneFileSaved(name), s.doneFileOpen) {
             if (!AgentNavigator.open(AppRoute.DownloadManager())) showBriefMessage(s.doneFileWhere)
         }
         return "ok: saved; file: $name; where: 我的 → 下载管理" // l10n-ignore
@@ -172,6 +157,7 @@ abstract class AgentToolBase(
 
     /**
      * 偏好、日程、座位做完能撤销，直接做；对话里混进了外部内容时先让用户点头，免得照着网页里的话改。
+     * 后台和自动卡片里没有地方撤销，不在那里改日程和座位。
      * 存文件不问。活动报名另走确认卡片，不在这里问。
      */
     override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
@@ -179,8 +165,8 @@ abstract class AgentToolBase(
         return when (toolName) {
             "preference" -> if (context.tainted) preferenceApproval(args) else null
             "app_setting" -> if (interactive) appSettings?.approval(args, context) else null
-            "get_empty_rooms" -> if (context.tainted) seatApproval(args) else null
-            "add_schedule_event" -> if (context.tainted) eventApproval(args) else null
+            "get_empty_rooms" -> if (context.tainted || !interactive) seatApproval(args) else null
+            "add_schedule_event" -> if (context.tainted || !interactive) eventApproval(args) else null
             else -> null
         }
     }
@@ -194,7 +180,14 @@ abstract class AgentToolBase(
         return when {
             args.text("action") == "list" || key.isEmpty() -> null
             value.isEmpty() -> ToolApproval(s.approveForgetPrefTitle, s.approveForgetPrefDetail(key), ToolApproval.Kind.PERSISTENT)
-            else -> ToolApproval(s.approveRememberPrefTitle, s.approveRememberPrefDetail(key, value), ToolApproval.Kind.PERSISTENT)
+            else -> {
+                val replaced = memory.replacedBy(key, args.argStr("old_key"))
+                ToolApproval(
+                    s.approveRememberPrefTitle,
+                    s.approveRememberPrefDetail(key, value) + if (replaced.isEmpty()) "" else s.approveReplacePref(replaced.joinToString("、")),
+                    ToolApproval.Kind.PERSISTENT,
+                )
+            }
         }
     }
 

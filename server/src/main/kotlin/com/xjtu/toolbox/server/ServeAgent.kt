@@ -605,7 +605,7 @@ class ServeAgent(
                             com.xjtu.toolbox.venue.venueAgentTools(session.sessionManager),
                             config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
                                 // 网页对话不把姓名写给模型，只比学号
-                                DeepSeekWebTools(key) { com.xjtu.toolbox.agent.OwnIdentity(com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty()) }
+                                DeepSeekWebTools(key) { com.xjtu.toolbox.agent.OwnIdentity.of(com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty(), "") }
                             },
                         ),
                     )

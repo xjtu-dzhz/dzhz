@@ -26,7 +26,7 @@ object AgentAnthropicFormat {
 
     /** assistant 消息里存本线原始内容块的字段；其他线发请求前去掉。 */
     const val NATIVE_KEY = "anthropic_content"
-    /** 存档时原始块换成的记号：这一轮在服务端搜过网页。只在本机用，发请求前去掉。旧存档里的值是搜到的地址。 */
+    /** 存档时原始块换成的记号：这一轮在服务端搜过网页。只在本机用，发请求前去掉。值是空列表，旧版本也认。 */
     const val SEARCHED_KEY = "server_searched_urls"
     const val SERVER_SEARCH = "web_search_20260209"
     const val TOOL_ADDITION_BETA = "mid-conversation-tool-changes-2026-07-01"
@@ -36,7 +36,7 @@ object AgentAnthropicFormat {
         if (entry !is JsonObject || NATIVE_KEY !in entry) return@map entry
         JsonObject(buildMap {
             putAll(entry - NATIVE_KEY)
-            if (searchedOnline(entry)) put(SEARCHED_KEY, JsonPrimitive(true))
+            if (searchedOnline(entry)) put(SEARCHED_KEY, JsonArray(emptyList()))
         })
     })
 

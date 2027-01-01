@@ -98,7 +98,10 @@ class StudySeatToolTest {
         assertNull(tools.approval("""{"building":"主楼A","until":"18:00"}"""))
         assertNull(tools.approval("""{"room":"主楼A-101"}"""))
         assertEquals("主楼A-203", tools.approval("""{"seat":" SET ","room":"主楼A-203"}""")?.detail)
-        assertNull(tools.approval("""{"seat":"set","room":"主楼A-203"}""", tainted = false))
+        val inChat = tools(AgentCapability.STUDY_SEAT, interactive = true)
+        assertNull(inChat.approval("""{"seat":"set","room":"主楼A-203"}""", tainted = false))
+        // 自动卡片里没有地方撤销
+        assertNotNull(tools.approval("""{"seat":"set","room":"主楼A-203"}""", tainted = false))
         // 没记过就没什么可取消的
         assertNull(tools.approval("""{"seat":"clear"}"""))
         StudySeatStore.mark(seatIn("主楼A-101"), account)
@@ -139,9 +142,7 @@ class StudySeatToolTest {
             StudySeatStore.mark(seatIn("主楼D-001"), account)
             withContext(AgentCallSink()) { tools.execute("get_empty_rooms", """{"seat":"set","room":"$free"}""") }
             assertEquals(free, StudySeatStore.current(account)?.room)
-            val offered = assertNotNull(undo)
-            assertTrue(free in offered.text, offered.text)
-            offered.onUndo()
+            assertNotNull(undo).onUndo()
             withContext(Dispatchers.Default) { withTimeout(5_000) { while (StudySeatStore.current(account)?.room != "主楼D-001") delay(10) } }
         }
     }

@@ -282,9 +282,16 @@ class AgentToolRegistry(
     }
 
     /** 本人的学号和真实姓名，只读本机。 */
-    fun ownIdentity(): OwnIdentity =
-        if (demo != null) OwnIdentity(demo.student.studentId, demo.student.name)
-        else OwnIdentity(env.activeUsername, savedNameAndCollege().first.orEmpty())
+    fun ownIdentity(): OwnIdentity {
+        if (demo != null) return OwnIdentity(demo.student.studentId, demo.student.name)
+        val profile = runCatching { env.profile() }.getOrNull()
+        val card = runCatching { env.cardInfo() }.getOrNull()
+        return OwnIdentity.of(
+            account = env.activeUsername.ifBlank { account.orEmpty() },
+            name = profile?.name?.ifBlank { null } ?: savedNameAndCollege().first.orEmpty(),
+            profile?.sno, card?.studentNo,
+        )
+    }
 
     private fun savedNameAndCollege(): Pair<String?, String?> {
         var name = runCatching { env.nickname() }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.emptyroom.StudySeat
 import com.xjtu.toolbox.emptyroom.StudySeatHooks
 import com.xjtu.toolbox.emptyroom.StudySeatRules
 import com.xjtu.toolbox.emptyroom.StudySeatStore
@@ -22,8 +23,11 @@ suspend fun RoomAgentQueries.changeSeat(
     account: String?,
     canRemind: Boolean = StudySeatHooks.canRemind(),
     current: () -> Boolean = { true },
+    /** 写之前那一刻记着的是哪间。 */
+    beforeWrite: (StudySeat?) -> Unit = {},
 ): String {
     if (action == AgentSeatAction.CLEAR) {
+        beforeWrite(StudySeatStore.current(account))
         val seat = StudySeatStore.clear(account) ?: return ToolReply.empty("my_seat")
         return "ok: cleared; room: ${seat.room}"
     }
@@ -35,6 +39,7 @@ suspend fun RoomAgentQueries.changeSeat(
     checkAgentTurn(current)
     val seat = StudySeatRules.mark(found.name, found.status, now, remind = canRemind)
         ?: return ToolReply.failed("study_seat", "${found.name} 正在上课")
+    beforeWrite(StudySeatStore.current(account))
     StudySeatStore.mark(seat, account)
     val until = seat.untilMinute
     val reminder = when {

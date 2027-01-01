@@ -6,8 +6,10 @@ import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ScheduleCache
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.AfterTest
@@ -21,12 +23,13 @@ import kotlin.test.assertTrue
 /** 小岱直接做完的几件事：不先问，做完说一声，能撤回原样。 */
 class AgentUndoTest {
     private val briefs = mutableListOf<Brief.Undo>()
+    private val notices = mutableListOf<String>()
     private val host = DemoScheduleHost()
     private val cache = host.cache(null)
     private val events = host.customCourses
     private var store = AgentMemoryTest.FakeStore()
     private val memory = AgentMemory(storeOf = { store }, legacyStoreOf = null)
-    private var refreshed = 0
+    @Volatile private var refreshed = 0
 
     private val tools = object : AgentToolBase(memory, interactive = true, Dispatchers.Unconfined) {
         override val toolDefinitions = "[]"
@@ -44,13 +47,20 @@ class AgentUndoTest {
     }
 
     @BeforeTest
-    fun listen() { BriefMessages.sink = { if (it is Brief.Undo) briefs += it } }
+    fun listen() {
+        AgentUndo.resetForTest()
+        BriefMessages.sink = { if (it is Brief.Undo) briefs += it else notices += it.text }
+    }
 
     @AfterTest
     fun release() { BriefMessages.sink = null }
 
     /** 走调度循环时带着自己的格子；卡片按钮不带。 */
     private suspend fun byAgent(name: String, args: String) = withContext(AgentCallSink()) { tools.execute(name, args) }
+
+    /** 撤销在后台一件一件做。 */
+    private suspend fun eventually(done: suspend () -> Boolean) =
+        withContext(Dispatchers.Default) { withTimeout(5_000) { while (!done()) delay(5) } }
 
     @Test
     fun `平时都不问，读过外部内容以后只有存文件不问`() {
@@ -61,7 +71,7 @@ class AgentUndoTest {
     }
 
     @Test
-    fun `偏好撤销后恢复原值，连着改几条一起撤也对`() = runTest {
+    fun `连着改几处合成一条，点一次全部恢复原样`() = runTest {
         memory.remember("食堂", "康桥")
         memory.remember("口味", "清淡")
         val before = memory.all()
@@ -70,9 +80,18 @@ class AgentUndoTest {
         byAgent("preference", """{"key":"口味"}""")
         byAgent("preference", """{"key":"作息","value":"早起"}""")
         assertEquals(listOf("食堂" to "东区", "作息" to "早起"), memory.all())
-        assertEquals(4, briefs.size)
-        briefs.asReversed().forEach { it.onUndo() }
-        assertEquals(before, memory.all())
+        byAgent("add_schedule_event", EVENT)
+        // 存文件的提示不能顶掉还没收起的撤销
+        byAgent("save_file", "{}")
+        assertTrue("讲义.pdf" in notices.single())
+        assertEquals(5, briefs.size)
+        assertEquals(5, briefs.map { it.text }.distinct().size, "文字相同会被提示条再并一次")
+        briefs.last().onUndo()
+        eventually { memory.all() == before && events.getByTerm("me", TERM).isEmpty() }
+
+        // 撤销过的不再算进下一条
+        byAgent("preference", """{"key":"食堂","value":"梧桐苑"}""")
+        assertEquals(briefs.first().text, briefs.last().text)
     }
 
     @Test
@@ -81,14 +100,18 @@ class AgentUndoTest {
         byAgent("preference", """{"key":"食堂","value":"康桥"}""")
         store = AgentMemoryTest.FakeStore()
         memory.remember("食堂", "另一个账号")
+        val other = store
         briefs.single().onUndo()
-        assertEquals(listOf("食堂" to "另一个账号"), memory.all())
+        eventually { mine.getString("食堂") == null }
+        assertEquals(listOf("食堂" to "另一个账号"), AgentMemory(storeOf = { other }, legacyStoreOf = null).all())
         store = mine
         assertTrue(memory.all().isEmpty())
 
         byAgent("preference", """{"key":"食堂","value":"康桥"}""")
         memory.remember("食堂", "自己改的")
+        byAgent("preference", """{"key":"作息","value":"早起"}""")
         briefs.last().onUndo()
+        eventually { mine.getString("作息") == null }
         assertEquals(listOf("食堂" to "自己改的"), memory.all())
     }
 
@@ -99,8 +122,8 @@ class AgentUndoTest {
         assertTrue(byAgent("add_schedule_event", EVENT.replace("讨论", "组会").replace("20:00", "21:30")).startsWith("ok: added"))
         assertEquals(listOf("讨论", "组会"), events.getByTerm("me", TERM).map { it.courseName })
         briefs.single().onUndo()
+        eventually { refreshed == 3 }
         assertEquals(listOf("讨论"), events.getByTerm("me", TERM).map { it.courseName })
-        assertEquals(3, refreshed)
     }
 
     @Test
@@ -109,6 +132,16 @@ class AgentUndoTest {
         val told = assertNotNull(briefs.singleOrNull())
         assertTrue("讲义.pdf" in told.text)
         assertNotNull(told.action)
+    }
+
+    @Test
+    fun `没写键名的偏好不动已有的`() = runTest {
+        memory.remember("食堂", "康桥")
+        assertTrue("missing_param" in byAgent("preference", """{"key":"","value":"x","old_key":"食堂"}"""))
+        assertEquals(listOf("食堂" to "康桥"), memory.all())
+        assertTrue(briefs.isEmpty())
+        val asked = assertNotNull(tools.approvalFor("preference", """{"key":"吃饭","value":"东区","old_key":"食堂"}""", ToolCallContext(tainted = true)))
+        assertTrue("食堂" in asked.detail, asked.detail)
     }
 
     private companion object {

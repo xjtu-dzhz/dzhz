@@ -2,7 +2,8 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
 
-private val PHONE = Regex("""(?<!\d)1[3-9]\d{9}(?!\d)""")
+/** 前面可以带 86。 */
+private val PHONE = Regex("""(?<!\d)(?:(?:00)?86)?1[3-9]\d{9}(?!\d)""")
 
 /** 中间八位得是真日期，不然动态、文章的长编号也会算进来。 */
 private val ID_CARD = Regex("""(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)""")
@@ -18,19 +19,27 @@ fun personalDataHints(text: String): List<String> = listOfNotNull(
 )
 
 /** 本人的学号和真实姓名，用来认出它们有没有被写进网址；不知道的留空。 */
-class OwnIdentity(val studentId: String = "", val name: String = "")
+class OwnIdentity(val studentId: String = "", val name: String = "") {
+    companion object {
+        /** [numbers] 是学籍、校园卡上的学号。都没有才用登录名 [account]，它也可能是手机号，那样就不当学号。 */
+        fun of(account: String, name: String, vararg numbers: String?) =
+            OwnIdentity(numbers.firstOrNull { !it.isNullOrBlank() } ?: account.takeUnless { PHONE.matches(it) }.orEmpty(), name)
+    }
+}
 
 /**
- * [url] 里带着本人的哪几样信息：学号、姓名按 [own] 比，手机号、身份证号看样子，[recorded] 是这次对话读出来过的个人资料（值到栏目名）。
+ * [url] 里带着本人的哪几样信息：学号、姓名按 [own] 比，手机号、身份证号只能看样子，所以写「疑似」，[recorded] 是这次对话读出来过的个人资料（值到栏目名）。
  * 学号不看样子：网页编号也常是十位数字。转义过几层的都解开再看。
  */
 fun personalDataInUrl(url: String, own: OwnIdentity, recorded: Map<String, String> = emptyMap()): List<String> {
-    val seen = generateSequence(url, ::unescapeOnce).take(MAX_ESCAPES + 1).joinToString("\n")
+    val layers = generateSequence(url, ::unescapeOnce).take(MAX_ESCAPES + 1).toList()
+    // 参数里的空格常写成加号
+    val seen = (layers + layers.last().replace('+', ' ')).joinToString("\n")
     fun has(value: String, least: Int) = value.trim().let { it.length >= least && seen.contains(it, ignoreCase = true) }
     return buildList {
         if (has(own.studentId, 2)) add("学号")
-        if (has(own.name, 2)) add("姓名")
-        addAll(personalDataHints(seen) - "学号")
+        if (hasName(seen, own.name.trim())) add("姓名")
+        (personalDataHints(seen) - "学号").forEach { add("疑似$it") }
         recorded.forEach { (value, label) -> if (has(value, LEAST_RECORDED)) add(label) }
     }.distinct()
 }
@@ -39,7 +48,15 @@ fun personalDataInUrl(url: String, own: OwnIdentity, recorded: Map<String, Strin
 fun pageApproval(url: String, own: OwnIdentity): ToolApproval? {
     val found = personalDataInUrl(url, own, StudentInfoMasking.recorded())
     if (found.isEmpty()) return null
-    return ToolApproval("允许小岱打开这个网页？", "网址：$url\n里面带有你的${found.joinToString("、")}。", ToolApproval.Kind.OUTBOUND)
+    return ToolApproval("允许小岱打开这个网页？", "网址：$url\n里面带有：${found.joinToString("、")}。", ToolApproval.Kind.OUTBOUND)
+}
+
+/** 字母写的姓名前后得断开，太短的不比：「ALI」不能算进 alibaba.com。 */
+private fun hasName(text: String, name: String): Boolean = when {
+    name.length < 2 -> false
+    name.any { it.code >= 0x2E80 } -> name in text
+    name.length < 4 -> false
+    else -> Regex("(?<![A-Za-z])${Regex.escape(name)}(?![A-Za-z])", RegexOption.IGNORE_CASE).containsMatchIn(text)
 }
 
 /** 资料里的短值多是地名、民族这类常用词，出现在网址里说明不了什么。 */
