@@ -267,8 +267,11 @@ internal class NotificationViewModel(
             if (append) {
                 val end = lastShown()
                 val before = reached
-                reached = advanceReached(before, fetched, missed)
-                missed = fetched.skipped
+                // 还在等的几个来源全没取到，多半是断网，不算哪一个的
+                if (before.size <= 1 || !fetched.skipped.containsAll(before.keys)) {
+                    reached = advanceReached(before, fetched, missed)
+                    missed = fetched.skipped
+                }
                 if (fetched.nothingFetched()) {
                     loadMoreFailed = true
                     return

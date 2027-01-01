@@ -56,9 +56,12 @@ internal class NoticeReadStore(private val preferences: KeyValueStore) {
         val stored = stored()
         val updated = change(stored ?: NoticeReads(today))
         if (updated == stored) return
-        preferences.putString(SINCE, updated.since.toString())
-        preferences.putStringSet(JOINED, updated.joined.map { (source, date) -> "$date ${source.name}" }.toSet())
-        preferences.putStringSet(OPENED, updated.opened.map { (link, date) -> "$date $link" }.toSet())
+        // 磁盘满了、目录不可写时会抛。记不下只是圆点还在，不能让通知打不开
+        runCatching {
+            preferences.putString(SINCE, updated.since.toString())
+            preferences.putStringSet(JOINED, updated.joined.map { (source, date) -> "$date ${source.name}" }.toSet())
+            preferences.putStringSet(OPENED, updated.opened.map { (link, date) -> "$date $link" }.toSet())
+        }
         revision++
     }
 

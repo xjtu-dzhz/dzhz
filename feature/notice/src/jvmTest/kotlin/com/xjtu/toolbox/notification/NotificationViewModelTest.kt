@@ -363,6 +363,49 @@ class NotificationViewModelTest {
         assertEquals(held + listOf("JWC 2026-11-01", "JWC 2026-10-01"), vm.shown())
     }
 
+    /** 断网时点了两次重试，恢复后更早的仍等翻到了再放，新来的接在末尾。 */
+    @Test fun retryingOfflineKeepsOlderNoticesHeld() = runTest(dispatcher) {
+        val jwc = NotificationSource.JWC
+        val ee = NotificationSource.EE
+        var offline = false
+        val api = object : NoticeSource {
+            override suspend fun page(source: NotificationSource, page: Int): NotificationPage = error("用不到")
+            override suspend fun merged(sources: List<NotificationSource>, page: Int) = when {
+                offline -> MergedNotificationPage(emptyList(), sources.toSet(), false)
+                page == 1 -> MergedNotificationPage(on(jwc, "2026-12-10") + on(ee, "2026-12-09", "2025-11-01"), emptySet(), true)
+                else -> MergedNotificationPage(on(jwc, "2026-12-05") + on(ee, "2025-10-01"), emptySet(), true)
+            }
+            override suspend fun search(sources: List<NotificationSource>, keyword: String) = MergedNotificationPage(emptyList(), emptySet(), false)
+        }
+        preferences.putStringSet("sources", setOf(jwc.name, ee.name))
+        val vm = NotificationViewModel(api, preferences).also { store.put("notices", it) }
+        runCurrent()
+        val held = listOf("JWC 2026-12-10")
+        assertEquals(held, vm.shown())
+        offline = true
+        vm.loadMore()
+        runCurrent()
+        repeat(2) { vm.retryLoadMore(); runCurrent() }
+        assertTrue(vm.loadMoreFailed)
+        assertEquals(held, vm.shown())
+        offline = false
+        vm.retryLoadMore()
+        runCurrent()
+        assertEquals(held + listOf("EE 2026-12-09", "JWC 2026-12-05"), vm.shown())
+    }
+
+    /** 偏好写不进去（磁盘满、目录不可写）时，通知页照样能开，点通知也不出错。 */
+    @Test fun failingToSaveReadStateDoesNotBreakOpening() = runTest(dispatcher) {
+        val readOnly = object : KeyValueStore by preferences {
+            override fun putString(key: String, value: String?): Unit = error("磁盘满了")
+            override fun putStringSet(key: String, value: Set<String>): Unit = error("磁盘满了")
+        }
+        val vm = NotificationViewModel(FakeNotices(), readOnly).also { store.put("notices", it) }
+        runCurrent()
+        vm.markRead(vm.settled.single())
+        vm.markRead("https://example.invalid/picked")
+    }
+
     @Test fun addingASourceRecordsTheDayItWasAdded() = runTest(dispatcher) {
         val vm = NotificationViewModel(FakeNotices(), preferences).also { store.put("notices", it) }
         runCurrent()
