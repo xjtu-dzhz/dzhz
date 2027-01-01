@@ -945,5 +945,10 @@
   "sports_dir_course_query_sub": "我的课程、选课与课程成绩",
   "sports_dir_live_run_note": "开跑后，看到「后台定位已开启」再锁屏或切换应用。需要精确定位和通知权限，可从通知中停止后台定位。",
   "sports_dir_start_live_run": "开始实时乐跑",
-  "sports_dir_open_service": "打开{title}"
+  "sports_dir_open_service": "打开{title}",
+  "sports_release_action": "解除本机办理限制",
+  "sports_read_module_action": "读取学校功能状态",
+  "sports_pending_elsewhere_msg": "另一个体育页面尚有未核对的办理，请先刷新相关学校记录。",
+  "sports_action_done_msg": "操作成功",
+  "sports_submit_action": "办理校园体育业务"
 }
