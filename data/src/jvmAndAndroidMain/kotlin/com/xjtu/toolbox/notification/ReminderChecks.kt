@@ -112,7 +112,7 @@ class ReminderChecks(
             emptyList()
         }
         if (!dueOn || !dueCurrent()) return
-        val due = LmsDueCollector.collect(api, account, { write ->
+        val due = LmsDueCollector.collect(api::getTodos, account, { write ->
             host.publishIfCurrent { if (dueCurrent()) write() }
         }, notifications, { reminder.completedDue(it, ::dueCurrent, api::completedHomework) }, ::dueCurrent)
         // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标

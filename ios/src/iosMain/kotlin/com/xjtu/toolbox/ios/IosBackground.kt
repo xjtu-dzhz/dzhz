@@ -313,7 +313,7 @@ internal object IosRefreshRound {
             val messages = buildList {
                 if (todos != null && fresh(ReminderKind.LMS)) {
                     addAll(reminders.checkFilteredDue(todos, owner, dueGeneration,
-                        { fresh(ReminderKind.LMS) }, reader::completedHomework))
+                        { fresh(ReminderKind.LMS) }, inbox.orEmpty(), reader::completedHomework))
                 }
                 if (visible != null && fresh(ReminderKind.LMS_MESSAGE)) addAll(reminders.checkMessages(visible, owner, messageGeneration))
             }

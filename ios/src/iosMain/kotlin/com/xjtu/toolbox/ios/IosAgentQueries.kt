@@ -41,7 +41,7 @@ import com.xjtu.toolbox.campus.schoolCourses
 import com.xjtu.toolbox.campus.timetable
 import com.xjtu.toolbox.emptyroom.text
 import com.xjtu.toolbox.library.LibraryService
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.zyxf.ZyxfAgentQuery
@@ -108,7 +108,7 @@ internal fun iosAgentQueries(
         { sources, deadline -> iosLatestNotices(sources, deadline) },
         { sources, keyword -> iosNotices.search(sources, keyword) },
     )
-    val lms = LmsAgentQueries(campus.lms, cache, storedDues = { LmsDeadlineCache.load(session.accountId) })
+    val lms = LmsAgentQueries(campus.lms, cache, storedDues = { LmsDueStore.load(session.accountId) })
     val materials = ZyxfAgentQuery(ZyxfTransfer(IosPublicHttp.client))
 
     return AcademicQueries(

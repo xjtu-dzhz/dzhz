@@ -32,7 +32,7 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.isAvailableInDemo
 import com.xjtu.toolbox.inbox.SelfTodoAgentTools
 import com.xjtu.toolbox.ios.l10n.IosStrings
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsUpload
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -110,7 +110,7 @@ internal class IosAgentTools(
 ) : AgentToolBase(memory, interactive, Dispatchers.IO) {
     private val schedule = IosAgentSchedule(workspace, session, campus)
     private val queries = iosAgentQueries(workspace, session, campus, schedule, memory)
-    private val lmsQueries = LmsAgentQueries(campus.lms, workspace.cache, { LmsDeadlineCache.load(session.accountId) })
+    private val lmsQueries = LmsAgentQueries(campus.lms, workspace.cache, { LmsDueStore.load(session.accountId) })
     private val documents = AgentDocumentCache()
 
     override val appSettings: AgentAppSettings? get() = settings.takeIf { interactive }
