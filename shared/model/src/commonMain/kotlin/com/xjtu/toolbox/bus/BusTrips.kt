@@ -9,6 +9,7 @@ import com.xjtu.toolbox.schedule.CalendarEventOrigin
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.UsageLog
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.minutes
@@ -118,19 +119,19 @@ private data class BusPlan(val items: List<BusTrip>, val repeats: List<BusRepeat
         return if (run == null || next.trip(repeat, day, holidays) != null) next else next.copy(items = next.items + BusTrip(day, run, repeatId = repeat.id))
     }
 
-    /** 去掉重复班次本来就会算出来的那些；单次的只留到 [oldest]，重复班次逐天的改动留到 [oldestChange]。 */
-    fun tidy(oldest: LocalDate, oldestChange: LocalDate, holidays: Set<LocalDate>): BusPlan = BusPlan(
+    /** 去掉重复班次本来就会算出来的那些，[oldest] 之前的不留。 */
+    fun tidy(oldest: LocalDate, holidays: Set<LocalDate>): BusPlan = BusPlan(
         items = items.filter { item ->
-            item.date >= (if (item.repeatId == null) oldest else oldestChange) && repeats.none { repeat ->
+            item.date >= oldest && repeats.none { repeat ->
                 val covers = item.repeatId == repeat.id || (item.repeatId == null && items.none { it.repeatId == repeat.id && it.date == item.date })
                 covers && item.date !in holidays && repeat.plans(item.date) && BusRules.sameDeparture(repeat.run, item.run)
             }
         },
         repeats = repeats.map { item ->
             item.copy(
-                off = item.off.filter { it >= oldestChange }, absent = item.absent.filter { it >= oldestChange },
+                off = item.off.filter { it >= oldest }, absent = item.absent.filter { it >= oldest },
                 // 那天取消了、不在所选的日子里了，就不再算通知过
-                noticed = item.noticed.filter { it >= oldestChange && trip(item.copy(absent = item.absent - it), it, holidays) != null },
+                noticed = item.noticed.filter { it >= oldest && trip(item.copy(absent = item.absent - it), it, holidays) != null },
             )
         },
     )
@@ -145,10 +146,8 @@ object BusTrips {
     private const val REPEATS = "repeats"
     private const val CHECKED = "checked"
     private const val AHEAD = "ahead"
-    private const val KEEP_DAYS = 30
-
-    /** 重复班次逐天的改动要留满一个学期：日程往回翻时，取消过的、停开的不能又冒出来。 */
-    private const val KEEP_CHANGE_DAYS = 200
+    /** 年度手账要数坐过几趟；重复班次逐天的改动也留这么久，取消过的、停开的不能又冒出来。 */
+    private const val KEEP_DAYS = UsageLog.KEEP_DAYS
 
     /** 每条重复往后找多久的下一班，要长过一个假期。 */
     private const val LIST_DAYS = 56
@@ -385,11 +384,10 @@ object BusTrips {
     private fun edit(account: String, change: (plan: BusPlan, holidays: Set<LocalDate>) -> BusPlan) {
         val today = todayOnCampus()
         val oldest = today.minus(DatePeriod(days = KEEP_DAYS))
-        val oldestChange = today.minus(DatePeriod(days = KEEP_CHANGE_DAYS))
         val free = runCatching { holidays(account) }.getOrDefault(emptySet())
         val (old, next) = synchronizedBlock(lock) {
             val old = read(account)
-            val next = change(old, free).tidy(oldest, oldestChange, free)
+            val next = change(old, free).tidy(oldest, free)
             if (next != old) {
                 store(account).putString(ITEMS, if (next.items.isEmpty()) null else AppJson.encodeToString(next.items))
                 store(account).putString(REPEATS, if (next.repeats.isEmpty()) null else AppJson.encodeToString(next.repeats))

@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.UsageLog
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -91,9 +92,10 @@ internal class NoticeReadStore(private val preferences: KeyValueStore) {
     }
 }
 
-/** 从推送、桌面小组件、消息收纳等处打开了 [url]：是通知来源站点的网页就记为看过。 */
+/** 不论从哪儿打开了 [url]：是通知来源站点的网页就记为看过，并给手账记下是哪个来源。 */
 fun recordNoticeOpened(url: String) {
-    if (NotificationSource.entries.none { siteOf(it.baseUrl) == siteOf(url) }) return
+    val source = NotificationSource.entries.firstOrNull { siteOf(it.baseUrl) == siteOf(url) } ?: return
+    UsageLog.add(UsageLog.NOTICES, source.name)
     val today = todayOnCampus()
     NoticeReadStore(noticePreferences()).update(today) { it.open(url, today) }
 }

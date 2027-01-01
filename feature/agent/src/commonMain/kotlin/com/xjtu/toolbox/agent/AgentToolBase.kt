@@ -133,7 +133,7 @@ abstract class AgentToolBase(
         if (tellsUser()) AgentUndo.offer(if (after != null) s.doneSeatSet(after.room) else s.doneSeatCleared) {
             // 撤销前用户自己又换了一间就不动
             if (StudySeatStore.current(account)?.room == after?.room) {
-                before?.let { StudySeatStore.mark(it, account) } ?: StudySeatStore.clear(account)
+                before?.let { StudySeatStore.restore(it, account) } ?: StudySeatStore.clear(account)
             }
         }
         return reply

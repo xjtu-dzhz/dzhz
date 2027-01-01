@@ -80,6 +80,13 @@ class ArchiveRegistryTest {
     }
 
     @Test
+    fun `手账记录自动同步，设备编号和还没并进去的留在本机`() {
+        assertEquals(ArchiveRegistry.SyncClass.CORE_SYNC, ArchiveRegistry.syncClassForKey("usage_log", "day|1a2b3c4d|2027-01"))
+        assertTrue(ArchiveRegistry.isExcluded("usage_device"))
+        assertTrue(ArchiveRegistry.isExcluded("usage_recent"))
+    }
+
+    @Test
     fun `守卫：没有任何 store 名同时是 plain 与 secure`() {
         val plain = ArchiveRegistry.allEntries()
             .filterValues { it.carrier == ArchiveRegistry.Carrier.PLAIN_KV }

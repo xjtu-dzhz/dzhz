@@ -43,6 +43,14 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
             homeCareRevision++
         }
 
+    /** 记不记年度手账要用的使用情况（见 `UsageLog`）；关掉就看不了年度手账。 */
+    var yearRecords: Boolean
+        get() = yearRecordsRevision.let { store.getBoolean("year_records", true) }
+        set(value) {
+            store.putBoolean("year_records", value)
+            yearRecordsRevision++
+        }
+
     /** A voice request can only complete while the opt-out preference is unchanged. */
     val agentAvailabilityRevision: Int get() = agentEnabledRevision
 
@@ -328,6 +336,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
     companion object {
         private var agentEnabledRevision by singletonState { mutableIntStateOf(0) }
         private var homeCareRevision by singletonState { mutableIntStateOf(0) }
+        private var yearRecordsRevision by singletonState { mutableIntStateOf(0) }
 
         private val HERO_BACKGROUNDS = setOf("liquid", "solid", "forest", "pixel", "custom", "none")
         private val HERO_PALETTES = setOf("auto", "midnight", "orchid", "blossom", "lagoon", "honey", "custom")
