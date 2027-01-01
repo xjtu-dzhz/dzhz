@@ -96,11 +96,11 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     note("flame", "${monthName(m)}花得最多（¥%.0f）".fmt(v) +
                         (c.topWeekday?.let { (d, _) -> "，${weekdayName(d)}最舍得花钱" } ?: ""))
                 }
-                c.priciest?.let { note("coin", "单笔最大：${it.stamp()} ${mealPlace(it)?.let { p -> " 在$p" }.orEmpty()}，¥%.0f".fmt(-it.amount)) }
+                c.priciest?.let { note("coin", "单笔最大：${it.stamp()}${mealPlace(it)?.let { p -> " 在$p" }.orEmpty()}，¥%.0f".fmt(-it.amount)) }
                 if (!c.isPartial) previous?.spend?.let { compareNote("每周花销", c.spend, it, "元", noise = 0.15)?.let { t -> note("chart", t) } }
                 quote(
                     if (c.recharges >= 10) "充了 ${c.recharges} 次卡，在学校把日子过得很踏实"
-                    else "这学期的日常都记在这张卡里"
+                    else "食堂、超市、浴室，这学期的日常都记在这张卡里"
                 )
             })
 
