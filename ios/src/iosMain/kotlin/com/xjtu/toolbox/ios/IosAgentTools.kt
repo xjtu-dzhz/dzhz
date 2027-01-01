@@ -2,6 +2,7 @@ package com.xjtu.toolbox.ios
 
 import com.xjtu.toolbox.agent.agentUserProfile
 import com.xjtu.toolbox.profile.UsualCampus
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.AgentCapability
@@ -70,7 +71,7 @@ internal class IosDemoAgentTools(
     interactive: Boolean,
 ) : AgentToolBase(memory, interactive, Dispatchers.IO) {
     private val queries = demoAgentQueries(demo)
-    private val profile get() = demo.student.profileLines(CallNames.of(demo.login.accountId, demo.student.name)).joinToString("\n")
+    private val profile get() = demo.student.profileLines(CallNames.of(DEMO_ACCOUNT_ID, demo.student.name)).joinToString("\n")
 
     override val toolDefinitions: String by lazy {
         val all = AppJson.parseToJsonElement(iosToolDefinitions(IOS_DEMO_AGENT_CAPABILITIES)).jsonArray

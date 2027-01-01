@@ -132,6 +132,8 @@ object ScheduleCache {
 
     fun writeOptimizedCourses(cache: ScheduleCacheStore, termCode: String, courses: List<CourseItem>) {
         if (termCode.isNotBlank()) runCatching { cache.write(optimizedScheduleKey(termCode), courses) }
+        // 自动推算的常用校区看的是本学期的课。换课表都要写这一份，手动刷新也是
+        UsualCampus.reload()
     }
 
     /** 来源给的课表（未剔除节假日），变更检测、封存判断用。 */
@@ -158,8 +160,6 @@ object ScheduleCache {
         val optimized = filterByHolidays(fresh, startOfTerm, holidays)
         writeRawCourses(cache, termCode, fresh)
         writeOptimizedCourses(cache, termCode, optimized)
-        // 自动推算的常用校区看的是本学期的课
-        UsualCampus.reload()
         return optimized
     }
 

@@ -2,6 +2,8 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.page.VisiblePageEffect
 import com.xjtu.toolbox.profile.callNameOf
@@ -239,11 +241,7 @@ internal fun HeadSection(
     CallNameSheet(
         state.naming, host.studySeatAccount, host.fullName, state.nameAnchor,
         onDismissed = state::nameSheetClosed,
-    ) {
-        state.naming = false
-        // 点开看过就不再问
-        CallNames.answered(host.studySeatAccount)
-    }
+    ) { state.naming = false }
     HeadContent(state.head, contentMaxWidth, modifier) {
         Spacer(Modifier.height(contentTopPadding))
         when {
@@ -309,10 +307,11 @@ private fun rememberHeadline(host: HomeHost, holdsNameLine: Boolean): Headline {
 private fun rememberCampusForecast(host: HomeHost): CampusWeather? {
     val weather by CampusWeatherStore.snapshots.collectAsState()
     val minute = rememberCampusNow()
-    val chosen = remember(host.studySeatAccount, UsualCampus.revision) { UsualCampus.chosen(host.studySeatAccount) }
-    return remember(weather, minute, chosen) {
-        weather?.takeIf { it.isUsable(Clock.System.now()) && (chosen == null || it.campus == chosen) }
-    }
+    val account = host.studySeatAccount
+    // 自动推算要读课表，不在组合里算；换了账号先清空，别拿上一个账号的校区去对
+    var campus by remember(account) { mutableStateOf<String?>(null) }
+    LaunchedEffect(account, UsualCampus.revision) { campus = withContext(Dispatchers.Default) { UsualCampus.of(account).campus } }
+    return remember(weather, minute, campus) { weather?.takeIf { it.isUsable(Clock.System.now()) && it.campus == campus } }
 }
 
 /** 大卡加小行：同一块玻璃，小行没有内容时不占高度。 */

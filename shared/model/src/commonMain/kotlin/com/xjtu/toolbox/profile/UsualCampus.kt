@@ -91,14 +91,15 @@ object UsualCampus {
 
     /**
      * 上课地点在哪个校区。创新港的楼在课表里写作「1-2050」，地图上叫「1号巨构」。
-     * 没写明校区的「图书馆」「足球场」这类各校区都有，不猜。
+     * 没写明校区的「图书馆」「足球场」这类各校区都有，「西二楼」兴庆和曲江各有一座，都不猜；课表里的简写「西2」只指兴庆。
      */
     fun campusOf(location: String): String? {
         if (location.isBlank()) return null
         val building = CampusMaps.buildingOf(location)
         val query = if (building.isNotEmpty() && building.all { it.isDigit() }) "${building}号巨构" else location
         val (map, place) = CampusMaps.find(query) ?: return null
-        val shared = place.kind == PlaceKind.SPORT || place.kind == PlaceKind.LIBRARY
+        val shared = place.kind == PlaceKind.SPORT || place.kind == PlaceKind.LIBRARY ||
+            building == place.name && CampusMaps.all.count { map -> map.places.any { it.name == building } } > 1
         return map.campus.takeIf { !shared || location.trim().startsWith(it) }
     }
 

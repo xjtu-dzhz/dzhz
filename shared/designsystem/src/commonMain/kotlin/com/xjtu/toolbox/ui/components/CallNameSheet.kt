@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,8 @@ fun CallNameSheet(
     onDismiss: () -> Unit,
 ) {
     val strings = CommonStrings.current
+    // 点开看过就算答过了，不等收起：中途退出也不再问
+    LaunchedEffect(show, account) { if (show) CallNames.answered(account) }
     ElementSheet(show, onDismissRequest = onDismiss, onDismissed = onDismissed, anchor = anchor, title = strings.callNameTitle) {
         val mode = CallNames.mode(account)
         val given = callNameOf(fullName)

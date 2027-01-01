@@ -72,7 +72,9 @@ internal class DesktopSettingsHost(
     override val agentModelPage: (@Composable (String, () -> Unit) -> Unit)? = null,
     override val agentAppearanceSection: (@Composable () -> Unit)? = null,
     override val agentReminderSection: (@Composable () -> Unit)? = null,
+    private val readFullName: () -> String = { "" },
 ) : SettingsHost {
+    override val fullName: String get() = readFullName()
 
     /** 版本号显示。 */
     override val versionText: String = "v${DesktopBuildConfig.VERSION_NAME} (desktop)"

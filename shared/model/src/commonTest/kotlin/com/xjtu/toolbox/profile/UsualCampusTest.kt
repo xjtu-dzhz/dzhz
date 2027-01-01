@@ -1,7 +1,10 @@
 package com.xjtu.toolbox.profile
 
 import com.xjtu.toolbox.profile.UsualCampus.Basis
+import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.profile.UsualCampus.Choice
+import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.schedule.ScheduleCache
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,7 +29,29 @@ class UsualCampusTest {
     @Test
     fun placesFoundOnEveryCampusDoNotVote() {
         assertEquals(Basis.DEFAULT, UsualCampus.infer(listOf("足球场", "体育馆", "图书馆"), null).basis)
-        assertEquals("兴庆校区", UsualCampus.infer(listOf("足球场", "羽毛球场", "西二楼-305"), harbour).campus)
+        assertEquals("兴庆校区", UsualCampus.infer(listOf("足球场", "羽毛球场", "主楼A-403"), harbour).campus)
+    }
+
+    @Test
+    fun buildingsNamedAlikeOnTwoCampusesDoNotVote() {
+        assertEquals(Choice("曲江校区", Basis.PROFILE), UsualCampus.infer(listOf("西二楼-305"), "曲江校区"))
+        assertNull(UsualCampus.campusOf("西二楼-305"))
+        assertEquals("曲江校区", UsualCampus.campusOf("曲江校区 西二楼-305"))
+        assertEquals("兴庆校区", UsualCampus.campusOf("西2东-305"))
+        assertEquals("兴庆校区", UsualCampus.campusOf("西2-305"))
+    }
+
+    /** 手动刷新课表不经过 storeFreshCourses，直接写剔除节假日的那份。 */
+    @Test
+    fun replacingTheTimetableRecomputesTheCampus() {
+        val account = "campus_${Random.nextLong()}"
+        val cache = DemoScheduleHost().cache(null)
+        fun course(place: String) = CourseItem(courseName = "数学", location = place, weekBits = "1", dayOfWeek = 1, startSection = 1, endSection = 2)
+        ScheduleCache.writeCurrentTerm(cache, "fixture")
+        ScheduleCache.writeOptimizedCourses(cache, "fixture", listOf(course("主楼A-403")))
+        assertEquals("兴庆校区", UsualCampus.of(account, cache).campus)
+        ScheduleCache.writeOptimizedCourses(cache, "fixture", listOf(course("1-2050")))
+        assertEquals(harbour, UsualCampus.of(account, cache).campus)
     }
 
     @Test

@@ -45,7 +45,7 @@ class AgentMemory(
 
     fun remember(key: String, value: String): String {
         val k = oneLine(key).take(40)
-        if (inSettings(k)) return "「$k」不记在这里，在应用设置「通用」里改；有 app_setting 工具时直接用它改。"
+        if (inSettings(k)) return elsewhere(k)
         val v = oneLine(value).take(120)
         if (k.isEmpty() || v.isEmpty()) return "键和内容都不能为空。"
         if (k.startsWith(RESERVED_PREFIX)) return "键名不能以「$RESERVED_PREFIX」开头。"
@@ -63,6 +63,8 @@ class AgentMemory(
             "记住了：$k = $v（偏好上限 $MAX_ITEMS 条，已挤掉最旧的「${dropped.joinToString("、")}」）"
         }
     }
+
+    private fun elsewhere(key: String) = "「$key」不记在这里，在应用设置「通用」里改；有 app_setting 工具时直接用它改。"
 
     fun forget(key: String): String {
         val k = oneLine(key)
@@ -90,6 +92,8 @@ class AgentMemory(
             args.argStr("action")?.trim() == "list" -> return listText()
             key.isEmpty() -> return ToolReply.missing("key")
             value.isBlank() -> forget(resolve(key) ?: key)
+            // 不归这里记的先挡掉，不能顺手收掉「校区班车偏好」这类名字沾边的
+            inSettings(key) -> elsewhere(key)
             else -> {
                 val k = key.take(40)
                 val replaced = replacedBy(key, args.argStr("old_key"))

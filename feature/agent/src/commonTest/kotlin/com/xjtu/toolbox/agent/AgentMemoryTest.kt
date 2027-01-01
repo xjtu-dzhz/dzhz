@@ -186,4 +186,17 @@ class AgentMemoryTest {
         assertTrue("设置" in memory.remember("校区", "创新港"))
         assertNull(store.map["校区"])
     }
+
+    @Test
+    fun `校区归设置管，被挡下时不动名字沾边的偏好`() {
+        val store = FakeStore()
+        val memory = AgentMemory(storeOf = { store }, legacyStoreOf = null)
+        memory.remember("校区班车偏好", "靠窗")
+        val args = kotlinx.serialization.json.buildJsonObject {
+            put("key", kotlinx.serialization.json.JsonPrimitive("校区"))
+            put("value", kotlinx.serialization.json.JsonPrimitive("创新港"))
+        }
+        assertTrue("应用设置" in memory.handleTool(args))
+        assertEquals(listOf("校区班车偏好" to "靠窗"), memory.all())
+    }
 }
