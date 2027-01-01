@@ -79,6 +79,18 @@ class MealHabitsTest {
         assertEquals(at(19, 6), part.noted(75.0, listOf(night, dinner, lunch), at(19, 6)).checkedAt)
     }
 
+    /** 中午那笔等着没看，晚上又花了一笔：不能拿中午起的一小时来放行。 */
+    @Test
+    fun `等着的时候余额又变了，重新等`() {
+        val snack = tx(0, "13:20", amount = -5.0)
+        val waiting = settled.noted(95.0, listOf(lunch), at(13, 30))
+        val evening = waiting.noted(75.0, listOf(snack, lunch), at(19, 6))
+        assertNull(evening.facts(emptyList(), today))
+        assertNull(evening.noted(75.0, listOf(snack, lunch), at(19, 11)).facts(emptyList(), today))
+        val arrived = evening.noted(75.0, listOf(dinner, snack, lunch), at(19, 16))
+        assertEquals(at(19, 16), arrived.checkedAt)
+    }
+
     @Test
     fun `补传的流水时间更早也认得`() {
         val log = MealLog().noted(100.0, listOf(tx(0, "19:20", amount = -5.0)), at(19, 21))

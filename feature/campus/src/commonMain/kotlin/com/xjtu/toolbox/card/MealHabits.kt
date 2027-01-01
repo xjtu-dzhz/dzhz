@@ -70,31 +70,37 @@ data class MealLog(
     val since: String = "",
     /** 从什么时候起余额变了、流水还没对上；对得上是 0。 */
     val waitingSince: Long = 0L,
+    /** 等着的时候余额是多少；又变了就重新等。 */
+    val waitingBalance: Double? = null,
     /** 流水最近一次确认是新的；0 是没有。 */
     val checkedAt: Long = 0L,
 ) {
     /** 查了一次余额。[transactions] 是一起取到的流水，没取或没取到是 null；先到的旧流水、补传的旧流水都认得出来。 */
     fun noted(balance: Double, transactions: List<Transaction>?, nowMs: Long): MealLog {
         val today = campusDateTimeOf(nowMs).date
-        fun near(a: Double, b: Double) = abs(a - b) < CENT
         if (transactions == null) {
             val unspent = this.balance != null && near(this.balance, balance)
-            return if (unspent && waitingSince == 0L) copy(checkedAt = if (checkedAt > 0L) nowMs else 0L) else waiting(nowMs)
+            return if (unspent && waitingSince == 0L) copy(checkedAt = if (checkedAt > 0L) nowMs else 0L) else waiting(balance, nowMs)
         }
         val merged = copy(days = mergeMealDays(days, transactions, today))
         val arrived = transactions.filter { it.time.take(10) >= since && it.uniqueKey() !in seen }
         val settled = this.balance == null || near(this.balance + arrived.sumOf { it.amount }, balance) ||
-            waitingSince > 0L && nowMs - waitingSince >= WAIT_MS
-        if (!settled) return merged.waiting(nowMs)
+            waitingBalance != null && near(waitingBalance, balance) && nowMs - waitingSince >= WAIT_MS
+        if (!settled) return merged.waiting(balance, nowMs)
         // 只记这几天的就够对账；这次取的区间更短时，从取到的那天记起
         val from = maxOf(today.minus(2, DateTimeUnit.DAY).toString(), transactions.minOfOrNull { it.time.take(10) } ?: today.toString())
         return merged.copy(
-            balance = balance, since = from, waitingSince = 0L, checkedAt = nowMs,
+            balance = balance, since = from, waitingSince = 0L, waitingBalance = null, checkedAt = nowMs,
             seen = transactions.filter { it.time.take(10) >= from }.mapTo(mutableSetOf()) { it.uniqueKey() },
         )
     }
 
-    private fun waiting(nowMs: Long) = copy(waitingSince = waitingSince.takeIf { it > 0L } ?: nowMs, checkedAt = 0L)
+    private fun near(a: Double, b: Double) = abs(a - b) < CENT
+
+    private fun waiting(balance: Double, nowMs: Long): MealLog {
+        val same = waitingBalance != null && near(waitingBalance, balance)
+        return copy(waitingSince = if (same) waitingSince else nowMs, waitingBalance = balance, checkedAt = 0L)
+    }
 
     /** [saved] 是存着的整份流水，补上记录里还没有的早些日子。流水没确认过是新的时 null。 */
     fun facts(saved: List<Transaction>, today: LocalDate): MealFacts? =
