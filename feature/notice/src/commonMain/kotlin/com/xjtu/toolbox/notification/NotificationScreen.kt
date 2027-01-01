@@ -126,8 +126,8 @@ private fun NoticeListPage(
 
     // 展示的通知：没在搜就是列表；在搜时是站内结果，外加本地已加载里的匹配（合并去重、按日期）。
     // 两种都过一遍来源规则，[hiddenByRules] 是被规则挡掉的条数。
-    val (filteredNotifications, hiddenByRules) = remember(notifications, vm.searchQuery, vm.searchResults, vm.selectedTag, vm.rules, vm.focusedSource) {
-        val matches = if (!searching) notifications.filter { n -> vm.inFocus(n) && vm.selectedTag.let { it == null || it in n.tags } }
+    val (filteredNotifications, hiddenByRules) = remember(notifications, vm.settled, vm.searchQuery, vm.searchResults, vm.selectedTag, vm.rules, vm.focusedSource) {
+        val matches = if (!searching) vm.settled.filter { n -> vm.selectedTag.let { it == null || it in n.tags } }
         else {
             val local = notifications.filter { it.title.matchesSearch(vm.searchQuery.trim()) }
             val remote = vm.searchResults
@@ -155,7 +155,7 @@ private fun NoticeListPage(
     }
     // 点小岱球先出「通知盘点」面板；点了其中一条先收起大半屏再打开
     val openNotice = rememberUpdatedState<(String) -> Unit> { url ->
-        vm.notifications.firstOrNull { it.link == url }?.let(vm::markRead)
+        vm.markRead(url)
         onNavigate(AppRoute.Browser(url))
     }
     com.xjtu.toolbox.ui.components.RegisterPidaiPanel(
@@ -174,7 +174,7 @@ private fun NoticeListPage(
     // 滑动到底自动翻页
     val shouldLoadMore by remember(vm.hasMorePages) {
         derivedStateOf {
-            if (!vm.hasMorePages || !vm.tagAutoLoad) return@derivedStateOf false
+            if (!vm.hasMorePages || !vm.autoLoad) return@derivedStateOf false
             val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
             val totalItems = listState.layoutInfo.totalItemsCount
             totalItems > 0 && lastVisibleIndex >= totalItems - 3
@@ -400,11 +400,12 @@ private fun NoticeListBody(
                         val seamless = com.xjtu.toolbox.nav.rememberSeamlessOpen()
                         NoticeRow(
                             title = notice.title,
+                            // 一行写不下时截的是后面，日期放最前
                             note = buildList {
+                                if (group.period.spansDays) add(L10nFormat.monthDay(notice.date))
                                 if (showSource) add(notice.source.localizedName(strings))
                                 addAll(notice.tags)
-                                if (group.period.spansDays) add(L10nFormat.monthDay(notice.date))
-                            }.joinToString(" · "),
+                            }.ifEmpty { listOf(notice.source.localizedName(strings)) }.joinToString(" · "),
                             unread = vm.reads.isUnread(notice),
                             open = notice.link == reading,
                             shape = shape,
@@ -421,16 +422,16 @@ private fun NoticeListBody(
                     }
                 }
 
-                if (!searching && !vm.tagAutoLoad && vm.hasMorePages && !vm.isLoadingMore) {
+                if (!searching && !vm.autoLoad && vm.hasMorePages && !vm.isLoadingMore) {
                     item(key = "keep_looking") {
                         io.github.dzhz.ui.controls.TextLink(
                             text = if (vm.loadMoreFailed) strings.loadMoreFailedRetry else strings.keepLookingForTag,
-                            onClick = if (vm.loadMoreFailed) vm::retryLoadMore else vm::keepLookingForTag,
+                            onClick = if (vm.loadMoreFailed) vm::retryLoadMore else vm::keepLooking,
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         )
                     }
                 }
-                if (!searching && vm.tagAutoLoad && (vm.hasMorePages || vm.isLoadingMore)) {
+                if (!searching && vm.autoLoad && (vm.hasMorePages || vm.isLoadingMore)) {
                     item(key = "loading_more") {
                         Box(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -492,7 +493,7 @@ private fun LazyListScope.noticeHeaderItems(
         )
     }
     // 只有一种分类时筛了也没区别；搜索走的是站内结果，这一版不筛
-    val tagOptions = noticeTagOptions(vm.notifications.filter(vm::inFocus))
+    val tagOptions = noticeTagOptions(vm.settled)
     if (!searching && (tagOptions.size > 1 || vm.selectedTag != null)) {
         item(key = "tags") {
             // "" 代表「全部」

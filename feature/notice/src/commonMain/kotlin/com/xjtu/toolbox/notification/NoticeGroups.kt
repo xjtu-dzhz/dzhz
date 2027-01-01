@@ -53,9 +53,25 @@ internal fun noticePeriod(notice: Notification, today: LocalDate): NoticePeriod 
 }
 
 /**
- * 按日期分组，新的在前，没写日期的放最后；组内保持原来的先后。
- * 多个来源翻到下一页时，新来的可能比已有的还新，所以按整份列表分，不在末尾接着加组。
+ * 已加载的里面可以显示的，新的在前，没写日期的放最后。
+ *
+ * 几个来源一起翻页，更新慢的那个一页就翻到很久以前；全显示出来的话，别的来源下一页会插在中间。
+ * 所以只显示到各来源都翻到了的那天（[reached] 里最晚的），更早的和没写日期的等翻到了再放出来，新的总接在末尾。
  */
+internal fun settledNotices(notices: List<Notification>, reached: Map<NotificationSource, LocalDate>): List<Notification> {
+    val until = reached.values.maxOrNull()
+    return notices.filter { until == null || (it.dated && it.date >= until) }
+        .sortedWith(compareBy<Notification> { !it.dated }.thenByDescending { it.date })
+}
+
+/** 又翻了一页 [next]。翻完的、没取到的来源从此不再等，不然它会一直卡着别的来源。 */
+internal fun advanceReached(
+    current: Map<NotificationSource, LocalDate>,
+    next: Map<NotificationSource, LocalDate>,
+): Map<NotificationSource, LocalDate> =
+    current.mapNotNull { (source, date) -> next[source]?.let { source to minOf(date, it) } }.toMap()
+
+/** 按日期分组，新的在前，没写日期的放最后；组内保持原来的先后。按整份列表分，翻页后同一段时间的仍是一组。 */
 internal fun groupNotices(notices: List<Notification>, today: LocalDate): List<NoticeGroup> =
     notices.groupBy { noticePeriod(it, today) }
         .map { (period, items) -> NoticeGroup(period, items) }

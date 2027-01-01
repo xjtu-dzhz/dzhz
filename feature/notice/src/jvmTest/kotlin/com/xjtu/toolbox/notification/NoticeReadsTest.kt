@@ -34,24 +34,35 @@ class NoticeReadsTest {
         assertFalse(reads.isUnread(notice("没写日期", later, dated = false)))
     }
 
-    /** 起始日只在第一次记下；点开过的重进仍是看过，另一个账号不受影响。 */
+    /** 新加的来源从加入那天算起，原有的来源不变。 */
+    @Test fun aSourceAddedLaterStartsFromTheDayItWasAdded() {
+        val reads = NoticeReads(start).join(setOf(NotificationSource.EE), later)
+        val before = notice("before", LocalDate(2027, 1, 5))
+        assertFalse(reads.isUnread(before.copy(source = NotificationSource.EE)))
+        assertTrue(reads.isUnread(before))
+        assertTrue(reads.isUnread(notice("after", later).copy(source = NotificationSource.EE)))
+    }
+
+    /** 起始日、来源加入的日子和开过的重进都还在，另一个账号不受影响。 */
     @Test fun readNoticesPersistPerAccount() {
         val opened = notice("opened", LocalDate(2027, 1, 3))
         val other = notice("other", LocalDate(2027, 1, 3))
-        val mine = NoticeReadStore(keyValueStore("notification_sources_a"))
-        NoticeReadStore(keyValueStore("notification_sources_b")).load(start)
-        mine.save(mine.load(start).markRead(opened))
+        val mine = keyValueStore("notification_sources_a")
+        val theirs = keyValueStore("notification_sources_b")
+        NoticeReadStore(theirs).update(start) { it }
+        NoticeReadStore(mine).update(start) { it.join(setOf(NotificationSource.EE), later).open(opened.link, later) }
 
-        val reopened = NoticeReadStore(keyValueStore("notification_sources_a")).load(later)
+        val reopened = NoticeReadStore(mine).load(later)
         assertFalse(reopened.isUnread(opened))
         assertTrue(reopened.isUnread(other))
-        assertTrue(NoticeReadStore(keyValueStore("notification_sources_b")).load(later).isUnread(opened))
+        assertFalse(reopened.isUnread(other.copy(source = NotificationSource.EE)))
+        assertTrue(NoticeReadStore(theirs).load(later).isUnread(opened))
     }
 
     @Test fun reachingTheLimitNeverTurnsReadNoticesUnread() {
         val opened = (1..5).map { notice("$it", LocalDate(2027, 1, it)) }
-        val reads = opened.fold(NoticeReads(start)) { reads, item -> reads.markRead(item, limit = 3) }
-        assertTrue(reads.seen.size <= 3)
+        val reads = opened.fold(NoticeReads(start)) { reads, item -> reads.open(item.link, item.date, limit = 3) }
+        assertTrue(reads.opened.size <= 3)
         assertEquals(emptyList(), opened.filter(reads::isUnread))
         assertTrue(reads.isUnread(notice("new", LocalDate(2027, 1, 6))))
     }

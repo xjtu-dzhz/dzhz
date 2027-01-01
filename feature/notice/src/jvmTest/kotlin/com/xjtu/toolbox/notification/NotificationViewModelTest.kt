@@ -6,7 +6,9 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -15,10 +17,12 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import java.io.File
+import kotlinx.datetime.LocalDate
 import java.nio.file.Files
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -205,5 +209,104 @@ class NotificationViewModelTest {
         vm.retryLoadMore()
         runCurrent()
         assertEquals(listOf("第 1 页", "第 2 页"), vm.notifications.map { it.title })
+    }
+
+    /** 按页给出定好的内容，翻过头就是空页。 */
+    private class PagedNotices(private val pages: List<MergedNotificationPage>) : NoticeSource {
+        var loaded = 0
+        override suspend fun page(source: NotificationSource, page: Int): NotificationPage = error("用不到")
+        override suspend fun merged(sources: List<NotificationSource>, page: Int): MergedNotificationPage {
+            loaded = page
+            return pages[page - 1]
+        }
+        override suspend fun search(sources: List<NotificationSource>, keyword: String) = MergedNotificationPage(emptyList(), emptySet(), false)
+    }
+
+    private fun on(source: NotificationSource, vararg dates: String) =
+        dates.map { Notification("$source $it", "https://example.invalid/$source/$it", source, date = LocalDate.parse(it)) }
+
+    private fun NotificationViewModel.shown() = settled.map { it.title }
+
+    /** 电气更新慢，一页就到去年；教务后面几页全比它新，也只接在末尾。教务翻完后，压着的旧通知放出来。 */
+    @Test fun laterPagesOnlyExtendTheEnd() = runTest(dispatcher) {
+        val jwc = NotificationSource.JWC
+        val ee = NotificationSource.EE
+        fun day(text: String) = LocalDate.parse(text)
+        val undated = Notification("没写日期", "https://example.invalid/undated", ee, date = day("2026-12-08"), dated = false)
+        val api = PagedNotices(
+            listOf(
+                MergedNotificationPage(
+                    on(jwc, "2026-12-10", "2026-12-08") + on(ee, "2026-12-09", "2025-11-01") + undated, emptySet(), true,
+                    mapOf(jwc to day("2026-12-08"), ee to day("2025-11-01")),
+                ),
+                MergedNotificationPage(on(jwc, "2026-12-07", "2026-12-05"), setOf(ee), true, mapOf(jwc to day("2026-12-05"))),
+                MergedNotificationPage(on(jwc, "2026-12-02"), emptySet(), false),
+            ),
+        )
+        preferences.putStringSet("sources", setOf(jwc.name, ee.name))
+        val vm = NotificationViewModel(api, preferences).also { store.put("notices", it) }
+        runCurrent()
+        val first = listOf("JWC 2026-12-10", "EE 2026-12-09", "JWC 2026-12-08")
+        assertEquals(first, vm.shown())
+        vm.loadMore()
+        runCurrent()
+        val second = first + listOf("JWC 2026-12-07", "JWC 2026-12-05")
+        assertEquals(second, vm.shown())
+        vm.loadMore()
+        runCurrent()
+        assertEquals(second + listOf("JWC 2026-12-02", "EE 2025-11-01", "没写日期"), vm.shown())
+    }
+
+    /** 先翻完的来源不再压着别的。 */
+    @Test fun aFinishedSourceStopsHoldingTheOthersBack() = runTest(dispatcher) {
+        val jwc = NotificationSource.JWC
+        val ee = NotificationSource.EE
+        val api = PagedNotices(
+            listOf(
+                MergedNotificationPage(on(jwc, "2026-12-10") + on(ee, "2026-12-09", "2026-06-01"), emptySet(), true),
+                MergedNotificationPage(on(jwc, "2026-12-01") + on(ee, "2026-03-01"), emptySet(), true, mapOf(ee to LocalDate.parse("2026-03-01"))),
+            ),
+        )
+        preferences.putStringSet("sources", setOf(jwc.name, ee.name))
+        val vm = NotificationViewModel(api, preferences).also { store.put("notices", it) }
+        runCurrent()
+        assertEquals(listOf("JWC 2026-12-10"), vm.shown())
+        vm.loadMore()
+        runCurrent()
+        assertEquals(listOf("JWC 2026-12-10", "EE 2026-12-09", "JWC 2026-12-01", "EE 2026-06-01", "EE 2026-03-01"), vm.shown())
+    }
+
+    /** 分不清翻到哪天、新来的又都排在末尾之前：翻几页就停下，由用户决定要不要继续。 */
+    @Test fun pagingStopsWhenTheEndOfTheListDoesNotGrow() = runTest(dispatcher) {
+        val jwc = NotificationSource.JWC
+        val pages = listOf(on(jwc, "2020-01-01")) + (1..20).map { on(jwc, "2026-11-${it.toString().padStart(2, '0')}") }
+        val api = PagedNotices(pages.map { MergedNotificationPage(it, emptySet(), true, reached = emptyMap()) })
+        val vm = NotificationViewModel(api, preferences).also { store.put("notices", it) }
+        runCurrent()
+        repeat(15) { vm.loadMore(); runCurrent() }
+        val stopped = api.loaded
+        assertTrue(stopped < 15)
+        assertFalse(vm.autoLoad)
+        vm.keepLooking()
+        vm.loadMore()
+        runCurrent()
+        assertEquals(stopped + 1, api.loaded)
+    }
+
+    /** 通知页开着时从推送、小组件打开一条，圆点跟着消失；别的网页不记。 */
+    @Test fun noticesOpenedElsewhereAreMarkedRead() = runTest(dispatcher) {
+        val previous = AccountContext.activeAccountId
+        AccountContext.activeAccountId = "noticeOpenedElsewhere"
+        try {
+            val vm = NotificationViewModel(FakeNotices()).also { store.put("notices", it) }
+            val notice = Notification("培养通知", "https://dean.xjtu.edu.cn/info/1/2.htm", NotificationSource.JWC)
+            assertTrue(vm.reads.isUnread(notice))
+            recordNoticeOpened(notice.link)
+            recordNoticeOpened("https://example.invalid/other")
+            assertFalse(vm.reads.isUnread(notice))
+            assertEquals(setOf(notice.link), vm.reads.opened.keys)
+        } finally {
+            AccountContext.activeAccountId = previous
+        }
     }
 }

@@ -48,10 +48,17 @@ class CampusNoticeApi(
                 sourceOf(element.jsonObject["source"].safeString())
             }.toSet()
         }
-        return MergedNotificationPage(
+        val merged = MergedNotificationPage(
             items = parseItems(data),
             skipped = skipped,
             hasMore = data["hasMore"].safeBoolean(),
+        )
+        // campus-api 和旧版 serve 没有这一项，用默认的算法
+        val reached = data["reached"] as? JsonObject ?: return merged
+        return merged.copy(
+            reached = reached.entries.mapNotNull { (code, date) ->
+                sourceOf(code)?.let { source -> runCatching { source to LocalDate.parse(date.safeString()) }.getOrNull() }
+            }.toMap(),
         )
     }
 

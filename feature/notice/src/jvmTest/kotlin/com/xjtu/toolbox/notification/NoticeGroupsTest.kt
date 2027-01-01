@@ -44,15 +44,15 @@ class NoticeGroupsTest {
         )
     }
 
-    /** 两个来源更新快慢不同，第二页里有比第一页末尾更新的。 */
+    /** 下一页接着上个月的翻，同一个月仍是一组。 */
     @Test fun theNextPageMergesIntoExistingGroups() {
-        val first = listOf(notice("a1", today), notice("b1", LocalDate(2026, 11, 20)))
-        val second = listOf(notice("a2", today), notice("a3", LocalDate(2026, 12, 25)), notice("b2", LocalDate(2026, 11, 2)))
+        val first = listOf(notice("a", today), notice("b", LocalDate(2026, 11, 20)))
+        val second = listOf(notice("c", LocalDate(2026, 11, 2)), notice("d", LocalDate(2026, 10, 30)))
         assertEquals(
             listOf(
-                NoticePeriod.Day(0) to listOf("a1", "a2"),
-                NoticePeriod.LastWeek to listOf("a3"),
-                NoticePeriod.Month(LocalDate(2026, 11, 1)) to listOf("b1", "b2"),
+                NoticePeriod.Day(0) to listOf("a"),
+                NoticePeriod.Month(LocalDate(2026, 11, 1)) to listOf("b", "c"),
+                NoticePeriod.Month(LocalDate(2026, 10, 1)) to listOf("d"),
             ),
             layout(first + second),
         )
