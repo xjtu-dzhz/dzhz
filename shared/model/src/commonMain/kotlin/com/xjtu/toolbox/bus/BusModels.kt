@@ -33,8 +33,8 @@ data class BusRun(
     val isTight: Boolean get() = seats > 0 && seatsLeft * 5 < seats
 }
 
-/** [from] 到 [to] 当天的最后一班，两头是校区简称。 */
-data class LastRun(val from: String, val to: String, val run: BusRun)
+/** [from] 到 [to] 当天的最后一班，两头是校区简称。[time] 是在 [from] 上车的时刻，经停的车比始发晚。 */
+data class LastRun(val from: String, val to: String, val time: String, val run: BusRun)
 
 /** 校车取数端口。 */
 interface BusSource {
@@ -109,9 +109,20 @@ object BusRules {
         return same.filter { it.time < run.time }.takeLast(each) + same.filter { it.time > run.time }.take(each)
     }
 
-    /** 每个方向的最后一班，没有车的方向不列；同一时刻发几辆的取余座多的。[runs] 要是同一天的。 */
+    /** 在 [campus] 上车的时刻；上游没写这一站的，用始发时刻。 */
+    private fun boardingTime(run: BusRun, campus: String): String = run.stops.firstOrNull { stopMatches(it, campus) }?.time ?: run.time
+
+    /** 每个方向的最后一班，没有车的方向不列；同一时刻有几辆的取余座多的。[runs] 要是同一天的全部班次。 */
     fun lastRuns(runs: List<BusRun>): List<LastRun> = DIRECTIONS.mapNotNull { (from, to) ->
-        runs.filter { runsBetween(it, from, to) }.maxWithOrNull(compareBy({ it.time }, { it.seatsLeft }))?.let { LastRun(from, to, it) }
+        runs.filter { runsBetween(it, from, to) }.map { LastRun(from, to, boardingTime(it, from), it) }
+            .maxWithOrNull(compareBy({ it.time }, { it.run.seatsLeft }))
+    }
+
+    /** [run] 开走后，当天从它的起点校区到终点校区没有别的车了。两头认不出校区的不算。 */
+    fun isLast(run: BusRun, runs: List<BusRun>): Boolean {
+        val first = run.stops.firstOrNull() ?: return false
+        val (from, to) = DIRECTIONS.firstOrNull { (from, to) -> stopMatches(first, from) && stopMatches(run.stops.last(), to) } ?: return false
+        return runs.none { runsBetween(it, from, to) && boardingTime(it, from) > run.time }
     }
 
     /** 同一分钟算还没走：人可能正在上车。 */

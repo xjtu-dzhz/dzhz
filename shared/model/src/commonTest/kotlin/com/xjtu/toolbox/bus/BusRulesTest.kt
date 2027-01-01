@@ -29,13 +29,29 @@ class BusRulesTest {
     @Test fun lastRunIsPickedPerDirection() {
         val early = run("3号线", "创新港", "思源中心", time = "17:30")
         val late = run("3号线", "创新港", "思源中心", time = "22:10")
-        // 末班经停兴庆，也算兴庆到创新港的
+        // 经停兴庆的也算兴庆到创新港，按到兴庆的时刻比
         val passing = run("B2线", "医学行政楼", "思源南广场", "创新港", time = "21:00")
-        val outbound = run("3号线", "思源中心", "创新港", time = "19:00")
+            .let { it.copy(stops = listOf(it.stops[0], BusStop("思源南广场", "22:00"), it.stops[2])) }
+        val outbound = run("3号线", "思源中心", "创新港", time = "21:30")
         assertEquals(
-            listOf(LastRun("创新港", "兴庆", late), LastRun("兴庆", "创新港", passing), LastRun("雁塔", "创新港", passing), LastRun("雁塔", "兴庆", passing)),
+            listOf(
+                LastRun("创新港", "兴庆", "22:10", late), LastRun("兴庆", "创新港", "22:00", passing),
+                LastRun("雁塔", "创新港", "21:00", passing), LastRun("雁塔", "兴庆", "21:00", passing),
+            ),
             BusRules.lastRuns(listOf(late, early, passing, outbound)),
         )
+    }
+
+    @Test fun lastIsJudgedByTheRouteTheRunShows() {
+        val passing = run("B2线", "医学行政楼", "思源南广场", "创新港", time = "21:00")
+        val direct = run("B3线", "医学行政楼", "创新港", time = "22:00")
+        val sameTime = run("B4线", "医学行政楼", "创新港", time = "22:00", seats = 20)
+        val all = listOf(passing, sameTime, direct)
+        // 它是兴庆到创新港的最后一班，但雁塔到创新港后面还有车
+        assertFalse(BusRules.isLast(passing, all))
+        assertTrue(BusRules.isLast(direct, all))
+        assertTrue(BusRules.isLast(sameTime, all))
+        assertFalse(BusRules.isLast(run("校内线", "某地", "创新港"), all))
     }
 
     @Test fun missingStopNeverMatches() {

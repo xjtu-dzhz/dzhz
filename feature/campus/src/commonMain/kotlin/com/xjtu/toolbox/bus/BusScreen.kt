@@ -149,9 +149,10 @@ fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatRemind
     val strings = CampusStrings.current
     val toggle = { key: String -> expanded = if (expanded == key) null else key }
     val mine = remember(trips, nowHhmm) { trips?.upcoming().orEmpty() }
-    // 搜的时候是在找某一班，不插进来
-    val lastRuns = remember(shown, today, nowHhmm, trips, isToday, vm.query) {
-        if (isToday && vm.query.isBlank()) lastRunsToCatch(shown, today, nowHhmm, trips) else emptyList()
+    // 搜的时候是在找某一班，不插进来；选了分类只列那一类的，哪班最后仍按全部班次算
+    val lastRuns = remember(vm.runs, today, nowHhmm, trips, isToday, vm.query, vm.category) {
+        if (isToday && vm.query.isBlank()) lastRunsToCatch(vm.runs.orEmpty(), today, nowHhmm, trips).filter { vm.category == null || it.run.category == vm.category }
+        else emptyList()
     }
     com.xjtu.toolbox.ui.components.ReportToPidai(strings.busTitle, hint = strings.busPidaiHint) {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
@@ -375,17 +376,17 @@ private fun LastRunRow(last: LastRun, today: LocalDate, trips: BusTripUi?) {
     val run = last.run
     val state = trips?.stateOf(today, run)
     ListRow(
-        "${run.time} · ${campusShortLabel("${last.from}校区", strings)} → ${campusShortLabel("${last.to}校区", strings)}", // l10n-ignore
+        "${last.time} · ${campusShortLabel("${last.from}校区", strings)} → ${campusShortLabel("${last.to}校区", strings)}", // l10n-ignore
         note = "${BusRules.shortLineName(run.lineName)} · ${run.from} → ${run.to}",
-        trailing = if (trips == null || state == null) null else ({
+        trailing = {
             // 来不及提醒的、发不了通知的端，只能加入日程
-            val canRemind = state.choices.isNotEmpty()
-            PillButton(
+            val canRemind = state?.choices?.isNotEmpty() == true
+            if (trips != null && state != null) PillButton(
                 if (canRemind) strings.busLastRemind else strings.busTripJoin,
-                { trips.join(today, run, fallback = BusTrip.AHEAD_CHOICES.first().takeIf { canRemind }) },
+                { trips.join(today, run, mustRemind = canRemind) },
                 small = true,
             )
-        }),
+        },
     )
 }
 

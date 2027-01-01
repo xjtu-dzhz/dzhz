@@ -14,6 +14,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.toLocalDateTime
 
 class BusTripUiTest {
@@ -93,8 +94,22 @@ class BusTripUiTest {
         ui.join(date, run)
         assertEquals(listOf<Int?>(null), aheads())
         ui.leave(date, run)
-        ui.join(date, run, fallback = 15)
+        ui.join(date, run, mustRemind = true)
         assertEquals(listOf<Int?>(15), aheads())
+    }
+
+    @Test
+    fun `取消过的重复班次，点提醒我加回来也会提醒`() {
+        BusTrips.preferAhead(account, null)
+        val (date, run) = busIn(1.days)
+        val ui = BusTripUi(account, request = { it(true) })
+        ui.join(date, run)
+        ui.setDays(BusTrips.taking(account, date, run)!!, listOf(date.dayOfWeek.isoDayNumber))
+        ui.leave(date, run)
+        ui.join(date, run, mustRemind = true)
+        val back = BusTrips.taking(account, date, run)
+        assertEquals(15, back?.aheadMinutes)
+        assertEquals(listOf(date.dayOfWeek.isoDayNumber), back?.let(ui::repeat)?.days)
     }
 
     @Test

@@ -59,10 +59,9 @@ internal fun nextBusStat(runs: List<BusRun>, minuteOfDay: Int): HomeStat? {
     val strings = DataStrings.current
     fun minutes(run: BusRun) = (run.time.substringBefore(':').toIntOrNull() ?: 0) * 60 + (run.time.substringAfter(':', "0").toIntOrNull() ?: 0)
     val next = runs.filter { minutes(it) >= minuteOfDay }.minByOrNull(::minutes) ?: return null
-    val last = BusRules.lastRuns(runs).any { BusRules.sameDeparture(it.run, next) }
     return HomeStat(
         next.time,
-        if (last) strings.homeBusLastDetail(next.from, next.to, next.seatsLeft) else strings.homeBusNextDetail(next.from, next.to, next.seatsLeft),
+        if (BusRules.isLast(next, runs)) strings.homeBusLastDetail(next.from, next.to, next.seatsLeft) else strings.homeBusNextDetail(next.from, next.to, next.seatsLeft),
     )
 }
 
