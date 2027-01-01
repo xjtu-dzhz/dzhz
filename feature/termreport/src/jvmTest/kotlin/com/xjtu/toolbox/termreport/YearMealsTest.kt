@@ -1,0 +1,103 @@
+package com.xjtu.toolbox.termreport
+
+import com.xjtu.toolbox.card.Transaction
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class YearMealsTest {
+    private fun visit(month: Int, day: Int, place: String, minute: Int = 12 * 60, slot: String = "午餐") =
+        MealVisit(LocalDate(2026, month, day), slot, minute, place, canteenOf(place))
+
+    /** 从 [month] 月 [day] 日起，连着 [n] 天午饭都在 [place]。 */
+    private fun run(month: Int, day: Int, n: Int, place: String) =
+        (0 until n).map { visit(month, day, place).copy(date = LocalDate(2026, month, day).plus(it, DateTimeUnit.DAY)) }
+
+    private fun tx(time: String, merchant: String, amount: Double = -8.0) = Transaction(time = time, merchant = merchant, amount = amount)
+
+    @Test
+    fun `同一顿在一处刷几次卡只算去了一次`() {
+        val visits = mealVisits(
+            listOf(
+                tx("2026-03-02 12:10:00", "康桥苑一楼面食"), tx("2026-03-02 12:12:30", "康桥苑一楼面食", -2.0),
+                tx("2026-03-02 17:40:00", "康桥苑一楼面食"), tx("2026-03-03 12:05:00", "梧桐苑二楼小炒"),
+            ),
+        )
+        assertEquals(listOf(12 * 60 + 10, 17 * 60 + 40, 12 * 60 + 5), visits.map { it.minute })
+        assertEquals(listOf("康桥苑", "康桥苑", "梧桐苑"), visits.map { it.canteen })
+    }
+
+    @Test
+    fun `没吃几顿的月份跳过，凑不到半年不排`() {
+        val months = (3..7).flatMap { run(it, 1, 6, "康桥苑一楼面食") }
+        assertEquals(emptyList(), monthlyPlaces(months + run(8, 1, 3, "朗园")))
+        assertEquals((3..7).toList() + 9, monthlyPlaces(months + run(8, 1, 3, "朗园") + run(9, 1, 5, "朗园")).map { it.month })
+    }
+
+    @Test
+    fun `连着几天断了就重新数`() {
+        val visits = run(4, 1, 3, "康桥苑一楼面食") + run(4, 5, 4, "康桥苑一楼面食") + run(5, 1, 2, "朗园")
+        assertEquals(PlaceStreak("康桥苑一楼面食", LocalDate(2026, 4, 5), 4), longestStreak(visits))
+        assertNull(longestStreak(run(5, 1, 2, "朗园")))
+    }
+
+    @Test
+    fun `后来还在学校吃了很久，才说再没去过`() {
+        val before = run(3, 1, 12, "梧桐苑二楼麻辣烫")
+        assertNull(fadedPlace(before + run(3, 20, 20, "康桥苑一楼面食")), "可能只是放假了")
+        assertEquals(
+            FadedPlace("梧桐苑二楼麻辣烫", 12, LocalDate(2026, 3, 1), LocalDate(2026, 3, 12)),
+            fadedPlace(before + run(3, 20, 60, "康桥苑一楼面食")),
+        )
+    }
+
+    @Test
+    fun `上下半年比的是占比，吃得少的半年不比`() {
+        val first = run(3, 1, 60, "康桥苑") + run(5, 1, 20, "朗园")
+        val second = run(9, 1, 20, "康桥苑") + run(10, 1, 40, "朗园")
+        val (more, less) = canteenShares(first + second)
+        assertEquals(CanteenShare("朗园", 25, 67), more)
+        assertEquals(CanteenShare("康桥苑", 75, 33), less)
+        assertEquals(null to null, canteenShares(first + run(9, 1, 39, "朗园")))
+    }
+
+    @Test
+    fun `几点吃按当天第一次刷卡算，记得太少的那顿不说`() {
+        val lunch = run(3, 1, 20, "康桥苑").mapIndexed { i, v -> v.copy(minute = if (i < 10) 11 * 60 + 30 else 12 * 60 + 30) }
+        val again = visit(3, 1, "朗园", 13 * 60)
+        val dinner = run(3, 1, 19, "康桥苑").map { it.copy(slot = "晚餐", minute = 18 * 60) }
+        assertEquals(listOf(MealClock("午餐", 11 * 60 + 30, 12 * 60, 12 * 60 + 30)), mealClocks(lunch + again + dinner))
+    }
+
+    private fun report(meals: YearMeals?) = YearReport(2026, LocalDate(2026, 1, 1), LocalDate(2026, 12, 26),
+        null, null, null, null, null, null, null, null, null, meals = meals, author = "<b>小明", madeOn = LocalDate(2027, 1, 2))
+
+    @Test
+    fun `猜食堂只标一个答案，名字转义，前两名一样多就不猜`() {
+        val html = report(YearMeals(canteens = listOf("康<桥苑" to 30, "梧桐苑" to 20, "朗园" to 10))).toHtml()
+        assertEquals(1, Regex("class=\"gs-o right\"").findAll(html).count())
+        assertTrue("class=\"gs-o right\" data-n=\"30\"><span>康&lt;桥苑</span>" in html)
+        assertFalse("data-toc=\"先猜一下\"" in report(YearMeals(canteens = listOf("a" to 30, "b" to 30, "c" to 10))).toHtml())
+    }
+
+    @Test
+    fun `小票的金额能打码，长度按一笔一行算`() {
+        val receipt = MealReceipt(listOf(ReceiptLine("康桥苑", 612, 7458.7)), null, 612, 7458.7)
+        assertEquals(244, receipt.lengthCm)
+        val html = report(YearMeals(receipt = receipt)).toHtml()
+        assertEquals(2, Regex("<span class=\"sens\">7458.70</span>").findAll(html).count())
+        assertTrue("有 2.4 米长" in html)
+    }
+
+    @Test
+    fun `版权页写生成的那一年，没有流水也有`() {
+        val html = report(null).toHtml()
+        assertTrue("二〇二六年度手账" in html && "二〇二七年第一版" in html && "&lt;b&gt;小明" in html)
+        assertFalse("<dt>依据</dt>" in html)
+    }
+}

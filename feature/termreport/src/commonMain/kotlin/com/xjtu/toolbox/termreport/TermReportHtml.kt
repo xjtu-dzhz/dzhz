@@ -841,6 +841,8 @@ internal class SlideBuilder {
     fun cite(q: Pair<String, String>) = cite(q.first, q.second)
     fun cite(text: String, by: String) =
         raw("<figure class=\"cite\"><blockquote class=\"hand\">${esc(text)}</blockquote><figcaption>—— ${esc(by)}</figcaption></figure>")
+    /** 页脚小注：数字容易误会时，说清楚是怎么算的。 */
+    fun foot(t: String) = raw("<div class=\"yr-fn\">注：${esc(t)}</div>")
     fun note(icon: String, t: String) = raw("<div class=\"note\">${icon(icon)}<span>${sensHtml(t)}</span></div>")
     /** [sens]：分享时可打码的数字（GPA、钱），见 `__setPrivate`。 */
     fun big(t: String, size: Int, sens: Boolean = false) =
@@ -1089,9 +1091,12 @@ internal object Quotes {
     val SUMMER_WITHIN = "在隆冬，我终于知道，我身上有一个不可战胜的夏天。" to "加缪"
 
     // 年度总结里和学期总结同位置的页换一句，两份放一起看不重样；去掉翻译腔重和课本烂大街句
-    val YEAR_WINTER_START = "太阳，它每时每刻都是夕阳也都是旭日。" to "史铁生《我与地坛》"
-    val YEAR_SPRING = "一定要爱着点什么，恰似草木对光阴的钟情。" to "汪曾祺《人间草木》"
-    val YEAR_AUTUMN = "秋风生渭水，落叶满长安。" to "贾岛《忆江上吴处士》"
+    // 四季用《月令》：古人按月记物候，这本按月记日子。月令是夏历，大致晚公历一个月
+    val YEAR_WINTER_START = "东风解冻，蛰虫始振。" to "《礼记·月令》"
+    val YEAR_SPRING = "始雨水，桃始华，仓庚鸣。" to "《礼记·月令》"
+    val YEAR_SUMMER = "温风始至，蟋蟀居壁。" to "《礼记·月令》"
+    val YEAR_AUTUMN = "凉风至，白露降，寒蝉鸣。" to "《礼记·月令》"
+    val YEAR_WINTER_END = "冰益壮，地始坼。" to "《礼记·月令》"
     val YEAR_GRADES = "我知道什么？" to "蒙田《随笔集》"
     val YEAR_EXTRAS = "我步入丛林，因为我希望生活得有意义。" to "梭罗《瓦尔登湖》"
     val YEAR_PEOPLE = "没有人是一座孤岛。" to "约翰·多恩《沉思录》"

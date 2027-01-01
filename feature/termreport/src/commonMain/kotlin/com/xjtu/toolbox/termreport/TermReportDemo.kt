@@ -234,5 +234,29 @@ fun demoYearReport(year: Int = 2026): YearReport {
             RareMoment(d(10, 14), "只去过一次", "12:18 在朗园吃了顿饭，今年只去过这一回，那天是刚好路过，还是去找谁了？"),
         ),
         note = "今年要把游泳学会，少熬夜",
+        meals = YearMeals(
+            canteens = listOf("康桥苑" to 214, "梧桐苑" to 143, "南洋餐厅" to 96, "朗园" to 41),
+            monthly = listOf(
+                MonthPlace(1, "康桥苑一楼面食", 9), MonthPlace(3, "梧桐苑二楼麻辣烫", 14), MonthPlace(4, "梧桐苑二楼麻辣烫", 17),
+                MonthPlace(5, "康桥苑二楼小炒", 12), MonthPlace(6, "康桥苑二楼小炒", 11), MonthPlace(9, "南洋餐厅一楼盖饭", 13),
+                MonthPlace(10, "康桥苑二楼小炒", 16), MonthPlace(11, "南洋餐厅一楼盖饭", 12), MonthPlace(12, "康桥苑一楼面食", 10),
+            ),
+            streak = PlaceStreak("梧桐苑二楼麻辣烫", d(4, 13), 5),
+            faded = FadedPlace("梧桐苑二楼麻辣烫", 34, d(3, 2), d(5, 20)),
+            more = CanteenShare("南洋餐厅", 11, 29),
+            less = CanteenShare("梧桐苑", 38, 17),
+            clocks = listOf(
+                MealClock("早餐", 6 * 60 + 52, 7 * 60 + 41, 10 * 60 + 22), MealClock("午餐", 11 * 60 + 6, 12 * 60 + 8, 14 * 60 + 35),
+                MealClock("晚餐", 17 * 60 + 2, 17 * 60 + 53, 21 * 60 + 18),
+            ),
+            receipt = MealReceipt(
+                listOf(
+                    ReceiptLine("康桥苑", 268, 3184.5), ReceiptLine("梧桐苑", 171, 2011.0), ReceiptLine("南洋餐厅", 118, 1502.4),
+                    ReceiptLine("朗园", 44, 612.8),
+                ),
+                ReceiptLine("其他 3 处", 11, 148.0), count = 612, amount = 7458.7,
+            ),
+        ),
+        author = "小明",
     )
 }

@@ -112,3 +112,53 @@ body.paper .cta{background:rgba(43,38,34,.04);color:#2B2622;border-color:rgba(43
 body.paper .pj-num span{color:rgba(43,38,34,.55)}
 body.paper .credits li{color:rgba(43,38,34,.85)}
 .yr-stripe{display:flex;gap:3px;margin:-8px 0 14px}.yr-stripe i{flex:1;height:6px;border-radius:3px}
+
+/* 扉页题词的出处、页脚小注 */
+.yr-epigraph span{display:block;margin-top:4px;font-size:13px;color:rgba(43,38,34,.55);text-align:right}
+.yr-fn{margin-top:16px;padding-top:7px;border-top:1px solid rgba(43,38,34,.16);font-size:11px;line-height:1.6;color:rgba(43,38,34,.55)}
+/* 先猜再翻：没翻开时只有名字；分享、导出时直接翻开 */
+.gs-q{margin-top:14px;font-size:28px;line-height:1.35;font-weight:800;color:#2B2622}
+.gs-l{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0 0}
+.gs-o{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:72px;padding:14px;border:1px solid rgba(43,38,34,.14);border-radius:14px;background:#FFFDF8;color:#2B2622;font:inherit;text-align:left;cursor:pointer}
+.gs-o span{font-size:17px;font-weight:700;overflow-wrap:anywhere}
+.gs-o em{font-style:normal;font-size:13px;color:rgba(43,38,34,.55);visibility:hidden}
+.gs-o.pick{border-style:dashed;border-color:rgba(43,38,34,.45)}
+.gs-a{margin:16px 0 0;font-size:17px;font-weight:700;color:#2B2622;visibility:hidden}
+.gs.open em,.gs.open .gs-a,body.frozen .gs em,body.frozen .gs-a,body.sharing .gs em,body.sharing .gs-a{visibility:visible}
+.gs.open .right,body.frozen .gs .right,body.sharing .gs .right{border:1px solid var(--a);box-shadow:inset 0 0 0 1px var(--a)}
+/* 每个月一家 */
+.mp{list-style:none;margin:10px 0 0;padding:0}
+.mp li{display:flex;align-items:baseline;gap:12px;padding:7px 0;border-bottom:1px dashed rgba(43,38,34,.14);font-size:15px;color:#2B2622}
+.mp b{flex:none;width:46px;font-size:13px;color:var(--c)}
+.mp span{flex:1;min-width:0;overflow-wrap:anywhere}
+.mp em{flex:none;font-style:normal;font-size:13px;color:rgba(43,38,34,.58);font-variant-numeric:tabular-nums}
+/* 几点吃饭：一条时间轴三个点，实心大点是一般 */
+.mc{margin:16px 0 0}
+.mc-h{display:flex;align-items:baseline;justify-content:space-between;color:#2B2622}
+.mc-h b{font-size:15px}.mc-h span{font-size:13px;color:rgba(43,38,34,.6)}
+.mc-h em{font-style:normal;font-size:24px;font-weight:800;color:#2B2622;font-variant-numeric:tabular-nums}
+.mc-x{position:relative;height:2px;margin:14px 7px 12px;background:rgba(43,38,34,.18)}
+.mc-x i{position:absolute;top:-4px;width:8px;height:8px;margin-left:-5px;border-radius:50%;box-sizing:content-box;border:1px solid var(--a);background:#FBF7EE}
+.mc-x i.u{top:-7px;width:14px;height:14px;margin-left:-8px;background:var(--a)}
+.mc-l{display:flex;justify-content:space-between;font-size:12px;color:rgba(43,38,34,.58);font-variant-numeric:tabular-nums}
+/* 食堂小票 */
+.rc{position:relative;width:min(100%,300px);margin:0 auto 8px;box-sizing:border-box;padding:22px 20px 20px;background:#FFFEFB;color:#2B2622;font-family:"Courier New","Noto Sans Mono CJK SC",monospace;box-shadow:0 10px 26px rgba(80,60,30,.14)}
+.rc::before,.rc::after{content:"";position:absolute;left:0;right:0;height:6px;background:linear-gradient(135deg,#FFFEFB 4px,transparent 0),linear-gradient(225deg,#FFFEFB 4px,transparent 0);background-size:8px 8px}
+.rc::before{top:-6px;transform:scaleY(-1)}.rc::after{bottom:-6px}
+.rc-t{text-align:center;font-size:18px;font-weight:700}.rc-s{margin:2px 0 12px;text-align:center;font-size:12px}
+.rc table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.75;font-variant-numeric:tabular-nums}
+.rc th{font-weight:400;border-bottom:1px dashed rgba(43,38,34,.4)}
+.rc th,.rc td{padding:0;text-align:right;vertical-align:top;white-space:nowrap}
+.rc th:first-child,.rc td:first-child{width:99%;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.rc th+th,.rc td+td{padding-left:12px}
+.rc .sum td{border-top:1px dashed rgba(43,38,34,.4);font-weight:700}
+.rc-e{margin:12px 0 10px;text-align:center;font-size:12px}
+.rc-b{height:30px;margin:0 auto;width:78%;background:repeating-linear-gradient(90deg,#2B2622 0 2px,transparent 2px 3px,#2B2622 3px 4px,transparent 4px 7px,#2B2622 7px 10px,transparent 10px 12px)}
+.rc-seal{position:absolute;right:14px;bottom:20px;padding:4px 10px;background:#FFFEFB;border:2px solid #C84B31;border-radius:6px;color:#C84B31;font-size:18px;font-weight:700;letter-spacing:.14em;transform:rotate(-12deg)}
+/* 版权页 */
+.cp{padding:4px 0;font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;color:#2B2622}
+.cp-t{padding-bottom:14px;border-bottom:1px solid #2B2622;font-size:26px;font-weight:700}
+.cp dl{margin:14px 0 0}
+.cp dl div{display:flex;gap:18px;padding:5px 0;font-size:15px;line-height:1.6}
+.cp dt{flex:none;color:rgba(43,38,34,.55)}.cp dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.cp p{margin:16px 0 0;padding-top:12px;border-top:1px solid rgba(43,38,34,.16);font-size:14px;color:rgba(43,38,34,.7)}

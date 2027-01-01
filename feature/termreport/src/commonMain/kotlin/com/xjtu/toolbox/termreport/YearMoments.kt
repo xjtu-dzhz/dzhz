@@ -57,7 +57,7 @@ private val NEW_YEAR_EVE = mapOf(
     2028 to LocalDate(2028, 1, 25),
 )
 
-private fun Transaction.hm(): String? = time.drop(11).take(5).takeIf { it.length == 5 && it[2] == ':' }
+internal fun Transaction.hm(): String? = time.drop(11).take(5).takeIf { it.length == 5 && it[2] == ':' }
 
 /** "03:12" → "3:12"。 */
 private fun String.clock() = trimStart('0').let { if (it.startsWith(":")) "0$it" else it }

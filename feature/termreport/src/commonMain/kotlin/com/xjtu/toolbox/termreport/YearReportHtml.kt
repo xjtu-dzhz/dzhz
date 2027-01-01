@@ -37,10 +37,16 @@ fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
     val slides = listOfNotNull(
         coverSlide(),
         cohort?.let { cohortSlide(it) },
+        // 后面好几页都会提到常去的食堂，要猜得放在前头
+        meals?.guessSlide(PAPER_FROM, PAPER_TO, monthColor(2)),
     ) + story + listOfNotNull(
         gradesSlide(),
         journey?.let { j -> cohort?.let { journeySlide(j, it) } },
         spendSlide(),
+        meals?.receiptSlide(year, PAPER_FROM, PAPER_TO, monthColor(12)),
+        meals?.monthlySlide(PAPER_FROM, PAPER_TO, monthColor(5)),
+        meals?.changedSlide(PAPER_FROM, PAPER_TO, monthColor(6)),
+        meals?.clockSlide(PAPER_FROM, PAPER_TO, monthColor(7)),
         bestsSlide(),
         rareMomentsSlide(),
         extrasSlide(),
@@ -56,6 +62,7 @@ fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
         // 软件自述和片尾致谢放到海报之后当彩蛋，不打断「写给明年 → 写给你」的情绪收尾
         project?.let { boxYearSlide(it) },
         project?.let { creditsSlide(it, PAPER_FROM, PAPER_TO, monthColor(8), Quotes.YEAR_PEOPLE) },
+        colophonSlide(PAPER_FROM, PAPER_TO, monthColor(1)),
     )
     val safeCss = ":root{--safe-top:${topInsetPx.coerceAtLeast(64)}px;--safe-bottom:${bottomInsetPx.coerceAtLeast(44)}px}"
     return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -71,7 +78,7 @@ ${introHtml("这一年", year, "年", "", countFrom = year - 12)}
 <script>$JS</script></body></html>"""
 }
 
-/** 封面：纸质年历手账扉页——顶栏印章、衬线大年份、12 个月刻度色标、日期与扉页手写题词。 */
+/** 封面：纸质年历手账扉页——顶栏印章、衬线大年份、12 个月刻度色标、日期与扉页题词。题词讲的是「岱宗」这个名字，也正好是新旧交替。 */
 private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_TO, monthColor(1), null) {
     val yearsTag = installedOn?.takeIf { it.year < year }?.let { "用盒子的第 ${year - it.year + 1} 年" }
         ?: "西安交通大学"
@@ -87,7 +94,7 @@ private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_
         }
         append("</div></div>")
         append("<div class=\"yr-bmeta\"><span>${from.md()} — ${until.md()}</span><span>${esc(yearsTag)}</span></div>")
-        append("<p class=\"yr-epigraph hand\">梧桐绿了又黄——小岱、交大，和你的 $year</p>")
+        append("<p class=\"yr-epigraph hand\">东方为岱宗者，言万物更相代于东方也。<span>——班固《白虎通》</span></p>")
         append("</div>")
     })
 }
@@ -124,9 +131,9 @@ private fun seasonScene(key: SeasonKey): String = when (key) {
 private fun seasonQuote(key: SeasonKey): Pair<String, String> = when (key) {
     SeasonKey.WINTER_START -> Quotes.YEAR_WINTER_START
     SeasonKey.SPRING -> Quotes.YEAR_SPRING
-    SeasonKey.SUMMER -> Quotes.SUMMER
+    SeasonKey.SUMMER -> Quotes.YEAR_SUMMER
     SeasonKey.AUTUMN -> Quotes.YEAR_AUTUMN
-    SeasonKey.WINTER_END -> Quotes.FIRST_SNOW
+    SeasonKey.WINTER_END -> Quotes.YEAR_WINTER_END
 }
 
 /** 背景里飘的东西：春天花瓣、夏天萤火、秋天梧桐叶、冬天雪。位置和节奏按序号算，每次生成都一样。 */
@@ -228,6 +235,7 @@ private fun YearReport.spendSlide(): String? = card?.let { c ->
         c.priciestDay?.let { (d, v) -> note("coin", "花得最多的一天是 ${d.md()}，¥%.0f".fmt(v)) }
         c.topCanteen?.let { (name, n) -> note("store", "去得最多的是$name，$n 次") }
         if (c.meals >= 100) quote("一年 ${c.meals} 顿饭，不管哪天多忙，至少没饿着自己")
+        foot("按校园卡流水计，外卖不在其内。")
     }
 }
 
@@ -606,7 +614,9 @@ private fun YearReport.nightSlide(n: LateNight): String {
             if (n.examWeek) append("，那是期末周")
         })
         if (n.nights > 1) note("moon", when {
-            n.nights >= 60 -> "记到 ${n.nights} 个晚上过了零点，${howOften(n.nights, days)}，明年收一收"
+            // 记得够全才说多久一次：年中才装上盒子的，按全年摊会说少了
+            n.nights >= 60 && n.phoneNights >= 200 -> "记到 ${n.nights} 个晚上过了零点，${howOften(n.nights, days)}，明年收一收"
+            n.nights >= 60 -> "记到 ${n.nights} 个晚上过了零点，明年收一收"
             n.nights >= 15 -> "记到 ${n.nights} 个晚上过了零点，比你以为的多吧"
             n.phoneNights >= 200 -> "只有 ${n.nights} 个晚上过了零点，难得"
             else -> "记到 ${n.nights} 个晚上过了零点"
