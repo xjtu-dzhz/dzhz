@@ -9,10 +9,11 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
 import com.xjtu.toolbox.platform.BriefMessages
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -20,44 +21,51 @@ import kotlinx.coroutines.test.runTest
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OngoingPageTest {
-    @Test
-    fun `进行中的页面结束后才打开外面来的跳转，平时不等`() = runTest(UnconfinedTestDispatcher()) {
-        var running by mutableStateOf(true)
-        val said = mutableListOf<String>()
-        val previous = BriefMessages.sink
+    private val said = mutableListOf<String>()
+    private val previous = BriefMessages.sink
+    private var running by mutableStateOf(true)
+    private var shown by mutableStateOf(true)
+    private val scene = ImageComposeScene(10, 10, Density(1f)) { if (shown) OngoingPage { running } }
+
+    /** 要在测试挂起等待之前调：之后测试体跑在 Unconfined 的循环里，画面不会当场重组。 */
+    private fun frame() {
+        Snapshot.sendApplyNotifications()
+        scene.render().close()
+        Snapshot.sendApplyNotifications()
+    }
+
+    @BeforeTest
+    fun setUp() {
         BriefMessages.sink = { said += it.text }
-        var shown by mutableStateOf(true)
-        val scene = ImageComposeScene(10, 10, Density(1f)) { if (shown) OngoingPage { running } }
-        fun frame() {
-            Snapshot.sendApplyNotifications()
-            scene.render().close()
-            Snapshot.sendApplyNotifications()
-        }
-        try {
-            frame()
-            var opened = false
-            val launch = launch { awaitOngoingPage(); opened = true }
-            assertFalse(opened)
-            assertEquals(1, said.size)
+        frame()
+    }
 
-            // 跑完了，页还开着
-            running = false
-            launch.join()
-            assertTrue(opened)
-            awaitOngoingPage()
-            assertEquals(1, said.size)
+    @AfterTest
+    fun tearDown() {
+        scene.close()
+        BriefMessages.sink = previous
+    }
 
-            // 正在跑时直接离开这一页
-            running = true
-            val left = launch { awaitOngoingPage() }
-            assertFalse(left.isCompleted)
-            shown = false
-            frame()
-            left.join()
-            assertEquals(2, said.size)
-        } finally {
-            scene.close()
-            BriefMessages.sink = previous
-        }
+    @Test
+    fun `事情做完了，页还开着也接着打开外面来的跳转，平时不等`() = runTest(UnconfinedTestDispatcher()) {
+        val launch = launch { awaitOngoingPage() }
+        assertFalse(launch.isCompleted)
+        assertEquals(1, said.size)
+
+        running = false
+        launch.join()
+        awaitOngoingPage()
+        assertEquals(1, said.size)
+    }
+
+    @Test
+    fun `正在进行时离开那一页，接着打开外面来的跳转`() = runTest(UnconfinedTestDispatcher()) {
+        val launch = launch { awaitOngoingPage() }
+        assertFalse(launch.isCompleted)
+
+        shown = false
+        frame()
+        launch.join()
+        assertEquals(1, said.size)
     }
 }
