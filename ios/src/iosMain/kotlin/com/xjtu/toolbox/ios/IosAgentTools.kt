@@ -3,6 +3,7 @@ package com.xjtu.toolbox.ios
 import com.xjtu.toolbox.account.ProvinceCode
 import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.AgentCapability
+import com.xjtu.toolbox.agent.AgentDocReader
 import com.xjtu.toolbox.agent.AgentDocumentCache
 import com.xjtu.toolbox.agent.AgentMemory
 import com.xjtu.toolbox.agent.AgentToolBase
@@ -158,12 +159,12 @@ internal class IosAgentTools(
 
     // ── 文件 ──
 
-    private fun options(args: JsonObject) = IosDocOptions(
+    private fun options(args: JsonObject) = AgentDocReader.Options(
         args.argStr("pages"), args.argStr("mode") ?: "auto", args.argInt("text_offset") ?: 0, args.argStr("query"),
     )
 
     private suspend fun read(document: AgentDocumentCache.Document, args: JsonObject): String {
-        val doc = IosAgentDocs.read(document.name, document.bytes, options(args))
+        val doc = AgentDocReader.read(IosAgentDocs, document.name, document.bytes, options(args), ocr = null)
         images.emitImage(doc.images)
         return doc.text
     }

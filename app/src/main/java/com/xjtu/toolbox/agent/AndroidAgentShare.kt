@@ -132,7 +132,7 @@ private fun readSharedDocument(context: Context, uri: Uri, name: String, kind: S
     if (bytes.isEmpty()) return SharedDocument.Unreadable
     val title = "「${name.ifBlank { "${strings.shareDocumentUntitled}.$kind" }}」"
     if (kind != "pdf") {
-        val text = AgentDocReader.officeText("x.$kind", bytes) ?: return SharedDocument.Unreadable
+        val text = AgentDocReader.officeText("x.$kind", bytes, com.xjtu.toolbox.platform.JvmZipCodec) ?: return SharedDocument.Unreadable
         return SharedDocument.Read(SharedText(title, text))
     }
     val pdf = AgentPdfReader.shared(context, bytes, MAX_CHARS, imageRoom.coerceAtLeast(0))
