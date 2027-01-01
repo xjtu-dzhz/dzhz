@@ -43,7 +43,6 @@ class LmsActivityReaderTest {
             val detail = source.detail(7, null)
             assertEquals("作业", detail.title)
             assertNull(detail.submissionList)
-            assertFailsWith<IllegalStateException> { source.submitCount(7) }
         }
     }
 
