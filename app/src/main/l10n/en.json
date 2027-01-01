@@ -188,6 +188,7 @@
   "update_got_it": "Got it",
   "update_known_issues": "Known issues",
   "update_remind_later": "Later",
+  "update_no_more_reminders": "Don't Remind Me",
   "update_found_build": "New build {version} available",
   "update_found_preview": "Preview {version} available",
   "update_found_version": "New version v{version} available",

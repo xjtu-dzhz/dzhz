@@ -71,6 +71,17 @@ class CredentialStore(context: Context) {
     fun isUpdateNoticeSeen(versionName: String): Boolean =
         appPrefs.getBoolean("update_notice_$versionName", false)
 
+    /** 新版本弹窗推迟过几次、上次是什么时候，规则见 `UpdateReminder`。 */
+    fun updatePostponed(key: String): Int = appPrefs.getInt("update_notice_${key}_times", 0)
+    fun updatePostponedAt(key: String): Long = appPrefs.getLong("update_notice_${key}_at", 0)
+
+    fun postponeUpdate(key: String, now: Long) {
+        appPrefs.edit()
+            .putInt("update_notice_${key}_times", updatePostponed(key) + 1)
+            .putLong("update_notice_${key}_at", now)
+            .apply()
+    }
+
     /** 标记用户已看过更新公告（旧 API） */
     fun markUpdateNoticeSeen(versionName: String) {
         appPrefs.edit().putBoolean("update_notice_$versionName", true).apply()
