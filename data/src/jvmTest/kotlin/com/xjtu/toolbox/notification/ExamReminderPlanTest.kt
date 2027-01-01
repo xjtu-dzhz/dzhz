@@ -201,6 +201,10 @@ class ExamReminderPlanTest {
             reminders.observe(term, listOf(math), confirmed = true, now = now)
         }
         assertTrue(reminders.round("2026-12-19T10:10").isEmpty())
+
+        // 下学期真的开始、页面上有了考试表：照新学期的提醒
+        reminders.refresh(cacheOf(exam("大学物理", "2027-06-20", "09:00-11:00"), term = "2026-2027-2"), now)
+        assertEquals(at("2027-06-17T09:00"), reminders.nextAt(now))
     }
 
     @Test

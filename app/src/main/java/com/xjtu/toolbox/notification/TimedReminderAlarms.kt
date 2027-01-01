@@ -52,17 +52,37 @@ internal object TimedReminderAlarms {
     }
 
     /** 到点的发掉，返回下次该醒的时刻；null 是没有要等的。考试和校车、场馆各自兜住异常，一边出错不耽误另一边。 */
-    internal fun nextWakeup(context: Context, now: Long): Long? = retrying(context, "sync", now) {
+    internal fun nextWakeup(context: Context, now: Long): Long? = retrying(
+        context, "sync", now,
+        planned = { retryMs ->
+            AccountStore().activeAccountId()?.let { account ->
+                listOfNotNull(ExamReminders(account).nextAt(now, retryMs), plannedTimed(account, now)).minOrNull()
+            }
+        },
+        slowRetryMs = ExamReminderPlan.RETRY_MS,
+    ) {
         if (DemoOptions.isActive()) return@retrying null
         val account = AccountStore().activeAccountId()
         ReminderNotifier.cancelTimedExcept(context, account)
         val exam = account?.let { syncExams(context, it, now) }
-        val timed = retrying(context, "timed", now) { syncTimed(context, account) }
+        val timed = retrying(context, "timed", now, planned = { plannedTimed(account, now) }) { syncTimed(context, account) }
         listOfNotNull(exam, timed).minOrNull()
     }
 
-    /** [block] 出错时过一刻钟再试，连着 [QUICK_RETRIES] 次都不行改为一小时一次，成功后重新算。次数存在本机：两次之间进程多半已经被杀。 */
-    private fun retrying(context: Context, part: String, now: Long, planned: (retryMs: Long) -> Long? = { null }, block: () -> Long?): Long? {
+    /** 校车、场馆还没到点的最近一条。到点没发出去的不算，由 [retrying] 隔一阵再试。 */
+    private fun plannedTimed(account: String?, now: Long): Long? =
+        account?.let { TimedReminders.all(it, now) }.orEmpty().map { it.at }.filter { it > now }.minOrNull()
+
+    /**
+     * [block] 出错时过一刻钟再试，连着 [QUICK_RETRIES] 次都不行改为隔 [slowRetryMs] 一次，成功后重新算。
+     * 次数存在本机：两次之间进程多半已经被杀。[planned] 是已经排好的时刻，重试隔得再久也不错过它。
+     */
+    private fun retrying(
+        context: Context, part: String, now: Long,
+        planned: (retryMs: Long) -> Long?,
+        slowRetryMs: Long = SLOW_RETRY_MS,
+        block: () -> Long?,
+    ): Long? {
         val result = runCatching(block)
         val failures = runCatching {
             val prefs = context.getSharedPreferences(RETRY_PREFS, Context.MODE_PRIVATE)
@@ -72,7 +92,7 @@ internal object TimedReminderAlarms {
         }.getOrDefault(1)
         return result.getOrElse {
             Log.w("TimedReminder", "提醒排期失败：$part，第 $failures 次", it) // l10n-ignore
-            val retryMs = if (failures < QUICK_RETRIES) ExamReminderPlan.RETRY_MS else SLOW_RETRY_MS
+            val retryMs = if (failures < QUICK_RETRIES) ExamReminderPlan.RETRY_MS else slowRetryMs
             listOfNotNull(now + retryMs, runCatching { planned(retryMs) }.getOrNull()).min()
         }
     }
@@ -91,7 +111,6 @@ internal object TimedReminderAlarms {
      */
     internal fun syncExams(context: Context, account: String, now: Long): Long? {
         val exams = ExamReminders(account)
-        // 重试隔得再久，也不错过后面已经排好的时刻
         return retrying(context, "exam", now, planned = { exams.nextAt(now, it) }) {
             if (!ReminderStore.isEnabled(ReminderKind.SCHEDULE)) {
                 ReminderNotifier.cancelExamsExcept(context, emptyList())

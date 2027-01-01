@@ -5,7 +5,7 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlinx.serialization.Serializable
 
-/** 一个账号的考试提醒依据。[rung] 是响过的编号；[withdrawn] 是教务切过去又退回来的学期，页面缓存可能还停在那里。 */
+/** 一个账号的考试提醒依据。[rung] 是响过的编号；[withdrawn] 是教务切过去又退回来的学期，页面缓存里可能还留着它的空表。 */
 @Serializable
 internal data class ExamPlanRecord(
     val term: String = "",
@@ -24,9 +24,9 @@ internal data class ExamPlanRecord(
         else -> this
     }
 
-    /** 页面缓存里的考试表可能是旧的：不退回较早的学期，也不重新切到教务已经退出的学期。 */
+    /** 页面缓存里的考试表可能是旧的：不退回较早的学期，也不凭空表切到教务已经退出的学期；有考试就是真的开始了。 */
     fun cached(newTerm: String, newExams: List<ExamItem>, confirmed: Boolean): ExamPlanRecord = when {
-        newTerm < term || newTerm == withdrawn -> this
+        newTerm < term || newTerm == withdrawn && newExams.isEmpty() -> this
         // 页面也回到本学期了，以后再切过去就是真的
         newTerm == term -> observed(newTerm, newExams, confirmed).copy(withdrawn = "")
         else -> observed(newTerm, newExams, confirmed)
