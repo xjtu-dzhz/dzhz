@@ -514,7 +514,7 @@ private fun PlaceKind.localizedLabel(strings: CampusStringsTable): String = when
     PlaceKind.OTHER -> strings.mapKindOther
 }
 
-private fun campusShortLabel(campus: String, strings: CampusStringsTable): String = when (campus) {
+internal fun campusShortLabel(campus: String, strings: CampusStringsTable): String = when (campus) {
     "兴庆校区" -> strings.campusXingqingShort // l10n-ignore
     "雁塔校区" -> strings.campusYantaShort // l10n-ignore
     "创新港校区" -> strings.campusIharbourShort // l10n-ignore

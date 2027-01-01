@@ -43,6 +43,12 @@ class BusApiTest {
         assertEquals("06:50", stops[1].time)
     }
 
+    /** 站点时刻要和发车时刻直接比大小，写法得一样。 */
+    @Test fun stopTimesDropSeconds() {
+        val stops = parse(body.replace("\"06:50\"", "\"06:50:00\"").replace("\"00:00\"", "\"00:00:00\""))[0].stops
+        assertEquals(listOf("06:20", "06:50"), stops.map { it.time })
+    }
+
     @Test fun remarkDropsRepeatedStopName() {
         assertEquals("东门", parse(body)[1].stops[1].remark)
     }

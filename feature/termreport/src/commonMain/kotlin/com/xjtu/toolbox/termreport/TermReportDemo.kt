@@ -46,8 +46,8 @@ fun demoTermReport(): TermReport {
             categories = listOf("餐饮" to 3120.0, "超市" to 486.0, "饮品" to 312.5, "洗浴" to 198.0, "打印" to 70.0),
             meal = MealReport(
                 from = LocalDate(2025, 9, 8), to = LocalDate(2026, 1, 18),
-                meals = 312, mealSpend = 3120.0, totalSpend = 4286.5, days = 118,
-                canteen = "康桥苑" to 141, stall = "康桥二楼牛肉面" to 37,
+                meals = 262, mealSpend = 3120.0, avgMeal = 11.9, totalSpend = 4286.5, days = 118,
+                canteen = "康桥苑" to 118, stall = "康桥二楼牛肉面" to 37,
                 earliest = tx("2025-10-14 06:48:12", "梧桐苑一楼早餐", -6.5),
                 latest = tx("2025-12-21 23:41:05", "康桥苑夜宵档", -15.0),
                 breakfastDays = 52, lateNights = 19, drinks = 41,
@@ -146,14 +146,14 @@ fun demoYearReport(year: Int = 2026): YearReport {
         festivals = listOf(
             FestivalDay("元宵", d(3, 3), "上了「大学物理」"),
             FestivalDay("端午", d(6, 19), "21:40 还在康桥苑吃夜宵"),
-            FestivalDay("中秋", d(9, 25), "去了趟兴华超市"),
+            FestivalDay("中秋", d(9, 25), "在南洋餐厅吃了一顿"),
             FestivalDay("平安夜", d(12, 24), "在康桥苑吃了 2 顿"),
         ),
         seasons = listOf(
             Season(
                 SeasonKey.WINTER_START, moment = null,
                 items = listOf(
-                    SeasonItem(d(1, 2), "今年第一笔", "", "7:42，在康桥苑"),
+                    SeasonItem(d(1, 2), "今年第一顿", "", "7:42，在康桥苑"),
                     SeasonItem(d(2, 17), "春节", "", "凌晨 1 点还开着盒子"),
                 ),
                 sections = 58, meals = 74, topPlace = "康桥苑" to 31, away = d(1, 18) to 37,
@@ -183,7 +183,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
                 moment = SeasonMoment(d(11, 23), d(11, 29), "第八届金色梧桐节", "彭康路上的梧桐叶，落了一地", "梧桐节那周", "往图书馆钻了 3 趟"),
                 items = listOf(
                     SeasonItem(d(9, 13), "开学典礼", "2026 级的 7101 名新同学来了，你的学号又老了一届", "上了「操作系统」等 3 门课"),
-                    SeasonItem(d(9, 25), "中秋", "", "去了趟兴华超市"),
+                    SeasonItem(d(9, 25), "中秋", "", "在南洋餐厅吃了一顿"),
                     SeasonItem(d(10, 21), "今年最满的一天", "", "一天 10 节课，从早坐到晚"),
                 ),
                 sections = 302, meals = 228, topPlace = "南洋餐厅" to 51, away = null,
@@ -222,16 +222,17 @@ fun demoYearReport(year: Int = 2026): YearReport {
         lateNight = LateNight(d(6, 28), "3 点多", null, examWeek = true, nights = 23, isMeal = false),
         stays = listOf(StayDay("中秋", d(9, 25), "18:20，在梧桐苑吃了晚饭", ateAtCanteen = true)),
         trips = listOf(
-            Trip("寒假", 37, d(1, 17), "7:40，在康桥苑", d(2, 23), "12:05，在梧桐苑", backMeal = true, backPlace = "梧桐苑"),
-            Trip("暑假", 46, d(7, 11), "8:15，在兴华超市", d(8, 27), "11:48，在康桥苑", backMeal = true, backPlace = "康桥苑"),
+            Trip("寒假", 37, d(1, 17), "7:40，在康桥苑", d(2, 23), "12:05，在梧桐苑", backPlace = "梧桐苑"),
+            Trip("暑假", 46, d(7, 11), "8:15，在康桥苑", d(8, 27), "11:48，在康桥苑", backPlace = "康桥苑"),
         ),
         zodiac = "白羊座",
         taste = com.xjtu.toolbox.card.TasteProfile("山东", "临沂炒鸡拌饭" to 54, 47, 213),
         rareMoments = listOf(
             RareMoment(LocalDate(year, 4, 12), "生日", "这天是你 20 岁的生日（白羊座），你上了「大学物理」等 3 门课，在梧桐苑吃了晚饭。迟到的生日快乐"),
-            RareMoment(d(4, 18), "最早的清晨", "6:24 在康桥苑刷了今年最早的一笔，那天比平时早起了好久"),
+            RareMoment(d(4, 18), "最早的清晨", "6:24 在康桥苑吃上了今年最早的一顿，那天比平时早起了好久"),
             RareMoment(d(6, 21), "最贵的一顿", "在南洋餐厅花了 ¥68，是今年最奢侈的一顿，那天在庆祝什么吗？"),
             RareMoment(d(10, 14), "只去过一次", "12:18 在朗园吃了顿饭，今年只去过这一回，那天是刚好路过，还是去找谁了？"),
         ),
+        note = "今年要把游泳学会，少熬夜",
     )
 }

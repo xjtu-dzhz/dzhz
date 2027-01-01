@@ -121,6 +121,7 @@
   "home_empty_room_count": "{count} 间",
   "home_empty_room_section": "{campus} · 第 {section} 节空闲",
   "home_empty_room_until": "空至第 {period} 节",
+  "home_bus_last_detail": "末班 · {from} → {to} · 余 {seats} 座",
   "home_bus_next_detail": "{from} → {to} · 余 {seats} 座",
   "home_credit_earned": "{plan} · 已修学分",
   "home_term_not_started": "学期未开始",

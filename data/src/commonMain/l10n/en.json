@@ -121,6 +121,7 @@
   "home_empty_room_count": "{count} free",
   "home_empty_room_section": "{campus} · Period {section} free",
   "home_empty_room_until": "Free until period {period}",
+  "home_bus_last_detail": "Last bus · {from} → {to} · {seats} seats left",
   "home_bus_next_detail": "{from} → {to} · {seats} seats left",
   "home_credit_earned": "{plan} · Credits earned",
   "home_term_not_started": "Term hasn't started",

@@ -126,8 +126,12 @@ class UsageLogTest {
         val session = AppSession.start(at(5, 8, 0))
         AccountContext.activeAccountId = account
         session.record()
+        // 第一次记的时候就定下是谁的，之后切了账号也不改
+        AccountContext.activeAccountId = "b"
+        session.record(at(5, 8, 10))
         val day = LocalDate(2026, 12, 5)
-        assertEquals(8 * 60, AppSession.days(day, day, account).single().firstMinute)
+        assertEquals(UsedDay(day, 8 * 60, 8 * 60 + 10, 600), AppSession.days(day, day, account).single())
+        assertEquals(emptyList(), AppSession.days(day, day, "b"))
     }
 
     @Test

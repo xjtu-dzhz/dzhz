@@ -51,6 +51,33 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
             yearRecordsRevision++
         }
 
+    /** 不进存档、同步和系统备份的那份，和手账的设备编号放在一起。 */
+    private val thisDevice by lazy { keyValueStore("usage_device") }
+
+    /** 记不记每晚几点放下手机（见 `PhoneRest`）。要用户在每台手机上单独打开，换手机不带过去。 */
+    var phoneRest: Boolean
+        get() = phoneRestRevision.let { thisDevice.getBoolean("phone_rest", false) }
+        set(value) {
+            thisDevice.putBoolean("phone_rest", value)
+            phoneRestRevision++
+        }
+
+    /** 用户自己开过或关过，首页就不再问。 */
+    val phoneRestChosen: Boolean get() = phoneRestRevision.let { thisDevice.contains("phone_rest") }
+
+    /** 上次取的是哪个账号的（摘要）、从哪一刻起才算。 */
+    var phoneRestOwner: String?
+        get() = thisDevice.getString("phone_rest_owner")
+        set(value) = thisDevice.putString("phone_rest_owner", value)
+
+    var phoneRestSince: Long
+        get() = thisDevice.getLong("phone_rest_since", 0)
+        set(value) = thisDevice.putLong("phone_rest_since", value)
+
+    var phoneRestTakenAt: Long
+        get() = thisDevice.getLong("phone_rest_taken_at", 0)
+        set(value) = thisDevice.putLong("phone_rest_taken_at", value)
+
     /** A voice request can only complete while the opt-out preference is unchanged. */
     val agentAvailabilityRevision: Int get() = agentEnabledRevision
 
@@ -337,6 +364,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         private var agentEnabledRevision by singletonState { mutableIntStateOf(0) }
         private var homeCareRevision by singletonState { mutableIntStateOf(0) }
         private var yearRecordsRevision by singletonState { mutableIntStateOf(0) }
+        private var phoneRestRevision by singletonState { mutableIntStateOf(0) }
 
         private val HERO_BACKGROUNDS = setOf("liquid", "solid", "forest", "pixel", "custom", "none")
         private val HERO_PALETTES = setOf("auto", "midnight", "orchid", "blossom", "lagoon", "honey", "custom")
