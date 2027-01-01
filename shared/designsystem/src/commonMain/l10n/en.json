@@ -162,11 +162,11 @@
   "greeting_dawn": "Good morning",
   "greeting_morning": "Good morning",
   "greeting_forenoon": "Good morning",
-  "greeting_noon": "Good afternoon",
+  "greeting_noon": "Hello",
   "greeting_siesta": "Good afternoon",
   "greeting_afternoon": "Good afternoon",
   "greeting_evening": "Good evening",
-  "greeting_night": "Good night",
+  "greeting_night": "Good evening",
   "theme_chatter_too_many": "At most {max} lines allowed",
   "theme_font_format_unsupported": "Only ttf and otf fonts are supported",
   "list_separator": ", "

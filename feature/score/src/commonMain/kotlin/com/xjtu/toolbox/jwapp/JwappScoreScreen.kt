@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
 import com.xjtu.toolbox.schedule.shortTermName
+import com.xjtu.toolbox.schedule.termTitle
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -283,7 +284,7 @@ fun JwappScoreScreen(
         GpaMappingDialog(show = showGpaTips)
         ReportSheet(
             show = showReport,
-            termName = termList.firstOrNull { it.first == latestTerm }?.second.orEmpty(),
+            termName = termList.firstOrNull { it.first == latestTerm }?.second?.let(::termTitle).orEmpty(),
             grades = vm.reportGrades,
             filled = vm.reportFilled.values.toSet(),
             loading = vm.reportLoading,

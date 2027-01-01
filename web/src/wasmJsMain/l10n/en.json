@@ -34,7 +34,7 @@
   "agent_tool_group_alarm_title": "Alarms & Schedule Writes",
   "agent_tool_group_alarm_why": "These modify alarms, app settings, or custom schedules, which have no local target in the browser.",
   "agent_tool_group_card_title": "Campus Card & Meal Coupons",
-  "agent_tool_group_card_why": "Balances, transactions, and vouchers involve money and should not be accessed or claimed by the browser model.",
+  "agent_tool_group_card_why": "Balances, transactions, and meal coupons involve money and should not be accessed or claimed by the browser model.",
   "agent_tool_group_academic_title": "Grades, Fitness & Attendance",
   "agent_tool_group_academic_why": "Grades, fitness tests, and attendance (attendance logs contain instructor names).",
   "agent_tool_group_library_title": "Library & Course Materials",

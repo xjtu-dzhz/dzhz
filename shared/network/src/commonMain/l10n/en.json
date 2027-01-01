@@ -141,7 +141,7 @@
   "card_missing_field": "campus-api Campus Card response is missing card",
   "coupon_load_list": "Load meal coupons",
   "coupon_load_detail": "Load meal coupon details",
-  "coupon_activate_failed": "Claim voucher: {message}",
+  "coupon_activate_failed": "Claim meal coupon: {message}",
   "degree_load_progress": "Load academic progress",
   "degree_search_plans": "Search degree plans",
   "degree_load_plan": "Load degree plan",
