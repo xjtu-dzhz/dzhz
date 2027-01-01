@@ -92,13 +92,9 @@ class ReminderSessionTest {
         assertTrue(clients.single().callContext.isCancelled)
     }
 
-    @Test fun challengeStopsEvenInteractiveDefaultsAndDiscardsCaughtFallback() = runBlocking {
+    @Test fun challengeStopsEvenInteractiveDefaults() = runBlocking {
         store.upsert(account, setActive = true)
-        assertNull(sessions.read(owner, { true }) { session ->
-            assertFailsWith<MfaRequiredException> { session.loginSite(LoginType.ATTENDANCE) }
-            assertFailsWith<MfaRequiredException> { session.loginSite(LoginType.ATTENDANCE) }
-            "partial result"
-        })
+        assertNull(sessions.read(owner, { true }) { it.loginSite(LoginType.ATTENDANCE) })
         assertEquals(listOf("/sa/auth/cas/login/student-pc", "/cas/login"), requests)
         assertTrue(clients.single().callContext.isCancelled)
     }

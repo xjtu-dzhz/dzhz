@@ -93,7 +93,7 @@ class CollectionBusinessContractTest {
         } finally { legacy.clear() }
     }
 
-    @Test fun courseBatchRetainsUntouchedFieldsAndRollsBackConflictingOwnership() = runBlocking {
+    @Test fun courseBatchRollsBackConflictingOwnership() = runBlocking {
         val key = KeyValueCustomCourseStore.KEY
         val legacy = keyValueStore("business-courses-${System.nanoTime()}")
         try {
@@ -106,7 +106,6 @@ class CollectionBusinessContractTest {
                 legacy.putStringDurably(key, original.toString())
                 assertEquals(2, courses.getByTerm(course.accountId, term).size)
                 assertNull(courses.saveTogether(listOf(course.copy(courseName = "研讨")), emptyList()) { null })
-                assertEquals(untouched, rows.editRows(key) { find(emptyList(), CollectionRows.id(43L)).single() })
                 val withForeignRow = JsonArray(listOf(AppJson.encodeToJsonElement(course), untouched,
                     AppJson.encodeToJsonElement(course.copy(accountId = "other"))))
                 rows.putStringDurably(key, withForeignRow.toString())

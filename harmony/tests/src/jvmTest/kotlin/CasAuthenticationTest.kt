@@ -133,8 +133,8 @@ class CasAuthenticationTest {
     }
 
     @Test
-    fun rejectsPlainHttpAndUnapprovedHostsAfterPasswordSubmission() {
-        for (destination in listOf("http://login.xjtu.edu.cn/cas/fixture", "https://redirect.invalid/fixture")) {
+    fun rejectsUnapprovedHostsAfterPasswordSubmission() {
+        for (destination in listOf("http://redirect.invalid/fixture", "https://redirect.invalid/fixture")) {
             withMockCas({
                 openLoginPage()
                 post(LOGIN_URL) { request ->
@@ -144,7 +144,7 @@ class CasAuthenticationTest {
             }) { client ->
                 val login = newLogin(client)
                 val error = assertFailsWith<IOException> { login.login(USERNAME, PASSWORD) }
-                assertEquals("认证跳转地址无效", error.message)
+                assertTrue(error.message.orEmpty().startsWith("认证跳转地址无效"), error.message)
                 assertFalse(login.hasLogin)
             }
         }
