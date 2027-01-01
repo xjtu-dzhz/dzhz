@@ -114,23 +114,25 @@ class UnifiedSyncEngine(
             }
             val target = provider.importTarget()
             val supportsRowFamily = target::supportsRowFamily
-            val baseline = reconcileBaseline ?: baselineStorage.load(destKey)
+            val stored = reconcileBaseline ?: baselineStorage.load(destKey)
             val remoteVersion = fetched.state?.schemaVersion ?: 1
-            if (baseline != null && remoteVersion < baseline.minimumSchemaVersion) {
+            if (stored != null && remoteVersion < stored.minimumSchemaVersion) {
                 return failWithBackoff(SettingsStrings.current.syncErrVersionDowngrade)
             }
-            val local = runCatching { SyncBundleBuilder.buildLocalBundle(provider, options) }
+            val knownAccountIds = fetched.state?.accountIds.orEmpty() + stored?.accountIds.orEmpty() + stored?.localAccountIds.orEmpty()
+            val local = runCatching { SyncBundleBuilder.buildLocalBundle(provider, options, knownAccountIds) }
                 .getOrElse {
                     if (it is CancellationException) throw it
                     return failWithBackoff(it.message ?: SettingsStrings.current.syncErrReadLocalFailed, it)
                 }
+            val scope = SyncScope(provider, local.accounts, knownAccountIds)
             // 账号分区在本轮取快照时记下，发布前再核对（partition 为 null 的端不分区，不校验）
             val startPartition = runCatching { provider.importTarget().rowAccountPartition() }.getOrNull()
             val fastUpToDate = reconcileBaseline == null && runCatching {
-                fetched.state != null && baseline?.minimumSchemaVersion == remoteVersion &&
+                fetched.state != null && stored?.minimumSchemaVersion == remoteVersion &&
                     (remoteVersion != 1 || !ArchiveRowFamilies.requiresMinuteKeys(local.files)) &&
                     SyncBundleBuilder.isFastUpToDate(
-                        baseline,
+                        stored,
                         fetched.state,
                         local,
                         options,
@@ -146,18 +148,24 @@ class UnifiedSyncEngine(
             if (fastUpToDate) {
                 // 基线已与远端/本地一致：若上次在写基线后、标记完成前中断，这里补齐日志完成态。
                 rollbackStore.commitPending()
+                // 旧版本的基线和两边都对得上，补记账号，下次删除才能照常同步。
+                if (stored != null && stored.localAccountIds == null) {
+                    baselineStorage.save(destKey, stored.copy(localAccountIds = scope.accountIds))
+                }
                 return SyncOutcome.UpToDate(fetched.state!!.rev)
             }
             val localDigest = SyncBundleBuilder.bundleDigest(local)
             val remote = when (
                 val res = SyncRemoteOps.loadRemoteBundle(
-                    transport, config, fetched, options, formFactor, zipCodec, local.blobBytes, ::failWithBackoff,
+                    transport, config, fetched, options, formFactor, zipCodec, local.blobBytes, scope, ::failWithBackoff,
                     supportsBinaryFiles = provider.supportsBinaryFiles,
                 )
             ) {
                 is SyncStepResult.Err -> return res.outcome
                 is SyncStepResult.Ok -> res.value
             }
+            val baseline = runCatching { stored?.let { scope.rebase(it, local, remote) } }
+                .getOrElse { return failWithBackoff(it.message ?: SettingsStrings.current.syncErrMergeFailed, it) }
             val merge = runCatching {
                 ThreeWayMerger.merge(
                     base = if (fetched.migratedLegacy) null else baseline,
@@ -185,14 +193,16 @@ class UnifiedSyncEngine(
             }
             // 目录一旦升级就保持新版。即使删到只剩一条，离线设备也可能还保有另一条预约。
             val merged = merge as MergeOutcome.Ok
-            val upgrade = remoteVersion == 1 && ArchiveRowFamilies.requiresMinuteKeys(merged.mergedSharedFiles)
+            val upgrade = remoteVersion == 1 && ArchiveRowFamilies.requiresMinuteKeys(remote.held.addRowsTo(merged.mergedSharedFiles))
             val version = if (upgrade) MINUTE_SYNC_VERSION else remoteVersion
-            val ok = merged.copy(nextBaseline = merged.nextBaseline.copy(minimumSchemaVersion = version))
+            val ok = merged.copy(
+                nextBaseline = merged.nextBaseline.copy(minimumSchemaVersion = version, localAccountIds = scope.accountIds),
+            )
             val shouldPush = upgrade || ok.remoteChanged || fetched.state == null || fetched.migratedLegacy
             val nextRev = if (shouldPush) (fetched.state?.rev ?: 0L) + 1L else fetched.state!!.rev
             val ts = nowMs()
             if (!shouldPush) {
-                when (val check = checkDigestUnchanged(options, localDigest, attempt, startPartition)) {
+                when (val check = checkDigestUnchanged(options, knownAccountIds, localDigest, attempt, startPartition)) {
                     is DigestCheck.Error -> return check.outcome
                     is DigestCheck.Changed -> return@repeat
                     is DigestCheck.Unchanged -> Unit
@@ -208,7 +218,7 @@ class UnifiedSyncEngine(
                 )?.let { return it }
                 return buildSynced(nextRev, uploaded = false, ok, blobsUploaded = 0, migrated = false)
             }
-            when (val check = checkDigestUnchanged(options, localDigest, attempt, startPartition)) {
+            when (val check = checkDigestUnchanged(options, knownAccountIds, localDigest, attempt, startPartition)) {
                 is DigestCheck.Error -> return check.outcome
                 is DigestCheck.Changed -> return@repeat
                 is DigestCheck.Unchanged -> Unit
@@ -235,7 +245,7 @@ class UnifiedSyncEngine(
             when (
                 val pushed = SyncRemoteOps.pushState(
                     transport, config, fetched, ok, options, nextRev,
-                    formFactor, deviceId, deviceShort, provider, zipCodec, ts, ::failWithBackoff,
+                    formFactor, deviceId, deviceShort, provider, zipCodec, ts, ::failWithBackoff, remote.held,
                 )
             ) {
                 is PushResult.Conflict -> {
@@ -248,7 +258,7 @@ class UnifiedSyncEngine(
                     return pushed.outcome
                 }
                 is PushResult.Ok -> {
-                    when (val check = checkDigestUnchanged(options, localDigest, attempt, startPartition)) {
+                    when (val check = checkDigestUnchanged(options, knownAccountIds, localDigest, attempt, startPartition)) {
                         is DigestCheck.Error -> return check.outcome
                         is DigestCheck.Changed -> {
                             reconcileBaseline = buildReconcileBaseline(options, baseline, local, ok, nextRev, pushed)
@@ -274,10 +284,16 @@ class UnifiedSyncEngine(
         return failWithBackoff(SettingsStrings.current.syncErrLockRetriesExhausted)
     }
 
-    private fun checkDigestUnchanged(options: SyncOptions, localDigest: String, attempt: Int, startPartition: String?): DigestCheck {
+    private fun checkDigestUnchanged(
+        options: SyncOptions,
+        knownAccountIds: Collection<String>,
+        localDigest: String,
+        attempt: Int,
+        startPartition: String?,
+    ): DigestCheck {
         val strings = SettingsStrings.current
         val currentDigest = runCatching {
-            val bundle = SyncBundleBuilder.buildLocalBundle(provider, options)
+            val bundle = SyncBundleBuilder.buildLocalBundle(provider, options, knownAccountIds)
             // 两个账号的快照内容可能完全相同。重新采集后仍须核对本轮的账号分区。
             check(startPartition == null || provider.importTarget().rowAccountPartition() == startPartition) {
                 strings.syncErrAccountChanged
@@ -315,6 +331,7 @@ class UnifiedSyncEngine(
         baselineStorage.save(
             destKey,
             ok.nextBaseline.copy(
+                files = ok.nextBaseline.files - SyncLocalApply.unwritableFiles(provider, ok),
                 rev = rev,
                 remoteEtag = etag,
                 sharedSha256 = sharedSha256,
