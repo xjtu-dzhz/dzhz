@@ -799,7 +799,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     override fun setSportsBgLocationBridgeEnabled(enabled: Boolean) =
         SportsRunPreferences.setBgLocationBridgeEnabled(enabled)
     override val platformTag: String = "harmony"
-    override val telemetryEndpoint: String? = com.xjtu.toolbox.mobile.KtorTelemetryReporter.DEFAULT_ENDPOINT
+    override val telemetryEndpoint: String? = com.xjtu.toolbox.mobile.KTOR_TELEMETRY_ENDPOINT
     override fun schoolLinksPlatformNote(): String =
         if (AppLocale.current == ResolvedLanguage.EN) {
             "HarmonyOS uses App Linking for default link handling; reading domain verification status and auto-detecting the clipboard are not supported yet. Paste a campus link to open it in the built-in browser."

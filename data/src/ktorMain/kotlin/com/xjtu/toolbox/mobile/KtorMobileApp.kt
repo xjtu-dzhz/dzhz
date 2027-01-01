@@ -96,7 +96,6 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.officialservices.KtorDirectory
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.KtorScheduleHost
 import com.xjtu.toolbox.profile.CallNames
@@ -106,6 +105,7 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleHost
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.telemetry.TelemetryConsentDialog
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.ThemedLoader
@@ -685,21 +685,20 @@ private fun KtorWindow(
     setBack: ((() -> Boolean)?) -> Unit,
 ) {
     var eulaAccepted by remember { mutableStateOf(ktorSettings.eulaAccepted) }
-    var telemetryDecisionMade by remember(platform) { mutableStateOf(!KtorTelemetryReporter.needsConsent(platform)) }
-    val scope = rememberCoroutineScope()
+    val telemetry = remember(platform) { ktorTelemetry(platform) }
+    var telemetryDecisionMade by remember(telemetry) { mutableStateOf(!telemetry.needsConsent) }
     Box(Modifier.fillMaxSize()) {
         when {
             !eulaAccepted -> EulaScreen(onAccept = {
                 ktorSettings.eulaAccepted = true
                 eulaAccepted = true
             })
-            !telemetryDecisionMade -> KtorTelemetryConsentDialog { allowed ->
-                if (KtorTelemetryReporter.saveDecision(platform, allowed)) {
+            !telemetryDecisionMade -> {
+                fun decide(allowed: Boolean) {
                     telemetryDecisionMade = true
-                    scope.launch { KtorTelemetryReporter.onForeground(platform) }
-                } else {
-                    showBriefMessage(DataStrings.current.ktorSaveFailedRetry)
+                    telemetry.setEnabled(allowed)
                 }
+                TelemetryConsentDialog(onAllow = { decide(true) }, onDecline = { decide(false) })
             }
             else -> KtorAccountRoot(platform, appearanceTick, look, refreshAppearance, setBack)
         }
@@ -725,11 +724,8 @@ private fun KtorAccountRoot(
     LaunchedEffect(accounts) {
         withContext(Dispatchers.Default) { accounts.restore() }
     }
-    LaunchedEffect(platform) {
-        runCatching { KtorTelemetryReporter.onForeground(platform) }
-    }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-        scope.launch { runCatching { KtorTelemetryReporter.onForeground(platform) } }
+        ktorTelemetry(platform).onForeground()
     }
     LaunchedEffect(options.demo) {
         platform.onDemoModeChanged(options.demo)

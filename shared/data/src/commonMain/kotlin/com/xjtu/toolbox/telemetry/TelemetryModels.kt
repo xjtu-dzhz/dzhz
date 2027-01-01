@@ -3,9 +3,8 @@ package com.xjtu.toolbox.telemetry
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-internal const val TELEMETRY_EVENT_APP_ACTIVE = "app_active"
-internal const val TELEMETRY_EVENT_OPT_OUT = "opt_out"
-internal const val TELEMETRY_PLATFORM_ANDROID = "android"
+const val TELEMETRY_EVENT_APP_ACTIVE = "app_active"
+const val TELEMETRY_EVENT_OPT_OUT = "opt_out"
 
 /**
  * 第一方遥测的最小线上协议（v1）。
@@ -17,7 +16,7 @@ internal const val TELEMETRY_PLATFORM_ANDROID = "android"
  * 服务端由 app_active/opt_out 维护同一安装 ID 的当前同意状态；之后重新允许沿用同一 ID。
  */
 @Serializable
-internal data class TelemetryEvent(
+data class TelemetryEvent(
     val id: String,
     val name: String,
     @SerialName("occurred_at") val occurredAt: String,
@@ -25,7 +24,7 @@ internal data class TelemetryEvent(
 )
 
 @Serializable
-internal data class TelemetryBatch(
+data class TelemetryBatch(
     @SerialName("schema_version") val schemaVersion: Int,
     val platform: String,
     @SerialName("install_id") val installId: String,
@@ -36,30 +35,32 @@ internal data class TelemetryBatch(
 )
 
 @Serializable
-internal data class TelemetryForgetRequest(
+data class TelemetryForgetRequest(
     @SerialName("install_id") val installId: String,
 )
 
-internal data class TelemetryVersionInfo(
+data class TelemetryVersionInfo(
     val versionName: String,
     val versionCode: Int,
     val channel: String,
+    /** 上报里的平台名，如 `android`。 */
+    val platform: String,
 )
 
 /**
  * 正式版、预览包和 CI 的 Dev 包都只有明确同意后才上报，并分别落到不同渠道。
  * 普通本地 debug（无预览后缀）即使被调试也不发送，避免开发机污染任何渠道的数据。
  */
-internal fun telemetryAvailableFor(debug: Boolean, preview: Boolean, baseUrl: String): Boolean =
+fun telemetryAvailableFor(debug: Boolean, preview: Boolean, baseUrl: String): Boolean =
     baseUrl.isNotBlank() && (!debug || preview)
 
-internal fun telemetryChannelFor(debug: Boolean, preview: Boolean, devApp: Boolean): String = when {
+fun telemetryChannelFor(debug: Boolean, preview: Boolean, devApp: Boolean): String = when {
     debug || devApp -> "dev"
     preview -> "beta"
     else -> "release"
 }
 
-internal enum class TelemetryConsent(val wireValue: String) {
+enum class TelemetryConsent(val wireValue: String) {
     ENABLED("enabled"),
     DISABLED("disabled");
 

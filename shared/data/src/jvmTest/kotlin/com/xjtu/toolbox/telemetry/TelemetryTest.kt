@@ -1,35 +1,46 @@
 package com.xjtu.toolbox.telemetry
 
-import android.app.Application
-import android.content.Context
-import android.content.SharedPreferences
+import com.xjtu.toolbox.platform.KeyValueStore
 import java.time.Instant
-import java.util.UUID
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
 class TelemetryTest {
-    private val app: Application = RuntimeEnvironment.getApplication()
     private val idA = "a".repeat(32)
     private val idB = "b".repeat(32)
     private val dayOne = Instant.parse("2026-12-19T03:00:00Z").toEpochMilli()
     // UTC 16:00 已经是北京时间次日 00:00。
     private val dayTwo = Instant.parse("2026-12-19T16:00:00Z").toEpochMilli()
 
-    private fun freshPrefs(): SharedPreferences =
-        app.getSharedPreferences("telemetry_test_${UUID.randomUUID()}", Context.MODE_PRIVATE)
+    private fun freshPrefs() = MemoryStore()
+
+    private class MemoryStore : KeyValueStore {
+        private val values = mutableMapOf<String, Any>()
+        var failWrites = false
+
+        private fun put(key: String, value: Any?) {
+            check(!failWrites) { "写不进去" }
+            if (value == null) values.remove(key) else values[key] = value
+        }
+        override fun getString(key: String) = values[key] as? String
+        override fun putString(key: String, value: String?) = put(key, value)
+        override fun getBoolean(key: String, default: Boolean) = values[key] as? Boolean ?: default
+        override fun putBoolean(key: String, value: Boolean) = put(key, value)
+        override fun getInt(key: String, default: Int) = values[key] as? Int ?: default
+        override fun putInt(key: String, value: Int) = put(key, value)
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String) = values[key] as? Set<String>
+        override fun putStringSet(key: String, value: Set<String>) = put(key, value)
+        override fun remove(key: String) = put(key, null)
+        override fun contains(key: String) = key in values
+        override fun keys(): Set<String> = values.keys.toSet()
+        override fun clear() = values.clear()
+    }
 
     @Test
     fun defaultIsOptOutAndCreatesNothingUntilExplicitlyEnabled() {
@@ -106,7 +117,7 @@ class TelemetryTest {
         var nowMs = dayOne
         val store = TelemetryStore(prefs, newId = { idA }, now = { nowMs })
         val transport = FakeTransport()
-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { nowMs })
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release", "android"), now = { nowMs })
 
         // 尚未同意：前台、后台都不产生请求或队列。
         assertTrue(engine.onForeground())
@@ -138,7 +149,7 @@ class TelemetryTest {
         var nowMs = dayOne
         val store = TelemetryStore(prefs, newId = { idA }, now = { nowMs })
         val transport = FakeTransport()
-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8-beta.3", 111, "beta"), now = { nowMs })
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8-beta.3", 111, "beta", "android"), now = { nowMs })
         assertTrue(engine.setEnabled(true))
         assertEquals("6.6.8-beta.3", transport.lastBatch().versionName)
         assertEquals("beta", transport.lastBatch().channel)
@@ -166,7 +177,7 @@ class TelemetryTest {
         var generated = 0
         val store = TelemetryStore(prefs, newId = { generated += 1; idA }, now = { dayOne })
         val transport = FakeTransport()
-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { dayOne })
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release", "android"), now = { dayOne })
 
         // 暂不开启也生成独立随机 ID，但只上报 opt_out，不产生 app_active，也不调用彻底删除。
         assertTrue(engine.setEnabled(false))
@@ -189,7 +200,7 @@ class TelemetryTest {
         val reopened = TelemetryStore(prefs, newId = { idB }, now = { dayTwo })
         val reopenedTransport = FakeTransport()
         val reopenedEngine = TelemetryEngine(
-            reopened, reopenedTransport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { dayTwo },
+            reopened, reopenedTransport, TelemetryVersionInfo("6.6.8", 111, "release", "android"), now = { dayTwo },
         )
         assertTrue(reopenedEngine.onForeground())
         assertEquals(TelemetryConsent.DISABLED, reopened.consent())
@@ -206,7 +217,7 @@ class TelemetryTest {
         var nowMs = dayOne
         val store = TelemetryStore(prefs, newId = { idA }, now = { nowMs })
         val transport = FakeTransport()
-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { nowMs })
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release", "android"), now = { nowMs })
 
         transport.eventsOk = false
         assertFalse(engine.setEnabled(false))
@@ -239,7 +250,7 @@ class TelemetryTest {
         var generated = 0
         val store = TelemetryStore(prefs, newId = { generated += 1; ids.removeFirst() }, now = { nowMs })
         val transport = FakeTransport()
-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { nowMs })
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release", "android"), now = { nowMs })
 
         // 首次允许：生成唯一 ID 并上报正常活跃。
         assertTrue(engine.setEnabled(true))
@@ -272,7 +283,7 @@ class TelemetryTest {
         var nowMs = dayOne
         val store = TelemetryStore(prefs, newId = { idA }, now = { nowMs })
         val transport = FakeTransport()
-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { nowMs })
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release", "android"), now = { nowMs })
 
         assertTrue(engine.setEnabled(true))
         assertEquals(1, transport.events.size)
@@ -300,13 +311,11 @@ class TelemetryTest {
     @Test
     fun legacyDisabledStateWithoutIdOnlyReportsOptOutAndRetriesOldForgetSeparately() = runBlocking {
         val prefs = freshPrefs()
-        prefs.edit()
-            .putString("consent", "disabled")
-            .putStringSet("pending_forgets", setOf(idB))
-            .commit()
+        prefs.putString("consent", "disabled")
+        prefs.putStringSet("pending_forgets", setOf(idB))
         val store = TelemetryStore(prefs, newId = { idA }, now = { dayOne })
         val transport = FakeTransport()
-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8-dev.6", 110, "dev"), now = { dayOne })
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8-dev.6", 110, "dev", "android"), now = { dayOne })
 
         assertTrue(engine.onForeground())
         assertEquals(idA, store.installId())
@@ -326,10 +335,21 @@ class TelemetryTest {
         val prefs = freshPrefs()
         val store = TelemetryStore(prefs, newId = { idA }, now = { dayOne })
         store.enable()
-        prefs.edit().putString("events", "{broken").putString("last_queued_day", "2026-12-19").commit()
+        prefs.putString("events", "{broken")
+        prefs.putString("last_queued_day", "2026-12-19")
         assertTrue(store.pendingEvents().isEmpty())
         assertTrue(store.enqueueDailyActive(occurredAtMs = dayOne))
         assertEquals(1, store.pendingEvents().size)
+    }
+
+    @Test
+    fun choiceThatCannotBeSavedIsAskedAgain() = runBlocking {
+        val prefs = freshPrefs().apply { failWrites = true }
+        val store = TelemetryStore(prefs, newId = { idA }, now = { dayOne })
+        val transport = FakeTransport()
+        assertFalse(TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release", "ohos"), now = { dayOne }).setEnabled(false))
+        assertNull(store.consent())
+        assertTrue(transport.events.isEmpty())
     }
 
     private class FakeTransport : TelemetryTransport {

@@ -7,12 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.overlay.RoundDialog
-import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.core.l10n.CoreStrings
 
 /**
  * 用户协议之后的匿名统计选择：
@@ -21,19 +19,19 @@ import com.xjtu.toolbox.app.l10n.AppStrings
  * - 只有允许后才计入活跃/版本统计，之后可在设置里随时切换，沿用同一标识迁移。
  */
 @Composable
-internal fun TelemetryConsentDialog(onAllow: () -> Unit, onDecline: () -> Unit) {
+fun TelemetryConsentDialog(onAllow: () -> Unit, onDecline: () -> Unit) {
     RoundDialog(
         show = true,
-        title = AppStrings.current.telemetryTitle,
-        summary = AppStrings.current.telemetrySummary,
+        title = CoreStrings.current.telemetryTitle,
+        summary = CoreStrings.current.telemetrySummary,
         onDismissRequest = onDecline,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(
-                AppStrings.current.telemetryDeclineNote,
+                CoreStrings.current.telemetryDeclineNote,
                 style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
             )
-            DialogButtons(AppStrings.current.telemetryAllow, onAllow, cancel = AppStrings.current.telemetryDecline, onCancel = onDecline)
+            DialogButtons(CoreStrings.current.telemetryAllow, onAllow, cancel = CoreStrings.current.telemetryDecline, onCancel = onDecline)
         }
     }
 }

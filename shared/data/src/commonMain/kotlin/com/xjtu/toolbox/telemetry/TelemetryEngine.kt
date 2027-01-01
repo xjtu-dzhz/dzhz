@@ -1,46 +1,14 @@
 package com.xjtu.toolbox.telemetry
 
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
+import kotlin.time.Clock
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
-internal interface TelemetryTransport {
+/** 只许走 HTTPS，不带 cookie、账号或任何第三方请求头；失败返回 false。 */
+interface TelemetryTransport {
     suspend fun postEvents(json: String): Boolean
     suspend fun postForget(json: String): Boolean
-}
-
-/** 只走 HTTPS JSON POST，短超时，不带 cookie、账号或任何第三方请求头。 */
-internal class OkHttpTelemetryTransport(baseUrl: String) : TelemetryTransport {
-    private val base = baseUrl.trim().trimEnd('/')
-    private val jsonType = "application/json; charset=utf-8".toMediaType()
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .writeTimeout(8, TimeUnit.SECONDS)
-        .callTimeout(12, TimeUnit.SECONDS)
-        .build()
-
-    override suspend fun postEvents(json: String): Boolean = post("$base/v1/events", json)
-
-    override suspend fun postForget(json: String): Boolean = post("$base/v1/forget", json)
-
-    private suspend fun post(url: String, json: String): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", "dzhz-android-telemetry/1")
-                .post(json.toRequestBody(jsonType))
-                .build()
-            client.newCall(request).execute().use { it.isSuccessful }
-        }.getOrDefault(false)
-    }
 }
 
 /**
@@ -51,7 +19,7 @@ internal class TelemetryEngine(
     private val store: TelemetryStore,
     private val transport: TelemetryTransport,
     private val version: TelemetryVersionInfo,
-    private val now: () -> Long = System::currentTimeMillis,
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val mutex = Mutex()
 
@@ -93,7 +61,7 @@ internal class TelemetryEngine(
         if (events.isEmpty()) return true
         val batch = TelemetryBatch(
             schemaVersion = 1,
-            platform = TELEMETRY_PLATFORM_ANDROID,
+            platform = version.platform,
             installId = installId,
             versionName = version.versionName,
             versionCode = version.versionCode,
@@ -102,7 +70,7 @@ internal class TelemetryEngine(
         )
         val accepted = runCatching { transport.postEvents(telemetryJson.encodeToString(batch)) }
             .getOrDefault(false)
-        return accepted && runCatching { store.removeEvents(events.map { it.id }.toSet()) }.getOrDefault(false)
+        return accepted && runCatching { store.removeEvents(events.map { it.id }.toSet()) }.isSuccess
     }
 
     /** 仅用于升级前旧版本已经发出过的彻底删除请求；新版暂不开启走队列里的 opt_out。 */
@@ -113,7 +81,7 @@ internal class TelemetryEngine(
                 transport.postForget(telemetryJson.encodeToString(TelemetryForgetRequest(id)))
             }.getOrDefault(false)
             if (accepted) {
-                val cleared = runCatching { store.clearPendingForget(id) }.getOrDefault(false)
+                val cleared = runCatching { store.clearPendingForget(id) }.isSuccess
                 if (!cleared) allDone = false
             } else {
                 allDone = false

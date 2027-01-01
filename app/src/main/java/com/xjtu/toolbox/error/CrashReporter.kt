@@ -3,6 +3,8 @@ package com.xjtu.toolbox.error
 import android.content.Context
 import android.util.Log
 import com.xjtu.toolbox.BuildConfig
+import com.xjtu.toolbox.diagnostics.LocalCrashLogStore
+import com.xjtu.toolbox.diagnostics.redactCrashText
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.feedback.FeedbackStore
 import java.io.File
@@ -23,7 +25,7 @@ import com.xjtu.toolbox.util.formatOnCampus
  *   免得换包清缓存或系统清理时把还没报的日志一起清掉），然后交还给系统默认处理器。
  * - 上报放到下次启动，走 [FeedbackApi]；成功才删文件，失败留到再下次。
  *   未同意当前版本用户协议（v4 起写明了本功能）之前不上报，见 [uploadPending]。
- * - 堆栈里异常 message 可能带 URL 参数、学号、token，落盘前统一脱敏，见 [redact]。
+ * - 堆栈里异常 message 可能带 URL 参数、学号、token，落盘前统一脱敏，见 [redactCrashText]。
  * - 堆栈是 R8 混淆后的，需要用 CI 上传的对应 run 的 mapping.txt 做 retrace。
  * - 每条崩溃带一个指纹（[fingerprint]），后台按它把同一种崩溃归成一组。
  * - 设置里可关（[isEnabled]），关掉后既不落盘也不上报。
@@ -38,8 +40,8 @@ object CrashReporter {
     /** 同一个崩溃循环一次启动最多报几条，别把反馈表刷屏。 */
     private const val MAX_UPLOAD_PER_LAUNCH = 3
     /** 待报文件最多留几个，崩溃循环时最旧的丢掉。 */
-    private const val MAX_PENDING = 10
-    private const val MAX_CONTENT_CHARS = 8000
+    private const val MAX_PENDING = LocalCrashLogStore.DEFAULT_MAX_ENTRIES
+    private const val MAX_CONTENT_CHARS = LocalCrashLogStore.DEFAULT_MAX_ENTRY_CHARS
     /** 指纹里每个异常取栈顶几帧。 */
     private const val FINGERPRINT_FRAMES = 5
     /** 指纹最多沿 cause 链看几层。 */
@@ -83,7 +85,7 @@ object CrashReporter {
             append("preview=").append(BuildConfig.IS_PREVIEW).append('\n')
             append("thread=").append(thread.name).append('\n')
             if (fp != null) append("fingerprint=").append(fp).append('\n')
-            append(redact(sw.toString()))
+            append(redactCrashText(sw.toString()))
         }.take(MAX_CONTENT_CHARS)
         File(d, "${System.currentTimeMillis()}.txt").writeText(text)
     }
@@ -138,14 +140,6 @@ object CrashReporter {
         val text = file?.let { runCatching { it.readText() }.getOrNull() } ?: return null
         return text.takeIf { crashBuild(it) == currentBuild() }
     }
-
-    /**
-     * 去掉异常 message 里可能的隐私：先走统一规则 [com.xjtu.toolbox.util.LogRedact]，
-     * 再把剩余的整段 URL 查询串折叠掉——崩溃报告会上传，宁可多删。
-     */
-    internal fun redact(s: String): String =
-        com.xjtu.toolbox.util.LogRedact.redact(s)
-            .replace(Regex("""\?[^\s"')]*"""), "?…")
 
     /**
      * 启动后在后台线程调用：把上次留下的崩溃日志报掉。

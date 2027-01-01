@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.diagnostics.DiagnosticsPreferences
 import com.xjtu.toolbox.diagnostics.LocalCrashLogStore
-import com.xjtu.toolbox.diagnostics.TelemetryPreferences
+import com.xjtu.toolbox.telemetry.TelemetryReporter
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
@@ -39,39 +39,17 @@ import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.theme.DzhzTheme
 
-/**
- * H22e-compliant local diagnostics & opt-in telemetry rows for the shared `DataPrivacySections`
- * privacy/diagnostics group.
- *
- * - Local crash diagnostic recording defaults to **OFF** and stores only redacted, bounded entries
- *   locally (no automatic upload, no device serials).
- * - Users can manually view, copy, or clear stored local diagnostic entries.
- * - The telemetry opt-in switch defaults to **OFF** and is only shown when [telemetryEndpoint] is
- *   configured and allowed by [TelemetryPreferences.isAvailable].
- */
+/** 「数据与隐私」里的崩溃记录和匿名统计。崩溃记录默认关闭，只脱敏存在本机，可以查看、复制和清除，不上传。 */
 @Composable
-internal fun KtorDiagnosticsSection(
-    telemetryEndpoint: String? = null,
-    telemetryDebug: Boolean = false,
-    telemetryPreview: Boolean = false,
-    onTelemetryOptInChanged: (Boolean) -> Boolean,
-) {
+internal fun KtorDiagnosticsSection(telemetry: TelemetryReporter?) {
     val s = DataStrings.current
     val common = CommonStrings.current
     val copy = rememberCopyText()
 
     val diagnosticsPrefs = remember { DiagnosticsPreferences() }
     val crashLogStore = remember(diagnosticsPrefs) { LocalCrashLogStore(preferences = diagnosticsPrefs) }
-    val telemetryPrefs = remember(telemetryEndpoint, telemetryDebug, telemetryPreview) {
-        TelemetryPreferences(
-            debug = telemetryDebug,
-            preview = telemetryPreview,
-            endpoint = telemetryEndpoint,
-        )
-    }
-
     var localCrashEnabled by remember(diagnosticsPrefs) { mutableStateOf(diagnosticsPrefs.localCrashLogEnabled) }
-    var telemetryEnabled by remember(telemetryPrefs) { mutableStateOf(telemetryPrefs.isEnabled) }
+    var telemetryEnabled by remember(telemetry) { mutableStateOf(telemetry?.isEnabled == true) }
     var logsRevision by remember { mutableIntStateOf(0) }
     var showLogsDialog by remember { mutableStateOf(false) }
 
@@ -108,16 +86,15 @@ internal fun KtorDiagnosticsSection(
         },
     )
 
-    if (telemetryPrefs.isAvailable) {
+    if (telemetry?.isAvailable == true) {
         SwitchPreference(
             title = s.ktorDiagTelemetryTitle,
             summary = if (telemetryEnabled) s.ktorDiagTelemetryOn else s.ktorDiagTelemetryOff,
             checked = telemetryEnabled,
             startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
             onCheckedChange = { enabled ->
-                val saved = onTelemetryOptInChanged(enabled)
-                telemetryEnabled = telemetryPrefs.isEnabled
-                if (!saved) showFailure(s.ktorSaveFailedRetry)
+                telemetryEnabled = enabled
+                telemetry.setEnabled(enabled)
             },
         )
     }
