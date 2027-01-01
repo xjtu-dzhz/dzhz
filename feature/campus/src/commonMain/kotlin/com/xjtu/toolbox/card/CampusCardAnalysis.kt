@@ -409,6 +409,15 @@ fun analyzeMealTimes(transactions: List<Transaction>): Pair<Map<String, MealTime
     return mealStats to activeCampusDays
 }
 
+/** 吃了几顿：同一天同一顿的几笔算一顿，和 [analyzeMealTimes] 一个数。两份手账和干饭账单说「几顿」都用它。 */
+fun countMeals(transactions: List<Transaction>): Int = analyzeMealTimes(transactions).first.values.sumOf { it.count }
+
+/** 各处去过几次：同一天同一顿在同一处刷几次卡，只算去了一次。[place] 给 null 的不算。 */
+fun countVisits(transactions: List<Transaction>, place: (Transaction) -> String?): Map<String, Int> =
+    transactions.mapNotNull { tx ->
+        place(tx)?.let { Triple(tx.time.substringBefore(" "), tx.hour()?.let { hour -> mealSlotOf(hour) ?: "$hour" }, it) }
+    }.distinct().groupingBy { it.third }.eachCount()
+
 /** 工作日 vs 周末消费分析 */
 fun analyzeWeekdayVsWeekend(transactions: List<Transaction>): Pair<DayTypeStats, DayTypeStats> {
     val weekday = mutableListOf<Pair<LocalDate, Double>>()

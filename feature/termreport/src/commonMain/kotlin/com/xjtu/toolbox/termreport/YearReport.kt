@@ -6,6 +6,8 @@ import com.xjtu.toolbox.agent.AgentUsage
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.uniqueKey
 import com.xjtu.toolbox.card.categoryOf
+import com.xjtu.toolbox.card.countMeals
+import com.xjtu.toolbox.card.countVisits
 import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -579,8 +581,8 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
         spend = spent.sumOf { -it.amount },
         monthly = monthly.toList(),
         activeDays = byDay.size,
-        meals = meals.size,
-        topCanteen = meals.groupingBy { canteenOf(it.displayMerchant) }.eachCount().filterKeys { it.isNotBlank() }.top(),
+        meals = countMeals(meals),
+        topCanteen = countVisits(meals, ::mealPlace).top(),
         termDaily = daily(termDays),
         vacationDaily = daily(vacationDays),
         priciestDay = byDay.mapValues { (_, l) -> l.sumOf { -it.amount } }.maxByOrNull { it.value }?.toPair(),
@@ -590,9 +592,9 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
         // 没补过整年、拼出来的流水又从年中才开始：数字偏小。补过整年的，年中才有流水就是真的（比如秋季才入学）
         isPartial = !fullYear && firstDay > from.plus(30, DateTimeUnit.DAY),
         perDay = byDay.mapValues { it.value.size },
-        monthTop = meals.groupBy { dateOf(it.time)!!.monthNumber }.mapValues { (_, l) -> l.groupingBy { canteenOf(it.displayMerchant) }.eachCount().filterKeys { it.isNotBlank() }.top() }
+        monthTop = meals.groupBy { dateOf(it.time)!!.monthNumber }.mapValues { (_, l) -> countVisits(l, ::mealPlace).top() }
             .filterValues { it != null }.mapValues { it.value!! },
-        monthMeals = byMonth.mapValues { (_, l) -> l.count { categoryOf(it) == "餐饮" } },
+        monthMeals = byMonth.mapValues { (_, l) -> countMeals(l) },
         topWindow = topWindow(meals),
     )
 }

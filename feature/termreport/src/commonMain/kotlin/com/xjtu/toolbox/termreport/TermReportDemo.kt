@@ -46,8 +46,8 @@ fun demoTermReport(): TermReport {
             categories = listOf("餐饮" to 3120.0, "超市" to 486.0, "饮品" to 312.5, "洗浴" to 198.0, "打印" to 70.0),
             meal = MealReport(
                 from = LocalDate(2025, 9, 8), to = LocalDate(2026, 1, 18),
-                meals = 312, mealSpend = 3120.0, totalSpend = 4286.5, days = 118,
-                canteen = "康桥苑" to 141, stall = "康桥二楼牛肉面" to 37,
+                meals = 262, mealSpend = 3120.0, avgMeal = 11.9, totalSpend = 4286.5, days = 118,
+                canteen = "康桥苑" to 118, stall = "康桥二楼牛肉面" to 37,
                 earliest = tx("2025-10-14 06:48:12", "梧桐苑一楼早餐", -6.5),
                 latest = tx("2025-12-21 23:41:05", "康桥苑夜宵档", -15.0),
                 breakfastDays = 52, lateNights = 19, drinks = 41,

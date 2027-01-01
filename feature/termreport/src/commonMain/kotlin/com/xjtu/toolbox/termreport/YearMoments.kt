@@ -2,6 +2,7 @@ package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.categoryOf
+import com.xjtu.toolbox.card.countVisits
 import com.xjtu.toolbox.util.PhoneRest
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -165,11 +166,11 @@ internal fun rareMoments(txs: List<Transaction>, libraryDays: Map<LocalDate, Str
     val out = ArrayList<RareMoment>()
 
     // 1. 全年只去过一次的食堂（至少去过 3 个不同食堂才算“打破日常”）
-    val byCanteen = meals.groupBy { canteenOf(it.displayMerchant) }.filterKeys { it.isNotBlank() }
-    if (byCanteen.size >= 3) {
-        val once = byCanteen.entries.filter { it.value.size == 1 }
-            .mapNotNull { (name, list) ->
-                val tx = list.single()
+    val visits = countVisits(meals, ::mealPlace)
+    if (visits.size >= 3) {
+        val once = visits.filterValues { it == 1 }.keys
+            .mapNotNull { name ->
+                val tx = meals.first { mealPlace(it) == name }
                 val d = dateOf(tx.time) ?: return@mapNotNull null
                 Triple(d, name, tx.hm()?.clock().orEmpty())
             }.maxByOrNull { it.first }
@@ -218,6 +219,6 @@ internal fun rareMoments(txs: List<Transaction>, libraryDays: Map<LocalDate, Str
 
 /** 吃得最多的那个窗口：要比食堂名更具体（「梧桐苑二楼 03 窗口」而不只是「梧桐苑」），也要去得够多。 */
 internal fun topWindow(meals: List<Transaction>): Pair<String, Int>? =
-    meals.groupingBy { it.displayMerchant.trim() }.eachCount()
+    countVisits(meals) { it.displayMerchant.trim() }
         .filterKeys { it.isNotBlank() && it != canteenOf(it) }
         .maxByOrNull { it.value }?.toPair()?.takeIf { it.second >= 8 }

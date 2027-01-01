@@ -998,7 +998,7 @@ private suspend fun cardStats(
         activeDays = byDay.size,
         monthly = spent.groupBy { it.time.take(7) }.map { (m, l) -> m to l.sumOf { -it.amount } }.sortedBy { it.first },
         categories = categorizeSpending(txs).toList().take(5),
-        meal = MealReport.build(txs) { categoryOf(it) == "餐饮" },
+        meal = MealReport.build(txs),
         priciest = spent.minByOrNull { it.amount },
         priciestDay = byDay.mapValues { (_, l) -> l.sumOf { -it.amount } }.maxByOrNull { it.value }?.toPair(),
         topWeekday = byDay.entries.groupBy { it.key.dayOfWeek.ordinal }

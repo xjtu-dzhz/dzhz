@@ -94,10 +94,10 @@ class YearMomentsTest {
 
     @Test
     fun windowOnlyWhenMoreSpecificThanCanteen() {
-        val d = LocalDate(2026, 3, 1)
-        assertEquals("康桥苑二楼麻辣烫" to 9, topWindow(List(9) { tx(d, "12:00", "康桥苑二楼麻辣烫") }))
-        assertNull(topWindow(List(9) { tx(d, "12:00", "康桥苑") }), "只有食堂名就没必要再说一遍")
-        assertNull(topWindow(List(5) { tx(d, "12:00", "康桥苑二楼麻辣烫") }), "去得太少不算")
+        fun days(n: Int, where: String) = List(n) { tx(LocalDate(2026, 3, it + 1), "12:00", where) }
+        assertEquals("康桥苑二楼麻辣烫" to 9, topWindow(days(9, "康桥苑二楼麻辣烫")))
+        assertNull(topWindow(days(9, "康桥苑")), "只有食堂名就没必要再说一遍")
+        assertNull(topWindow(days(5, "康桥苑二楼麻辣烫") + days(5, "康桥苑二楼麻辣烫")), "一顿刷两次还是五次")
     }
 
     @Test
