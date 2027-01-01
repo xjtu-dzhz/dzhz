@@ -36,6 +36,11 @@ object LibrarySeatStore {
         return LibraryBookingOrder.accepts(fetchedAtMs, p.getLong(KEY_ACCEPTED_AT, 0L), p.getLong(KEY_TIMER_LOCAL_AT, 0L), now)
     }
 
+    /** [fetchedAtMs] 发出的查询在用户上次操作之后：就算别处已有更晚的结果，它看到的也是操作过的样子。 */
+    @Synchronized
+    fun isAfterLastAction(context: Context, fetchedAtMs: Long, now: Long = System.currentTimeMillis()): Boolean =
+        LibraryBookingOrder.accepts(fetchedAtMs, acceptedAt = 0L, prefs(context).getLong(KEY_TIMER_LOCAL_AT, 0L), now)
+
     /** 记下 [fetchedAtMs] 发出的那次查询的结果；已经不作数的整份丢掉，返回 false。 */
     @Synchronized
     fun save(
