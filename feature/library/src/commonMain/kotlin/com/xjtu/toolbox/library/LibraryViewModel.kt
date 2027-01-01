@@ -169,7 +169,7 @@ internal class LibraryViewModel(
     var myBookingFailed by mutableStateOf(false); private set
 
     /** [myBooking] 是什么时候拿到的（毫秒）。页面重新显示会再往外发一遍，宿主靠它认出这是旧的。 */
-    var myBookingAt = 0L; private set
+    var myBookingAt by mutableStateOf(0L); private set
 
     /** 用户操作成功过几次。操作之前发出的查询，回来时已经不作数。 */
     private var actions = 0

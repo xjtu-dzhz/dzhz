@@ -137,7 +137,8 @@ fun LibraryScreen(
 
     // 预约状态一变就往外发（提醒、首页信号、收纳）：预约 / 换座 / 中途离开 / 签到最后都会刷新 myBooking，盯结果比盯动作少漏。
     // 第三个参数是「这张是在座位前扫码约上的」——宿主据此决定算不算人已在馆（自动勿扰）。
-    LaunchedEffect(vm.myBookingKnown, vm.myBooking?.actionUrls?.keys, vm.myBooking?.seatId, vm.myBooking?.statusText, vm.bookedAtDesk) {
+    // 每拿到一份都发，内容没变也发：操作成功那一刻起，宿主不再认更早的那份，要靠这一份接上。
+    LaunchedEffect(vm.myBookingAt, vm.bookedAtDesk) {
         if (vm.myBookingKnown) onBookingChanged?.invoke(vm.myBooking, vm.bookedAtDesk, vm.myBookingAt)
     }
     // 底栏上的图书馆页不重建 ViewModel：首页推荐等别处放进信箱的定位在这里接
