@@ -134,15 +134,9 @@ object SearchWords {
         }.keys.sortedBy { it.ordinal }
     }
 
-    private val askWords = data.askWords.sortedByDescending { it.length }
-
     /** 问地点、电话时说的是什么：「校医院的电话是多少」给「校医院」。太短、认不准的给空。 */
     fun subjectOf(query: String): String {
-        var text = core(query)
-        while (true) {
-            val word = askWords.firstOrNull { text.startsWith(it) || text.endsWith(it) } ?: break
-            text = text.removePrefix(word).removeSuffix(word).trim()
-        }
+        val text = dropAsking(core(query))
         return text.takeIf { it.length >= if (it.any { c -> c.isHan() }) 2 else 3 }.orEmpty()
     }
 
