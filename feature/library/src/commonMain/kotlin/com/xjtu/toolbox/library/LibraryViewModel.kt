@@ -222,8 +222,9 @@ internal class LibraryViewModel(
     val currentListSeats: List<SeatInfo> get() =
         seats.takeIf { lastLoadedAreaCode == selectedAreaCode }.orEmpty()
 
-    /** 选了别的楼层，那一层的区域还没取到，区域和座位仍是上一层的。 */
-    val floorSwitching: Boolean get() = selectedFloorCode != loadedFloorCode
+    /** 刷新当前区域时照常推荐；切校区、切楼层时区域和座位还是原来的，不推荐。 */
+    val canRecommend: Boolean get() =
+        !campusSwitching && selectedFloorCode == loadedFloorCode && errorMessage == null
 
     /** 历史座位仅作只读推荐，演示模式不读取真实预约记录。 */
     suspend fun readLastSeatRecommendation(): SeatSuggestion? {

@@ -887,7 +887,7 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
         }
     }
     val area = s.selectedArea.takeIf { it.isNotBlank() }
-    val recommendations = if (selected == null && !vm.campusSwitching && !vm.floorSwitching && vm.errorMessage == null) {
+    val recommendations = if (selected == null && vm.canRecommend) {
         seatRecommendations(
             areaCode = vm.selectedAreaCode,
             plan = plan,
