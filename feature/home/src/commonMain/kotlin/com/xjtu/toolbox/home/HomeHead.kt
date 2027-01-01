@@ -2,6 +2,9 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.page.VisiblePageEffect
+import com.xjtu.toolbox.profile.callNameOf
+import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.components.CallNameSheet
 import com.xjtu.toolbox.weather.CampusWeather
@@ -101,8 +104,17 @@ import kotlinx.datetime.LocalDateTime
 internal class HomeHeadState(val head: HeadState, val hero: HeroLook, private val appearance: MutableState<Boolean>) {
     var showAppearance by appearance
 
-    /** 问好两行的高度：下拉的刷新圈从它下面出来。 */
+    /** 问好那几行的高度：下拉的刷新圈从它下面出来。 */
     var greetingPx by mutableIntStateOf(0)
+
+    /** 「怎么称呼你」开没开。 */
+    var naming by mutableStateOf(false)
+
+    /** 从问候语或「想让我怎么称呼你」点开；点开过就不再问。 */
+    fun editName(account: String?) {
+        naming = true
+        CallNames.answered(account)
+    }
 }
 
 // 宿主通常从整张统计表里取最近一场考试。更新其他卡片时，头图和下一项安排无需跟着重组。
@@ -168,14 +180,12 @@ internal fun HomeGreeting(
         }
         val hello = if (name.isBlank()) greeting else strings.greetingWithName(greeting, name)
         val style = Editorial.masthead.copy(fontSize = TextSizes.Large, lineHeight = 38.sp)
-        var renaming by remember { mutableStateOf(false) }
         // 没有状态那一排的端，问好自己和右上角按钮同一排
-        val rename = if (touchable) Modifier.clickable(null, null, onClickLabel = CommonStrings.current.callNameEdit, role = Role.Button) { renaming = true } else Modifier
+        val rename = if (touchable && host.studySeatAccount != null) Modifier.clickable(null, null, onClickLabel = CommonStrings.current.callNameEdit, role = Role.Button) { head.editName(host.studySeatAccount) } else Modifier
         Box(if (statusRow) Modifier else firstLine, Alignment.CenterStart) {
             if (drawn) BlurRevealText(hello, rename, style = style, color = head.head.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             else Text(hello, rename, style = style, color = head.head.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (touchable) CallNameSheet(renaming, host.studySeatAccount, host.fullName) { renaming = false }
         Row(verticalAlignment = Alignment.CenterVertically) {
             val today = todayOnCampus()
             val week = host.weekNumber.takeIf { HomeCard.WEEK_NUMBER in host.honoredCards && it in 1..MAX_TEACHING_WEEK }
@@ -205,6 +215,8 @@ internal fun HeadSection(
     modifier: Modifier = Modifier,
 ) {
     val headline = rememberHeadline(host)
+    // 放在大卡外面：选完那一行就没了，卡片可能跟着收走
+    CallNameSheet(state.naming, host.studySeatAccount, host.fullName) { state.naming = false }
     HeadContent(state.head, contentMaxWidth, modifier) {
         Spacer(Modifier.height(contentTopPadding))
         when {
@@ -254,9 +266,14 @@ private fun rememberHeadline(host: HomeHost): Headline {
     val seat = remember(com.xjtu.toolbox.emptyroom.StudySeatStore.revision, host.studySeatAccount, now) {
         com.xjtu.toolbox.emptyroom.StudySeatStore.current(host.studySeatAccount, now)
     }
-    val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, AppLocale.current) {
-        HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat)
+    val account = host.studySeatAccount
+    val askName = if (HomeCard.GREETING in honored && CallNames.shouldAsk(account, now.date)) {
+        HeadItem.AskName(callNameOf(host.fullName).takeIf { it != host.fullName.trim() })
+    } else null
+    val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, askName, AppLocale.current) {
+        HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat, askName = askName)
     }
+    if (head.line is HeadItem.AskName) VisiblePageEffect(account to now.date) { CallNames.asked(account, now.date) }
     return Headline(head, tip, now)
 }
 
@@ -308,6 +325,7 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
                 onClick = when (line) {
                     is HeadItem.Todo -> ({ host.openTodo(line) })
                     is HeadItem.Exam -> ({ host.onRoute(AppRoute.Schedule) })
+                    is HeadItem.AskName -> ({ state.editName(host.studySeatAccount) })
                     // 公告、小贴士要看正文、要能关掉，都在弹层里做
                     is HeadItem.Notice, HeadItem.Tip -> openSheet
                     is HeadItem.Hint, HeadItem.Empty -> if (solo) ({ host.onRoute(AppRoute.Schedule) }) else null
@@ -360,6 +378,7 @@ private fun HeadItem.text(tip: Tip?, now: LocalDateTime, strings: HomeStringsTab
         strings.headLineItem(prefix, bulletin.title)
     }
     is HeadItem.Hint -> text
+    is HeadItem.AskName -> suggestion?.let(strings::headAskNameSuggest) ?: strings.headAskName
     HeadItem.Tip -> strings.headTipLine(tip?.title.orEmpty())
     HeadItem.Empty -> strings.headEmptySchedule
 }
@@ -370,7 +389,7 @@ private fun HeadItem.title(): String = when (this) {
     is HeadItem.Exam -> exam.title
     is HeadItem.Notice -> bulletin.title
     is HeadItem.Hint -> text
-    HeadItem.Tip, HeadItem.Empty -> ""
+    is HeadItem.AskName, HeadItem.Tip, HeadItem.Empty -> ""
 }
 
 /** 正在考的那场还没结束，不能说「已逾期」：当天的用考试自己的说法。 */
@@ -386,7 +405,7 @@ private fun HeadItem.from(now: LocalDateTime, strings: HomeStringsTable): String
         urgent -> strings.headUrgentNoticeLabel(bulletinLevelLabel(bulletin.level, strings))
         else -> strings.headNoticePrefix
     }
-    is HeadItem.Hint, HeadItem.Tip, HeadItem.Empty -> null
+    is HeadItem.Hint, is HeadItem.AskName, HeadItem.Tip, HeadItem.Empty -> null
 }
 
 /** 「还有 N 件」点开的弹层：待办和考试按时间排，公告在它们后面（重要的在最前），最后进收纳。 */

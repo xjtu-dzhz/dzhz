@@ -20,13 +20,13 @@ import io.github.dzhz.ui.overlay.AppDropdownPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** 「怎么称呼你」，点开的和首页问候语是同一处。 */
+/** 「称呼」，点开的和首页问候语是同一处。 */
 @Composable
 internal fun CallNamePreference(account: String, fullName: String) {
     val strings = CommonStrings.current
     var editing by remember { mutableStateOf(false) }
     ArrowPreference(
-        title = strings.callNameTitle,
+        title = strings.callNameSetting,
         summary = CallNames.of(account, fullName).ifEmpty { strings.callNameHidden },
         startAction = { SettingsIcon(Icons.Default.Person, SettingsColors.Blue) },
         onClick = { editing = true },

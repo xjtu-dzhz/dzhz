@@ -40,12 +40,12 @@ class AgentMemory(
         return order(p).mapNotNull { k -> p.getString(k)?.let { k to it } }
     }
 
-    /** 进系统提示和清单的那些。校区归常用校区管，以前记下的不再读，不然会盖过设置。 */
-    private fun used(): List<Pair<String, String>> = all().filterNot { (k, _) -> isCampus(k) }
+    /** 进系统提示和清单的那些。校区和称呼归设置管，以前记下的不再读，不然会盖过设置。 */
+    private fun used(): List<Pair<String, String>> = all().filter { (k, _) -> settingOf(k) == null }
 
     fun remember(key: String, value: String): String {
         val k = oneLine(key).take(40)
-        if (isCampus(k)) return "校区不记在这里，用 app_setting 的 usual_campus 改。"
+        settingOf(k)?.let { return "「$k」不记在这里，用 app_setting 的 $it 改。" }
         val v = oneLine(value).take(120)
         if (k.isEmpty() || v.isEmpty()) return "键和内容都不能为空。"
         if (k.startsWith(RESERVED_PREFIX)) return "键名不能以「$RESERVED_PREFIX」开头。"
@@ -137,7 +137,12 @@ class AgentMemory(
         private const val RESERVED_PREFIX = "__"
         private const val KEY_ORDER = RESERVED_PREFIX + "order"
 
-        private fun isCampus(key: String) = "校区" in key
+        /** 归设置管的键对应哪一项设置；其余是 null。 */
+        private fun settingOf(key: String): String? = when {
+            "校区" in key -> "usual_campus"
+            "称呼" in key -> "call_name"
+            else -> null
+        }
 
         /** 偏好进系统提示：换行、制表、控制字符（含键序分隔符）一律压成空格，一条只占一行。 */
         internal fun oneLine(text: String): String =

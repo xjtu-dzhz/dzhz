@@ -1,17 +1,22 @@
 package com.xjtu.toolbox.profile
 
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class CallNamesTest {
     @Test
-    fun onlyTheGivenNameWhenTheSurnameIsCertain() {
+    fun theGivenNameIsSuggestedWhenTheSurnameIsCertain() {
         for (name in listOf("张建国", "欧阳建国", " 张建国 ", "张 建国", "欧阳\u3000建国")) assertEquals("建国", callNameOf(name), name)
     }
 
     @Test
-    fun theFullNameWhenItIsNot() {
+    fun nothingIsSuggestedWhenItIsNot() {
         val names = listOf(
             "张伟", "欧阳雪", "欧阳锋", "司马", // 只剩一个字，或者没有名字
             "张杨果", "王李明", // 可能是父母双姓
@@ -30,7 +35,7 @@ class CallNamesTest {
         val other = "call_${Random.nextLong()}"
         CallNames.setCustom(mine, "  小张\n你好  ")
         assertEquals("小张 你好", CallNames.of(mine, "张建国"))
-        assertEquals(CallNames.DEFAULT, CallNames.mode(other))
+        assertEquals("张建国", CallNames.of(other, "张建国"))
         for ((mode, name) in listOf(CallNameMode.GIVEN to "建国", CallNameMode.FULL to "张建国", CallNameMode.HIDDEN to "")) {
             CallNames.set(mine, mode)
             assertEquals(name, CallNames.of(mine, "张建国"))
@@ -48,13 +53,39 @@ class CallNamesTest {
     @Test
     fun theRealNameOnlyReachesTheAgentWhenChosen() {
         val account = "call_${Random.nextLong()}"
-        assertEquals("", CallNames.forAgent(account, "张伟"))
+        assertEquals("", CallNames.forAgent(account, "张建国"))
+        CallNames.setCustom(account, " ")
+        assertEquals("", CallNames.forAgent(account, "张建国"))
         CallNames.set(account, CallNameMode.GIVEN)
         assertEquals("建国", CallNames.forAgent(account, "张建国"))
-        assertEquals("", CallNames.forAgent(account, "张伟"))
         CallNames.set(account, CallNameMode.FULL)
         assertEquals("张伟", CallNames.forAgent(account, "张伟"))
         CallNames.setCustom(account, "小张")
         assertEquals("小张", CallNames.forAgent(account, "张伟"))
+    }
+
+    private val monday = LocalDate(2027, 1, 4)
+    private fun day(n: Int) = monday.plus(DatePeriod(days = n))
+
+    @Test
+    fun theQuestionStopsAfterThreeDaysOnScreen() {
+        val account = "call_${Random.nextLong()}"
+        for (n in listOf(0, 1, 5)) {
+            assertTrue(CallNames.shouldAsk(account, day(n)))
+            repeat(2) { CallNames.asked(account, day(n)) }
+            assertTrue(CallNames.shouldAsk(account, day(n)), "当天一直在")
+        }
+        assertFalse(CallNames.shouldAsk(account, day(6)))
+    }
+
+    @Test
+    fun anyAnswerEndsTheQuestion() {
+        val opened = "call_${Random.nextLong()}"
+        CallNames.answered(opened)
+        assertFalse(CallNames.shouldAsk(opened, monday))
+        val chosen = "call_${Random.nextLong()}"
+        CallNames.set(chosen, CallNameMode.FULL)
+        assertFalse(CallNames.shouldAsk(chosen, monday))
+        assertFalse(CallNames.shouldAsk(null, monday))
     }
 }

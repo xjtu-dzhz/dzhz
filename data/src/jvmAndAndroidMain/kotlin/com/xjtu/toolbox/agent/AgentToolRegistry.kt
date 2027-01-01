@@ -273,7 +273,7 @@ class AgentToolRegistry(
 
         val lines = mutableListOf<String>()
         // 只写怎么称呼，不带真实姓名（见 CallNames.forAgent）
-        CallNames.forAgent(account, name.orEmpty()).takeIf { it.isNotEmpty() }?.let { lines.add("- 称呼：$it") } // l10n-ignore
+        CallNames.forAgent(account, name.orEmpty()).takeIf { it.isNotEmpty() }?.let { lines.add("- 称呼：「$it」") } // l10n-ignore
         lines.add("- 常用校区：${UsualCampus.of(account).campus}") // l10n-ignore
         // 登录名是手机号时不当学号写进画像，也不从里面推年级和生源地
         val enrolled = ProvinceCode.enrollYear(sid, todayOnCampus().year)

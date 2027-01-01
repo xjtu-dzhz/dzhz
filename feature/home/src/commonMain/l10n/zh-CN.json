@@ -96,6 +96,8 @@
   "head_due_at": "{time} 截止",
   "head_no_deadline": "没设截止时间",
   "head_exam_label": "考试",
+  "head_ask_name": "想让我怎么称呼你？",
+  "head_ask_name_suggest": "以后叫你“{name}”，好吗？",
   "head_urgent_notice_label": "{level}公告",
   "head_sheet_title_tip": "小贴士",
   "head_sheet_title_upcoming": "{count, plural, other {接下来 # 件}}",

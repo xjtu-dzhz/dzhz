@@ -30,7 +30,6 @@ fun CallNameSheet(show: Boolean, account: String?, fullName: String, onDismiss: 
         val given = callNameOf(fullName)
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AppOptionGroup(Modifier.selectableGroup()) {
-                // 认不准姓氏时两种叫法一样，只列全名
                 val split = given != fullName.trim()
                 if (split) AppCheckRow(given, mode == CallNameMode.GIVEN, note = strings.callNameGivenNote, multiple = false) {
                     CallNames.set(account, CallNameMode.GIVEN)

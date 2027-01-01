@@ -71,7 +71,7 @@ private val DEMO_AGENT_TOOLS = setOf(
 
 /** 演示账号的工具：查询之外只有偏好和打开页面。 */
 internal class IosDemoAgentTools(
-    demo: DemoScheduleHost,
+    private val demo: DemoScheduleHost,
     memory: AgentMemory,
     interactive: Boolean,
 ) : AgentToolBase(memory, interactive, Dispatchers.IO) {
@@ -141,7 +141,7 @@ internal class IosAgentTools(
         val enrolled = ProvinceCode.enrollYear(id, todayOnCampus().year)
         return listOfNotNull(
             // 只写怎么称呼，不带真实姓名（见 CallNames.forAgent）
-            CallNames.forAgent(id, workspace.fullName).ifEmpty { null }?.let { "- 称呼：$it" }, // l10n-ignore
+            CallNames.forAgent(id, workspace.fullName).ifEmpty { null }?.let { "- 称呼：「$it」" }, // l10n-ignore
             "- 常用校区：${UsualCampus.of(id).campus}", // l10n-ignore
             // 登录名可能是手机号，那就不当学号写
             id.takeUnless { it.length == 11 && it.startsWith("1") }

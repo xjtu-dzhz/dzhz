@@ -96,6 +96,8 @@
   "head_due_at": "Due {time}",
   "head_no_deadline": "No deadline",
   "head_exam_label": "Exam",
+  "head_ask_name": "What should I call you?",
+  "head_ask_name_suggest": "Shall I call you “{name}” from now on?",
   "head_urgent_notice_label": "{level} Notice",
   "head_sheet_title_tip": "Tips",
   "head_sheet_title_upcoming": "{count, plural, one {Next # item} other {Next # items}}",

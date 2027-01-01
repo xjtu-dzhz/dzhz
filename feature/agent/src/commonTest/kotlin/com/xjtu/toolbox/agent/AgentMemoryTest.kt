@@ -172,14 +172,16 @@ class AgentMemoryTest {
     }
 
     @Test
-    fun campusIsLeftToTheSettings() {
+    fun campusAndNameAreLeftToTheSettings() {
         val store = FakeStore().apply {
-            map["__order"] = "所在校区\u0001食堂"
+            map["__order"] = "所在校区\u0001称呼\u0001食堂"
             map["所在校区"] = "兴庆"
+            map["称呼"] = "老大"
             map["食堂"] = "康桥"
         }
         val memory = AgentMemory({ store }, legacyStoreOf = null)
-        assertTrue("兴庆" !in memory.promptBlock(), memory.promptBlock())
+        assertTrue("兴庆" !in memory.promptBlock() && "老大" !in memory.promptBlock(), memory.promptBlock())
+        assertTrue("call_name" in memory.remember("怎么称呼", "小张"))
         assertTrue("usual_campus" in memory.remember("校区", "创新港"))
         assertNull(store.map["校区"])
     }

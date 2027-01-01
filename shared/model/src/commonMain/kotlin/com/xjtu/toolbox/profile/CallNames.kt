@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.profile
 
+import kotlinx.datetime.LocalDate
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -23,7 +25,7 @@ private val COMPOUND_SURNAMES =
 private val MAJOR_SURNAMES = SURNAMES.take(20)
 
 /**
- * 有把握时只叫名字：张建国、欧阳建国都是「建国」，其余都叫全名：
+ * 建议的叫法：张建国、欧阳建国都是「建国」。只是一个可选项，不直接生效。下面这些没有建议，原样返回：
  * 两个字的、去掉复姓只剩一个字的、四个字却不是复姓的、可能是父母双姓的（张杨果）、表外的姓，
  * 以及带间隔号、字母、生僻字（不在基本汉字区）的。
  */
@@ -38,7 +40,7 @@ fun callNameOf(fullName: String): String {
 }
 
 enum class CallNameMode(val key: String) {
-    /** 只叫名字，认不准时叫全名。 */
+    /** 按 [callNameOf] 只叫名字。 */
     GIVEN("given"),
     FULL("full"),
     CUSTOM("custom"),
@@ -49,8 +51,14 @@ enum class CallNameMode(val key: String) {
 object CallNames {
     const val MAX_LENGTH = 12
 
-    /** 没选过时怎么叫。要改默认只改这一处。 */
-    val DEFAULT = CallNameMode.GIVEN
+    /** 没选过时怎么叫。 */
+    val DEFAULT = CallNameMode.FULL
+
+    /** 首页问一次「怎么称呼你」，显示过这么多天没人理就不再问。 */
+    private const val ASK_DAYS = 3
+    private const val ASKED_DAYS = "call_name_asked_days"
+    private const val ASKED_ON = "call_name_asked_on"
+    private const val ANSWERED = ASK_DAYS + 1
     private const val MODE = "call_name_mode"
     private const val CUSTOM = "call_name"
     private var revision by singletonState { mutableIntStateOf(0) }
@@ -77,14 +85,33 @@ object CallNames {
         CallNameMode.GIVEN -> callNameOf(fullName)
     }
 
-    /**
-     * 写进小岱用户画像的称呼，空串是不写。画像会发给模型服务商：
-     * 称呼就是真实姓名时（「张伟」分不出名字），用户自己选过才写。
-     */
-    fun forAgent(account: String?, fullName: String): String {
-        val name = of(account, fullName)
-        val picked = store(account).getString(MODE) == CallNameMode.FULL.key || mode(account) == CallNameMode.CUSTOM && custom(account).isNotEmpty()
-        return if (picked || name.filterNot { it.isWhitespace() } != fullName.filterNot { it.isWhitespace() }) name else ""
+    /** 写进小岱用户画像的称呼，空串是不写。画像会发给模型服务商，默认的全名不写，用户选过的才写。 */
+    fun forAgent(account: String?, fullName: String): String = if (chosen(account)) of(account, fullName) else ""
+
+    private fun chosen(account: String?): Boolean =
+        store(account).getString(MODE) != null && (mode(account) != CallNameMode.CUSTOM || custom(account).isNotEmpty())
+
+    /** [today] 要不要在首页问 [account]：选过、点开过，或者问满 [ASK_DAYS] 天都不再问。 */
+    fun shouldAsk(account: String?, today: LocalDate): Boolean = revision.let {
+        if (account == null || account == DEMO_ACCOUNT_ID) return false
+        val store = store(account)
+        if (store.getString(MODE) != null) return false
+        val days = store.getInt(ASKED_DAYS, 0)
+        days < ASK_DAYS || days == ASK_DAYS && store.getString(ASKED_ON) == today.toString()
+    }
+
+    /** 今天把这句话显示出来了。 */
+    fun asked(account: String?, today: LocalDate) {
+        val store = store(account)
+        if (store.getString(ASKED_ON) == today.toString()) return
+        store.putString(ASKED_ON, today.toString())
+        store.putInt(ASKED_DAYS, store.getInt(ASKED_DAYS, 0) + 1)
+    }
+
+    /** 点开看过就算回应了，不管最后选没选。 */
+    fun answered(account: String?) {
+        store(account).putInt(ASKED_DAYS, ANSWERED)
+        revision++
     }
 
     fun set(account: String?, mode: CallNameMode) {
