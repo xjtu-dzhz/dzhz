@@ -47,10 +47,16 @@ class KeyValueSportsWriteJournal(accountId: String) : SportsWriteJournal() {
     override val coordinationKey: Any get() = name
     override fun read(): String? = store.getString("pending") ?: copy.getString("pending")
 
-    /** 先写副本：副本写不进去时主份没动，这次办理不会开始。 */
+    /** 先写副本：副本写不进去时主份没动，这次办理不会开始。主份写不进去就把副本改回来，免得没发出的也要去核对。 */
     override fun write(text: String) {
+        val before = copy.getString("pending")
         copy.putStringDurably("pending", text)
-        store.putStringDurably("pending", text)
+        try {
+            store.putStringDurably("pending", text)
+        } catch (failure: Throwable) {
+            runCatching { copy.putStringDurably("pending", before) }
+            throw failure
+        }
     }
 }
 

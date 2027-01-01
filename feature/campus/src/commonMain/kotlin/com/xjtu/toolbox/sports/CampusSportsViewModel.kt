@@ -348,7 +348,7 @@ class CampusSportsViewModel(
             reviewedDestination = null
             showBriefMessage(if (cleared) CampusStrings.current.sportsReleasedMsg
                 else CampusStrings.current.sportsReleaseConflictMsg)
-        } catch (e: Exception) { showFailure(FriendlyError.of(e, "解除本机办理限制")) } // l10n-ignore
+        } catch (e: Exception) { showFailure(FriendlyError.of(e, CampusStrings.current.sportsReleaseAction)) }
     }
 
     fun enterFitnessService(name: String, target: SportsDestination) {
@@ -366,7 +366,7 @@ class CampusSportsViewModel(
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
                 failure(e)
-                showFailure(FriendlyError.of(e, "读取学校功能状态")) // l10n-ignore
+                showFailure(FriendlyError.of(e, CampusStrings.current.sportsReadModuleAction))
             } finally { busy = false }
         }
     }
@@ -393,7 +393,7 @@ class CampusSportsViewModel(
                     pendingWrite = existing
                     writeUncertain = true
                     confirmation = null
-                    showBriefMessage("另一个体育页面尚有未核对的办理，请先刷新相关学校记录。") // l10n-ignore
+                    showBriefMessage(CampusStrings.current.sportsPendingElsewhereMsg)
                     return@launch
                 }
                 pendingWrite = pendingWriteValue
@@ -409,7 +409,7 @@ class CampusSportsViewModel(
                 confirmation = null
                 dataEpoch++
                 pages.clear()
-                showBriefMessage("操作成功") // l10n-ignore
+                showBriefMessage(CampusStrings.current.sportsActionDoneMsg)
             } catch (e: CancellationException) {
                 writeUncertain = pendingWrite != null
                 throw e
@@ -428,7 +428,7 @@ class CampusSportsViewModel(
                         confirmation = null
                     }
                 }
-                val message = FriendlyError.of(e, "办理校园体育业务") // l10n-ignore
+                val message = FriendlyError.of(e, CampusStrings.current.sportsSubmitAction)
                 if (confirmation != null) confirmError = message else showBriefMessage(message)
             } finally {
                 if (started) write?.let { writeStore.finish(it) }
