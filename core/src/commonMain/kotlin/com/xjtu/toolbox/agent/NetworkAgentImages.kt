@@ -45,9 +45,10 @@ class NetworkAgentImageLoader(
                 !parsed.user.isNullOrEmpty() || !parsed.password.isNullOrEmpty()
             ) return null
             fetchBytes(url, maxBytes) ?: return null
-        } catch (failure: Throwable) {
-            if (failure is CancellationException || failure is Error) throw failure
-            return null // Transport failures must remain retryable.
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            return null // 没下载成（包括太大、内存不够）不记成失败，还能再试
         }
         val bitmap = if (bytes.isEmpty() || bytes.size > maxBytes) null else try {
             withContext(Dispatchers.Default) {
