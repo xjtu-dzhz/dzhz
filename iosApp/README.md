@@ -1,46 +1,57 @@
-# iosApp
+# iOS 端
 
-岱宗盒子的 iOS 端。界面是 Compose Multiplatform，与安卓、桌面、网页共用同一套屏；本目录是一层很薄的 SwiftUI 外壳，加上主屏小组件。
+`iosApp/` 是 SwiftUI 外壳和小组件的 Xcode 工程，界面与业务来自 `:ios` 及公共层，使用 Compose Multiplatform。支持 iOS / iPadOS 16.0 及以上。安装方法见 [`docs/ios.md`](../docs/ios.md)。
 
 ## 现状
 
-已完成 CI 模拟器单测（`:ios:iosSimulatorArm64Test`）以及 iPhone / iPad 模拟器冷启动与演示账号冒烟验证；**真实 iPhone / iPad 侧载安装与真实校园账号联调仍待更多真机反馈**（跟踪见 Issue #1193）。
+- CI 运行模拟器测试（`:ios:iosSimulatorArm64Test`），并在 iPhone 和 iPad 模拟器上检查冷启动与演示账号。**真机和真实校园账号尚未充分验证。**
+- 界面使用公共手机外壳，新增页面见 [`docs/mobile-shell.md`](../docs/mobile-shell.md)。演示账号不联网。
+- 以下功能暂不支持：
 
-- **安装与分发**：TestFlight 正在接入；开放前推荐用 LiveContainer 安装 `dzhz-ios-no-widget.ipa`，步骤见 [`docs/ios.md`](../docs/ios.md)。
-- **已写**：手机直连学校登录（短信验证、多账号、重开保持登录、校外走 WebVPN）；课表、成绩、学业进度、全校课程、考勤、评教、成绩单、体测、校历；校园卡、付款码、加餐券、图书馆、场馆、空闲教室、校车、黄页、教师主页、通知、收纳、活动报名；思源学堂、教材、学辅、下载、视频；内置浏览器、官方服务、WebVPN 转换；社区、反馈、匹配、小游戏、蓝牙联机、扫一扫；小岱；学期手账与年度手账；提醒、后台检查、系统日历、小组件；存档、WebDAV 同步。
-- **没有**：插件（iOS 不允许加载安卓代码）、应用内更新、上课自动勿扰、研究生评教、校园体育的课程与阳光跑、学籍信息、校园链接；「我的」只有基本的几行，等公共版。
-- 主界面用公共手机外壳，见 [`docs/mobile-shell.md`](../docs/mobile-shell.md)。
-- 演示账号不联网，用来看界面。
+| 功能 | 现状 |
+|---|---|
+| 插件 | 支持 `js-v1`、`web`、`web-ui` 和 `declarative`，不支持安卓的 DEX 插件 |
+| 应用更新 | 只打开发布页，不在应用内下载安装 |
+| 自动勿扰 | 不支持 |
+| 研究生评教、个人档案、学校链接 | 不支持 |
+| 校园体育 | 只有体测成绩，没有课程与阳光跑 |
+| 小岱的骨骼角色 | 显示经典小岱，见 [`docs/pidai-rive.md`](../docs/pidai-rive.md) |
 
-## 首次试用
+## 运行
 
-1. 从 [iOS Build](https://github.com/xjtu-dzhz/dzhz/actions/workflows/ios.yml?query=branch%3Adev) 中 `dev` 或 `main` 分支的构建获取（不要用 PR 的构建） `dzhz-ios-no-widget.ipa`，按 [`docs/ios.md`](../docs/ios.md) 通过 LiveContainer 或 SideStore 安装；若使用 Mac + Xcode 或付费开发者账号，可安装带小组件的 `dzhz-ios.ipa`。
-2. 登录学校账号。失败时停在原处，不会自动再试；点几次就发几次，别连着点。
-3. 看课表，再彻底退出重开，确认还在登录状态。
-4. 依次打开成绩、校园卡、图书馆、思源学堂、官方服务。
-5. 退出登录、切换账号，确认看不到上一个账号的内容。
+需要 Mac、Xcode、JDK 21 和 XcodeGen（`brew install xcodegen`）。在 `iosApp/` 目录执行：
 
-## 跑起来
+```bash
+xcodegen                # 生成 iosApp.xcodeproj，不入库
+open iosApp.xcodeproj
+```
 
-1. 准备：Mac、Xcode、JDK 21，`brew install xcodegen`。
-2. 在本目录运行 `xcodegen` 生成 `iosApp.xcodeproj`（工程文件不入库），用 Xcode 打开并运行。预构建脚本会调用 `./gradlew :ios:embedAndSignAppleFrameworkForXcode`。
+Xcode 构建时会自动运行 `./gradlew :ios:embedAndSignAppleFrameworkForXcode`。应用与小组件的版本号写在 `project.yml`，随 `app/build.gradle.kts` 修改，两者必须一致；CI 打包时以 `app/build.gradle.kts` 为准。
 
-## 代码在哪
+没有 Mac 时，可以在 Windows 或 Linux 上运行 `./gradlew :ios:compileKotlinIosArm64` 检查编译。链接、打包和运行必须使用 Mac。
+
+## 代码位置
 
 | 位置 | 内容 |
 |---|---|
-| `ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/` | iOS 壳：入口 `MainViewController`、最外层 `IosRoot`、接公共外壳的 `IosMainShell` 与 `IosShell`、路由表 `IosPages`、登录页 `IosGuest` |
-| `shared/data/src/iosMain/…/campus/` | 学校数据源的公开入口。取数本身在 `ktorMain`，是内部实现，`:ios` 从这里拿 |
-| `shared/*/src/iosMain`、`feature/*/src/iosMain` | 共享层里平台相关的 iOS 实现（`expect` 的 `actual`），以 `.ios.kt` 结尾 |
-| `iosApp/` | XcodeGen 配置 `project.yml`、SwiftUI 入口 `iOSApp.swift`、`Info.plist` |
-| `iosApp/Widget/` | 主屏与锁屏小组件（SwiftUI）。数据由 `IosWidgets.kt` 写进 App Group，字段名两边要一起改 |
+| `ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/` | iOS 壳：入口 `MainViewController`、最外层 `IosRoot`、外壳 `IosMainShell` 与 `IosShell`、页面登记 `IosPages`、登录页 `IosGuest` |
+| `shared/data/src/iosMain/.../campus/` | 学校数据源的公开入口，供 `:ios` 使用。取数实现在 `ktorMain` |
+| `data/src/commonMain/` | 通知检查、学辅资料页等，由 `:ios` 依赖 |
+| `shared/*/src/iosMain/`、`feature/*/src/iosMain/` | `expect` 的 iOS 实现，文件名以 `.ios.kt` 结尾 |
+| `iosApp/iosApp/` | SwiftUI 入口 `iOSApp.swift`、`Info.plist`、权限声明 |
+| `iosApp/Widget/` | 主屏与锁屏小组件（SwiftUI）。数据由 `IosWidgets.kt` 写入 App Group，两边的字段名必须同步修改 |
 
-## 开发提示
+## 开发须知
 
-- 密码和令牌只进钥匙串（`secureKeyValueStore`）。当前环境没有钥匙串时只在内存里存，退出应用要重新登录。
-- 明文 HTTP 的站点在 `Info.plist` 里逐个放行，不要全局关掉。
-- `:data` 没有 iOS 目标，用得上又不碰 Java 的文件由 `ios/build.gradle.kts` 的 `portableData` 直接编进来；改这些文件时别引入 Java 接口。
-- Kotlin 代码用 Android Studio 或 IntelliJ IDEA 写；Xcode 只负责运行和调试 Swift 外壳。
-- 在 Xcode 里给 Kotlin 代码下断点，需要装 Touchlab 的 [xcode-kotlin](https://github.com/touchlab/xcode-kotlin) 插件。
-- iOS 代码在 Windows、Linux 上也能编到 klib（`./gradlew :ios:compileKotlinIosArm64`），能查出缺 `actual`、签名不对、iOS API 调错这类问题；链接、打包、运行必须在 Mac 上。
-- 只做安卓的人可以在用户级 `~/.gradle/gradle.properties` 写 `toolbox.ios=false` 关掉 iOS 目标，CI 保持开启。
+- 密码和令牌只存入钥匙串（`secureKeyValueStore`），**严禁**写入其他存储。缺少钥匙串权限时只保存在内存中，退出应用后需重新登录。
+- 明文 HTTP 的站点在 `Info.plist` 的 `NSExceptionDomains` 中逐个放行，**严禁**全局关闭 ATS。
+- 在 Xcode 中为 Kotlin 代码设置断点，需要安装 Touchlab 的 [xcode-kotlin](https://github.com/touchlab/xcode-kotlin)。
+
+## 真机检查
+
+修改登录、存储或外壳后，在真机上检查：
+
+1. 登录学校账号。失败时不会自动重试，核对后再提交，**不要连续点击**：频繁提交密码可能触发学校的风控。
+2. 打开课表，彻底退出后重新启动，确认仍为登录状态。
+3. 依次打开成绩、校园卡、图书馆、思源学堂和官方服务。
+4. 退出登录或切换账号，确认看不到上一个账号的内容。
