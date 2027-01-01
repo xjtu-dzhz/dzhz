@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountPreferences
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.account.AccountTransactions
 import com.xjtu.toolbox.account.freshRsaPublicKey
@@ -148,6 +149,7 @@ class DesktopAuth(
 
     fun restore() {
         if (loggedIn) return
+        AccountPreferences.adoptRenamed(accountStore.list().map { it.accountId })
         // 1) 多账号：账号表里有激活账号就直接切进去
         accountStore.activeAccount()?.let { account ->
             adoptAccount(account)

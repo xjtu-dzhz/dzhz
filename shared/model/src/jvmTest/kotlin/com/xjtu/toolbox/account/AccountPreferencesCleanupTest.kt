@@ -78,4 +78,41 @@ class AccountPreferencesCleanupTest {
             keyValueStoreRootOverride = previous
         }
     }
+
+    @Test fun renamedFriendsAndColorsAreAdoptedOnlyByTheirOnlyOwner() {
+        val previous = keyValueStoreRootOverride
+        keyValueStoreRootOverride = Files.createTempDirectory("account-adopt-").toFile()
+        try {
+            val id = "li.ming-1"
+            val legacy = AccountContext.suffixFor(id)
+            val suffix = AccountContext.scheduleSuffix(id)
+            val friends = keyValueStore("friend_timetables")
+            fun saveOld() {
+                friends.putString("list$legacy", "[old]")
+                keyValueStore("course_colors$legacy").putInt("高等数学", 0x112233)
+                keyValueStore("course_colors_seen$legacy").putString("names", "高等数学")
+            }
+            saveOld()
+            AccountPreferences.adoptRenamed(listOf(id, "li_ming_1"))
+            assertNull(friends.getString("list$suffix"), "两个账号共用旧名时分不清是谁的")
+            assertEquals("[old]", friends.getString("list$legacy"))
+
+            AccountPreferences.adoptRenamed(listOf(id, "student1"))
+            assertEquals("[old]", friends.getString("list$suffix"))
+            assertEquals(0x112233, keyValueStore("course_colors$suffix").getInt("高等数学", 0))
+            assertEquals("高等数学", keyValueStore("course_colors_seen$suffix").getString("names"))
+
+            // 用户删掉颜色后再次启动，不能把旧颜色带回来
+            keyValueStore("course_colors$suffix").remove("高等数学")
+            friends.putString("list$suffix", "[new]")
+            AccountPreferences.adoptRenamed(listOf(id))
+            assertEquals(emptySet(), keyValueStore("course_colors$suffix").keys())
+
+            saveOld()
+            AccountPreferences.adoptRenamed(listOf(id))
+            assertEquals("[new]", friends.getString("list$suffix"), "新数据不能被旧的盖掉")
+        } finally {
+            keyValueStoreRootOverride = previous
+        }
+    }
 }
