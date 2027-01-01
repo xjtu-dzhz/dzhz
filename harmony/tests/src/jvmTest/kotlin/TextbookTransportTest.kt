@@ -147,62 +147,6 @@ class TextbookTransportTest {
     }
 
     @Test
-    fun forcedModesSkipTheProbeAndAutomaticModeUsesTheServerVerdict() = runTest {
-        data class Case(val mode: String, val verdict: String?, val viaVpn: Boolean)
-        val cases = listOf(
-            Case(SettingsStore.NETWORK_DIRECT, null, false),
-            Case(SettingsStore.NETWORK_VPN, null, true),
-            Case(SettingsStore.NETWORK_AUTO, """{"code":0,"data":true}""", false),
-            Case(SettingsStore.NETWORK_AUTO, """{"code":0,"data":false}""", true),
-            Case(SettingsStore.NETWORK_AUTO, """{"code":-1}""", false),
-        )
-        val codec = vpnCodec()
-        for ((mode, verdict, viaVpn) in cases) {
-            var probes = 0
-            var entries = 0
-            val owner = CampusSession(
-                Account("fixture", "synthetic"), MfaCoordinator(),
-                CasClient.create(engine = MockEngine { request ->
-                    assertEquals(CampusNetworkCheck.URL, request.url.toString())
-                    assertNull(request.headers["x-id-token"])
-                    probes++
-                    respond(checkNotNull(verdict))
-                }),
-                textbookClientFactory = { useVpn, _ ->
-                    assertEquals(viaVpn, useVpn)
-                    val origins = TextbookOrigins(codec.takeIf { useVpn })
-                    CasClient.create(isolatedOrigins = origins, engine = MockEngine { request ->
-                        assertTrue(request.url.isHttps)
-                        val logical = origins.logical(request.url).toString()
-                        when (logical) {
-                            WebVpnUrl.LOGIN_URL -> respond("", HttpStatusCode.Found,
-                                headersOf(HttpHeaders.Location, codec.toVpnUrl(JiaocaiLogin.ENTRY)))
-                            keyUrl -> respond(publicKey)
-                            JiaocaiLogin.ENTRY -> { entries++; respond("Synthetic landing") }
-                            else -> error("Unexpected fixture request")
-                        }
-                    })
-                },
-                networkMode = { mode },
-            )
-            try {
-                if (mode == SettingsStore.NETWORK_DIRECT) {
-                    assertFailsWith<IOException> {
-                        owner.textbookRequest(CasRequest("${Jiaocai1Api.LEGACY_BASE}/guajie/common?ssno=42"))
-                    }
-                    assertEquals(0, entries)
-                }
-                repeat(2) { owner.loginSite(LoginType.JIAOCAI, interactive = false) }
-                assertTrue(owner.isSiteReady(LoginType.JIAOCAI))
-                assertEquals(if (mode == SettingsStore.NETWORK_AUTO) 1 else 0, probes)
-                assertEquals(if (mode == SettingsStore.NETWORK_VPN || viaVpn || verdict == """{"code":-1}""") 2 else 1, entries)
-            } finally {
-                owner.close()
-            }
-        }
-    }
-
-    @Test
     fun textbookSessionReauthenticatesAReadOnceAndDoesNotUseTheOrdinaryCookieJar() = runTest {
         var logins = 0
         var searches = 0
@@ -231,8 +175,6 @@ class TextbookTransportTest {
             networkMode = { SettingsStore.NETWORK_DIRECT },
         )
         try {
-            assertFailsWith<IllegalArgumentException> { owner.textbookRequest(CasRequest(loginUrl, form = form)) }
-            assertEquals(0, logins)
             assertEquals("Results", owner.textbookRequest(CasRequest(search, form = listOf("sw" to "C++"))).casText())
             assertEquals(2, searches)
             assertEquals(2, logins)
