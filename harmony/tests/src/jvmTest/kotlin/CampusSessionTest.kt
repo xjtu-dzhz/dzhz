@@ -449,14 +449,16 @@ class CampusSessionTest {
             session.close()
             assertNull(session.cachedHello.value)
         }
+        val unexpected = mutableListOf<String>()
         withSession(handler = { request ->
             when {
                 request.url.host == "org.xjtu.edu.cn" -> redirect("https://hello.xjtu.edu.cn/yingxin-pc/?token=fixture")
                 request.url.encodedPath == "/yingxin-pc/" -> respond("landing")
                 request.url.encodedPath == "/yingxin/user/afterLogin" -> redirect("/unrelated")
-                else -> error("credential sent to another endpoint")
+                else -> respond("").also { unexpected += request.url.toString() }
             }
         }) { session -> assertFails { session.helloProfile() } }
+        assertEquals(emptyList(), unexpected, "令牌不能跟着跳转发到别处")
     }
 
     @Test fun schoolPortraitReadsOnlyTheAuthenticatedSameOriginUrlAndDoesNotFollowRedirects() = runBlocking {
