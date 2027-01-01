@@ -55,7 +55,7 @@ class BusApi(
             val stop = element as? JsonObject ?: return@mapIndexedNotNull null
             val name = stop.text("wayStation") ?: return@mapIndexedNotNull null
             // 发车站的 00:00 是占位，真正的时间就是发车时间
-            val at = stop.text("wayStationTime")?.takeUnless { it == "00:00" } ?: time.takeIf { index == 0 }
+            val at = stop.text("wayStationTime")?.take(5)?.takeUnless { it == "00:00" } ?: time.takeIf { index == 0 }
             BusStop(name, at, cleanRemark(name, stop.text("remark").orEmpty()))
         }
         return BusRun(
