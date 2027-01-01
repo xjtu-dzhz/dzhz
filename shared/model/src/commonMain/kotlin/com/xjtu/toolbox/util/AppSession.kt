@@ -11,7 +11,7 @@ import kotlinx.datetime.minus
  * 盒子在前台的一段，从打开到退到后台。每天只留第一次和最后一次的时刻、前台总时长，中间几点用过不记。
  * 凌晨 [DAY_STARTS_AT] 点前算前一晚，时刻从那天零点数起，过了零点的超过 24 小时。
  */
-class AppSession private constructor(private val startMs: Long, private val account: String?) {
+class AppSession private constructor(private val startMs: Long, private var account: String?) {
 
     /** 打开时先记一次时刻，免得之后被系统直接杀掉、这一天什么都没留下；退出时再补上最后的时刻和时长。 */
     fun record(endMs: Long? = null) {
@@ -22,7 +22,9 @@ class AppSession private constructor(private val startMs: Long, private val acco
         val seconds = ((endMs ?: startMs) - startMs).coerceIn(0, MAX_MS) / 1000
         // 用到凌晨四点以后的，还算在开始的那一天
         val last = (first + seconds / 60).coerceAtMost(DAY_MINUTES + DAY_STARTS_AT * 60L - 1)
-        UsageLog.edit(UsageLog.DAY, date, account ?: AccountContext.activeAccountId) { day ->
+        // 冷启动时可能还没认出账号，第一次记的时候定下来
+        val owner = account ?: AccountContext.activeAccountId.also { account = it }
+        UsageLog.edit(UsageLog.DAY, date, owner) { day ->
             day[FIRST] = minOf(day[FIRST] ?: Long.MAX_VALUE, first.toLong())
             day[LAST] = maxOf(day[LAST] ?: 0L, last)
             if (seconds > 0) day[SECONDS] = (day[SECONDS] ?: 0L) + seconds
@@ -47,6 +49,11 @@ class AppSession private constructor(private val startMs: Long, private val acco
 
         /** 结束当前这一段；没有开始过就是 null。 */
         fun stop(): AppSession? = current.also { current = null }
+
+        /** 删掉了 [accountId]：当前这一段要是它的就不记了，免得退到后台时又写出一份。 */
+        fun forget(accountId: String) {
+            if (current?.account == accountId) current = null
+        }
 
         /** [from]..[to] 之间每天的使用，几台设备合在一起。 */
         fun days(from: LocalDate, to: LocalDate, account: String? = AccountContext.activeAccountId): List<UsedDay> =

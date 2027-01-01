@@ -226,10 +226,10 @@ class ThreeWayMergerTest {
         val before = log(*months.map { it to "旧" }.toTypedArray(), "day|pad|2027-12" to "旧", at = 100L)
         val base = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(null, before, before, defaultConfig)).nextBaseline
         val pad = log(*months.map { it to "旧" }.toTypedArray(), "day|pad|2027-12" to "旧和新", at = 100L)
-        val cleared = log(*months.map { it to "{}" }.toTypedArray(), "day|pad|2027-12" to "{}", "cleared" to "2027-12-20", at = 90L)
+        val cleared = log(*months.map { it to "{}" }.toTypedArray(), "day|pad|2027-12" to "{}", "cleared|phone" to "2027-12-20", at = 90L)
         val ok = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, pad, cleared, defaultConfig))
         val merged = ok.mergedSharedStores.single().keys
-        assertEquals(StoreValue.S("2027-12-20"), merged["cleared"])
+        assertEquals(StoreValue.S("2027-12-20"), merged["cleared|phone"])
         assertEquals(StoreValue.S("旧和新"), merged["day|pad|2027-12"])
         assertTrue(months.all { merged[it] == StoreValue.S("{}") })
     }
