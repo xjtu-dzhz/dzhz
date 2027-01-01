@@ -37,6 +37,8 @@ internal class KtorScheduleHost(
     private val epoch: Long,
     override val accountId: String,
     accountType: AccountType,
+    /** 没登录是 null，只记在内存里。 */
+    private val files: ScheduleStorage?,
     lms: LmsSource? = null,
     private val online: () -> Boolean,
     private val onShareIcs: suspend (content: String, fileName: String, enqueueWith: ((() -> Unit) -> Unit)?) -> Boolean,
@@ -100,7 +102,6 @@ internal class KtorScheduleHost(
         return true
     }
 
-    private val files = if (accountId.isEmpty()) null else PrivateScheduleStorage(accountId, ::isCurrent)
     override val customCourses: CustomCourseStore = files?.customCourses
         ?: KeyValueCustomCourseStore(GuestKeyValueStore(), ownerAccountId = "")
     private val store = KeyValueScheduleCacheStore(files?.cacheStore() ?: GuestKeyValueStore())
