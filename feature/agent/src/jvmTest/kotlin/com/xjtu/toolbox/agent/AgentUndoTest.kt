@@ -102,7 +102,7 @@ class AgentUndoTest {
         memory.remember("食堂", "另一个账号")
         val other = store
         briefs.single().onUndo()
-        eventually { mine.getString("食堂") == null }
+        eventually { mine.getString("食堂") == null && mine.getString("__order") == "" }
         assertEquals(listOf("食堂" to "另一个账号"), AgentMemory(storeOf = { other }, legacyStoreOf = null).all())
         store = mine
         assertTrue(memory.all().isEmpty())
