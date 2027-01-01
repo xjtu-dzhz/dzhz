@@ -179,6 +179,7 @@ abstract class AgentToolBase(
         val value = args.text("value")
         return when {
             args.text("action") == "list" || key.isEmpty() -> null
+            value.isNotEmpty() && memory.refuses(key) -> null // 反正不会写，不用问
             value.isEmpty() -> ToolApproval(s.approveForgetPrefTitle, s.approveForgetPrefDetail(key), ToolApproval.Kind.PERSISTENT)
             else -> {
                 val replaced = memory.replacedBy(key, args.argStr("old_key"))

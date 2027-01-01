@@ -142,6 +142,8 @@ class AgentUndoTest {
         assertTrue(briefs.isEmpty())
         val asked = assertNotNull(tools.approvalFor("preference", """{"key":"吃饭","value":"东区","old_key":"食堂"}""", ToolCallContext(tainted = true)))
         assertTrue("食堂" in asked.detail, asked.detail)
+        // 归设置管的写不进来，不先问一次
+        assertNull(tools.approvalFor("preference", """{"key":"校区","value":"创新港"}""", ToolCallContext(tainted = true)))
     }
 
     private companion object {

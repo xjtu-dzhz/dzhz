@@ -140,6 +140,9 @@ class AgentMemory(
         store.putString(KEY_ORDER, order.joinToString(SEP))
     }
 
+    /** [key] 归设置管，写进来会被挡下。 */
+    fun refuses(key: String): Boolean = inSettings(key)
+
     /** 写 [key] 时会一并收掉哪几条旧的。 */
     fun replacedBy(key: String, oldKey: String?): List<String> {
         val k = key.trim().take(40)
