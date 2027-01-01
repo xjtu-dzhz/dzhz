@@ -21,7 +21,12 @@ kotlin {
                 // 静态库：Xcode 侧不用嵌入 / 签名动态 framework
                 isStatic = true
                 // 不设会在链接时警告「Cannot infer a bundle ID」
-                binaryOption("bundleId", "com.xjtu.toolbox.kit")
+                binaryOption("bundleId", "com.xjtu.dzhz.kit")
+                if (buildType == org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE) {
+                    // 全程序 Kotlin IR 堆分析（BuildDFG / 去虚化 / 调用图）在大型 CMP 工程中会超过 12 GB JVM 堆；
+                    // 跳过这组全程序分析阶段后仍保留 Release 剥离与 LLVM 原生优化，可在 4 GB 默认堆内完成链接。
+                    freeCompilerArgs += "-Xdisable-phases=BuildDFG,RemoveRedundantCallsToStaticInitializersPhase,PreCodegenInliner,DevirtualizationAnalysis,Devirtualization,DCEPhase,GHAPhase,EscapeAnalysis"
+                }
             }
         }
     }

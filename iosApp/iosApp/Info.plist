@@ -31,7 +31,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.xjtu.toolbox</string>
+			<string>com.xjtu.dzhz</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>xjtu</string>
@@ -41,7 +41,7 @@
 	<!-- 后台刷新：编号与 IosBackground.kt 里登记的一致，对不上时系统不接受登记，后台检查不会运行 -->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.xjtu.toolbox.refresh</string>
+		<string>com.xjtu.dzhz.refresh</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

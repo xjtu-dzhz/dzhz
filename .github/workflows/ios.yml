@@ -156,7 +156,7 @@ jobs:
             local udid="$1"
             local procs
             procs=$(xcrun simctl spawn "$udid" launchctl list)
-            if ! grep -Fq "com.xjtu.toolbox" <<< "$procs"; then
+            if ! grep -Fq "com.xjtu.dzhz" <<< "$procs"; then
               echo "::error::DaizongBox 进程已退出（模拟器 $udid）"
               return 1
             fi
@@ -166,19 +166,19 @@ jobs:
           xcrun simctl boot "$IPHONE_UDID"
           xcrun simctl bootstatus "$IPHONE_UDID" -b
           xcrun simctl install "$IPHONE_UDID" "$sim"
-          xcrun simctl launch "$IPHONE_UDID" com.xjtu.toolbox
+          xcrun simctl launch "$IPHONE_UDID" com.xjtu.dzhz
           sleep 6
           assert_running "$IPHONE_UDID"
           xcrun simctl io "$IPHONE_UDID" screenshot build/out/ios-simulator-iphone-eula.png
-          xcrun simctl terminate "$IPHONE_UDID" com.xjtu.toolbox || true
+          xcrun simctl terminate "$IPHONE_UDID" com.xjtu.dzhz || true
 
           # 2. iPhone 演示账号主界面与 URL scheme 唤起（不联网，验证首页可正常渲染且 xjtu:// 已注册不崩溃）
-          container=$(xcrun simctl get_app_container "$IPHONE_UDID" com.xjtu.toolbox data)
+          container=$(xcrun simctl get_app_container "$IPHONE_UDID" com.xjtu.dzhz data)
           seed_dir="$container/Library/Application Support/xjtu-dzhz"
           mkdir -p "$seed_dir"
           printf '%s' '{"eula_accepted_version":"4"}' > "$seed_dir/app_settings.json"
           printf '%s' '{"developer_options":"true","selection":"active"}' > "$seed_dir/demo_account.json"
-          xcrun simctl launch "$IPHONE_UDID" com.xjtu.toolbox
+          xcrun simctl launch "$IPHONE_UDID" com.xjtu.dzhz
           sleep 6
           assert_running "$IPHONE_UDID"
           xcrun simctl io "$IPHONE_UDID" screenshot build/out/ios-simulator-iphone-home.png
@@ -195,12 +195,12 @@ jobs:
             xcrun simctl boot "$IPAD_UDID"
             xcrun simctl bootstatus "$IPAD_UDID" -b
             xcrun simctl install "$IPAD_UDID" "$sim"
-            pad_container=$(xcrun simctl get_app_container "$IPAD_UDID" com.xjtu.toolbox data)
+            pad_container=$(xcrun simctl get_app_container "$IPAD_UDID" com.xjtu.dzhz data)
             pad_seed="$pad_container/Library/Application Support/xjtu-dzhz"
             mkdir -p "$pad_seed"
             printf '%s' '{"eula_accepted_version":"4"}' > "$pad_seed/app_settings.json"
             printf '%s' '{"developer_options":"true","selection":"active"}' > "$pad_seed/demo_account.json"
-            xcrun simctl launch "$IPAD_UDID" com.xjtu.toolbox
+            xcrun simctl launch "$IPAD_UDID" com.xjtu.dzhz
             sleep 6
             assert_running "$IPAD_UDID"
             xcrun simctl io "$IPAD_UDID" screenshot build/out/ios-simulator-ipad-home.png
@@ -258,6 +258,7 @@ jobs:
           test -d "$app/compose-resources"
           test -s "$app/content/campus-guide.md"
           test -f "$app/Assets.car"
+          test -f "$app/PrivacyInfo.xcprivacy"
           # Info.plist 里手写的键与图标配置要原样进包（Compose 要求的高刷新率开关、显示名、免加密合规声明）
           plutil -extract CADisableMinimumFrameDurationOnPhone raw "$app/Info.plist"
           plutil -extract CFBundleIcons xml1 -o /dev/null "$app/Info.plist"
@@ -269,7 +270,7 @@ jobs:
           widget="$app/PlugIns/DaizongBoxWidgets.appex"
           test -d "$widget"
           [ "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$widget/Info.plist")" = "com.apple.widgetkit-extension" ]
-          [ "$(plutil -extract CFBundleIdentifier raw "$widget/Info.plist")" = "com.xjtu.toolbox.widget" ]
+          [ "$(plutil -extract CFBundleIdentifier raw "$widget/Info.plist")" = "com.xjtu.dzhz.widget" ]
           [ "$(plutil -extract CFBundleShortVersionString raw "$widget/Info.plist")" = "$IOS_VERSION_NAME" ]
           [ "$(plutil -extract CFBundleVersion raw "$widget/Info.plist")" = "$IOS_VERSION_CODE" ]
 
