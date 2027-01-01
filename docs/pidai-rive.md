@@ -11,12 +11,12 @@
 | 安卓 | `app/.../agent/PidaiSetup.kt` |
 | 桌面 | `feature/agent-rive/src/jvmMain/.../DesktopRive.kt` |
 | 网页 | `feature/agent-rive/src/wasmJsMain/.../WebRive.kt` |
-| 鸿蒙（#1562） | 鸿蒙工程的 `RiveSurface.ohos.kt` |
+| 鸿蒙 | `harmony/client/src/ohosMain/.../RiveSurface.ohos.kt` |
 | iOS | 没有登记，画经典小岱 |
 
 各端都用 `RivePidaiRigRenderer`，只需给它素材来源和静态图。写属性、停帧、页面不可见时暂停由它和组件库处理。
 
-- 素材只有 `feature/agent-rive/res/` 一份：安卓当资源目录编进去，桌面走类路径，网页拷到站点的 `pidai/`，用到才下载。
+- 素材只有 `feature/agent-rive/res/` 一份：安卓当资源目录编进去，桌面走类路径，网页拷到站点的 `pidai/`，用到才下载，鸿蒙由 `harmony/tools/package.sh` 拷到 `rawfile/rive/`。
 - 安卓只带 arm64 的 Rive `.so`，32 位系统显示静态图。
 - 升级组件库后跑 `./gradlew :feature:agent-rive:jvmTest`，会用真素材加载一遍。
 

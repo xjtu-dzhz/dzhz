@@ -1,37 +1,36 @@
-# 随包带的文本
+# 随包文本
 
-大段文字和静态数据不写进 Kotlin，放成单独的文件，跟着安装包走。文件只有一份，在 `shared/model/src/commonMain/resources/content/`：
+大段文字和静态数据不写进 Kotlin，以单独的文件随应用打包。文件只有一份，在 `shared/model/src/commonMain/resources/content/`：
 
-| 文件 | 内容 | 谁在用 |
+| 文件 | 内容 | 使用位置 | 格式检查 |
+|---|---|---|---|
+| `campus-guide.md` | 校园指南，格式见文件开头 | 小岱的 `search_campus_guide` | `CampusGuideTest` |
+| `changelog.json` | 更新日志 | 应用内更新日志、更新清单、发版脚本 | `ChangelogSourceTest`、`AppChangelogTest` |
+| `library-plans.json` | 图书馆平面图，由 `tools/gen-library-plan.py build` 生成，见 [library-plan.md](library-plan.md) | `feature/library` 的 `PlanMap.kt` | |
+| `face-navigation.js` | 人脸签到网页的导航脚本 | `feature/attendance` 的 `FaceVerificationFrame.kt` | `FaceNavigationTest` |
+
+## 读取
+
+使用 `:shared:model` 的 `readBundledText("campus-guide.md")`，返回 UTF-8 全文。它是挂起函数，因为网页端需要下载；读取失败时抛出异常。使用时再读取，并自行缓存解析结果，写法见 `CampusGuide.kt`。
+
+界面需要同步使用的数据，先在 `LaunchedEffect` 或 ViewModel 中读取，**严禁**使用 `runBlocking`。需要高频同步调用的码表（二维码、棋盘哈希）不适合放在这里。
+
+## 新增
+
+1. 文件放入 `content/`，文件名使用小写英文和连字符。各平台打包整个目录，不用修改构建脚本。
+2. 需要人工编辑的文件**必须**附格式测试。
+3. 文件名不能是 `README.md`：CI 会当作文档，修改后不运行测试，也不出包。
+
+## 各平台的打包方式
+
+| 平台 | 打包 | 读取 |
 |---|---|---|
-| `campus-guide.md` | 校园指南，格式写在文件开头 | 小岱的 `search_campus_guide` |
-| `library-plans.json` | 图书馆重绘平面图（由 `tools/gen-library-plan.py build` 生成，33 个区域） | `feature/library` 的 `PlanMap.kt` |
-| `changelog.json` | 应用更新日志（78 个版本） | 安卓 `AppChangelog`、桌面 `BundledChangelog` 与发版脚本 |
+| 安卓 | 作为 Java 资源随 AAR 进入 APK | 类路径 |
+| 桌面端、`:server` | 随 jar 打包 | 类路径 |
+| 网页端 | `web/build.gradle.kts` 的 `bundledContentResources` 复制到站点的 `content/` | `fetch`，相对页面地址 |
+| iOS | `iosApp/project.yml` 将 `content` 目录放入 `.app` | `NSBundle.mainBundle` |
+| 鸿蒙 | `harmony/tools/package.sh` 复制到 `rawfile/content/` | `BundledText.ohos.kt` |
 
-改内容直接改文件：`campus-guide.md` 的格式由 `CampusGuideTest` 检查，`changelog.json` 的格式由 `ChangelogSourceTest` 与 `AppChangelogTest` 检查。
+不使用 Compose 的 `composeResources`：它的 `Res` 类由 Gradle 插件生成，鸿蒙端直接编译源码，没有这一步；`:shared:model` 也不包含 Compose 界面库。
 
-## 怎么读
-
-`readBundledText("campus-guide.md")`，在 `:shared:model`，按 UTF-8 整份读出来。它是挂起函数，因为网页要现下载；取不到会抛异常。用到时再读，读完自己缓存解析结果，写法见 `CampusGuide.kt`。
-
-界面里同步要用的数据，先在 `LaunchedEffect` 或 ViewModel 里读好再画，不要用 `runBlocking`。高频同步调用的码表（二维码、棋盘哈希）不适合放这里。
-
-## 各端怎么带
-
-| | 怎么进包 | 从哪读 |
-|---|---|---|
-| 安卓 | `commonMain/resources` 是 Java 资源，随 AAR 进 APK | 类路径 |
-| 桌面、serve | 随 jar | 类路径 |
-| 网页 | `web/build.gradle.kts` 的 `bundledContentResources` 拷到站点的 `content/` | `fetch`，相对页面地址 |
-| iOS | `iosApp/project.yml` 把 `content` 整个目录带进 `.app` | `NSBundle.mainBundle` |
-| 鸿蒙 | 不在本仓库：把 `content` 目录放进自己工程的资源（如 `rawfile`） | 自己写 `readBundledText` 的 `actual` |
-
-不用 Compose 的 `composeResources`：它的 `Res` 类由 Gradle 插件生成，鸿蒙只拿源码去编，没有这一步；`:shared:model` 也不带 Compose 界面库。
-
-学期手账的样式和脚本是另一份，在 `feature/termreport/src/commonMain/resources/termreport/`，用 `reportAsset(name)` 读（拼网页时同步要用）。安卓、桌面走类路径，iOS 由 `project.yml` 带进 `.app` 的 `termreport/`；鸿蒙要把这个目录也放进资源，并写 `reportAsset` 的 `actual`。
-
-## 加一份新的
-
-1. 文件放进 `content/`，文件名用小写英文和连字符。各端都是整个目录一起带，不用改构建脚本。
-2. 会被人手改的，写一个测试查格式，写错时在 CI 上报出来，不要到用户手里才发现少了一段。
-3. 文件名不要叫 `README.md`：CI 把它当文档，改了不跑测试、不出包。
+学期手账的样式和脚本在 `feature/termreport/src/commonMain/resources/termreport/`，使用 `reportAsset(name)` 同步读取。安卓和桌面端从类路径读取，iOS 由 `project.yml`、鸿蒙由 `package.sh` 打包到 `termreport/`。

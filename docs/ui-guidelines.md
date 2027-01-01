@@ -18,6 +18,8 @@
 
 ## 首页大卡放什么
 
+大卡的外观与交互由组件库的 `HeadCard` 提供，本节只规定显示什么内容。
+
 大卡（`HomeHead.kt`）只显示接下来最先发生的一件事。取舍规则在 `HomeHeadlines.of`（`feature/home/.../HomeHeadline.kt`），各平台共用，页面和平台代码中不另作判断。
 
 | 内容 | 比较的时间 |
@@ -60,7 +62,7 @@
 
 ## 隐私遮挡
 
-- 余额和成绩用 `PrivateContent` 包住，类别为 `PrivateThings.Amounts`；手机号和证件号为 `PrivateThings.Identity`。一页中有多处时，外层使用 `PrivacyGroup`。
+- 用组件库的 [`PrivateContent`](https://xjtu-dzhz.github.io/compose-dzhz-ui/components/privacy-veil) 遮挡。余额和成绩的类别为 `PrivateThings.Amounts`，手机号和证件号为 `PrivateThings.Identity`。
 - `color` 传中性色，**严禁**使用分数档位等会透露内容的颜色。
 - 余额和成绩的开关只通过 `PrivateThings.hidesAmounts` 修改，桌面小组件才会刷新。小组件中的金额使用 `BalanceCard.money`、`BalanceCard.meal`，并传入 `hidden`。
 
