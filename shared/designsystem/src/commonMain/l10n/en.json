@@ -169,5 +169,7 @@
   "greeting_night": "Good evening",
   "theme_chatter_too_many": "At most {max} lines allowed",
   "theme_font_format_unsupported": "Only ttf and otf fonts are supported",
-  "list_separator": ", "
+  "list_separator": ", ",
+  "open_settings": "Open Settings",
+  "allow_again": "Allow again"
 }

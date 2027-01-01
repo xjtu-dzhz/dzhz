@@ -169,5 +169,7 @@
   "greeting_night": "晚安",
   "theme_chatter_too_many": "最多 {max} 句",
   "theme_font_format_unsupported": "只支持 ttf 和 otf",
-  "list_separator": "、"
+  "list_separator": "、",
+  "open_settings": "打开设置",
+  "allow_again": "重新授权"
 }
