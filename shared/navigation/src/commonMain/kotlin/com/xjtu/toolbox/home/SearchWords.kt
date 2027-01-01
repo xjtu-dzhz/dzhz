@@ -14,6 +14,7 @@ object SearchWords {
         val stopWords: List<String>,
         val genericWords: Set<String>,
         val answers: Map<Answer, List<String>>,
+        val askWords: List<String>,
     )
 
     /** 首页手上就有答案的几种问法。 */
@@ -108,6 +109,18 @@ object SearchWords {
                 if (word.length > 2) text.hasWord(word) else word.length == 2 && text.endsWith(word)
             }
         }.keys.sortedBy { it.ordinal }
+    }
+
+    private val askWords = data.askWords.sortedByDescending { it.length }
+
+    /** 问地点、电话时说的是什么：「校医院的电话是多少」给「校医院」。太短、认不准的给空。 */
+    fun subjectOf(query: String): String {
+        var text = core(query)
+        while (true) {
+            val word = askWords.firstOrNull { text.startsWith(it) || text.endsWith(it) } ?: break
+            text = text.removePrefix(word).removeSuffix(word).trim()
+        }
+        return text.takeIf { it.length >= if (it.any { c -> c.isHan() }) 2 else 3 }.orEmpty()
     }
 
     private const val MIN_PINYIN = 4

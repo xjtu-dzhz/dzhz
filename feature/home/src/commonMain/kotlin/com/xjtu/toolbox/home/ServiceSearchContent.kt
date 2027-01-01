@@ -36,6 +36,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -67,6 +69,8 @@ fun ServiceSearchContent(
     accountType: AccountType? = null,
     /** 首页手上的数据：问余额、第几周、下节课、下场考试时直接答。 */
     home: HomeHost? = null,
+    /** 各功能自己的目录，排在功能后面。传同一个对象，不要每次重组都新建。 */
+    directories: List<SearchDirectory> = emptyList(),
     extraServices: List<AppService> = emptyList(),
     onAskAgent: ((String) -> Unit)? = null,
     onOpenUrl: (String) -> Unit = { onRoute(AppRoute.Browser(it)) },
@@ -82,6 +86,12 @@ fun ServiceSearchContent(
     val chips = remember(openable, AppLocale.current) { GlobalSearchIndex.quickChips(openable) }
     val now = rememberCampusNow()
     val answers = home?.let { searchAnswers(query, it, now) }.orEmpty().filter { openable == null || it.route.id in openable }
+    val found by produceState(emptyList<DirectoryGroup>(), query, directories, AppLocale.current) {
+        val subject = SearchWords.subjectOf(query)
+        value = if (subject.isEmpty()) emptyList() else directories.mapNotNull { directory ->
+            directory.find(subject).takeIf { it.isNotEmpty() }?.let { DirectoryGroup(directory, it) }
+        }
+    }
     val askAgent = onAskAgent.takeIf { agentEnabled && (openable == null || AppRoute.Agent.id in openable) }
     Column(
         modifier
@@ -109,7 +119,9 @@ fun ServiceSearchContent(
                     query = query,
                     answers = answers,
                     results = results,
+                    found = found,
                     onNavigate = onRoute,
+                    onOpenLink = { home?.onOpenLink(it) },
                     onAskAgent = askAgent,
                     onOpenUrl = onOpenUrl,
                     onOpenWithWebVpn = onOpenWithWebVpn,
@@ -159,7 +171,9 @@ private fun SearchResultList(
     query: String,
     answers: List<SearchAnswer>,
     results: List<SearchEntry>,
+    found: List<DirectoryGroup>,
     onNavigate: (AppRoute) -> Unit,
+    onOpenLink: (String) -> Unit,
     onAskAgent: ((String) -> Unit)?,
     onOpenUrl: (String) -> Unit,
     onOpenWithWebVpn: ((String) -> Unit)?,
@@ -202,6 +216,17 @@ private fun SearchResultList(
                 Spacer(Modifier.height(SEARCH_GROUP_GAP))
             }
         }
+        for (group in found) item(key = "directory_${group.directory.owner.id}") {
+            SectionLabel(group.directory.title)
+            ResultGroup {
+                group.hits.forEach { hit ->
+                    SearchResultRow(SearchIcon.Route(group.directory.owner), hit.title, hit.note, onClick = {
+                        hit.route?.let(onNavigate) ?: hit.link?.let(onOpenLink)
+                    })
+                }
+            }
+            Spacer(Modifier.height(SEARCH_GROUP_GAP))
+        }
         if (onAskAgent != null) {
             item(key = "agent") {
                 SectionLabel(strings.searchAgentTitle)
@@ -212,7 +237,7 @@ private fun SearchResultList(
                     SearchResultRow(SearchIcon.Agent, query, strings.searchAskWithQuery, onClick = { onAskAgent(query) })
                 }
             }
-        } else if (url == null && screens.isEmpty() && answers.isEmpty()) {
+        } else if (url == null && screens.isEmpty() && answers.isEmpty() && found.isEmpty()) {
             item(key = "empty") { EmptyState(strings.searchNoMatches) }
         }
     }
@@ -224,6 +249,9 @@ private sealed interface SearchIcon {
     data object Agent : SearchIcon
     data object Link : SearchIcon
 }
+
+/** 一个目录找到的几条。 */
+private class DirectoryGroup(val directory: SearchDirectory, val hits: List<DirectoryHit>)
 
 private val SEARCH_GROUP_GAP = 20.dp
 
