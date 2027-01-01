@@ -21,6 +21,6 @@ class DirectoryHit(val title: String, val note: String, val route: AppRoute? = n
 
 /** 按名字找；整句里带着名字的也算，取最长的。 */
 fun <T> Iterable<T>.searchNamed(subject: String, names: (T) -> List<String>): List<T> = searchRanked(subject, names).ifEmpty {
-    mapNotNull { item -> names(item).filter { it.length >= 3 && it in subject }.maxOfOrNull { it.length }?.let { item to it } }
+    mapNotNull { item -> names(item).filter { it.length >= 3 && subject.contains(it, ignoreCase = true) }.maxOfOrNull { it.length }?.let { item to it } }
         .sortedByDescending { it.second }.map { it.first }
 }

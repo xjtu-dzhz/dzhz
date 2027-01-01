@@ -136,8 +136,11 @@ object SearchWords {
 
     /** 问地点、电话时说的是什么：「校医院的电话是多少」给「校医院」。太短、认不准的给空。 */
     fun subjectOf(query: String): String {
-        val text = dropAsking(core(query))
-        return text.takeIf { it.length >= if (it.any { c -> c.isHan() }) 2 else 3 }.orEmpty()
+        // 教室号里的字母分大小写，不转小写
+        val text = dropAsking(join(dropFiller(query.halfWidth())))
+        if (text.any { it.isHan() }) return text.takeIf { it.length >= 2 }.orEmpty()
+        // gpa、chengji 这样已经是某个功能的说法，不拿去碰地名
+        return text.takeIf { it.length >= 3 && routesFor(it, loose = false).isEmpty() }.orEmpty()
     }
 
     private const val MIN_PINYIN = 4
@@ -161,10 +164,12 @@ private fun String.hasWordStart(word: String, whole: Boolean = false): Boolean {
 
 private fun Char.isAsciiWord() = this in 'a'..'z' || this in '0'..'9'
 
+private fun Char.halfWidth() = if (this in '！'..'～') this - 0xfee0 else this
+
+private fun String.halfWidth() = buildString(length) { for (ch in this@halfWidth) append(ch.halfWidth()) }
+
 /** 全角折成半角、转小写。逐字对应，保留原文下标。 */
-fun String.foldWidth() = buildString(length) {
-    for (ch in this@foldWidth) append((if (ch in '！'..'～') ch - 0xfee0 else ch).lowercaseChar())
-}
+fun String.foldWidth() = buildString(length) { for (ch in this@foldWidth) append(ch.halfWidth().lowercaseChar()) }
 
 /** 只去掉首尾标点和空白，不动中间的词。 */
 fun String.trimQueryEdges() = trim {

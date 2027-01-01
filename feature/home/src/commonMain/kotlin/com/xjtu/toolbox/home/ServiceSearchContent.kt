@@ -86,7 +86,7 @@ fun ServiceSearchContent(
     val chips = remember(openable, AppLocale.current) { GlobalSearchIndex.quickChips(openable) }
     val now = rememberCampusNow()
     val answers = home?.let { searchAnswers(query, it, now) }.orEmpty().filter { openable == null || it.route.id in openable }
-    val found by produceState(emptyList<DirectoryGroup>(), query, directories, AppLocale.current) {
+    val found by produceState<List<DirectoryGroup>?>(null, query, directories, AppLocale.current) {
         val subject = SearchWords.subjectOf(query)
         value = if (subject.isEmpty()) emptyList() else directories.mapNotNull { directory ->
             directory.find(subject).takeIf { it.isNotEmpty() }?.let { DirectoryGroup(directory, it) }
@@ -171,7 +171,8 @@ private fun SearchResultList(
     query: String,
     answers: List<SearchAnswer>,
     results: List<SearchEntry>,
-    found: List<DirectoryGroup>,
+    /** null 是还在查，先不说「没有匹配」。 */
+    found: List<DirectoryGroup>?,
     onNavigate: (AppRoute) -> Unit,
     onOpenLink: (String) -> Unit,
     onAskAgent: ((String) -> Unit)?,
@@ -216,13 +217,16 @@ private fun SearchResultList(
                 Spacer(Modifier.height(SEARCH_GROUP_GAP))
             }
         }
-        for (group in found) item(key = "directory_${group.directory.owner.id}") {
+        for (group in found.orEmpty()) item(key = "directory_${group.directory.owner.id}") {
             SectionLabel(group.directory.title)
             ResultGroup {
                 group.hits.forEach { hit ->
-                    SearchResultRow(SearchIcon.Route(group.directory.owner), hit.title, hit.note, onClick = {
-                        hit.route?.let(onNavigate) ?: hit.link?.let(onOpenLink)
-                    })
+                    SearchResultRow(
+                        SearchIcon.Route(group.directory.owner), hit.title, hit.note,
+                        // 同名的楼靠校区区分，说明也要念
+                        spoken = "${hit.title}，${hit.note}", // l10n-ignore
+                        onClickLabel = strings.searchA11yCall.takeIf { hit.route == null },
+                    ) { hit.route?.let(onNavigate) ?: hit.link?.let(onOpenLink) }
                 }
             }
             Spacer(Modifier.height(SEARCH_GROUP_GAP))
@@ -237,7 +241,7 @@ private fun SearchResultList(
                     SearchResultRow(SearchIcon.Agent, query, strings.searchAskWithQuery, onClick = { onAskAgent(query) })
                 }
             }
-        } else if (url == null && screens.isEmpty() && answers.isEmpty() && found.isEmpty()) {
+        } else if (url == null && screens.isEmpty() && answers.isEmpty() && found?.isEmpty() == true) {
             item(key = "empty") { EmptyState(strings.searchNoMatches) }
         }
     }
@@ -296,6 +300,8 @@ private fun SearchResultRow(
     icon: SearchIcon,
     title: String,
     subtitle: String,
+    spoken: String = title,
+    onClickLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val strings = HomeStrings.current
@@ -308,12 +314,13 @@ private fun SearchResultRow(
     ListRow(
         title,
         Modifier.semantics(mergeDescendants = true) {
-            contentDescription = if (icon == SearchIcon.Agent) strings.searchA11yAskAgent(title) else title
+            contentDescription = if (icon == SearchIcon.Agent) strings.searchA11yAskAgent(title) else spoken
         },
         note = subtitle,
         noteLines = 1,
         leading = { IconTile(vector, tint, size = 34.dp) },
         chevron = true,
+        onClickLabel = onClickLabel,
         onClick = onClick,
     )
 }
