@@ -102,6 +102,11 @@ private class KtorCardMemory(
         updateWidget(card, at, null)
     }
 
+    /** 旧区间只把已存的流水往前接长，不改余额、版本和新鲜度。 */
+    private fun extendBack(transactions: List<Transaction>, from: LocalDate, to: LocalDate) {
+        cached.value?.extendedBack(transactions.toList(), from, to)?.let { cached.value = it }
+    }
+
     private fun validOwner(accountId: String?) = owner != null && owner == accountId &&
         accounts.ownsSession(epoch, owner)
 
@@ -218,9 +223,9 @@ private class KtorCardMemory(
         accountId: String?,
         home: Long?,
     ) {
-        if (!coversCurrentCardPeriod(to)) return
         publish(accountId, home) {
             val previous = cached.value ?: return@publish
+            if (!coversCurrentCardPeriod(to)) return@publish extendBack(transactions, from, to)
             // An unavailable balance must not acquire a new timestamp from a successful ledger request.
             ledgerRevision = home ?: ++sequence
             ledgerAt = Clock.System.now().toEpochMilliseconds()
@@ -255,6 +260,8 @@ private class KtorCardMemory(
                     ledgerAt = at.takeIf { sameBalance(newer.cardInfo, card) }
                     cached.value = newer.withTransactions(transactions.toList(), from, to)
                     updateSpending(transactions, from, to)
+                } else if (newer.cardInfo.account == card.account && !coversCurrentCardPeriod(to, today)) {
+                    extendBack(transactions, from, to)
                 }
                 return@publish
             }
@@ -262,14 +269,13 @@ private class KtorCardMemory(
             balanceRevision = detailStart ?: home ?: ++sequence
             if (!coversCurrentCardPeriod(to, today)) {
                 updateBalance(card, at)
+                extendBack(transactions, from, to)
                 return@publish
             }
             ledgerRevision = balanceRevision
             ledgerAt = at
-            cached.value = CampusCardSnapshot(
-                card, transactions.toList(), from.toString(), to.toString(),
-                at, transactionsComplete = true,
-            )
+            cached.value = (cached.value?.copy(cardInfo = card, savedAt = at) ?: CampusCardSnapshot(cardInfo = card, savedAt = at))
+                .withTransactions(transactions.toList(), from, to)
             updateWidget(card, at, transactions.takeIf { today in from..to })
         }
     }

@@ -9,6 +9,7 @@ import com.xjtu.toolbox.card.MealLog
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.card.coversCurrentCardPeriod
+import com.xjtu.toolbox.card.extendedBack
 import com.xjtu.toolbox.card.withTransactions
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.todayOnCampus
@@ -57,10 +58,14 @@ internal class IosCardCache(private val workspace: IosWorkspace) : CampusCardSto
         to: LocalDate,
         accountId: String?,
     ) {
-        if (accountId != owner || !coversCurrentCardPeriod(to)) return
+        if (accountId != owner) return
         lock.withLock {
             workspace.publishIfCurrent {
                 val previous = current() ?: return@publishIfCurrent
+                if (!coversCurrentCardPeriod(to)) {
+                    previous.extendedBack(transactions, from, to)?.let { store.putString(KEY, AppJson.encodeToString(it)) }
+                    return@publishIfCurrent
+                }
                 // KEY_AT 和小组件的余额时间戳只在余额请求成功时更新。
                 store.putString(KEY, AppJson.encodeToString(previous.withTransactions(transactions, from, to)))
                 noteMeals(previous.cardInfo.balance, transactions, iosNowMs())
@@ -68,7 +73,7 @@ internal class IosCardCache(private val workspace: IosWorkspace) : CampusCardSto
         }
     }
 
-    /** [transactions] 为 null、或查的是不含今天的旧区间时，只更新余额。[expected] 对不上说明有更新的一份，不写。 */
+    /** [transactions] 为 null 时只更新余额；查的是不含今天的旧区间时，流水能接在已存的前面才并进去。[expected] 对不上说明有更新的一份，不写。 */
     suspend fun save(card: CardInfo, transactions: List<Transaction>?, from: LocalDate?, to: LocalDate?, expected: Long? = null) {
         val recent = transactions?.takeIf { from != null && to != null && coversCurrentCardPeriod(to) }
         var written = false
@@ -77,10 +82,11 @@ internal class IosCardCache(private val workspace: IosWorkspace) : CampusCardSto
                 if (expected != null && expected != savedAt) return@publishIfCurrent
                 val now = iosNowMs()
                 val previous = current()
-                val next = if (recent != null) {
-                    CampusCardSnapshot(card, recent, from.toString(), to.toString(), now, transactionsComplete = true)
-                } else {
-                    previous?.copy(cardInfo = card) ?: CampusCardSnapshot(cardInfo = card, savedAt = now)
+                val held = previous?.copy(cardInfo = card) ?: CampusCardSnapshot(cardInfo = card, savedAt = now)
+                val next = when {
+                    transactions == null || from == null || to == null -> held
+                    recent != null -> held.copy(savedAt = now).withTransactions(recent, from, to)
+                    else -> held.extendedBack(transactions, from, to) ?: held
                 }
                 store.putString(KEY, AppJson.encodeToString(next))
                 store.putLong(KEY_AT, now)

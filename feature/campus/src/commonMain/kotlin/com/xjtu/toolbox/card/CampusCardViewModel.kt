@@ -304,19 +304,17 @@ internal class CampusCardViewModel(
     }
 
     /**
-     * 缓存覆盖了这段范围就从最新往回拉，接上缓存为止（平时一页）；否则整段拉。
-     * 以前固定补最近 7 天，隔了一周以上没打开，中间那段就漏了。
+     * 只拉本机没有的：存着的那段从最新往回拉，接上为止；比存着的更早的那段另外拉全。
+     * 本机没有这段范围里的流水时整段拉。
      */
     private suspend fun CampusCardSource.fetchRange(start: LocalDate, end: LocalDate, accountId: String?): List<Transaction> {
-        val cached = snapshot(start, end, accountId)
-        val cachedStart = cached?.rangeStart?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        // 旧版本最多缓存 12 页，却标记整段已覆盖；完整拉取后再覆盖快照，修复这类旧缓存。
-        if (cached == null || !cached.transactionsComplete || cachedStart == null || cachedStart > start || cached.transactions.isEmpty()) {
-            return allTransactions(start, end, maxPages = 400)
-        }
+        // 旧版本最多缓存 12 页，却标记整段已覆盖；没标完整的（见 heldRange）整段重拉，修复这类旧缓存。
+        val cached = snapshot(start, end, accountId)?.takeIf { it.transactions.isNotEmpty() }
+        val heldStart = cached?.heldRange()?.start ?: return allTransactions(start, end, maxPages = 400)
         val known = cached.transactions.mapTo(HashSet()) { it.uniqueKey() }
-        val fresh = transactionsUntilKnown(start, end, maxPages = 400, pageSize = PAGE_SIZE) { it.uniqueKey() in known }
-        return (fresh + cached.transactions.filter { tx -> tx.date()?.let { it in start..end } == true })
+        val fresh = transactionsUntilKnown(maxOf(start, heldStart), end, maxPages = 400, pageSize = PAGE_SIZE) { it.uniqueKey() in known }
+        val older = if (start < heldStart) allTransactions(start, heldStart.minus(1, DateTimeUnit.DAY), maxPages = 400) else emptyList()
+        return (fresh + cached.transactions.filter { tx -> tx.date()?.let { it in start..end } == true } + older)
             .distinctBy { it.uniqueKey() }
             .sortedByDescending { it.time }
     }

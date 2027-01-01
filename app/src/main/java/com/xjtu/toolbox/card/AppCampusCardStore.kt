@@ -46,7 +46,7 @@ private class CampusCardCacheStore(private val context: Context) : CampusCardSto
         accountId: String?,
     ) {
         // 历史区间不能覆盖近期流水，也不能用来计算今日消费或近 30 天日均（#1027）。
-        if (!coversCurrentCardPeriod(to)) return
+        if (!coversCurrentCardPeriod(to)) return CampusCardCache.extendBack(context, transactions, from, to, accountId)
         val prefs = CampusCardCache.cardPrefs(context, accountId)
         prefs.edit()
             .putTodaySummary(todaySummaryOf(transactions))
