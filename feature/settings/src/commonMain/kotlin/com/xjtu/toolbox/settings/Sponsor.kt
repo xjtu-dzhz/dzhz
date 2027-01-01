@@ -26,6 +26,10 @@ internal object Sponsor {
     const val BOARD_URL = "https://dzhz.top/sponsors"
     private const val API = "https://dzhz.top/api/sponsors"
     private const val PLAN_ID = "cad018c801e811f2ac1652540083324c"
+
+    /** 爱发电商品页，只在读不到余量时作后备：那边只按库存限购，不知道每月目标，本月已满时不要给。 */
+    const val ITEM_URL = "https://ifdian.net/item/$PLAN_ID"
+
     const val MAX_NAME = 20
     const val MAX_MESSAGE = 500
     const val MAX_YUAN = 10

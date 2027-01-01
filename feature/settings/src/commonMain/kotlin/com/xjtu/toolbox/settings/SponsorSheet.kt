@@ -57,6 +57,7 @@ internal fun SponsorSheet(show: Boolean, source: String, onOpenUrl: (String) -> 
                     SponsorIntro()
                     Text(strings.sponsorLeftUnknown, color = DzhzTheme.colors.ink)
                     PillButton(strings.sponsorBoardButton, { onOpenUrl(Sponsor.BOARD_URL); onDismiss() }, Modifier.fillMaxWidth(), primary = true)
+                    PillButton(strings.sponsorGoButton, { onOpenUrl(Sponsor.ITEM_URL); onDismiss() }, Modifier.fillMaxWidth())
                 }
                 // 同一处调用：读完时不重建，读取期间填的都留着
                 SponsorStock.Loading, is SponsorStock.Available ->
