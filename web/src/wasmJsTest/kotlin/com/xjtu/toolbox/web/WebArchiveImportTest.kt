@@ -16,6 +16,9 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.ui.PrivateThings
+import com.xjtu.toolbox.ui.connectUiStore
+import io.github.dzhz.ui.platform.UiStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -173,6 +176,24 @@ class WebArchiveImportTest {
             } finally {
                 cleanup()
             }
+        }
+    }
+
+    @Test
+    fun `A8 导入的存档改了隐藏余额，当场生效`() {
+        val openStore = UiStore.open
+        connectUiStore()
+        try {
+            PrivateThings.hidesAmounts = false
+            keyValueStore("privacy_veil_prefs").clear()
+
+            WebArchiveHost.importArchive(archiveOf(StoreSnapshot("privacy_veil_prefs", mapOf("amounts" to StoreValue.B(true)))))
+
+            assertTrue(PrivateThings.hidesAmounts)
+        } finally {
+            keyValueStore("privacy_veil_prefs").clear()
+            UiStore.open = openStore
+            PrivateThings.reload()
         }
     }
 

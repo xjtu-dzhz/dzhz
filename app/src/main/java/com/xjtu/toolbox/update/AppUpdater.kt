@@ -582,7 +582,7 @@ object AppUpdater {
                     client.newCall(if (pr) com.xjtu.toolbox.community.SecureGithubSession.get().authorize(request) else request)
                 },
                 beforeRequest = beforeRequest,
-                refusal = { code -> AppStrings.current.updateGithubAuthRefused.takeIf { pr && code in listOf(401, 403) } },
+                refusal = { code -> if (pr) prRefusal(code) else null },
                 onProgress = onProgress,
             ).run((listOf(info.downloadUrl) + info.mirrors).filter { it.isNotBlank() }.distinct())
             if (pr) {
@@ -597,6 +597,13 @@ object AppUpdater {
             if (!partial.renameTo(target)) error(AppStrings.current.updateSaveApkFailed)
             target
         }
+    }
+
+    /** PR 测试包要用 GitHub 登录下载，被拒绝时说明原因；null 是别的错误。 */
+    internal fun prRefusal(code: Int): String? = when (code) {
+        401 -> AppStrings.current.updateGithubLoginExpired
+        403 -> AppStrings.current.updateGithubAuthRefused
+        else -> null
     }
 
     /** 别的版本下到一半或装完留下的包，放过一天就清掉。 */

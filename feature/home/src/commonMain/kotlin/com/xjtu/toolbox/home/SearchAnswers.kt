@@ -26,8 +26,8 @@ internal fun searchAnswers(query: String, home: HomeHost, now: LocalDateTime): L
     return SearchWords.answersFor(query).mapNotNull { kind ->
         when (kind) {
             // 没取到过余额时这里可能是「待验证」这类状态
-            SearchWords.Answer.balance -> home.stats[AppRoute.CampusCard.id]?.value?.takeIf { it.startsWith("¥") }?.let {
-                SearchAnswer(AppRoute.CampusCard, strings.summaryCardBalance, it, amount = true)
+            SearchWords.Answer.balance -> home.stats[AppRoute.CampusCard.id]?.takeIf { it.sensitive }?.let {
+                SearchAnswer(AppRoute.CampusCard, strings.summaryCardBalance, it.value, amount = true)
             }
             SearchWords.Answer.week -> home.weekNumber.takeIf { it > 0 }?.let {
                 SearchAnswer(AppRoute.SchoolCalendar, strings.searchAnswerWeek, strings.scheduleStatWeek(it))

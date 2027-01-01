@@ -133,9 +133,10 @@ class PluginEmulatorInstrumentedTest {
         compose.onNodeWithText("距下课").assertIsDisplayed()
         compose.onNodeWithText("01:30").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("高等数学")
-        compose.waitUntil(timeoutMillis = 3_000L) {
-            actions.any { it.first == "search_course" && it.second == "高等数学" }
-        }
+        // 停手 200 毫秒后上报。按测试时钟推进，不受模拟器快慢影响
+        compose.mainClock.advanceTimeBy(400L)
+        compose.waitForIdle()
+        assertEquals(listOf<Pair<String, String?>>("search_course" to "高等数学"), actions)
 
         compose.onAllNodesWithText("折叠详情内容").assertCountEquals(0)
         compose.onNodeWithText("展开详情").performScrollTo().performClick()

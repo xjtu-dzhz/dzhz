@@ -2,6 +2,7 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.l10n.AppLocale
+import io.github.dzhz.ui.effect.PrivateContent
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -66,6 +67,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.plus
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.nowOnCampus
 
@@ -273,20 +275,22 @@ private fun ChainShowcase(honored: Set<AgentCapability>, onAsk: (String) -> Unit
 }
 
 /** 「此刻」里的一行：标签、真实数据、点了发出去的问题；给了 [open] 就改成点了打开（接着上次的对话）。 */
-private class BriefLine(
+internal class BriefLine(
     val icon: ImageVector,
     val label: String,
     val value: String,
     val question: String,
     val warn: Boolean = false,
     val open: (() -> Unit)? = null,
+    /** [value] 是金额，跟着「隐藏余额和成绩」遮住。 */
+    val sensitive: Boolean = false,
 )
 
 /**
  * 按本地缓存拼出此刻最相关的几行，读不到的不出。时段决定最后一行给「吃饭」还是「自习」，
  * 三天内的考试和余额告急排最前。
  */
-private fun buildBrief(f: WelcomeFacts, now: LocalDateTime): List<BriefLine> {
+internal fun buildBrief(f: WelcomeFacts, now: LocalDateTime): List<BriefLine> {
     val lines = mutableListOf<BriefLine>()
     when {
         f.chatter.todayHoliday != null -> lines += BriefLine(
@@ -324,6 +328,7 @@ private fun buildBrief(f: WelcomeFacts, now: LocalDateTime): List<BriefLine> {
             Icons.Outlined.AccountBalanceWallet, "饭卡", "¥${formatFixed(f.balance, 2)}$spend",
             "校园卡余额多少？最近一周都花在哪了？",
             warn = f.balance < 30f,
+            sensitive = true,
         )
     }
     f.chatter.nextHoliday?.let { (name, days) ->
@@ -341,7 +346,7 @@ private fun buildBrief(f: WelcomeFacts, now: LocalDateTime): List<BriefLine> {
 }
 /** 「此刻」：一张纸面卡，几行真实数据，点一行就把对应的问题发出去。 */
 @Composable
-private fun BriefCard(lines: List<BriefLine>, onAsk: (String) -> Unit) {
+internal fun BriefCard(lines: List<BriefLine>, onAsk: (String) -> Unit) {
     val enter = rememberEnter(1)
     SolidCard(
         Modifier.fillMaxWidth().graphicsLayer {
@@ -350,10 +355,17 @@ private fun BriefCard(lines: List<BriefLine>, onAsk: (String) -> Unit) {
         },
     ) {
         lines.forEach { line ->
+            // 遮住时标签当标题，金额放到右边盖上颗粒；点它只揭开，点别处照常提问
+            val veiled = line.sensitive && PrivateThings.hidesAmounts
             ListRow(
-                line.value,
-                overline = if (line.warn) "" else line.label,
-                overlineAccent = if (line.warn) line.label else "",
+                if (veiled) line.label else line.value,
+                overline = if (line.warn || veiled) "" else line.label,
+                overlineAccent = if (line.warn && !veiled) line.label else "",
+                trailing = if (!veiled) null else ({
+                    PrivateContent(PrivateThings.Amounts, line.label, color = DzhzTheme.colors.ink) {
+                        Text(line.value, style = DzhzTheme.type.small, maxLines = 1)
+                    }
+                }),
                 leading = {
                     Icon(
                         line.icon, contentDescription = null, modifier = Modifier.size(20.dp),

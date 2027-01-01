@@ -24,6 +24,7 @@ import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.judge.JudgeStatus
 import com.xjtu.toolbox.judge.QmsJudgeApi
 import com.xjtu.toolbox.jwapp.JwappApi
+import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.library.INACTIVE_BOOKING_STATUSES
 import com.xjtu.toolbox.library.LibraryLastSeat
 import com.xjtu.toolbox.library.LibraryService
@@ -183,7 +184,7 @@ private suspend fun scores(ports: SchoolHomePorts, cache: ScheduleCacheStore, ap
     val current = optional { api.getCurrentTerm() }?.takeIf { it.isNotBlank() } ?: ScheduleCache.readCurrentTerm(cache)
     val shown = if (current == null) latest else terms.firstOrNull { it.termCode == current }
     val count = shown?.scoreList?.size ?: 0
-    val recent = (shown ?: latest)?.scoreList.orEmpty().take(HOME_TILE_LINES).map { HomeLine("${it.courseName.take(10)}  ${it.score}") }
+    val recent = gradeLines((shown ?: latest)?.scoreList.orEmpty())
     return when {
         fresh > 0 -> HomeStat(strings.homeScoreNewCount(fresh), strings.homeScoreTotalUpdated(total), recent)
         count > 0 -> HomeStat(strings.homeScoreCount(count), strings.homeScoreTerm(shown?.termName.orEmpty()), recent)
@@ -191,6 +192,10 @@ private suspend fun scores(ports: SchoolHomePorts, cache: ScheduleCacheStore, ap
         else -> HomeStat(strings.homeScoreCount(total), strings.homeScoreTotal(total), recent)
     }
 }
+
+/** 首页成绩卡列的最近几门，写着分数。 */
+internal fun gradeLines(scores: List<ScoreItem>): List<HomeLine> =
+    scores.take(HOME_TILE_LINES).map { HomeLine("${it.courseName.take(10)}  ${it.score}", sensitive = true) }
 
 /**
  * 查当前预约。有座位的由 [SchoolHomePorts.publishBooking] 记进本机，卡片读那一份，取消、隔天都跟着变；这里只写没有座位时说什么。

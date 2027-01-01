@@ -31,6 +31,7 @@ import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
 import com.xjtu.toolbox.archive.remote.WebDavSyncStore
 import com.xjtu.toolbox.archive.sync.SyncBaseline
 import com.xjtu.toolbox.archive.sync.SyncBaselineStorage
+import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.archive.sync.SyncRollbackStorage
 import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
 import com.xjtu.toolbox.archive.sync.SyncSourceSnapshot
@@ -39,6 +40,7 @@ import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.web.l10n.WebStrings
 import kotlin.coroutines.cancellation.CancellationException
@@ -125,7 +127,12 @@ internal object WebArchiveHost {
     fun applyPlan(
         plan: ArchiveImportPlan,
         target: ArchiveImportTarget = WebArchiveImportTarget(),
-    ): ImportResult = StoreArchive.apply(plan, target)
+    ): ImportResult = StoreArchive.apply(plan, target).also(::reloadPrivacy)
+
+    /** 导入直接改存储，隐藏开关要重读。 */
+    private fun reloadPrivacy(result: ImportResult) {
+        if (result is ImportResult.Ok && result.changedLocal) PrivateThings.reload()
+    }
 
     private const val AUTO_SYNC_ENABLED_KEY = "auto_sync_enabled"
 
@@ -153,8 +160,8 @@ internal object WebArchiveHost {
             zipCodec = WebSyncZipCodec,
             baselineStorage = InMemoryBaselineStorage(baselineMem),
             rollbackStorage = InMemoryRollbackStorage(rollbackMem),
-            // WebDavSyncOperations.performSyncNow 会统一写回结果，避免失败计数翻倍。
-            onOutcome = {},
+            // WebDavSyncOperations.performSyncNow 会统一写回结果，这里只重读隐藏开关，避免失败计数翻倍。
+            onOutcome = { if (it is SyncOutcome.Synced && it.changedLocal) PrivateThings.reload() },
         )
         return object : RemoteBackupHost {
             override val store: WebDavSyncStore = syncStore
@@ -179,6 +186,8 @@ internal object WebArchiveHost {
                 planZipBytes(zipBytes, mode, allowCredentials = allowCredentials)
 
             override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult = applyPlan(plan)
+
+            override fun onUserLocalDataChanged() = PrivateThings.reload()
         }
     }
 
@@ -302,7 +311,7 @@ internal object WebArchiveHost {
         archiveSourceOf(withoutUnlandedFiles(entries)),
         target,
         allowCredentials = allowCredentials,
-    )
+    ).also(::reloadPrivacy)
 
     /**
      * 第一步：解出来的档案只算差异，`localStorage` 一个字节不动（「显式镜像档」）。
@@ -329,7 +338,7 @@ internal object WebArchiveHost {
 
     /** 第二步：用户确认后落地（镜像档中途失败已在共享层整体回滚）。 */
     fun applyImport(planned: WebArchivePlanOutcome.Planned): ImportResult =
-        StoreArchive.apply(planned.plan, planned.target)
+        applyPlan(planned.plan, planned.target)
 
     private fun importAndReport(picked: PickedArchive.Entries): String {
         val unlandedFiles = unlandedFilesCount(picked.entries)

@@ -9,7 +9,6 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.PreferenceItem
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -312,8 +311,6 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
             Box(Modifier.fillMaxSize().glassSource(glass)) { RecedingBody { Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    // 高度变化（加载态 → 长页面）平滑过渡
-                    .animateContentSize()
                     // 插件页正文也能折叠顶栏；内容不够一屏时不会误折叠
                     .reportScrollToTopBar(scroll, scrollBehavior)
                     .verticalScroll(scroll)

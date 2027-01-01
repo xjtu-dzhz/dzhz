@@ -26,6 +26,7 @@ import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.notification.HeadlessSessions
 import com.xjtu.toolbox.notification.ReminderNotifier
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.safeStringOrNull
@@ -174,7 +175,8 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 append("\n待办：")
                 todos.forEach { t -> append("\n- ${t.title}${SelfTodoRules.dueText(t)?.let { "（截止 $it）" }.orEmpty()}") }
             }
-            com.xjtu.toolbox.card.CampusCardCache.load(context)?.cardInfo?.balance?.let { append("\n校园卡余额：$it 元") }
+            // 简报会发成通知，隐藏金额时不交给模型，免得它写出来
+            if (!PrivateThings.hidesAmounts) com.xjtu.toolbox.card.CampusCardCache.load(context)?.cardInfo?.balance?.let { append("\n校园卡余额：$it 元") }
         }
     }
 

@@ -136,6 +136,9 @@ object ExamReminderPlan {
     /** 编号里的考试日期已经过去，不用再记。 */
     internal fun isPast(key: String, now: Long): Boolean = key.split('|')[1] < campusDateTimeOf(now).date.toString()
 
+    /** 还有没开考的。 */
+    internal fun anyLeft(exams: List<ExamItem>, now: Long): Boolean = upcoming(exams, now).isNotEmpty()
+
     private fun upcoming(exams: List<ExamItem>, now: Long) = parsed(exams).filter { it.until > now }
 
     /** 一天里有快开考的，只说快开考的。 */

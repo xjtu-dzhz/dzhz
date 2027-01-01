@@ -4,7 +4,12 @@ import com.xjtu.toolbox.notice.l10n.NoticeStrings
 import com.xjtu.toolbox.notice.l10n.localizedName
 import com.xjtu.toolbox.notification.NotificationSource
 import com.xjtu.toolbox.notification.noticeShortTitle
+import com.xjtu.toolbox.ui.PrivateThings
 import kotlinx.datetime.LocalDate
+
+/** 显示和通知里用的正文：打开「隐藏余额和成绩」后，余额不足那条不写数字。存的仍是原文，以前收进来的也照此显示。 */
+fun InboxItem.shownBody(): String =
+    if (category == InboxCategories.CAMPUS_CARD && PrivateThings.hidesAmounts) NoticeStrings.current.ownCampusCardLowHidden else body
 
 /**
  * 消息列表里显示的标题：学校通知和学校推来的消息用短标题，和首页卡片同一套规则；其余原样。

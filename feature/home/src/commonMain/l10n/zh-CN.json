@@ -186,6 +186,8 @@
   "summary_next_exam": "下一场考试",
   "summary_balance_recharge_hint": "只剩这些了，记得充值",
   "summary_recent_merchant": "最近 {merchant} {amount}",
+  "summary_recent_spend": "最近消费",
+  "summary_recent_grades": "最近成绩",
   "payment_code_auto_refresh": "付款码 · 自动刷新",
   "tips_panel_kind": "小贴士 · {kind}",
   "tips_dismiss_a11y": "不再显示这条",

@@ -363,6 +363,30 @@ class NotificationViewModelTest {
         assertEquals(held + listOf("JWC 2026-11-01", "JWC 2026-10-01"), vm.shown())
     }
 
+    /** 还在等的两个来源连着两页都没取到，第三个来源有新内容：不是断网，不再一直压着它。 */
+    @Test fun sourcesThatKeepFailingDoNotHoldBackTheOneThatWorks() = runTest(dispatcher) {
+        val jwc = NotificationSource.JWC
+        val ee = NotificationSource.EE
+        val gs = NotificationSource.GS
+        fun day(text: String) = LocalDate.parse(text)
+        val api = PagedNotices(
+            listOf(
+                MergedNotificationPage(
+                    on(jwc, "2026-12-10") + on(ee, "2026-12-09") + on(gs, "2026-12-08"), emptySet(), true,
+                    mapOf(jwc to day("2026-12-10"), ee to day("2026-12-09")),
+                ),
+                MergedNotificationPage(on(gs, "2026-12-07"), setOf(jwc, ee), true, emptyMap()),
+                MergedNotificationPage(on(gs, "2026-12-06"), setOf(jwc, ee), true, emptyMap()),
+            ),
+        )
+        preferences.putStringSet("sources", setOf(jwc.name, ee.name, gs.name))
+        val vm = NotificationViewModel(api, preferences).also { store.put("notices", it) }
+        runCurrent()
+        assertEquals(listOf("JWC 2026-12-10"), vm.shown())
+        repeat(2) { vm.loadMore(); runCurrent() }
+        assertEquals(listOf("JWC 2026-12-10", "EE 2026-12-09", "GS 2026-12-08", "GS 2026-12-07", "GS 2026-12-06"), vm.shown())
+    }
+
     /** 断网时点了两次重试，恢复后更早的仍等翻到了再放，新来的接在末尾。 */
     @Test fun retryingOfflineKeepsOlderNoticesHeld() = runTest(dispatcher) {
         val jwc = NotificationSource.JWC
@@ -394,7 +418,7 @@ class NotificationViewModelTest {
         assertEquals(held + listOf("EE 2026-12-09", "JWC 2026-12-05"), vm.shown())
     }
 
-    /** 偏好写不进去（磁盘满、目录不可写）时，通知页照样能开，点通知也不出错。 */
+    /** 偏好写不进去（磁盘满、目录不可写）时，通知页照样能开，点通知也不出错，圆点仍在。 */
     @Test fun failingToSaveReadStateDoesNotBreakOpening() = runTest(dispatcher) {
         val readOnly = object : KeyValueStore by preferences {
             override fun putString(key: String, value: String?): Unit = error("磁盘满了")
@@ -402,8 +426,10 @@ class NotificationViewModelTest {
         }
         val vm = NotificationViewModel(FakeNotices(), readOnly).also { store.put("notices", it) }
         runCurrent()
-        vm.markRead(vm.settled.single())
+        val notice = vm.settled.single()
+        vm.markRead(notice)
         vm.markRead("https://example.invalid/picked")
+        assertTrue(vm.reads.isUnread(notice))
     }
 
     @Test fun addingASourceRecordsTheDayItWasAdded() = runTest(dispatcher) {
