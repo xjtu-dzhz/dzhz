@@ -115,7 +115,9 @@ class YearMomentsTest {
         )
         val m = rareMoments(txs, emptyMap()).single { it.tag == "最贵的一顿" }
         assertEquals(LocalDate(2026, 6, 21), m.date)
-        assertTrue("¥81" in m.line, m.line)
+        assertTrue("在南洋餐厅花了 ¥81" in m.line, m.line)
+        val two = rareMoments(txs + tx(LocalDate(2026, 6, 21), "18:30", "梧桐苑二楼", -9.0), emptyMap()).single { it.tag == "最贵的一顿" }
+        assertTrue("在学校里花了 ¥90" in two.line, two.line)
     }
 
     @Test
