@@ -36,7 +36,7 @@ internal fun AutoSyncActionBlock(
     }
     var asking by remember { mutableStateOf<DeviceFormFactor?>(null) }
     Column {
-        PreferenceItem(strings.autoSyncUndo, enabled = !isBusy && canUndo, onClick = onUndoLastSync)
+        PreferenceItem(strings.autoSyncUndo, summary = strings.autoSyncUndoSummary, enabled = !isBusy && canUndo, onClick = onUndoLastSync)
         AppDropdownPreference(
             strings.autoSyncCopyProfile, otherSlots.map { slotLabel(it) }, -1, { asking = otherSlots[it] }, summary = strings.autoSyncCopyProfileSummary, enabled = canOperate,
         )

@@ -40,6 +40,9 @@
   "bus_run_count": "{count, plural, one {# run} other {# runs}}",
   "bus_trip_join": "Take this bus",
   "bus_trip_mine": "My buses",
+  "bus_last_runs": "Today's last buses",
+  "bus_last_runs_more": "Other directions",
+  "bus_last_remind": "Remind me",
   "bus_trip_leave": "Remove from schedule",
   "bus_trip_added": "Added to schedule",
   "bus_trip_repeat": "Repeat",
@@ -946,9 +949,9 @@
   "sports_dir_live_run_note": "Wait for \"Background location active\" before locking. Requires precise location and notifications.",
   "sports_dir_start_live_run": "Start Live Run",
   "sports_dir_open_service": "Open {title}",
-  "sports_release_action": "Clear the unconfirmed action",
-  "sports_read_module_action": "Read module status",
+  "sports_release_action": "clear the unconfirmed action",
+  "sports_read_module_action": "read module status",
   "sports_pending_elsewhere_msg": "Another sports page has an unverified action. Refresh the school records first.",
   "sports_action_done_msg": "Done",
-  "sports_submit_action": "Submit sports course action"
+  "sports_submit_action": "submit sports course action"
 }

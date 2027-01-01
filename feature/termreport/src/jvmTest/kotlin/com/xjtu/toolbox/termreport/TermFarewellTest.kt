@@ -22,18 +22,14 @@ class TermFarewellTest {
     }
 
     @Test
-    fun lastMealAndSwipeOnceLeft() {
+    fun lastMealOnceLeftEvenIfTheLastSwipeWasAShop() {
         val txs = listOf(tx(LocalDate(2026, 6, 28), "12:10", "梧桐苑一楼"), tx(LocalDate(2026, 7, 2), "08:41", "兴华超市"))
-        val (meal, swipe) = lastSwipesOf(txs, today = LocalDate(2026, 7, 10))
-        assertEquals(LocalDate(2026, 6, 28) to "12:10，在梧桐苑", meal)
-        assertEquals(LocalDate(2026, 7, 2) to "8:41，在兴华超市", swipe)
+        assertEquals(LocalDate(2026, 6, 28) to "12:10，在梧桐苑", lastMealOf(txs, today = LocalDate(2026, 7, 10)))
     }
 
     @Test
     fun stillOnCampusMeansNoLastYet() {
         val txs = listOf(tx(LocalDate(2026, 7, 8), "12:10", "梧桐苑一楼"))
-        val (meal, swipe) = lastSwipesOf(txs, today = LocalDate(2026, 7, 9))
-        assertNull(meal)
-        assertNull(swipe)
+        assertNull(lastMealOf(txs, today = LocalDate(2026, 7, 9)))
     }
 }
