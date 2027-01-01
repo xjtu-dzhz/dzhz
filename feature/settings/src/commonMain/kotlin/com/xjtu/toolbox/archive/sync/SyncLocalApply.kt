@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive.sync
 
+import com.xjtu.toolbox.profile.reloadPersonalSettings
 import com.xjtu.toolbox.archive.ArchiveImportTarget
 import com.xjtu.toolbox.archive.ArchiveNames
 import com.xjtu.toolbox.archive.ArchiveRedLines
@@ -133,7 +134,7 @@ internal object SyncLocalApply {
                 error(strings.syncErrWriteRows(m.relPath))
             }
         }
-    }
+    }.also { reloadPersonalSettings() }
 
     fun flattenSharedStores(
         stores: List<StoreSnapshot>,

@@ -106,8 +106,10 @@ class SyncScopeTest {
         val provider = object : SyncSnapshotProvider by device {
             override fun snapshot(includeSessions: Boolean): SyncSourceSnapshot {
                 val raw = if (broken) "[{" else "[$row]"
-                val text = checkNotNull(ArchiveRowFamilies.rowsForArchive(ArchiveRowFamilies.Family.CUSTOM_COURSES, raw))
-                return SyncSourceSnapshot(listOf(a), emptyList(), listOf(ArchiveFile("", ArchiveRowFamilies.CUSTOM_COURSES_REL, text)))
+                val text = ArchiveRowFamilies.rowsForArchive(ArchiveRowFamilies.Family.CUSTOM_COURSES, raw)
+                return SyncSourceSnapshot(
+                    listOf(a), emptyList(), listOfNotNull(text?.let { ArchiveFile("", ArchiveRowFamilies.CUSTOM_COURSES_REL, it) }),
+                )
             }
         }
         val engine = engine(provider)
