@@ -166,7 +166,7 @@ private class FilteredAgentTools(
 
     override fun isExternalSource(toolName: String): Boolean = inner.isExternalSource(toolName)
 
-    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? =
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolGate? =
         inner.approvalFor(toolName, argsJson, context)
 
     override suspend fun execute(name: String, argsJson: String): String {

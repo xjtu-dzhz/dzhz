@@ -3,8 +3,8 @@ package com.xjtu.toolbox.campus
 
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentTools
-import com.xjtu.toolbox.agent.ToolApproval
 import com.xjtu.toolbox.agent.ToolCallContext
+import com.xjtu.toolbox.agent.ToolRefusal
 import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
@@ -44,9 +44,8 @@ class IosAgentWebTools(private val apiKey: String) : AgentTools {
     override fun isExternalSource(toolName: String): Boolean = toolName in NAMES
     override fun runsInParallel(toolName: String): Boolean = toolName in NAMES
 
-    /** 搜索词、网址都会发到外部：对话里已有外部内容时先问用户。 */
-    /** 联网搜索不问；打开网页只在地址是模型自己拼的时候问，规则在公共层。 */
-    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? =
+    /** 联网搜索不拦；模型自己拼的网址不打开，规则在公共层。 */
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolRefusal? =
         if (toolName == "web_fetch") context.openPage(parse(argsJson).text("url")) else null
 
     override suspend fun execute(name: String, argsJson: String): String {

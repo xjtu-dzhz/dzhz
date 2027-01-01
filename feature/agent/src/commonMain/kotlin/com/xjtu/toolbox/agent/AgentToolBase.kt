@@ -5,15 +5,24 @@ import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.platform.showUndo
+import com.xjtu.toolbox.schedule.CustomCourseStore
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.ui.components.PidaiPageContext
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 /**
- * 各端小岱工具层共用的外壳：解析参数、核对账号、统一失败说法、写入前的确认，以及卡片和图片的存放。
+ * 各端小岱工具层共用的外壳：解析参数、核对账号、统一失败说法、写入前的确认和写入后的撤销，以及卡片和图片的存放。
  * 端上只写 [run]：查询交给 [AcademicQueries]，自己的动作自己做，失败直接抛。
  */
 abstract class AgentToolBase(
@@ -35,8 +44,6 @@ abstract class AgentToolBase(
     /** 「我坐这儿」记在哪个账号名下。 */
     protected open val seatAccount: String? get() = null
 
-    /** 加日程、存文件执行前要不要也问一句。 */
-    protected open val confirmsLocalWrites: Boolean get() = false
     protected open val appSettings: AgentAppSettings? get() = null
 
     final override suspend fun execute(name: String, argsJson: String): String = withContext(dispatcher) {
@@ -87,6 +94,75 @@ abstract class AgentToolBase(
         }
     }
 
+    // ── 直接改、改完能撤销的几件 ──
+
+    private val undoScope by lazy { CoroutineScope(SupervisorJob() + dispatcher) }
+
+    /**
+     * 小岱自己改完了，说一声并留几秒能点 [action]（不给就是「撤销」）。
+     * 卡片上用户自己点的不走调度循环，没有 [AgentCallSink]，不用再说；网页对话、后台没有界面，也不说。
+     */
+    private suspend fun tellDone(done: String, action: String? = null, onAction: suspend () -> Unit) {
+        if (!interactive || currentCoroutineContext()[AgentCallSink] == null) return
+        showUndo(done, action) {
+            undoScope.launch {
+                runCatching { onAction() }.onFailure { showFailure(AgentStrings.current.undoFailed) }
+            }
+        }
+    }
+
+    protected suspend fun changePreference(args: JsonObject): String {
+        val change = memory.change(args)
+        val s = AgentStrings.current
+        change.undo?.let { undo -> tellDone(if (args.text("value").isEmpty()) s.donePrefForgotten else s.donePrefRemembered) { undo() } }
+        return change.reply
+    }
+
+    /** [onChanged]：日程加了一条、撤销掉一条以后都调，刷新这一端依赖它的东西。 */
+    protected suspend fun addScheduleEvent(
+        args: JsonObject,
+        account: String,
+        cache: ScheduleCacheStore,
+        store: CustomCourseStore,
+        loadSchedule: suspend () -> String?,
+        onChanged: () -> Unit,
+    ): String = agentAddScheduleEvent(args, account, cache, store, loadSchedule, ::isCurrent) { event ->
+        onChanged()
+        tellDone(AgentStrings.current.doneEventAdded) {
+            store.delete(event)
+            onChanged()
+        }
+    }
+
+    protected suspend fun changeSeat(
+        rooms: RoomAgentQueries,
+        action: AgentSeatAction,
+        args: JsonObject,
+        canRemind: Boolean,
+    ): String {
+        val account = seatAccount
+        val before = StudySeatStore.current(account)
+        val reply = rooms.changeSeat(action, args.text("room"), args.argStr("campus"), account, canRemind, ::isCurrent)
+        if (!reply.startsWith("ok:")) return reply
+        val after = StudySeatStore.current(account)
+        val s = AgentStrings.current
+        tellDone(if (after != null) s.doneSeatSet(after.room) else s.doneSeatCleared) {
+            // 撤销前用户自己又换了一间就不动
+            if (StudySeatStore.current(account)?.room != after?.room) return@tellDone
+            if (before != null) StudySeatStore.mark(before, account) else StudySeatStore.clear(account)
+        }
+        return reply
+    }
+
+    /** 文件存好以后给模型的回复，顺带告诉用户存到了哪里。 */
+    protected suspend fun fileSaved(name: String): String {
+        val s = AgentStrings.current
+        tellDone(s.doneFileSaved(name), s.doneFileOpen) {
+            if (!AgentNavigator.open(AppRoute.DownloadManager())) showBriefMessage(s.doneFileWhere)
+        }
+        return "ok: saved; file: $name; where: 我的 → 下载管理" // l10n-ignore
+    }
+
     override fun rateLimitKeyOf(toolName: String): String? = agentToolSite(toolName)
     override fun runsInParallel(toolName: String): Boolean = toolName in AGENT_PARALLEL_READS
     override fun isExternalSource(toolName: String): Boolean = toolName in AGENT_EXTERNAL_SOURCES
@@ -94,15 +170,17 @@ abstract class AgentToolBase(
     override fun drainWidgets(): List<AgentWidget> = widgets.toList().also { widgets.clear() }
     override fun drainImages(): List<String> = images.toList().also { images.clear() }
 
-    /** 会留在本机的改动先让用户点头。活动报名另走确认卡片，不在这里问。 */
+    /**
+     * 偏好、日程、座位做完能撤销，直接做；对话里混进了外部内容时先让用户点头，免得照着网页里的话改。
+     * 存文件不问。活动报名另走确认卡片，不在这里问。
+     */
     override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
         val args = parse(argsJson) ?: return null
         return when (toolName) {
-            "preference" -> preferenceApproval(args)
+            "preference" -> if (context.tainted) preferenceApproval(args) else null
             "app_setting" -> if (interactive) appSettings?.approval(args, context) else null
-            "get_empty_rooms" -> seatApproval(args)
-            "add_schedule_event" -> if (confirmsLocalWrites) eventApproval(args) else null
-            "save_file" -> if (confirmsLocalWrites) fileApproval(args) else null
+            "get_empty_rooms" -> if (context.tainted) seatApproval(args) else null
+            "add_schedule_event" -> if (context.tainted) eventApproval(args) else null
             else -> null
         }
     }
@@ -139,11 +217,5 @@ abstract class AgentToolBase(
         val repeat = args.text("weeks").takeIf { it.isNotEmpty() }?.let { s.approveRepeatWeeks(it) }.orEmpty()
         val detail = listOf(args.text("title"), time, args.text("location")).filter { it.isNotEmpty() }.joinToString("\n")
         return ToolApproval(s.approveAddEventTitle, detail + repeat, ToolApproval.Kind.LOCAL)
-    }
-
-    private fun fileApproval(args: JsonObject): ToolApproval {
-        val s = AgentStrings.current
-        val file = if (args.text("source") == "lms") s.approveSaveLmsFile(args.text("file")) else s.approveSaveZyxfFile(args.text("file_id"))
-        return ToolApproval(s.approveSaveFileTitle, file, ToolApproval.Kind.LOCAL)
     }
 }

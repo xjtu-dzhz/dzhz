@@ -65,7 +65,7 @@ class CompositeAgentTools(
 
     override fun isExternalSource(toolName: String): Boolean = (catalog().owners[toolName] ?: primary).isExternalSource(toolName)
 
-    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? =
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolGate? =
         (catalog().owners[toolName] ?: primary).approvalFor(toolName, argsJson, context)
 
     override fun drainWidgets(): List<AgentWidget> = all.flatMap { it.drainWidgets() }

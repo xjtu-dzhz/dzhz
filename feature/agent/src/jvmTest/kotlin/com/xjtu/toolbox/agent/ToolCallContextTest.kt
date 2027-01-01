@@ -36,9 +36,9 @@ class ToolCallContextTest {
         assertEquals(setOf("https://example.com/b"), AgentRunner.callContext(history("""[{"role":"user","content":"$page"}]""")).knownUrls)
     }
 
-    /** 同一次回复里先在服务端搜索、紧接着要打开网页：刚读完网页就行动，正是要问的时候。 */
+    /** 同一次回复里先在服务端搜索、紧接着要打开网页：刚读完网页就行动，正是要拦的时候。 */
     @Test
-    fun `同一次回复里先搜索再打开别的网址，要用户点头`() = runTest {
+    fun `同一次回复里先搜索再打开别的网址，不打开也不弹窗`() = runTest {
         val native = AppJson.parseToJsonElement("""[
             {"type":"web_search_tool_result","tool_use_id":"s1","content":[{"type":"web_search_result","url":"https://example.com/talk","title":"讲座"}]}
         ]""").jsonArray
@@ -61,13 +61,11 @@ class ToolCallContextTest {
                 context.openPage("https://evil.example/x")
         }
         var asked = 0
-        AgentRunner(tools, transport).run(
-            messages = mutableListOf<JsonElement>(buildJsonObject { put("role", "user"); put("content", "最近有什么讲座") }),
-            config = AgentConfig(apiKey = "k"),
-            approve = { asked++; false },
-        )
-        assertEquals(1, asked)
+        val messages = mutableListOf<JsonElement>(buildJsonObject { put("role", "user"); put("content", "最近有什么讲座") })
+        AgentRunner(tools, transport).run(messages, AgentConfig(apiKey = "k"), approve = { asked++; true })
+        assertEquals(0, asked)
         assertFalse(ran)
+        assertTrue(messages.any { "这个地址不是对话里出现过的" in it.toString() })
     }
 
     @Test
@@ -136,6 +134,22 @@ class ToolCallContextTest {
         assertEquals(null, context.openPage("https://a.example/foo/issues"))
         assertEquals(null, context.openPage("https://a.example/foo?page=2"))
         assertTrue(context.openPage("https://a.example/foo?id=2230000000") != null)
+    }
+
+    @Test
+    fun `学校网站直接打开，伪装的和经学校跳转出去的不行`() {
+        val context = ToolCallContext(tainted = true, knownUrls = setOf("https://example.com/talk"))
+        for (url in listOf("https://xjtu.edu.cn", "http://dean.xjtu.edu.cn/a/b?id=1", "https://JWXT.XJTU.EDU.CN:443/x#top")) {
+            assertEquals(null, context.openPage(url), url)
+        }
+        for (url in listOf(
+            "https://xjtu.edu.cn.evil.com/", "https://evilxjtu.edu.cn/", "https://xjtu.edu.cn@evil.com/", "https://evil.com#.xjtu.edu.cn",
+            "https://evil.com\\.xjtu.edu.cn/", "https://evil.com/?a=xjtu.edu.cn",
+            "https://cas.xjtu.edu.cn/logout?service=https://evil.com/?id=1", "https://cas.xjtu.edu.cn/logout?service=https%3A%2F%2Fevil.com",
+            "https://cas.xjtu.edu.cn/logout?service=%252F%252Fevil.com",
+            // 网站在对话里出现过，不等于它的任意地址都出现过
+            "https://example.com/?id=2230000000",
+        )) assertTrue(context.openPage(url) != null, url)
     }
 
     @Test

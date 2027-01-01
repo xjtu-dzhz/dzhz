@@ -12,7 +12,7 @@ fun agentSeatLine(account: String?): String =
     StudySeatStore.current(account)?.let { "my_seat: ${it.room}（${it.stay.text}）" }.orEmpty()
 
 /**
- * 记下 / 取消「我坐这儿」，执行前要用户点头（见 [AgentToolBase.approvalFor]）。
+ * 记下 / 取消「我坐这儿」。工具层经 [AgentToolBase.changeSeat] 调，做完能撤销。
  * 记在 [account] 名下；查课表要等网络，期间切了账号（[current] 为 false）就不写。
  */
 suspend fun RoomAgentQueries.changeSeat(

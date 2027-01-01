@@ -78,7 +78,7 @@ class KtorDeepSeekWebTools(
 
     override fun runsInParallel(toolName: String): Boolean = toolName in NAMES
 
-    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolRefusal? {
         if (toolName != "web_fetch") return null
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
         return context.openPage(args["url"].safeStringOrNull().orEmpty().trim())

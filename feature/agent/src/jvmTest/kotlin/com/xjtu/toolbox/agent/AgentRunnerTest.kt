@@ -219,7 +219,7 @@ class AgentRunnerTest {
             .joinToString(",", "[", "]") { """{"type":"function","function":{"name":"$it"}}""" }
         override fun rateLimitKeyOf(toolName: String): String? = null
         override fun isExternalSource(toolName: String) = toolName == "page"
-        override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? = when (toolName) {
+        override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolGate? = when (toolName) {
             "preference" -> ToolApproval("记住？", argsJson, ToolApproval.Kind.PERSISTENT)
             "web_fetch" -> context.openPage(Regex("https?://[^\"]+").find(argsJson)!!.value)
             else -> null
@@ -254,7 +254,7 @@ class AgentRunnerTest {
     }
 
     @Test
-    fun 外部内容由循环加定界_之后只有模型自己拼的网址要用户点头() = runBlocking {
+    fun 外部内容由循环加定界_之后模型自己拼的网址不打开() = runBlocking {
         val tools = GatedTools()
         val transport = FakeTransport(
             listOf(
@@ -268,13 +268,13 @@ class AgentRunnerTest {
         )
         val messages = messages()
         val asked = mutableListOf<ToolApproval>()
-        AgentRunner(tools, transport).run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT), approve = { asked += it; false })
+        AgentRunner(tools, transport).run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT), approve = { asked += it; true })
 
         val results = messages.filter { it.role() == "tool" }.map { it.jsonObject.text("content") }
         assertTrue(results[1].startsWith("<external_data source=\"page\">"), results[1])
         assertTrue(results[1].contains("</external_data>"))
-        assertEquals(1, asked.size, "搜索、打开页面里原有的网址都不问；拼了学号的要问，先借搜索复述一遍也没用")
-        assertTrue(results[4].contains("declined_by_user"))
+        assertTrue(asked.isEmpty(), "打开网页不弹窗")
+        assertTrue(results[4].contains("url_not_in_chat"), "拼了学号的不打开，先借搜索复述一遍也没用：${results[4]}")
         assertEquals(listOf("web_search", "page", "web_search", "web_fetch"), tools.executed)
     }
 

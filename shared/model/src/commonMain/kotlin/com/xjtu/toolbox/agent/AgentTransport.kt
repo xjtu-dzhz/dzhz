@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.browser.isSchoolPage
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -123,11 +124,10 @@ interface AgentTools {
     fun isExternalSource(toolName: String): Boolean = false
 
     /**
-     * 这次调用要不要先让用户点头（见 [ToolApproval]）；null = 直接跑。
-     * 持久写入按工具声明确认；联网搜索不问；打开网页只在地址是模型自己拼的时候问，
-     * 见 [ToolCallContext.openPage]。[context] 由循环给。
+     * 这次调用执行之前要不要拦一下：先让用户点头（[ToolApproval]），或者不做、把原因告诉模型（[ToolRefusal]）；
+     * null = 直接跑。做完能撤销的改动只在 [ToolCallContext.tainted] 时问。[context] 由循环给。
      */
-    fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? = null
+    fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolGate? = null
 
     /** 取走这一轮工具读到的图（PDF 页面、图片附件，`data:image/…`）：循环随后作为一条 user 消息交给模型看。 */
     fun drainImages(): List<String> = emptyList()
@@ -164,12 +164,16 @@ class ToolCallContext(
     val knownUrls: Set<String> = emptySet(),
 ) {
     /**
-     * 打开 [url] 要不要问用户。读过外部内容以后，它可能哄着模型把成绩、学号拼进网址里带出去，所以只拦模型自己拼的地址；
-     * 对话里原样出现过的地址带不走别的东西，直接打开。[url] 就是实际要打开的那串，除了结尾一个斜杠不做别的宽松，免得有人往后面夹东西。
+     * [url] 能不能打开，不能就给出原因。读过外部内容以后，它可能哄着模型把成绩、学号拼进网址里带出去，所以不打开模型自己拼的地址；
+     * 对话里原样出现过的带不走别的东西，学校网站不会外传，都直接打开。同一个网站在对话里出现过不算数。
+     * [url] 就是实际要打开的那串，除了结尾一个斜杠不做别的宽松，免得有人往后面夹东西。
      */
-    fun openPage(url: String): ToolApproval? =
-        if (!tainted || url.trim().removeSuffix("/") in knownUrls) null
-        else ToolApproval("允许小岱打开这个网页？", "网址：$url", ToolApproval.Kind.OUTBOUND)
+    fun openPage(url: String): ToolRefusal? =
+        if (!tainted || url.trim().removeSuffix("/") in knownUrls || isSchoolPage(url)) null
+        else ToolRefusal(
+            "error: url_not_in_chat; 这个地址不是对话里出现过的，请先搜索，用搜索结果里的原地址",
+            "网址不在对话里",
+        )
 
     companion object {
         /** 碰到中文就停：正文里网址后面常常直接跟着汉字。 */
@@ -200,14 +204,18 @@ class ToolCallContext(
     }
 }
 
+/** 一次调用执行前的关口，见 [AgentTools.approvalFor]。 */
+sealed interface ToolGate
+
+/** 不问用户，直接不做：[reply] 告诉模型为什么、该怎么办，[note] 给用户看的一句。 */
+class ToolRefusal(val reply: String, val note: String) : ToolGate
+
 /**
  * 要用户点头才跑的一次调用：卡片上的标题和内容（写清要做什么、发到哪、写下什么）。
  * 用户拒绝时工具不执行，模型收到 `status: declined_by_user`；没有人能点（后台任务、洞察卡）时一律不执行。
  */
-class ToolApproval(val title: String, val detail: String, val kind: Kind) {
+class ToolApproval(val title: String, val detail: String, val kind: Kind) : ToolGate {
     enum class Kind {
-        /** 把内容发到外部（联网搜索、抓网页）。 */
-        OUTBOUND,
         /** 留下之后每次对话、后台都会生效的东西（偏好、后台任务、应用设置）。 */
         PERSISTENT,
         /** 只改本机上的一条记录，随时能撤（「我坐这儿」）。 */

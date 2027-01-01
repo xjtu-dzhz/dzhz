@@ -65,7 +65,7 @@ class DeepSeekWebTools(
     /** 无状态的只读请求：和课表、校园卡这些同一轮一起跑。 */
     override fun runsInParallel(toolName: String): Boolean = toolName in NAMES
 
-    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolRefusal? {
         if (toolName != "web_fetch") return null
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
         return context.openPage(args["url"].safeStringOrNull().orEmpty().trim())

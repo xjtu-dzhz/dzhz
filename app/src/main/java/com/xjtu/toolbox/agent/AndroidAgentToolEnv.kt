@@ -110,7 +110,7 @@ class AndroidAgentToolEnv(
             }
         }
 
-    override fun onScheduleEventAdded() {
+    override fun onScheduleEventsChanged() {
         // 日程页经 Room 的 Flow 自动刷新；桌面小组件得单独叫一声
         com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
         com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
