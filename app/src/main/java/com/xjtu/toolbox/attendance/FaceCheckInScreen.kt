@@ -182,7 +182,8 @@ internal fun FaceCheckInPage(
         ErrorState(error, onRetry.takeUnless { storage == FaceStorage.BLOCKED }, Modifier.fillMaxSize())
         return
     }
-    com.xjtu.toolbox.main.OngoingPage()
+    // 开了相机才算在验：之前离开没有损失，核验失败后网页也已经释放
+    com.xjtu.toolbox.main.OngoingPage { camera.used && currentWebView != null }
     val mode = storage
     LaunchedEffect(currentWebView) {
         val web = currentWebView ?: return@LaunchedEffect
