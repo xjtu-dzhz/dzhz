@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.account.AccountContext
@@ -266,7 +267,7 @@ class AgentToolRegistry(
      *   撞一次网络只会白等，所以由调用方控制节奏（见 AgentViewModel）。
      */
     override suspend fun userContext(allowNetwork: Boolean): String = withContext(Dispatchers.IO) {
-        if (demo != null) return@withContext demo.student.profileLines(CallNames.of(account, demo.student.name)).joinToString("\n")
+        if (demo != null) return@withContext demo.student.profileLines(CallNames.of(DEMO_ACCOUNT_ID, demo.student.name)).joinToString("\n")
         val (name, college) = nameAndCollege(allowNetwork)
         agentUserProfile(
             callName = CallNames.forAgent(account, name.orEmpty()),

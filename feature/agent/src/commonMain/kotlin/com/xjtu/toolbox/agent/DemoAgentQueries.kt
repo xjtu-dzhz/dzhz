@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -7,7 +8,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** 演示账号的空教室。 */
 fun demoAgentRooms(demo: DemoScheduleHost): RoomAgentQueries = RoomAgentQueries.of(
-    demo.emptyRooms, UsualCampus.Choice(UsualCampus.chosen(demo.login.accountId) ?: demo.student.campus, UsualCampus.Basis.PROFILE), mySeatLine = { agentSeatLine(demo.login.accountId) },
+    demo.emptyRooms, UsualCampus.Choice(UsualCampus.chosen(DEMO_ACCOUNT_ID) ?: demo.student.campus, UsualCampus.Basis.PROFILE), mySeatLine = { agentSeatLine(demo.login.accountId) },
 )
 
 /** 演示账号的查询，全部读内置的演示数据，不登录。后面几项是公开站点，给了才有。 */

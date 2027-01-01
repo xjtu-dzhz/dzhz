@@ -1,9 +1,12 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.FakeCampusProxy
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.profile.CallNames
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 import com.xjtu.toolbox.zyxf.ZyxfSaver
 import java.io.OutputStream
@@ -18,7 +21,7 @@ class AgentProfileNameTest {
 
     private val demo = DemoScheduleHost()
 
-    private val tools = AgentToolRegistry(
+    private fun tools(asDemo: DemoScheduleHost? = null) = AgentToolRegistry(
         env = object : AgentToolEnv {
             override val sessionManager = null
             override val activeUsername = demo.student.studentId
@@ -39,13 +42,29 @@ class AgentProfileNameTest {
             override fun saveDownload(name: String, bytes: ByteArray): String? = null
         },
         host = AgentHost.None,
+        demo = asDemo,
     )
 
     @Test
     fun theRealNameStaysOnTheDevice() = runTest {
-        val context = tools.userContext(allowNetwork = false)
+        val context = tools().userContext(allowNetwork = false)
         assertTrue("- 常用校区：" in context, context)
         assertFalse("张建国" in context, context)
         assertFalse(demo.student.studentId in context, context)
+    }
+
+    /** 演示账号的设置存在它自己的编号下，不是演示学号。 */
+    @Test
+    fun theDemoUsesTheNameAndCampusChosenInSettings() = runTest {
+        try {
+            CallNames.setCustom(DEMO_ACCOUNT_ID, "小明")
+            UsualCampus.choose(DEMO_ACCOUNT_ID, "创新港校区")
+            assertTrue("小明" in tools(demo).userContext(allowNetwork = false))
+            val rooms = tools(demo).execute("get_empty_rooms", "{}")
+            assertTrue("创新港" in rooms, rooms)
+        } finally {
+            UsualCampus.choose(DEMO_ACCOUNT_ID, null)
+            CallNames.set(DEMO_ACCOUNT_ID, CallNames.DEFAULT)
+        }
     }
 }

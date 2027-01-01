@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.weather
 
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import com.xjtu.toolbox.profile.UsualCampus
@@ -36,7 +37,11 @@ object CampusWeatherStore {
     /** 以前只有兴庆，沿用原来的键。 */
     private fun keyOf(campus: String) = if (campus == UsualCampus.DEFAULT) "snapshot" else "snapshot_$campus"
 
-    private fun readStored(campus: String): StoredWeather? = runCatching {
+    /** 取到过的也留在内存里：存不进去时照样能用。 */
+    @Volatile
+    private var kept: Map<String, StoredWeather> = emptyMap()
+
+    private fun readStored(campus: String): StoredWeather? = kept[campus] ?: runCatching {
         prefs.getString(keyOf(campus))?.let { AppJson.decodeFromString<StoredWeather>(it) }
     }.getOrNull()
 
@@ -73,6 +78,7 @@ object CampusWeatherStore {
             (previous == null || downloaded.fetchedAt >= previous.fetchedAt)
         ) {
             val entry = StoredWeather(finishedAt.epochSeconds, downloaded)
+            kept = kept + (campus to entry)
             runCatching {
                 prefs.putString(keyOf(campus), AppJson.encodeToString(StoredWeather.serializer(), entry))
             }
