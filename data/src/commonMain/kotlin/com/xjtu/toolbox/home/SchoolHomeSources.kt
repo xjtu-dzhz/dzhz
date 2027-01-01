@@ -202,7 +202,9 @@ private suspend fun booking(ports: SchoolHomePorts, library: LibraryService): Ho
     val booking = library.fetchMyBooking().getOrThrow()
     ports.publishBooking(booking, askedAt)
     checkSessionGuard()
-    if (booking == null || booking.statusText in INACTIVE_BOOKING_STATUSES) return lastSeat(ports, library)
+    if (booking == null) return lastSeat(ports, library)
+    // 刚用过图书馆的，接着按正常间隔查，新约的座位才发现得了
+    if (booking.statusText in INACTIVE_BOOKING_STATUSES) return lastSeat(ports, library) ?: HomeStat()
     return bookingHomeStat(booking)
 }
 

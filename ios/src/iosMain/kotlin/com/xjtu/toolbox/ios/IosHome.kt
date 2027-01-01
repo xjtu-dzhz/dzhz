@@ -48,6 +48,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -180,6 +182,7 @@ internal class IosHomeState(pinned: List<String>?) {
     }
 
     private var scheduleFilled = false
+    private val filling = Mutex()
 
     /** 静默刷新：不弹登录，取不到就留着原来的。课表没有时先补课表，那是首页最要紧的。 */
     suspend fun refresh(workspace: IosWorkspace, force: Boolean = false, focus: AppRoute? = null) {
@@ -198,15 +201,9 @@ internal class IosHomeState(pinned: List<String>?) {
         }
     }
 
-    private suspend fun fillSchedule(workspace: IosWorkspace) {
-        if (scheduleFilled) return
-        scheduleFilled = true // 补的途中再露出来一次，不重复补
-        var filled = false
-        try {
-            filled = fillIosSchedule(workspace)
-        } finally {
-            scheduleFilled = filled // 切到后台会取消，也算没补上
-        }
+    /** 补的途中再露出来一次就等前一次补完：两边不能同时登录。切到后台会取消，下次再补。 */
+    private suspend fun fillSchedule(workspace: IosWorkspace) = filling.withLock {
+        if (!scheduleFilled) scheduleFilled = fillIosSchedule(workspace)
     }
 }
 

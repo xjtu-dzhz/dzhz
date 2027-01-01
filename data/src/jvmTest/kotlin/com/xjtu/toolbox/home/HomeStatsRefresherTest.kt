@@ -18,8 +18,12 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 
@@ -64,32 +68,50 @@ class HomeStatsRefresherTest {
         fetch: suspend () -> HomeStat? = { HomeStat("新") },
     ) = HomeStatSource(route, 24 * 60 * minute, login, changed = changed) { fetched += route; fetch() }
 
-    private fun refresh(vararg sources: HomeStatSource, force: Boolean = false, openSite: (LoginType) -> Unit = {}) = runBlocking {
-        HomeStatsRefresher.refreshDue(
-            object : HomeStatsHost {
-                override val accountId = account
-                override val local = NothingLocal(account, cache)
-                override val store = this@HomeStatsRefresherTest.store
-                override val sources = sources.toList()
-                override val sites = object : HomeSites {
-                    override val canLogin = true
-                    override fun recentlyValidated(type: LoginType) = type in validated
-                    override fun loginEpoch(type: LoginType) = 1L
-                    override suspend fun open(type: LoginType): SiteChannel {
-                        opened += type
-                        openSite(type)
-                        return Channel
-                    }
+    private fun refresh(vararg sources: HomeStatSource, force: Boolean = false, openSite: (LoginType) -> Unit = {}) =
+        runBlocking { HomeStatsRefresher.refreshDue(host(sources.toList(), openSite), force) }
+
+    private fun host(items: List<HomeStatSource>, openSite: (LoginType) -> Unit = {}, valid: () -> Boolean = { current }) =
+        object : HomeStatsHost {
+            override val accountId = account
+            override val local = NothingLocal(account, cache)
+            override val store = this@HomeStatsRefresherTest.store
+            override val sources = items
+            override val sites = object : HomeSites {
+                override val canLogin = true
+                override fun recentlyValidated(type: LoginType) = type in validated
+                override fun loginEpoch(type: LoginType) = 1L
+                override suspend fun open(type: LoginType): SiteChannel {
+                    opened += type
+                    openSite(type)
+                    return Channel
                 }
-                override fun isCurrent() = current
-                override fun isOnline() = online
-                override suspend fun onChanged() = Unit
-                override suspend fun afterRound() {
-                    this@HomeStatsRefresherTest.afterRound++
-                }
-            },
-            force = force,
-        )
+            }
+            override fun isCurrent() = valid()
+            override fun isOnline() = online
+            override suspend fun onChanged() = Unit
+            override suspend fun afterRound() {
+                this@HomeStatsRefresherTest.afterRound++
+            }
+        }
+
+    @Test
+    fun `正在跑的一轮作废了，新的一轮等它收尾再跑，还有效就跳过`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var firstCurrent = true
+        val slow = source(AppRoute.EmptyRoom) { started.complete(Unit); release.await(); HomeStat("旧账号的") }
+        val first = async { HomeStatsRefresher.refreshDue(host(listOf(slow), valid = { firstCurrent })) }
+        started.await()
+        val next = host(listOf(source(AppRoute.Community)))
+        assertFalse(HomeStatsRefresher.refreshDue(next))
+        firstCurrent = false
+        val second = async(start = CoroutineStart.UNDISPATCHED) { HomeStatsRefresher.refreshDue(next) }
+        release.complete(Unit)
+        first.await()
+        assertTrue(second.await())
+        assertEquals("新", store.pushed(AppRoute.Community)?.value)
+        assertNull(store.pushed(AppRoute.EmptyRoom))
     }
 
     @Test
