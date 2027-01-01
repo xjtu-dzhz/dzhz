@@ -14,7 +14,7 @@ class ReportAssetsTest {
         term = KnownTerm("2025-2026-2", "2025-2026 学年春季学期", "2026-03-02", "2026-07-05", 18),
         courses = null, attendance = null, grades = null, todos = null, card = null, fitness = null, games = null, agent = null, usage = null,
         zodiac = "天蝎座",
-        farewell = Farewell(2022, false, LocalDate(2026, 6, 24) to 4849, null, null, null),
+        farewell = Farewell(2022, false, LocalDate(2026, 6, 24) to 4849, null, null),
     ).toHtml()
 
     private val year = YearReport(

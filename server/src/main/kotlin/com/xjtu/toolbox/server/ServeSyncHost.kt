@@ -12,6 +12,7 @@ import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.dataRootDir
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.server.l10n.ServerStrings
 import com.xjtu.toolbox.util.AppJson
 import java.io.File
@@ -30,7 +31,7 @@ interface ServeSyncHost {
     ): SyncConfigDto
     fun clearConfig(): SyncConfigDto
     suspend fun testConnection(): Result<RemoteBackupMeta>
-    suspend fun runSync(trigger: SyncTrigger, force: Boolean): SyncOutcome
+    suspend fun runSync(trigger: SyncTrigger, force: Boolean, confirmedReason: String? = null): SyncOutcome
     suspend fun undoLastAutoSync(): Result<String>
     suspend fun listRemoteProfiles(): Result<Map<String, SyncProfileRef>>
     suspend fun copyProfileLayoutFrom(slot: DeviceFormFactor): Result<String>
@@ -153,11 +154,11 @@ class DefaultServeSyncHost(
     private fun guardStoredDestination(): IllegalArgumentException? =
         destinationGuard.check(syncStore.toWebDavConfig().serverUrl).exceptionOrNull() as? IllegalArgumentException
 
-    override suspend fun runSync(trigger: SyncTrigger, force: Boolean): SyncOutcome =
+    override suspend fun runSync(trigger: SyncTrigger, force: Boolean, confirmedReason: String?): SyncOutcome =
         if (!StoreWriteGate.allowsWrites) SyncOutcome.Skipped(ServerStrings.current.syncReadOnly)
         else if (guardStoredDestination() != null) SyncOutcome.Skipped(ServeWebDavDestinationGuard.MSG_PRIVATE)
         else if (trigger.name.startsWith("AUTO_") && !syncStore.isCurrentDestinationTested()) SyncOutcome.Skipped(ServerStrings.current.syncSkippedUntested)
-        else engine.syncNow(trigger, force)
+        else engine.syncNow(trigger, force, confirmedReason)
 
     override suspend fun undoLastAutoSync(): Result<String> =
         if (!StoreWriteGate.allowsWrites) Result.failure(readOnlyError())
@@ -195,6 +196,7 @@ private class JvmBaselineStorage(private val file: File) : SyncBaselineStorage {
     private fun loadAll(): MutableMap<String, SyncBaseline> =
         if (!file.isFile) linkedMapOf()
         else runCatching { AppJson.decodeFromString<Map<String, SyncBaseline>>(file.readText()).toMutableMap() }.getOrDefault(linkedMapOf())
+    override fun destinations(): Set<String> = loadAll().keys
     override fun load(destinationKey: String): SyncBaseline? = loadAll()[destinationKey]
     override fun save(destinationKey: String, baseline: SyncBaseline) {
         if (!StoreWriteGate.allowsWrites) return
@@ -279,6 +281,8 @@ internal class ServeSnapshotProvider(
         }
     }
     override fun readBinaryFiles(): List<ArchiveBinaryFile> = emptyList()
+    override val unreadableCourses: String?
+        get() = KeyValueCustomCourseStore.discardedRows(secureKeyValueStore(ArchiveRowFamilies.Family.CUSTOM_COURSES.key))
     override fun importTarget(): ArchiveImportTarget = ServeArchiveImportTarget(dataRoot)
 }
 

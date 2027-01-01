@@ -385,6 +385,7 @@ private fun testEngine(store: WebDavSyncStore): UnifiedSyncEngine = UnifiedSyncE
         override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> = emptyMap()
     },
     baselineStorage = object : SyncBaselineStorage {
+        override fun destinations(): Set<String> = emptySet()
         override fun load(destinationKey: String): SyncBaseline? = null
         override fun save(destinationKey: String, baseline: SyncBaseline) {}
         override fun clear(destinationKey: String) {}

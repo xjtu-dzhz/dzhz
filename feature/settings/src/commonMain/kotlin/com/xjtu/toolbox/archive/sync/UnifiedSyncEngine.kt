@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive.sync
 
+import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
@@ -8,6 +9,7 @@ import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.util.Sha256
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -62,12 +64,16 @@ class UnifiedSyncEngine(
     private var consecutiveFailures = 0
     private var nextRetryAtMs = 0L
 
-    suspend fun syncNow(trigger: SyncTrigger, force: Boolean = false): SyncOutcome = mutex.withLock {
+    /**
+     * [force] 是用户确认过了。[confirmedReason] 是确认时看到的原因，合并后原因变了（又多删了东西）就再问一次；
+     * 不知道看到的是什么时为 null。
+     */
+    suspend fun syncNow(trigger: SyncTrigger, force: Boolean = false, confirmedReason: String? = null): SyncOutcome = mutex.withLock {
         val config = loadConfig()
         if (config.serverUrl.isBlank()) return@withLock emit(SyncOutcome.Skipped(SettingsStrings.current.syncErrNotConfigured))
         val options = loadOptions()
         checkAutoGate(trigger, options)?.let { return@withLock emit(it) }
-        val outcome = runSyncLoop(config, options, destinationKey(config), force)
+        val outcome = runSyncLoop(config, options, destinationKey(config), force, confirmedReason?.takeIf { it.isNotBlank() })
         if (outcome is SyncOutcome.Synced || outcome is SyncOutcome.UpToDate) {
             consecutiveFailures = 0
             nextRetryAtMs = 0L
@@ -101,11 +107,20 @@ class UnifiedSyncEngine(
     fun canUndoLastSync(): Boolean = rollbackStore.canUndo()
 
     suspend fun undoLastAutoSync(): Result<String> = mutex.withLock {
-        // 保留上次同步基线：撤回的新增键 / 还原的旧值在下一次同步中会被识别为本地修改或删除，不会静默被远端覆盖回来。
-        rollbackStore.popLatest(provider.importTarget())
+        val target = provider.importTarget()
+        rollbackStore.popLatest(target) { entry ->
+            // 先改基线再还原：只做完前一步，两边内容还一样，没有影响；反过来就会把云端的删掉。
+            // 同步过的每个地址各有一份基线，同步时写下的内容可能都记着，要一起改
+            val current = destinationKey(loadConfig())
+            if (!entry.localOnly) for (destination in baselineStorage.destinations()) {
+                baselineStorage.load(destination)?.let { baselineStorage.save(destination, it.undoing(entry, target, destination == current)) }
+            }
+        }
     }
 
-    private suspend fun runSyncLoop(config: WebDavConfig, options: SyncOptions, destKey: String, force: Boolean): SyncOutcome {
+    private suspend fun runSyncLoop(
+        config: WebDavConfig, options: SyncOptions, destKey: String, force: Boolean, confirmedReason: String?,
+    ): SyncOutcome {
         var reconcileBaseline: SyncBaseline? = null
         repeat(MAX_LOCK_RETRIES + 1) { attempt ->
             val fetched = when (val res = SyncRemoteOps.fetchRemoteHead(transport, config, ::failWithBackoff)) {
@@ -116,7 +131,10 @@ class UnifiedSyncEngine(
             val supportsRowFamily = target::supportsRowFamily
             val stored = reconcileBaseline ?: baselineStorage.load(destKey)
             val remoteVersion = fetched.state?.schemaVersion ?: 1
-            if (stored != null && remoteVersion < stored.minimumSchemaVersion) {
+            // 云端空了、或者由别的设备重建了，不算回退：不用旧基线，两边都保留
+            val replaced = if (fetched.state == null) !fetched.migratedLegacy
+                else fetched.state.directoryId.let { it.isNotEmpty() && it != stored?.directoryId }
+            if (stored != null && !replaced && remoteVersion < stored.minimumSchemaVersion) {
                 return failWithBackoff(SettingsStrings.current.syncErrVersionDowngrade)
             }
             val knownAccountIds = fetched.state?.accountIds.orEmpty() + stored?.accountIds.orEmpty() + stored?.localAccountIds.orEmpty()
@@ -126,12 +144,18 @@ class UnifiedSyncEngine(
                     return failWithBackoff(it.message ?: SettingsStrings.current.syncErrReadLocalFailed, it)
                 }
             val scope = SyncScope(provider, local.accounts, knownAccountIds)
+            val unreadableCourses = runCatching { provider.unreadableCourses?.let(Sha256::hex) }
+                .getOrElse {
+                    if (it is CancellationException) throw it
+                    return failWithBackoff(it.message ?: SettingsStrings.current.syncErrReadLocalFailed, it)
+                }
+            val coursesLost = unreadableCourses != null && unreadableCourses != stored?.unreadableCourses
             // 账号分区在本轮取快照时记下，发布前再核对（partition 为 null 的端不分区，不校验）
             val startPartition = runCatching { provider.importTarget().rowAccountPartition() }.getOrNull()
             // 上次之后换过账号，或者基线是旧版本存的，就不能只和基线比：新登录的账号本机和基线都没有，要去云端取
-            val fastUpToDate = reconcileBaseline == null && stored?.localAccountIds == scope.accountIds && runCatching {
-                fetched.state != null && stored?.minimumSchemaVersion == remoteVersion &&
-                    (remoteVersion != 1 || !ArchiveRowFamilies.requiresMinuteKeys(local.files)) &&
+            val fastUpToDate = reconcileBaseline == null && !coursesLost && stored?.localAccountIds == scope.accountIds && runCatching {
+                fetched.state != null && stored?.minimumSchemaVersion == remoteVersion && stored?.isOf(fetched.state) == true &&
+                    requiredVersion(local.files, fetched.state.accountIds) <= remoteVersion &&
                     SyncBundleBuilder.isFastUpToDate(
                         stored,
                         fetched.state,
@@ -161,7 +185,9 @@ class UnifiedSyncEngine(
                 is SyncStepResult.Err -> return res.outcome
                 is SyncStepResult.Ok -> res.value
             }
-            val baseline = runCatching { stored?.let { scope.rebase(it, local, remote) } }
+            // 云端是空的，或者已经不是上次那个目录，缺的内容都不算删除，两边都保留
+            val sameDirectory = fetched.state != null && stored?.isOf(fetched.state) == true
+            val baseline = runCatching { stored?.takeIf { sameDirectory }?.let { scope.rebase(it, local, remote, coursesLost) } }
                 .getOrElse { return failWithBackoff(it.message ?: SettingsStrings.current.syncErrMergeFailed, it) }
             val merge = runCatching {
                 ThreeWayMerger.merge(
@@ -174,6 +200,7 @@ class UnifiedSyncEngine(
                         syncMedia = options.syncMedia,
                         syncProfile = options.syncProfile,
                         force = force,
+                        confirmedReason = confirmedReason,
                         supportsBinaryFiles = provider.supportsBinaryFiles,
                         supportsSessions = provider.supportsSessions,
                         supportsRowFamily = supportsRowFamily,
@@ -188,14 +215,23 @@ class UnifiedSyncEngine(
                     merge.reason, merge.deletedKeysCount, merge.localTotalKeys, merge.localAccounts, merge.remoteAccounts,
                 )
             }
-            // 目录一旦升级就保持新版。即使删到只剩一条，离线设备也可能还保有另一条预约。
+            // 目录一旦升级就保持新版。即使删到只剩一条，离线设备也可能还保有另一条预约；账号同理。
             val merged = merge as MergeOutcome.Ok
-            val upgrade = remoteVersion == 1 && ArchiveRowFamilies.requiresMinuteKeys(remote.held.addRowsTo(merged.mergedSharedFiles))
-            val version = if (upgrade) MINUTE_SYNC_VERSION else remoteVersion
+            val version = maxOf(remoteVersion, requiredVersion(remote.held.addRowsTo(merged.mergedSharedFiles), merged.mergedAccountIds))
+            val upgrade = version > remoteVersion
+            val shouldPush = upgrade || merged.remoteChanged || fetched.state == null || fetched.migratedLegacy
+            // 只在新建目录时定编号。旧版本写回时会丢掉，本机还记着就一直记着，下次上传补回去
+            val directoryId = when {
+                fetched.state == null -> "$deviceShort-${nowMs()}"
+                sameDirectory -> fetched.state.directoryId.ifEmpty { stored?.directoryId.orEmpty() }
+                else -> fetched.state.directoryId
+            }
             val ok = merged.copy(
-                nextBaseline = merged.nextBaseline.copy(minimumSchemaVersion = version, localAccountIds = scope.accountIds),
+                nextBaseline = merged.nextBaseline.copy(
+                    minimumSchemaVersion = version, localAccountIds = scope.accountIds, unreadableCourses = unreadableCourses,
+                    directoryId = directoryId,
+                ),
             )
-            val shouldPush = upgrade || ok.remoteChanged || fetched.state == null || fetched.migratedLegacy
             val nextRev = if (shouldPush) (fetched.state?.rev ?: 0L) + 1L else fetched.state!!.rev
             val ts = nowMs()
             if (!shouldPush) {
@@ -281,6 +317,13 @@ class UnifiedSyncEngine(
         return failWithBackoff(SettingsStrings.current.syncErrLockRetriesExhausted)
     }
 
+    /** 读得懂这些内容、不会误删的最低版本，低于它的设备要停下来先升级。 */
+    private fun requiredVersion(files: List<ArchiveFile>, accountIds: Collection<String>): Int = when {
+        accountIds.size > 1 -> MULTI_ACCOUNT_SYNC_VERSION
+        ArchiveRowFamilies.requiresMinuteKeys(files) -> MINUTE_SYNC_VERSION
+        else -> 1
+    }
+
     private fun checkDigestUnchanged(
         options: SyncOptions,
         knownAccountIds: Collection<String>,
@@ -323,7 +366,7 @@ class UnifiedSyncEngine(
     ): SyncOutcome.Failed? {
         SyncLocalApply.applyLocalChanges(rollbackStore, provider, ok, rev, ts, journaled).onFailure { err ->
             if (err is CancellationException) throw err
-            return failWithBackoff(err.message ?: SettingsStrings.current.syncErrApplyLocalFailed, err)
+            return failWithBackoff(err.message ?: SettingsStrings.current.syncErrApplyLocalFailed, err).copy(changedLocal = true)
         }
         baselineStorage.save(
             destKey,

@@ -21,7 +21,7 @@ jpackage 产物在 `desktop/build/compose/binaries/main-release/`（`.dmg` 在 `
 
 | 系统 | 数据 | 缓存 |
 |---|---|---|
-| Windows、Linux | `~/.local/share/xjtu-dzhz` | `~/.cache/xjtu-dzhz`（或 `$XDG_CACHE_HOME`） |
+| Windows、Linux | `~/.local/share/xjtu-dzhz` | `~/.cache/xjtu-dzhz`（或 `$XDG_CACHE_HOME/xjtu-dzhz`） |
 | macOS | `~/Library/Application Support/com.xjtu.toolbox` | `~/Library/Caches/com.xjtu.toolbox` |
 
 - 图标在 `desktop/icons/`。`windows.ico` 必须含 256×256 尺寸；`macos.icns` 由 `gen-macos-icon.py` 生成。

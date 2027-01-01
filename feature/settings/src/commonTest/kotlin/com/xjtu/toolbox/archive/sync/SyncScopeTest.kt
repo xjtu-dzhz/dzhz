@@ -166,8 +166,8 @@ class SyncScopeTest {
         assertTrue(SyncPaths.blobPath(Sha256.hex(avatar)) in transport.objects)
         val rows = cloud().getValue(ArchivePaths.filePath("", ArchiveRowFamilies.CUSTOM_COURSES_REL))
         assertTrue("480" in rows && "495" in rows)
-        // 旧版客户端分不清这两条，不能让它接着写
-        assertEquals(MINUTE_SYNC_VERSION, state().schemaVersion)
+        // 旧版客户端分不清这两条，也会误删没登录的账号，不能让它接着写
+        assertEquals(MULTI_ACCOUNT_SYNC_VERSION, state().schemaVersion)
         assertEquals(2, ArchiveCodec.decodeManifest(cloud().getValue("manifest.json")).version)
     }
 

@@ -306,6 +306,51 @@ class ThreeWayMergerTest {
         assertIs<MergeOutcome.NeedsConfirmation>(mismatch)
     }
 
+    private fun shelf(ids: IntRange) = ArchiveFile(
+        "", com.xjtu.toolbox.archive.ArchiveRowFamilies.JIAOCAI_SHELF_REL, ids.joinToString(",", "[", "]") { """{"ssno":"$it","title":"书$it"}""" },
+    )
+
+    private fun chats(ids: IntRange): List<ArchiveFile> = ids.map {
+        ArchiveFile(accountA.suffix, "agent_sessions/convo_$it.json", """{"messages":[{"role":"user","content":"$it"}],"llmHistory":"[]"}""")
+    } + ArchiveFile(accountA.suffix, "agent_sessions/index.json", ids.joinToString(",", "[", "]") { """{"id":"$it","title":"$it","updatedAt":$it}""" })
+
+    @Test
+    fun `对话和书架被大量删除也要先确认，各类分开算`() {
+        // 设置和课表缓存很多而且没有变动，不能把别的类里的删除摊薄
+        val settings = StoreSnapshot("app_settings", (1..100).associate { "custom_color_k$it" to StoreValue.S("v$it") })
+        val caches = (1..30).map { ArchiveFile(accountA.suffix, "schedule/page_$it.json", "{}") }
+        fun bundle(chats: IntRange, shelf: IntRange) =
+            SyncBundle(accounts = listOf(accountA), stores = listOf(settings), files = caches + chats(chats) + shelf(shelf))
+        val full = bundle(1..10, 1..10)
+        val base = baselineOf(full)
+        fun merge(remote: SyncBundle) = ThreeWayMerger.merge(base, full, remote, defaultConfig)
+
+        assertEquals(4, assertIs<MergeOutcome.NeedsConfirmation>(merge(bundle(1..10, 1..6))).deletedKeysCount)
+        assertEquals(4, assertIs<MergeOutcome.NeedsConfirmation>(merge(bundle(1..6, 1..10))).deletedKeysCount)
+        assertIs<MergeOutcome.Ok>(merge(bundle(1..7, 1..7)))
+    }
+
+    @Test
+    fun `确认过以后又多删了东西，再问一次`() {
+        val full = SyncBundle(accounts = listOf(accountA), files = listOf(shelf(1..10)))
+        val base = baselineOf(full)
+        fun remote(ids: IntRange) = SyncBundle(accounts = listOf(accountA), files = listOf(shelf(ids)))
+        val seen = assertIs<MergeOutcome.NeedsConfirmation>(ThreeWayMerger.merge(base, full, remote(1..6), defaultConfig)).reason
+        val confirmed = defaultConfig.copy(force = true, confirmedReason = seen)
+        assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, full, remote(1..6), confirmed))
+        assertIs<MergeOutcome.NeedsConfirmation>(ThreeWayMerger.merge(base, full, remote(1..1), confirmed))
+    }
+
+    @Test
+    fun `账号不一致时，大量删除在同一次确认里说清楚`() {
+        val full = SyncBundle(accounts = listOf(accountA), files = listOf(shelf(1..10)))
+        val remote = SyncBundle(accounts = listOf(accountA, accountB), files = listOf(shelf(1..2)))
+        val strings = com.xjtu.toolbox.settings.l10n.SettingsStrings.current
+        val asked = assertIs<MergeOutcome.NeedsConfirmation>(ThreeWayMerger.merge(baselineOf(full), full, remote, defaultConfig))
+        assertTrue(strings.syncConfirmAccountsMismatch in asked.reason)
+        assertTrue(strings.syncConfirmDeletesShelf(8, 10) in asked.reason)
+    }
+
     @Test
     fun `agent_sessions 按会话文件合并并重建索引，不复活已删会话`() {
         val idxBase = """[{"id":"a","title":"A","createdAt":1,"updatedAt":10},{"id":"b","title":"B","createdAt":1,"updatedAt":20}]"""

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -91,9 +92,10 @@ class KeyValueCustomCourseStore(
         }
         .sortedBy { it.startMinuteOfDay }
 
-    /** 新编号按整张表分配，不能与其他账号或未归属日程相撞，也不能溢出。 */
-    private fun List<CustomCourse>.checkedLastId(adding: Int): Long {
-        val last = maxOf(0L, maxOfOrNull { it.id } ?: 0L)
+    /** 新编号按整张表分配，不能与其他账号、未归属的日程或解不开的行相撞，也不能溢出。 */
+    private fun checkedLastId(adding: Int): Long {
+        val last = elementsOf(store.getString(KEY)).orEmpty()
+            .maxOfOrNull { (it as? JsonObject)?.get("id").safeStringOrNull()?.toLongOrNull() ?: 0L }?.coerceAtLeast(0L) ?: 0L
         check(last <= Long.MAX_VALUE - adding) { "日程编号已用尽" }
         return last
     }
@@ -101,20 +103,23 @@ class KeyValueCustomCourseStore(
     override suspend fun insert(course: CustomCourse): Long = lock.withLock {
         checkOwner(course.accountId)
         val rows = all()
-        val id = rows.checkedLastId(1) + 1
+        val id = checkedLastId(1) + 1
         write(rows + course.copy(id = id))
         id
     }
 
-    // Import previews must fail on unreadable rows without invoking normal read recovery.
-    private fun strictSnapshot(): Pair<JsonArray, List<CustomCourse>> {
+    /**
+     * 导入、认领前的原表和逐行解出来的日程，不另存原文。写入时会原样留着的坏行解成 null（见 [survives]），
+     * 别的解不开的直接报错，不能在这里丢掉。
+     */
+    private fun strictSnapshot(): Pair<JsonArray, List<CustomCourse?>> {
         val raw = store.getString(KEY)?.let { AppJson.parseToJsonElement(it).jsonArray } ?: JsonArray(emptyList())
-        return raw to raw.map { AppJson.decodeFromJsonElement<CustomCourse>(it) }
+        return raw to raw.map { if (survives(it)) decode(it) else AppJson.decodeFromJsonElement<CustomCourse>(it) }
     }
 
     suspend fun snapshotForAppend(accountId: String): List<CustomCourse> = lock.withLock {
         checkOwner(accountId)
-        strictSnapshot().second.filter { it.accountId == accountId }
+        strictSnapshot().second.filterNotNull().filter { it.accountId == accountId }
     }
 
     /** 只在用户确认后认领旧日程。保留未来版本字段和其他账号的所有行。 */
@@ -126,11 +131,11 @@ class KeyValueCustomCourseStore(
         checkOwner(accountId)
         require(accountId.isNotBlank() && expected.isNotEmpty())
         val (raw, rows) = strictSnapshot()
-        check(rows.filter { it.accountId.isEmpty() } == expected) { "待归属的日程已变化" }
+        check(rows.filterNotNull().filter { it.accountId.isEmpty() } == expected) { "待归属的日程已变化" }
         // 旧标签页的编辑器只按 ID 更新或删除。认领时换成全表未使用的新 ID，让旧引用失效。
-        var id = rows.checkedLastId(expected.size)
+        var id = checkedLastId(expected.size)
         val claimed = JsonArray(raw.mapIndexed { index, row ->
-            if (rows[index].accountId.isNotEmpty()) return@mapIndexed row
+            if (rows[index]?.accountId?.isEmpty() != true) return@mapIndexed row
             JsonObject(row.jsonObject + mapOf("accountId" to JsonPrimitive(accountId), "id" to JsonPrimitive(++id)))
         }).toString()
         currentCoroutineContext().ensureActive()
@@ -169,14 +174,15 @@ class KeyValueCustomCourseStore(
         require(updates.size == replacements.size)
         check(current())
         context.ensureActive()
-        val (raw, rows) = strictSnapshot()
+        val (raw, decoded) = strictSnapshot()
+        val rows = decoded.filterNotNull()
         check(rows.filter { it.accountId == accountId }.sortedBy { it.id } == expected.sortedBy { it.id })
         val targets = rows.filter { it.id in updates }
         check(targets.all { it.accountId == accountId } && targets.map { it.id }.toSet() == updates.keys &&
             targets.size == updates.size) { "自建日程归属冲突" }
-        var id = rows.checkedLastId(additions.size)
+        var id = checkedLastId(additions.size)
         val retained = raw.mapIndexed { i, row ->
-            val update = updates[rows[i].id] ?: return@mapIndexed row
+            val update = decoded[i]?.let { updates[it.id] } ?: return@mapIndexed row
             JsonObject(row.jsonObject + AppJson.encodeToJsonElement(update).jsonObject + ("id" to row.jsonObject.getValue("id")))
         }
         val merged = JsonArray(retained + additions.map { AppJson.encodeToJsonElement(it.copy(id = ++id)) })
@@ -200,7 +206,7 @@ class KeyValueCustomCourseStore(
         val termRows = rows.filter(::sameTerm)
         conflictsToReview(termRows)?.let { return@withLock it }
         val additions = courses.filter { it.id == 0L }
-        var lastId = rows.checkedLastId(additions.size)
+        var lastId = checkedLastId(additions.size)
         val replacedIds = replacing.map { it.id }.toSet()
         val updated = courses.filter { it.id != 0L }.associateBy { it.id }
         val targets = replacedIds + updated.keys
@@ -208,7 +214,7 @@ class KeyValueCustomCourseStore(
         val remaining = rows.filterNot { sameTerm(it) && it.id in replacedIds }
             .map { if (sameTerm(it)) updated[it.id] ?: it else it }
         val added = additions.map { it.copy(id = ++lastId) }
-        store.putStringDurably(KEY, AppJson.encodeToString(remaining + added))
+        store.putStringDurably(KEY, encode(remaining + added))
         version.value++
         null
     }
@@ -236,7 +242,8 @@ class KeyValueCustomCourseStore(
 
     override suspend fun deleteByAccount(accountId: String) = lock.withLock {
         checkOwner(accountId)
-        write(all().filterNot { it.accountId == accountId })
+        store.putString(KEY, encode(all().filterNot { it.accountId == accountId }, forgetting = accountId))
+        version.value++
         // 另存的那份读不全的原文里，认得出是这个账号的也删掉
         val broken = store.getString(BROKEN_KEY) ?: return@withLock
         val elements = runCatching { AppJson.parseToJsonElement(broken).jsonArray }.getOrNull() ?: return@withLock
@@ -263,18 +270,36 @@ class KeyValueCustomCourseStore(
                 .thenBy { it.startMinuteOfDay })
 
     /**
-     * 逐条解码：坏掉的那几条跳过，其余照常可用。只要有读不出来的，原文先另存一份再说——
-     * 以前整份解不开就当空表，下一次写入拿空表覆盖，全部自建日程就没了。
+     * 逐条解码：坏掉的那几条跳过，其余照常可用。认得出是哪条日程的，写入时原样留着，见 [survives]；
+     * 认不出的和整份解不开的，下一次写入就没了，原文先另存一份——以前整份当空表，全部自建日程都丢过。
      */
     private fun all(): List<CustomCourse> {
         val raw = store.getString(KEY) ?: return emptyList()
-        val elements = runCatching { AppJson.parseToJsonElement(raw).jsonArray }.getOrNull()
-        val rows = elements?.mapNotNull { runCatching { AppJson.decodeFromJsonElement<CustomCourse>(it) }.getOrNull() }
-        if (rows == null || rows.size != elements.size) keepUnreadable(raw)
-        return rows.orEmpty()
+        val elements = elementsOf(raw)
+        if (elements == null || elements.any { decode(it) == null && !survives(it) }) keepUnreadable(raw)
+        return elements.orEmpty().mapNotNull(::decode)
     }
 
-    /** 读不全的原文留在 [BROKEN_KEY]（同一份只存一次），写入照常进行而不丢它。 */
+    private fun elementsOf(raw: String?): JsonArray? =
+        raw?.let { runCatching { AppJson.parseToJsonElement(it).jsonArray }.getOrNull() }
+
+    /**
+     * 这一行解不开时要不要留着。写明了是谁的哪条日程，多半是别的版本写的，同步出去别的设备可能读得懂；
+     * 缺了这些的同步认不出来，留着只会让每次同步都失败。
+     */
+    private fun survives(row: JsonElement): Boolean = row is JsonObject && IDENTITY.all { row[it].safeStringOrNull() != null }
+
+    private fun decode(row: JsonElement): CustomCourse? = runCatching { AppJson.decodeFromJsonElement<CustomCourse>(row) }.getOrNull()
+
+    /** 要写回去的整张表：[rows] 加上现在表里解不开的行，同步出去时别的设备可能读得懂。[forgetting] 是要删掉的账号。 */
+    private fun encode(rows: List<CustomCourse>, forgetting: String? = null): String {
+        val unreadable = elementsOf(store.getString(KEY)).orEmpty().filter { row ->
+            decode(row) == null && survives(row) && (forgetting == null || (row as? JsonObject)?.get("accountId").safeStringOrNull() != forgetting)
+        }
+        return JsonArray(rows.map { AppJson.encodeToJsonElement(it) } + unreadable).toString()
+    }
+
+    /** 会丢东西的原文留在 [BROKEN_KEY]（同一份只存一次），写入照常进行而不丢它。 */
     private fun keepUnreadable(raw: String) {
         if (store.getString(BROKEN_KEY) == raw) return
         Log.w("CustomCourseStore", "自建日程有 ${raw.length} 字节读不全，原文另存到 $BROKEN_KEY")
@@ -282,7 +307,7 @@ class KeyValueCustomCourseStore(
     }
 
     private fun write(rows: List<CustomCourse>) {
-        store.putString(KEY, AppJson.encodeToString(rows))
+        store.putString(KEY, encode(rows))
         version.value++
     }
 
@@ -296,5 +321,12 @@ class KeyValueCustomCourseStore(
 
         /** 读不全时原文的备份。 */
         const val BROKEN_KEY = "custom_courses.unreadable"
+
+        /** 认出一行日程要用到的列，和同步、存档里的业务身份一致。 */
+        private val IDENTITY =
+            listOf("accountId", "courseName", "termCode", "dayOfWeek", "startSection", "endSection", "weekBits", "createdAt")
+
+        /** 有日程读不出、又被后来的写入丢掉时，返回当初的原文。还没写过的话原文仍在 [KEY] 里，不算丢。 */
+        fun discardedRows(store: KeyValueStore): String? = store.getString(BROKEN_KEY)?.takeIf { it != store.getString(KEY) }
     }
 }

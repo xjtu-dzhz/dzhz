@@ -16,4 +16,8 @@
 
 `gsai.sdk:sharedview-kit` 是闭源库，来自联盟的内测仓库，只有 HTTP 地址，版本固定在 `1.0.0.5`。它与 GPL-3.0 能否一起发行尚未确认。
 
-不再需要时，删除上述目录、设置开关、这项依赖和 `LocalSeamlessOpener` 的注入即可，页面会走放大转场。
+不再需要时，按下列步骤移除，页面会走放大转场：
+
+1. 删除上述目录、对应的测试、设置开关、这项依赖，以及 `AndroidManifest.xml` 中的 `SeamlessPageActivity`。
+2. 去掉 `AppRoot` 中 `LocalSeamlessOpener` 的注入、`AppForeground` 中的 `KitOneTake.prewarm()`，`AppHomeHost` 中的两处调用改为直接打开页面。
+3. `AndroidRouterHost` 和 `AppNavHost` 使用的 `isOnline` 也在该目录中，须先移到别处。
