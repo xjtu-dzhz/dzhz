@@ -27,10 +27,20 @@ class YearMomentsTest {
     @Test
     fun aLateSwipeGivesMinutesAndPlace() {
         val d = LocalDate(2026, 5, 9)
-        val n = lateNight(mapOf(d to setOf(3)), listOf(tx(d, "03:12", "东区超市")), emptyList())!!
+        val n = lateNight(mapOf(d to setOf(3)), listOf(tx(d, "03:12", "康桥苑一楼")), emptyList())!!
         assertEquals("3:12", n.clock)
-        assertEquals("东区超市", n.where)
+        assertEquals("康桥苑", n.where)
         assertEquals(1, n.nights, "同一晚只算一个")
+    }
+
+    @Test
+    fun `有放下手机的时刻就用它，那晚不再看几点开过盒子`() {
+        val night = LocalDate(2026, 5, 8)
+        val morning = LocalDate(2026, 5, 9)
+        val hours = mapOf(morning to setOf(3), LocalDate(2026, 5, 20) to setOf(1))
+        val n = lateNight(hours, emptyList(), emptyList(), mapOf(night to 26 * 60 + 13, LocalDate(2026, 5, 10) to 23 * 60))!!
+        assertEquals(LateNight(morning, "2:13", null, examWeek = false, nights = 2, byPhone = true, phoneNights = 2), n)
+        assertEquals(false, lateNight(hours, emptyList(), emptyList())!!.byPhone)
     }
 
     @Test
@@ -53,13 +63,27 @@ class YearMomentsTest {
     }
 
     @Test
-    fun winterTripHasLastSwipeAndFirstMeal() {
-        val txs = listOf(tx(LocalDate(2026, 1, 17), "07:40", "康桥苑一楼"), tx(LocalDate(2026, 2, 23), "12:05", "梧桐苑二楼"))
+    fun winterTripTellsTheLastAndFirstMealNotTheBathhouse() {
+        val txs = listOf(
+            tx(LocalDate(2026, 1, 17), "07:40", "康桥苑一楼"), tx(LocalDate(2026, 1, 17), "21:30", "东区温泉浴室"),
+            tx(LocalDate(2026, 2, 23), "09:10", "自助补卡机"), tx(LocalDate(2026, 2, 23), "12:05", "梧桐苑二楼"),
+        )
         val t = trips(listOf(LocalDate(2026, 1, 18) to 36), txs).single()
         assertEquals("寒假", t.label)
         assertEquals("7:40，在康桥苑", t.leave)
         assertEquals("12:05，在梧桐苑", t.back)
-        assertTrue(t.backMeal)
+        assertEquals("梧桐苑", t.backPlace)
+    }
+
+    @Test
+    fun placesAreOnlyEverWhereYouAte() {
+        val day = LocalDate(2026, 4, 18)
+        for (shop in listOf("东区温泉浴室", "兴华超市", "自助补卡机", "自助售货机")) {
+            val swipe = tx(day, "02:10", shop)
+            assertNull(mealPlace(swipe), shop)
+            assertNull(lateNight(emptyMap(), listOf(swipe), emptyList()), shop)
+            assertNull(DayTraces.of(null, listOf(swipe), emptyList(), emptyList(), emptyMap()).line(day, mutableSetOf())?.takeIf { shop in it }, shop)
+        }
     }
 
     @Test

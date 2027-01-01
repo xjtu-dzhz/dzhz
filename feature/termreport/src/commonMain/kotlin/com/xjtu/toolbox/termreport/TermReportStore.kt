@@ -60,6 +60,10 @@ object TermReportStore {
 /** 这一层里存着的网页，去掉后缀。 */
 private fun ReportFiles.pages(): List<String> = names().filter { it.endsWith(".html") }.map { it.removeSuffix(".html") }
 
+/** 一年的几个总数；没有那一块的记 null。 */
+@Serializable
+data class YearTotals(val meals: Int? = null, val spend: Double? = null, val sections: Int? = null, val courses: Int? = null)
+
 /** 生成过的年度总结：和学期总结同一个目录下的 `year/` 子目录，按年份存。 */
 object YearReportStore {
     private fun dir(env: TermReportEnv, account: String? = AccountContext.activeAccountId) = env.reports(account).folder("year")
@@ -70,6 +74,11 @@ object YearReportStore {
     }
 
     fun load(env: TermReportEnv, year: Int): String? = dir(env).read("$year.html")
+
+    /** 这一年的几个总数另存一份，下一年的手账拿来比。网页里取不出数，流水缓存又会随更新清空。 */
+    fun saveTotals(env: TermReportEnv, account: String?, year: Int, totals: YearTotals) {
+        dir(env, account).write("$year.totals.json", AppJson.encodeToString(totals))
+    }
 
     /** 存过的年份，新的在前。 */
     fun years(env: TermReportEnv): List<Int> =

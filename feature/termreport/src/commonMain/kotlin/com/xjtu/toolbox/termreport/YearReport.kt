@@ -12,6 +12,7 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.readStaleAs
 import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.util.PhoneRest
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.todayOnCampus
@@ -122,9 +123,12 @@ data class YearReport(
     /** 星座（学籍生日推出，只有 Android 有）与口味画像（省份从学号推），给星盘页用。 */
     val zodiac: String? = null,
     val taste: com.xjtu.toolbox.card.TasteProfile? = null,
-    /** 打破日常的那几次（全年只去过一次的食堂、最贵的一顿、最早的一笔等）。 */
+    /** 打破日常的那几次（全年只去过一次的食堂、最贵的一顿、最早的一顿等）。 */
     val rareMoments: List<RareMoment> = emptyList(),
+    /** 这一年里留给自己的一句话，见 [YearNote]。 */
+    val note: String? = null,
 ) {
+    val totals get() = YearTotals(card?.meals, card?.spend, courses?.sections, courses?.courses)
     val days get() = (until.toEpochDays() - from.toEpochDays() + 1).toInt()
 
     /** 这一年的关键词（统一 2 字，适配海报竖排装帧）：哪一项最突出就是哪个词。 */
@@ -434,7 +438,10 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
                     traces.line(e.date, used)?.let { EventDay(e.date, e.title, line, it, e.kind == YearEvents.Kind.XJTU) }
                 } + listOfNotNull(worldCup)).sortedBy { it.date }
             },
-            lateNight = runCatching { lateNight(usageHours(usageRows), txs, terms) }.getOrNull(),
+            lateNight = runCatching {
+                // 一月一日凌晨的记在前一年最后一天名下
+                lateNight(usageHours(usageRows), txs, terms, PhoneRest.between(from.minus(1, DateTimeUnit.DAY), until.minus(1, DateTimeUnit.DAY), account))
+            }.getOrNull(),
             stays = runCatching { stayDays(year, until, txs) }.getOrDefault(emptyList()),
             trips = tripList,
             // 生日那天有记录就排在「打破日常的几天」最前面
@@ -442,6 +449,7 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             taste = runCatching { com.xjtu.toolbox.card.HometownTaste.profile(provinceOfAccount(account), txs) }.getOrNull(),
             rareMoments = listOfNotNull(runCatching { yearBirthday(env, account, terms, from, until, txs, libDays) }.getOrNull()) +
                 runCatching { rareMoments(txs, libDays) }.getOrDefault(emptyList()),
+            note = YearNote.of(account, year),
         )
     }
 
@@ -587,6 +595,13 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
         topWindow = topWindow(meals),
     )
 }
+
+/**
+ * 这一顿在哪儿吃的；不是吃饭的都是 null。两份手账要写「去了哪儿」只从这里取：
+ * 哪天去洗了澡、在哪个超市买了东西、在补卡机上刷了一笔，都不值得写。
+ */
+internal fun mealPlace(tx: Transaction): String? =
+    if (categoryOf(tx) == "餐饮") canteenOf(tx.displayMerchant).ifBlank { null } else null
 
 /** 商户名到「去处」：「康桥苑一楼 03 窗口」→「康桥苑」；拆不出来原样用。 */
 internal fun canteenOf(merchant: String): String {

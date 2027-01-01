@@ -96,11 +96,11 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     note("flame", "${monthName(m)}花得最多（¥%.0f）".fmt(v) +
                         (c.topWeekday?.let { (d, _) -> "，${weekdayName(d)}最舍得花钱" } ?: ""))
                 }
-                c.priciest?.let { note("coin", "单笔最大：${it.stamp()} 在${it.displayMerchant}，¥%.0f".fmt(-it.amount)) }
+                c.priciest?.let { note("coin", "单笔最大：${it.stamp()} ${mealPlace(it)?.let { p -> " 在$p" }.orEmpty()}，¥%.0f".fmt(-it.amount)) }
                 if (!c.isPartial) previous?.spend?.let { compareNote("每周花销", c.spend, it, "元", noise = 0.15)?.let { t -> note("chart", t) } }
                 quote(
                     if (c.recharges >= 10) "充了 ${c.recharges} 次卡，在学校把日子过得很踏实"
-                    else "食堂、超市、浴室，这学期的日常都记在这张卡里"
+                    else "这学期的日常都记在这张卡里"
                 )
             })
 
@@ -1110,7 +1110,7 @@ private fun TermReport.boxNote(bye: String): String? {
 }
 
 /**
- * 毕业那学期的最后两页：先是「本科/读研这一程的最后一次」（最后一节课、离校前最后一顿、最后一次刷卡），
+ * 毕业那学期的最后两页：先是「本科/读研这一程的最后一次」（最后一节课、离校前最后一顿），
  * 再是抛帽——和多少同学一起毕业、哪年一起走进交大，最后盒子说一句毕业快乐（不预设离开交大，避免误伤留校深造同学）。
  */
 private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
@@ -1127,10 +1127,9 @@ private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
             }
             f.lastClass?.let { c -> row(c.date, "最后一节课", "「${c.course}」", c.teacher?.let { "${it}老师" }) }
             f.lastMeal?.let { (d, at) -> row(d, "离校前最后一顿", at, null) }
-            f.lastSwipe?.let { (d, at) -> row(d, "最后一次刷卡", at, null) }
             append("</ol>")
         })
-        if (f.lastMeal == null && f.lastClass != null) small("离校以后再刷新一次，这里会补上最后一顿和最后一次刷卡")
+        if (f.lastMeal == null && f.lastClass != null) small("离校以后再刷新一次，这里会补上最后一顿")
         quote(if (f.lastClass != null) "那天走出教室的时候，还不知道那是最后一节" else "那天刷完卡的时候，大概没留意那是离校前最后一笔")
     })
     add(slide("毕业", "#18142E", "#3A2758", "#FBCFE8", null) {

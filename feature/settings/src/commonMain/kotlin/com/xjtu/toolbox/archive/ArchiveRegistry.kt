@@ -42,7 +42,7 @@ object ArchiveRegistry {
     /** 手账计数的旧数据在这台设备上并过没有（见 `DailyCounters`），带到别的设备上就不对了。 */
     const val COUNTERS_MOVED_STORE = "daily_counters_moved"
 
-    /** 这台设备在手账记录里的编号（见 `UsageLog`），带到别的设备上，两台会写同一份。 */
+    /** 这台设备在手账记录里的编号（见 `UsageLog`），带到别的设备上，两台会写同一份；还有每台手机单独打开的熄屏记录。 */
     const val USAGE_DEVICE_STORE = "usage_device"
 
     /** 端内私有、永不进档案的前缀（与 `WrittenAtKeys.kt` 保持一致）。 */
@@ -208,6 +208,9 @@ object ArchiveRegistry {
         }
         // 手账的按天记录：每台设备一个月一份，各写各的，可以同步；这两天的还没并进去，只留在本机
         put("usage_log", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        // 订过的场馆（一个订单一条）、留给年底的自己的一句话（一年一条）
+        put("venue_log", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        put("year_note", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("usage_recent", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, excluded = true))
         put("empty_room_cache", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, rebuildable = true))
         put("campus_card", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))

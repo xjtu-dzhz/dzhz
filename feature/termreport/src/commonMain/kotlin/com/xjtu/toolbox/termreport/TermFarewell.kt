@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction
-import com.xjtu.toolbox.card.categoryOf
 import com.xjtu.toolbox.schedule.ScheduleCache
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -9,7 +8,7 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 
 /**
- * 毕业那学期的学期手账：抛帽那一页，和「在交大的最后一次」——最后一节课、离校前最后一顿食堂、最后一次刷卡。
+ * 毕业那学期的学期手账：抛帽那一页，和「在交大的最后一次」——最后一节课、离校前最后一顿食堂。
  *
  * 放在学期手账而不放年度手账：年度手账 12 月底才开，那时毕业生早离校了；学期手账 7 月初就能看，
  * 人多半还在学校、账号和流水都在，读到的时候也正是最有感触的时候。
@@ -22,8 +21,6 @@ data class Farewell(
     val lastClass: LastClass?,
     /** 离校前最后一顿食堂：哪天、「12:10，在梧桐苑」。 */
     val lastMeal: Pair<LocalDate, String>?,
-    /** 离校前最后一次刷卡（和最后一顿不是同一笔时才有）。 */
-    val lastSwipe: Pair<LocalDate, String>?,
 )
 
 /** 这学期最后一节课。 */
@@ -50,14 +47,13 @@ internal fun lastClassOf(env: TermReportEnv, account: String?, term: KnownTerm):
 }
 
 /**
- * 离校前最后一顿、最后一次刷卡。最近 3 天里还刷过卡，说明人还在学校、「最后」还没到，就先不说；
+ * 离校前最后一顿。最近 3 天里还刷过卡，说明人还在学校、「最后」还没到，就先不说；
  * 等离校以后再刷新这份手账就有了。说的是「离校前」而不是「在交大的最后一顿」：留在本校读研的暑假后还会回来。
  */
-internal fun lastSwipesOf(txs: List<Transaction>, today: LocalDate): Pair<Pair<LocalDate, String>?, Pair<LocalDate, String>?> {
+internal fun lastMealOf(txs: List<Transaction>, today: LocalDate): Pair<LocalDate, String>? {
     val spent = txs.filter { it.amount < 0 && dateOf(it.time) != null }.sortedBy { it.time }
-    val last = spent.lastOrNull() ?: return null to null
-    if (dateOf(last.time)!! > today.minus(3, DateTimeUnit.DAY)) return null to null
-    fun Transaction.at() = "${time.drop(11).take(5).trimStart('0').let { if (it.startsWith(":")) "0$it" else it }}，在${canteenOf(displayMerchant)}"
-    val meal = spent.lastOrNull { categoryOf(it) == "餐饮" }
-    return meal?.let { dateOf(it.time)!! to it.at() } to last.takeIf { it != meal }?.let { dateOf(it.time)!! to it.at() }
+    if (spent.isEmpty() || dateOf(spent.last().time)!! > today.minus(3, DateTimeUnit.DAY)) return null
+    val meal = spent.lastOrNull { mealPlace(it) != null } ?: return null
+    val clock = meal.time.drop(11).take(5).trimStart('0').let { if (it.startsWith(":")) "0$it" else it }
+    return dateOf(meal.time)!! to "$clock，在${mealPlace(meal)}"
 }
