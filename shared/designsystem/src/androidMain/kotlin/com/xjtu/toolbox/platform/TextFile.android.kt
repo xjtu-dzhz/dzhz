@@ -10,6 +10,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,7 +65,7 @@ actual fun rememberPickTextFile(onLoaded: (String) -> Unit, onError: (String) ->
         scope.launch {
             val text = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    context.contentResolver.openInputStream(uri)?.use(::readLimitedText)
                 }.getOrNull()
             }
             if (text == null) failed.value(textReadFailure()) else loaded.value(text)
@@ -72,4 +74,18 @@ actual fun rememberPickTextFile(onLoaded: (String) -> Unit, onError: (String) ->
     // 不限 MIME：各家文件选择器对 .txt 的标注并不统一（有的报 application/octet-stream），
     // 卡 MIME 会把用户自己的备份文件灰掉；内容对不对由调用方解一遍来判断。
     return remember(launcher) { { launcher.launch(arrayOf("*/*")) } }
+}
+
+/** 选错成视频之类的大文件时按读不了处理，不等它占满内存。readNBytes 要 Android 13，这里自己循环读。 */
+private const val MAX_TEXT_BYTES = 5 * 1024 * 1024
+
+private fun readLimitedText(input: InputStream): String {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) return out.toString("UTF-8")
+        out.write(buffer, 0, count)
+        check(out.size() <= MAX_TEXT_BYTES) { "text file too large" }
+    }
 }
