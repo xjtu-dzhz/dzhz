@@ -45,6 +45,7 @@ class CampusDirectoriesTest {
             "创新港校区图书馆" to ("创新港校区" to "创新港图书资料中心"), "创新港网球场" to ("创新港校区" to "网球场"), "曲江校区西二楼" to ("曲江校区" to "西二楼"),
         )
         for ((query, place) in asked) assertEquals(place, first(query), query)
+        assertEquals("兴庆校区", first("去主楼怎么走").first)
         // 同名的各校区都列
         assertTrue("曲江校区" in CampusPlaceDirectory.places("西二楼").map { it.first.campus })
         assertTrue(CampusPlaceDirectory.places("挂科").isEmpty())

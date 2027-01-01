@@ -139,8 +139,8 @@ object SearchWords {
         // 教室号里的字母分大小写，不转小写
         val text = dropAsking(join(dropFiller(query.halfWidth())))
         if (text.any { it.isHan() }) return text.takeIf { it.length >= 2 }.orEmpty()
-        // gpa、chengji 这样已经是某个功能的说法，不拿去碰地名
-        return text.takeIf { it.length >= 3 && routesFor(it, loose = false).isEmpty() }.orEmpty()
+        // gpa、bus 本来就是某个功能的说法，不拿去碰地名
+        return text.takeIf { it.length >= 3 && it.lowercase() !in routesByTerm }.orEmpty()
     }
 
     private const val MIN_PINYIN = 4

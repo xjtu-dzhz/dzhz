@@ -88,7 +88,7 @@ fun ServiceSearchContent(
     val answers = home?.let { searchAnswers(query, it, now) }.orEmpty().filter { openable == null || it.route.id in openable }
     val found by produceState<List<DirectoryGroup>?>(null, query, directories, AppLocale.current) {
         val subject = SearchWords.subjectOf(query)
-        value = if (subject.isEmpty()) emptyList() else directories.mapNotNull { directory ->
+        value = if (query.isBlank()) null else if (subject.isEmpty()) emptyList() else directories.mapNotNull { directory ->
             directory.find(subject).takeIf { it.isNotEmpty() }?.let { DirectoryGroup(directory, it) }
         }
     }

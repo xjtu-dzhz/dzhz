@@ -10,7 +10,7 @@ import com.xjtu.toolbox.home.SearchDirectory
 import com.xjtu.toolbox.home.searchNamed
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import com.xjtu.toolbox.schedule.readStaleAs
+import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.withXianAreaCode
 import com.xjtu.toolbox.yellowpage.YellowPageApi
 import com.xjtu.toolbox.yellowpage.YellowPageData
@@ -43,7 +43,9 @@ internal object CampusPlaceDirectory : SearchDirectory {
 
     private fun places(name: String, campus: CampusMapData?): List<Pair<CampusMapData, CampusPlace>> {
         // 课表里的楼名、楼翼和教室号（主楼A-403）由地图自己认，字母是大写的
-        val direct = CampusMaps.find(name.uppercase(), campus?.campus) ?: CampusMaps.find(name, campus?.campus)
+        val direct = (CampusMaps.find(name.uppercase(), campus?.campus) ?: CampusMaps.find(name, campus?.campus))
+            // 只是名字里带着这几个字的不提前，「主楼」不该先给别处的某某主楼
+            ?.takeUnless { (_, place) -> name in place.name && name != place.name }
         val named = (campus?.let(::listOf) ?: CampusMaps.all).flatMap { map -> map.places.map { map to it } }
             .searchNamed(name) { (_, place) -> namesOf(place) }
             .sortedByDescending { (_, place) -> name in namesOf(place) }
@@ -64,8 +66,17 @@ internal class YellowPageDirectory(private val cache: ScheduleCacheStore) : Sear
     override val owner = AppRoute.YellowPage
     override val title get() = CampusStrings.current.searchPhonesTitle
 
+    /** 原文没变就不重新解析，每次输入都会查。 */
+    private var parsed: Pair<String, YellowPageData>? = null
+
+    private fun saved(): YellowPageData? {
+        val raw = cache.readJsonStale(YellowPageApi.CACHE_KEY) ?: return null
+        parsed?.takeIf { it.first == raw }?.let { return it.second }
+        return runCatching { AppJson.decodeFromString<YellowPageData>(raw) }.getOrNull()?.also { parsed = raw to it }
+    }
+
     override suspend fun find(subject: String): List<DirectoryHit> = withContext(Dispatchers.Default) {
-        val data = cache.readStaleAs<YellowPageData>(YellowPageApi.CACHE_KEY) ?: return@withContext emptyList()
+        val data = saved() ?: return@withContext emptyList()
         val units = data.categories.associate { it.id to it.name }
         data.departments.mapNotNull { department ->
             // 有的写的是说明文字，拨不出去
