@@ -103,9 +103,9 @@ class MapTileCacheTest {
         open.text("a", "旧")
         folder.listFiles()!!.forEach { it.delete() }
         assertEquals("新", open.text("a", "新"))
-        File(folder, "b.$now.${now / day}.tmp").writeText("半张")
+        File(folder, "b.$now.${now / day}.part").writeText("半张")
         assertEquals("整张", cache().text("b", "整张"))
-        assertFalse(folder.list()!!.any { it.endsWith(".tmp") })
+        assertFalse(folder.list()!!.any { it.endsWith(".part") })
     }
 
     @Test

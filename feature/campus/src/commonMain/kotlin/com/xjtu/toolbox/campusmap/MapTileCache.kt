@@ -77,11 +77,12 @@ internal class MapTileCache(
         }
         val bytes = fs.source(tile.path).buffered().use { it.readByteArray() }
         val today = now() / DAY_MS
-        tiles[key] = if (tile.viewedDay == today) tile else {
+        // 改名只为记下今天看过，改不成也照样用
+        tiles[key] = if (tile.viewedDay == today) tile else runCatching {
             val path = pathOf(key, tile.fetchedAt, today)
             fs.atomicMove(tile.path, path)
             Tile(path, tile.size, tile.fetchedAt, today)
-        }
+        }.getOrDefault(tile)
         return bytes to tile.fetchedAt
     }
 
@@ -90,7 +91,8 @@ internal class MapTileCache(
         // 用着用着目录也可能被系统或「清除缓存」整个删掉
         fs.createDirectories(checkNotNull(dir))
         val path = pathOf(key, at, at / DAY_MS)
-        val unfinished = Path("$path.tmp")
+        // 不用 .tmp：「清除缓存」会跳过别处正在写的 .tmp，中断留下的就清不掉了
+        val unfinished = Path("$path.part")
         fs.sink(unfinished).buffered().use { it.write(bytes) }
         fs.atomicMove(unfinished, path)
         tiles.remove(key)?.let { if (it.path != path) fs.delete(it.path, mustExist = false) }
