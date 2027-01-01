@@ -55,7 +55,7 @@ class MobileRouteGate internal constructor(
 fun AppRoute.mobileRouteGate(demo: Boolean, nativeTab: Boolean, pinnedTab: Boolean): MobileRouteGate? {
     val type = mobileGateType(demo, nativeTab, pinnedTab) ?: return null
     val title = if (pinnedTab) BottomBarTabs.label(this)
-        // 带着课程、服务名进来的和目录里那条不相等，按类型再找一次
-        else (AppServices.all.firstOrNull { it.route == this } ?: AppServices.all.firstOrNull { it.route::class == this::class })?.title ?: type.label
+        // 带着服务名这类参数进来的，去掉参数再找
+        else AppServices.all.firstOrNull { it.route.id == id.substringBefore('?') }?.title ?: type.label
     return MobileRouteGate(this, type, title)
 }

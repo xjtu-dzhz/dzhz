@@ -331,7 +331,7 @@ fun OfficialServicesDirectoryScreen(
             title = strings.officialTitle,
             onBack = onBack,
             scrollBehavior = scrollBehavior,
-            actions = topBarActions?.let { block -> { block { url -> openAfterWarmUp(url) { true } } } },
+            actions = topBarActions?.let { block -> { block { url -> stopOpening(); openAfterWarmUp(url) { true } } } },
         ) { page ->
             val glassTop = page.top
             // 两个 Overlay 都放在这一层 Box 里
@@ -387,8 +387,8 @@ fun OfficialServicesDirectoryScreen(
                     autoVpn = { it.campusOnly && offCampus == true },
                     onDismiss = { detailPick = null; preview = null; openRequest = null },
                     // 详情里的「打开」是用户看过提示后的决定：直接开，不再绕回详情
-                    onOpen = openDirect,
-                    onOpenAlt = { s -> openTarget(s, !(s.campusOnly && offCampus == true)) },
+                    onOpen = { s -> stopOpening(); openDirect(s) },
+                    onOpenAlt = { s -> stopOpening(); openTarget(s, !(s.campusOnly && offCampus == true)) },
                 )
             }
         }
