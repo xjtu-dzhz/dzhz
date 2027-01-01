@@ -36,7 +36,7 @@ data class LateNight(
 /** 留在学校的节日（除夕、春节、中秋那天还在刷校园卡）。[line] 是那天的一句；[ateAtCanteen] 那天有没有餐饮消费。 */
 data class StayDay(val name: String, val date: LocalDate, val line: String, val ateAtCanteen: Boolean = true)
 
-/** 一次离校：走之前最后一顿，回来第一顿（[backPlace] 是在哪儿吃的）。 */
+/** 一次离校：走之前最后一顿，回来第一顿（[backPlace] 是在哪儿吃的，流水里没写就是 null）。 */
 data class Trip(
     val label: String,
     val days: Int,
@@ -44,7 +44,7 @@ data class Trip(
     val leave: String,
     val backDate: LocalDate,
     val back: String,
-    val backPlace: String,
+    val backPlace: String?,
 )
 
 /** 打破日常的一次：全年只去过一次的食堂、最贵的一顿、最早的一顿、只去过一次的图书馆区域。 */
@@ -62,10 +62,10 @@ internal fun Transaction.hm(): String? = time.drop(11).take(5).takeIf { it.lengt
 /** "03:12" → "3:12"。 */
 private fun String.clock() = trimStart('0').let { if (it.startsWith(":")) "0$it" else it }
 
-private fun Transaction.isMeal() = categoryOf(this) == "餐饮"
+internal fun Transaction.isMeal() = categoryOf(this) == "餐饮"
 
-/** 「12:10，在梧桐苑」，只给吃饭的用。 */
-private fun Transaction.at(): String = "${hm()?.clock().orEmpty()}，在${mealPlace(this) ?: "学校"}"
+/** 「12:10，在梧桐苑」，只给吃饭的用；流水里没写在哪儿的是「12:10，在学校」。 */
+internal fun Transaction.at(): String = "${hm()?.clock().orEmpty()}，在${mealPlace(this) ?: "学校"}"
 
 /** 每天打开过盒子的钟点（`hour:N` 那几行）。 */
 internal fun usageHours(usageRows: List<Triple<LocalDate, String, Long>>): Map<LocalDate, Set<Int>> =
@@ -135,7 +135,7 @@ internal fun stayDays(year: Int, until: LocalDate, txs: List<Transaction>): List
  * 接上走之前最后一顿和回来第一顿，前后三天里没吃过食堂的那次不说。别的时候的空档多半是本机缺了流水，不说。
  */
 internal fun trips(stretches: List<Pair<LocalDate, Int>>, txs: List<Transaction>): List<Trip> {
-    val meals = txs.filter { it.amount < 0 && mealPlace(it) != null }.sortedBy { it.time }.mapNotNull { tx -> dateOf(tx.time)?.let { it to tx } }
+    val meals = txs.filter { it.amount < 0 && it.isMeal() }.sortedBy { it.time }.mapNotNull { tx -> dateOf(tx.time)?.let { it to tx } }
     fun label(start: LocalDate) = when {
         start.monthNumber in 1..2 -> "寒假"
         start.monthNumber in 7..8 || start.monthNumber == 6 && start.dayOfMonth >= 20 -> "暑假"
@@ -149,7 +149,7 @@ internal fun trips(stretches: List<Pair<LocalDate, Int>>, txs: List<Transaction>
             val backDate = start.plus(n, DateTimeUnit.DAY)
             val leave = meals.lastOrNull { (d, _) -> d in leaveDate.minus(NEAR_DAYS, DateTimeUnit.DAY)..leaveDate } ?: return@mapNotNull null
             val back = meals.firstOrNull { (d, _) -> d in backDate..backDate.plus(NEAR_DAYS, DateTimeUnit.DAY) } ?: return@mapNotNull null
-            Trip(label, n, leave.first, leave.second.at(), back.first, back.second.at(), mealPlace(back.second).orEmpty())
+            Trip(label, n, leave.first, leave.second.at(), back.first, back.second.at(), mealPlace(back.second))
         }.sortedBy { it.leaveDate }
 }
 
@@ -186,7 +186,7 @@ internal fun rareMoments(txs: List<Transaction>, libraryDays: Map<LocalDate, Str
         val priciest = meals.maxByOrNull { -it.amount }
         if (priciest != null && -priciest.amount >= maxOf(35.0, avg * 2.5)) {
             dateOf(priciest.time)?.let { d ->
-                val where = canteenOf(priciest.displayMerchant).ifBlank { "学校里" }
+                val where = mealPlace(priciest) ?: "学校里"
                 out += RareMoment(d, "最贵的一顿", "在${where}花了 ¥%.0f，是今年最奢侈的一顿，那天在庆祝什么吗？".fmt(-priciest.amount))
             }
         }

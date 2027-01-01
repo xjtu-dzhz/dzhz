@@ -53,7 +53,5 @@ internal fun lastClassOf(env: TermReportEnv, account: String?, term: KnownTerm):
 internal fun lastMealOf(txs: List<Transaction>, today: LocalDate): Pair<LocalDate, String>? {
     val spent = txs.filter { it.amount < 0 && dateOf(it.time) != null }.sortedBy { it.time }
     if (spent.isEmpty() || dateOf(spent.last().time)!! > today.minus(3, DateTimeUnit.DAY)) return null
-    val meal = spent.lastOrNull { mealPlace(it) != null } ?: return null
-    val clock = meal.time.drop(11).take(5).trimStart('0').let { if (it.startsWith(":")) "0$it" else it }
-    return dateOf(meal.time)!! to "$clock，在${mealPlace(meal)}"
+    return spent.lastOrNull { it.isMeal() }?.let { dateOf(it.time)!! to it.at() }
 }

@@ -91,6 +91,9 @@ class YearMomentsTest {
         val lunch = tx(LocalDate(2026, 4, 18), "12:10", "电子账户")
         assertEquals("餐饮", com.xjtu.toolbox.card.categoryOf(lunch))
         assertNull(mealPlace(lunch))
+        // 也还是一顿：说最后一顿、第一顿时不拿旁边写了地点的那顿顶替
+        val named = tx(LocalDate(2026, 4, 17), "12:00", "康桥苑一楼")
+        assertEquals(LocalDate(2026, 4, 18) to "12:10，在学校", lastMealOf(listOf(named, lunch), today = LocalDate(2026, 4, 30)))
     }
 
     @Test
