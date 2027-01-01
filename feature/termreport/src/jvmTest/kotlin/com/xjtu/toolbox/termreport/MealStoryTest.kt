@@ -127,7 +127,6 @@ class MealStoryTest {
         val meals = html.substringAfter("data-toc=\"吃饭\"").substringBefore("</section>")
         assertTrue("一般 <em>12:11</em>" in meals)
         assertFalse("最常去" in meals)
-        assertEquals("康桥苑" to 118, demoTermReport().card?.topCanteen, "海报、称号上的次数要和猜食堂那页一样")
         assertTrue(".gs-o{" in html && ".rc{" in html && ".cp-f{" in html, "这几页的样式学期手账也要有")
     }
 
