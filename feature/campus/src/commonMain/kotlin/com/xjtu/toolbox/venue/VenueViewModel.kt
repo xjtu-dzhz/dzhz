@@ -349,6 +349,7 @@ internal class VenueViewModel(
                 nextOrderPage = result.page + 1
                 ordersHasMore = result.hasMore
                 if (reset) pages?.let { VenueOrderCache.save(it, orderOwner, result.orders) }
+                if (pages != null) VenueLog.record(orderOwner, result.orders)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -380,7 +381,10 @@ internal class VenueViewModel(
             try {
                 val result = source.cancelOrder(order.orderId)
                 if (result.success) {
-                    pages?.let { withContext(NonCancellable) { VenueOrderCache.cancel(it, orderOwner, order.orderId) } }
+                    pages?.let {
+                        withContext(NonCancellable) { VenueOrderCache.cancel(it, orderOwner, order.orderId) }
+                        VenueLog.record(orderOwner, listOf(order.copy(status = 2)))
+                    }
                     orders = orders?.map { if (it.orderId == order.orderId) it.copy(status = 2) else it }
                     loadOrders(reset = true)
                 }

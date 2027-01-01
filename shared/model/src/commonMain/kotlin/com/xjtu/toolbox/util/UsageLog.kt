@@ -7,6 +7,7 @@ import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.venue.VenueLog
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.datetime.DateTimeUnit
@@ -37,6 +38,9 @@ object UsageLog {
 
     /** 标过「我坐这儿」的教室。 */
     const val STUDY_ROOMS = "study_rooms"
+
+    /** 每晚几点放下手机，见 [PhoneRest]。 */
+    const val PHONE_OFF = "phone_off"
 
     // 年度手账到次年 12 月 25 日还能重算，要用到前一年 1 月的记录
     const val KEEP_DAYS = 760
@@ -108,10 +112,11 @@ object UsageLog {
     /** [from]..[to] 之间有记录的天数，不分是哪一项。 */
     fun recordedDays(from: LocalDate, to: LocalDate, account: String): Int = rows(null, from, to, account).distinctBy { it.date }.size
 
-    /** [account] 今天和以前的手账记录全部清掉，包括分设备之前的计数，明天起重新记。写不进去会抛。 */
+    /** [account] 今天和以前的手账记录全部清掉，包括分设备之前的计数和场馆预约，明天起重新记。写不进去会抛。 */
     fun clear(account: String) = synchronizedBlock(lock) {
         store(account).putStringDurably(CLEARED + deviceId(), todayOnCampus().toString())
         recentStore(account).clear()
+        VenueLog.clear(account)
         countersWaiting.forEach { keyValueStore(it).clear(); keyValueStore(it + AccountContext.suffixFor(null)).clear() }
         dropOld(account, clearing = true)
     }

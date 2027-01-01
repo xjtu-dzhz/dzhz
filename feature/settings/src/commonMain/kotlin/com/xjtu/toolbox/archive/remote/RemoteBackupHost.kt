@@ -24,7 +24,8 @@ interface RemoteProxySyncActions {
         options: SyncOptions?,
     ): Result<Unit>
     suspend fun clearConfig(): Result<Unit>
-    suspend fun runSync(trigger: SyncTrigger, force: Boolean = false): Result<SyncOutcome>
+    /** [confirmedReason] 是用户确认时看到的原因，见 [com.xjtu.toolbox.archive.sync.UnifiedSyncEngine.syncNow]。 */
+    suspend fun runSync(trigger: SyncTrigger, force: Boolean = false, confirmedReason: String? = null): Result<SyncOutcome>
     suspend fun undoLastSync(): Result<String>
     suspend fun listProfiles(): Result<Map<String, SyncProfileRef>>
     suspend fun copyProfileLayoutFrom(slot: DeviceFormFactor): Result<String>

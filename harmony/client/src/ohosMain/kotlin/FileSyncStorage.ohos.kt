@@ -190,6 +190,8 @@ internal class HarmonyFileSyncBaselineStorage(
     private val history: HarmonySyncHistory,
     private val canWrite: () -> Boolean = { true },
 ) : SyncBaselineStorage {
+    override fun destinations(): Set<String> = history.locked { readAll().keys }
+
     override fun load(destinationKey: String): SyncBaseline? = history.locked {
         readAll()[destinationKey]
     }
@@ -416,6 +418,8 @@ private fun harmonySyncSnapshotProvider(
         val currentCheck = { canWrite() && (!checkEpoch || AccountContext.switchEpoch == epoch) }
         return readCustomAvatars(accounts(), currentCheck)
     }
+
+    override val unreadableCourses: String? get() = readUnreadableCourses(accounts())
 
     override fun importTarget(): PhoneArchiveImportTarget {
         val epoch = AccountContext.switchEpoch

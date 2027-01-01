@@ -74,6 +74,16 @@ class CampusCardAnalysisTest {
     }
 
     @Test
+    fun whatIsNotAMealIsNotCountedAsOne() {
+        fun category(merchant: String) = categoryOf(Transaction(time = "2026-10-09 12:00:00", merchant = merchant, amount = -5.0, balance = 0.0, type = "", description = ""))
+        val expected = mapOf(
+            "东区洗浴中心" to "洗浴", "康桥苑热水" to "洗浴", "自助售货机" to "超市", "梧桐苑水果" to "超市",
+            "饮水机" to "水电", "卡务中心服务窗口" to "其他", "康桥苑一楼面食" to "餐饮", "自助称量" to "餐饮",
+        )
+        assertEquals(expected, expected.mapValues { category(it.key) })
+    }
+
+    @Test
     fun personaTags_coversExtremeAndRegularEaters() {
         val meals = mapOf(
             "早餐" to MealTimeStats(count = 2, totalAmount = 10.0, avgAmount = 5.0),

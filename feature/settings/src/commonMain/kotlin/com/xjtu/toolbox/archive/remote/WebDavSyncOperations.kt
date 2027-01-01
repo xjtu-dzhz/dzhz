@@ -14,9 +14,10 @@ internal suspend fun performSyncNow(
     onChanged: () -> Unit = {},
 ): BackupStatus {
     val strings = SettingsStrings.current
+    val previous = host.store.loadAutoSyncState()
     val proxy = host.proxySyncActions
     if (proxy != null) {
-        return proxy.runSync(trigger, force).fold(
+        return proxy.runSync(trigger, force, previous.pendingConfirmReason).fold(
             onSuccess = { outcome ->
                 host.store.recordAutoSyncOutcome(outcome, Clock.System.now().toEpochMilliseconds())
                 onChanged()
@@ -26,8 +27,8 @@ internal suspend fun performSyncNow(
         )
     }
     val engine = host.syncEngine ?: return BackupStatus(strings.webdavSyncNotEnabled, BackupStatusTone.INFO)
-    val prevPaused = host.store.loadAutoSyncState().pausedAuth
-    val outcome = engine.syncNow(trigger, force)
+    val prevPaused = previous.pausedAuth
+    val outcome = engine.syncNow(trigger, force, previous.pendingConfirmReason)
     host.store.recordAutoSyncOutcome(outcome, Clock.System.now().toEpochMilliseconds())
     val nextState = host.store.loadAutoSyncState()
     if (prevPaused != nextState.pausedAuth) {
