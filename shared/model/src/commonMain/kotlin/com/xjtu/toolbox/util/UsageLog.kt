@@ -87,9 +87,9 @@ object UsageLog {
         }.filter { it.date in from..to }
     }
 
-    /** [account] 的手账记录全部清掉，包括分设备之前的计数。 */
+    /** [account] 的手账记录全部清掉，包括分设备之前的计数和场馆预约。 */
     fun clear(account: String) = synchronizedBlock(lock) {
-        (countersBefore + STORE + RECENT).forEach { keyValueStore(it + AccountContext.suffixFor(account)).clear() }
+        (countersBefore + STORE + RECENT + "venue_log").forEach { keyValueStore(it + AccountContext.suffixFor(account)).clear() }
     }
 
     /** 把前天和更早的并进各月那份。照原样写过去再删，中途被杀掉重来一遍结果也一样。 */

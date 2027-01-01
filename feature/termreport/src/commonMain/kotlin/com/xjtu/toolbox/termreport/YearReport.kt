@@ -124,7 +124,10 @@ data class YearReport(
     val taste: com.xjtu.toolbox.card.TasteProfile? = null,
     /** 打破日常的那几次（全年只去过一次的食堂、最贵的一顿、最早的一笔等）。 */
     val rareMoments: List<RareMoment> = emptyList(),
+    /** 这一年里留给自己的一句话，见 [YearNote]。 */
+    val note: String? = null,
 ) {
+    val totals get() = YearTotals(card?.meals, card?.spend, courses?.sections, courses?.courses)
     val days get() = (until.toEpochDays() - from.toEpochDays() + 1).toInt()
 
     /** 这一年的关键词（统一 2 字，适配海报竖排装帧）：哪一项最突出就是哪个词。 */
@@ -442,6 +445,7 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             taste = runCatching { com.xjtu.toolbox.card.HometownTaste.profile(provinceOfAccount(account), txs) }.getOrNull(),
             rareMoments = listOfNotNull(runCatching { yearBirthday(env, account, terms, from, until, txs, libDays) }.getOrNull()) +
                 runCatching { rareMoments(txs, libDays) }.getOrDefault(emptyList()),
+            note = YearNote.of(account, year),
         )
     }
 

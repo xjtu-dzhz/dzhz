@@ -379,7 +379,10 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                     val incomplete = YearDataFill.incomplete(filled)
                     val keepOld = archive && incomplete && withContext(Dispatchers.IO) { YearReportStore.load(env, year) != null }
                     if (keepOld) showBriefMessage("部分数据没有取到，原来的存档已保留")
-                    else if (archive) withContext(Dispatchers.IO) { YearReportStore.save(env, startAccount, year, html) }
+                    else if (archive) withContext(Dispatchers.IO) {
+                        YearReportStore.save(env, startAccount, year, html)
+                        if (!incomplete) YearReportStore.saveTotals(env, startAccount, year, r.totals)
+                    }
                     Viewing(html, null, null, emptyList(), archive, year = year)
                 }.onSuccess {
                     if (switched()) return@onSuccess
@@ -498,6 +501,30 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                     YearCard(reportYear, saved = reportYear in savedYears, enabled = !busy,
                         onOpen = { if (reportYear in savedYears) openYear(reportYear) else showYear(reportYear) },
                         onRefresh = { showYear(reportYear) })
+                }
+
+                // 今年还没留过话就一直放着这一行，留过就不再出现；当年手账能看了也不再收
+                var noted by remember(account) { mutableStateOf(YearNote.of(account, today.year) != null) }
+                if (settings.yearRecords && !noted && yearDaysLeft > 0) {
+                    var writing by rememberSaveable { mutableStateOf(false) }
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.08f))
+                            .clickable(role = Role.Button) { writing = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("给年底的自己留句话", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Small("12 月 26 日在年度手账里打开")
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
+                    }
+                    YearNoteDialog(writing, today.year, onDismiss = { writing = false }) { text ->
+                        YearNote.save(account, today.year, text)
+                        writing = false
+                        noted = true
+                        showBriefMessage("存好了，12 月 26 日见")
+                    }
                 }
 
                 val s = status
