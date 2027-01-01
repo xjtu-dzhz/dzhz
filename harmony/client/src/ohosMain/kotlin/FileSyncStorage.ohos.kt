@@ -31,6 +31,7 @@ import com.xjtu.toolbox.archive.buildPhoneSettingsArchiveZip
 import com.xjtu.toolbox.archive.readCustomAvatars
 import com.xjtu.toolbox.archive.readCustomCourses
 import com.xjtu.toolbox.archive.readJiaocaiShelf
+import com.xjtu.toolbox.archive.readUnreadableCourses
 import com.xjtu.toolbox.archive.remote.RemoteBackupChannel
 import com.xjtu.toolbox.archive.remote.RemoteBackupHost
 import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
