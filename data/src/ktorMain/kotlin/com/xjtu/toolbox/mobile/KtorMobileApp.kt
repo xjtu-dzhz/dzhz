@@ -746,6 +746,7 @@ private fun KtorAccountRoot(
     val active = if (demo == null) state.active else null
     val hasSession = active != null && accounts.ownsSession(state.epoch, active.accountId)
     val isLoggedIn = demo != null || hasSession
+    com.xjtu.toolbox.termreport.TrackAppUse(signedIn = hasSession)
     var topRoute by remember { mutableStateOf<AppRoute?>(null) }
 
     when {

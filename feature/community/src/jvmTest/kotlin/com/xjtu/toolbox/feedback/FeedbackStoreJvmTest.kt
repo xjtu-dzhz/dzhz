@@ -87,31 +87,14 @@ class FeedbackStoreJvmTest {
     }
 
     @Test
-    fun `弹问卷的闸门：没配后端不弹、新版本刚装不弹、用得太少不弹、记过账就不再弹`() {
-        assertFalse(
-            FeedbackStore.shouldPrompt(versionCode = 90, usageCount = 100, isConfigured = true),
-            "新版本第一次见到 ⇒ 只记下装上的时间，满 3 天才问",
-        )
+    fun `问用得怎么样：没配后端不问，新版本刚见到不问，问过的版本不再问`() {
+        assertFalse(FeedbackStore.shouldPrompt(versionCode = 90, isConfigured = true), "没有使用记录，新版本要满 18 天")
         // 89 版很早以前就装上了
         raw.putString("prompt_version_seen", "89:0")
-        assertFalse(
-            FeedbackStore.shouldPrompt(versionCode = 89, usageCount = 100, isConfigured = false),
-            "后端没配 ⇒ 从不弹（搬迁前读的是 FeedbackApi.isConfigured）",
-        )
-        assertFalse(
-            FeedbackStore.shouldPrompt(versionCode = 89, usageCount = 7, isConfigured = true),
-            "用了不到 8 次 ⇒ 不弹",
-        )
-        assertTrue(
-            FeedbackStore.shouldPrompt(versionCode = 89, usageCount = 8, isConfigured = true),
-            "够次数、没记过账、距上次超过两周 ⇒ 该弹",
-        )
-        FeedbackStore.markPrompted(versionCode = 89)
-        assertFalse(
-            FeedbackStore.shouldPrompt(versionCode = 89, usageCount = 100, isConfigured = true),
-            "这个版本已经问过 ⇒ 不再问",
-        )
-        assertEquals("89", raw.getString("prompt_done_version"))
+        assertFalse(FeedbackStore.shouldPrompt(versionCode = 89, isConfigured = false))
+        assertTrue(FeedbackStore.shouldPrompt(versionCode = 89, isConfigured = true))
+        FeedbackStore.markPrompted(versionCode = 89, answered = true)
+        assertFalse(FeedbackStore.shouldPrompt(versionCode = 89, isConfigured = true))
     }
 
     @Test

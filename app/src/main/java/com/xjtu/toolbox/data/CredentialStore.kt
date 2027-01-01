@@ -67,20 +67,9 @@ class CredentialStore(context: Context) {
         appPrefs.edit().putInt(KEY_EULA_VERSION, CURRENT_EULA_VERSION).apply()
     }
 
-    /** 用户是否已看过指定版本的更新公告（旧 API，仅 AutoUpdate 弹窗仍在用） */
+    /** 用户是否已看过指定版本的更新公告（旧 API，仅首页的更新条仍在用） */
     fun isUpdateNoticeSeen(versionName: String): Boolean =
         appPrefs.getBoolean("update_notice_$versionName", false)
-
-    /** 新版本弹窗推迟过几次、上次是什么时候，规则见 `UpdateReminder`。 */
-    fun updatePostponed(key: String): Int = appPrefs.getInt("update_notice_${key}_times", 0)
-    fun updatePostponedAt(key: String): Long = appPrefs.getLong("update_notice_${key}_at", 0)
-
-    fun postponeUpdate(key: String, now: Long) {
-        appPrefs.edit()
-            .putInt("update_notice_${key}_times", updatePostponed(key) + 1)
-            .putLong("update_notice_${key}_at", now)
-            .apply()
-    }
 
     /** 标记用户已看过更新公告（旧 API） */
     fun markUpdateNoticeSeen(versionName: String) {

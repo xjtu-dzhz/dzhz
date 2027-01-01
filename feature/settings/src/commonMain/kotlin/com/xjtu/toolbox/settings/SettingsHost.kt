@@ -55,6 +55,9 @@ enum class SettingsRow {
     /** 常用校区：天气、小岱和空闲教室的默认校区。 */
     USUAL_CAMPUS,
 
+    /** 年度手账要用的使用记录，在「数据与隐私」里。 */
+    YEAR_RECORDS,
+
     /** 连接模式（自动检测 / 强制直连 / 强制 WebVPN）。 */
     NETWORK_MODE,
 

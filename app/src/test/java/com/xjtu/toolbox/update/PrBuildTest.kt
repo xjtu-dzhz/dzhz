@@ -26,18 +26,6 @@ class PrBuildTest {
     }
 
     @Test
-    fun postponedUpdateComesBackTwiceThenStops() {
-        val day = 24 * 60 * 60 * 1000L
-        assertTrue(UpdateReminder.isDue(postponed = 0, lastAt = 0, now = day))
-        assertFalse(UpdateReminder.isDue(postponed = 1, lastAt = 0, now = 3 * day - 1))
-        assertTrue(UpdateReminder.isDue(postponed = 1, lastAt = 0, now = 3 * day))
-        assertFalse(UpdateReminder.isDue(postponed = 2, lastAt = 0, now = 7 * day - 1))
-        assertTrue(UpdateReminder.isDue(postponed = 2, lastAt = 0, now = 7 * day))
-        assertTrue(UpdateReminder.isLast(postponed = 2))
-        assertFalse(UpdateReminder.isDue(postponed = 3, lastAt = 0, now = 365 * day))
-    }
-
-    @Test
     fun prBuildIgnoresDailyLimit() {
         val now = 10 * AppUpdater.AUTO_CHECK_INTERVAL_MS
         assertTrue(shouldAutoCheckUpdate(isPrBuild = true, lastCheckAt = now - 1, now = now))

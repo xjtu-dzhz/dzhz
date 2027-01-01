@@ -22,6 +22,8 @@ import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.feedback.FeedbackStore
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.update.AppChangelog
 import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
@@ -31,8 +33,8 @@ import com.xjtu.toolbox.prwatch.PrWatchStore
 import com.xjtu.toolbox.update.PrBuild
 import com.xjtu.toolbox.update.UpdateDownloads
 import com.xjtu.toolbox.update.UpdateNoticeDialog
-import com.xjtu.toolbox.update.UpdateReminder
 import com.xjtu.toolbox.update.UpdateTrack
+import com.xjtu.toolbox.util.AskPacing
 import com.xjtu.toolbox.shell.ShellLaunchLayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -79,12 +81,13 @@ class LaunchNotices(
         private set
 
     /** [autoUpdate] 是启动时自己弹的，不是用户点开的：只有这种关掉才算推迟了一次。 */
-    private var remindingKey: String? = null
+    private var reminding: AskPacing? = null
 
-    /** 推迟满次数了，这是这个版本最后一次自己弹。 */
-    val isLastReminder: Boolean get() = remindingKey?.let { UpdateReminder.isLast(credentialStore.updatePostponed(it)) } == true
+    /** 这是这个版本最后一次自己弹。 */
+    val isLastReminder: Boolean get() = reminding?.isLast == true
 
     private var pendingUpdate: AppUpdateInfo? = null
+    private val settings by lazy { keyValueStore(SettingsStore.APP_SETTINGS_FILE) }
     private var checkStarted = false
     private var bulletinPresented = false
 
@@ -104,6 +107,7 @@ class LaunchNotices(
     suspend fun check() {
         if (credentialStore.lastRunVersion != BuildConfig.VERSION_NAME) {
             credentialStore.lastRunVersion = BuildConfig.VERSION_NAME
+            forgetPostponed()
         }
         // #926：开发版搬去独立应用后，同包名的旧开发版收到过渡版，在这里切回测试版并提示一次
         if (credentialStore.migrateLegacyDevTrack()) {
@@ -132,8 +136,10 @@ class LaunchNotices(
         }
         if (presentBulletinsOnce(items)) {
             // 公告弹框优先，更新等下次
-        } else if (update != null && (update.prNumber > 0 || reminderDue(update))) {
+        } else if (update != null && update.prNumber > 0) {
             // PR 测试包推迟后下次启动仍提示：测试时需要尽快换到最新构建
+            autoUpdate = update
+        } else if (update != null && reminderDue(update)) {
             remind(update)
         } else if (BuildConfig.IS_DEV_APP) {
             trackedPrUpdate()?.let(::remind)
@@ -141,12 +147,18 @@ class LaunchNotices(
         checkFinished = true
     }
 
-    private fun reminderDue(update: AppUpdateInfo): Boolean = postponeKey(update).let { key ->
-        UpdateReminder.isDue(credentialStore.updatePostponed(key), credentialStore.updatePostponedAt(key), System.currentTimeMillis())
-    }
+    /** 点了「稍后提醒」的，3 天后再弹一次，再过 7 天弹一次，之后这个版本不再弹。 */
+    private fun pacingOf(update: AppUpdateInfo) =
+        AskPacing(settings, "$POSTPONED${update.channel}_${update.version}", listOf(3, 7))
+
+    private fun reminderDue(update: AppUpdateInfo): Boolean = pacingOf(update).isDue()
+
+    /** 装上新版本了，推迟过哪些旧版本不用再留。`update_notice_auto_` 是以前「这个版本弹过」的标记。 */
+    private fun forgetPostponed() =
+        settings.keys().filter { it.startsWith(POSTPONED) || it.startsWith("update_notice_auto_") }.forEach(settings::remove)
 
     private fun remind(update: AppUpdateInfo) {
-        remindingKey = postponeKey(update)
+        reminding = pacingOf(update)
         autoUpdate = update
     }
 
@@ -156,7 +168,7 @@ class LaunchNotices(
         return true
     }
 
-    /** Dev 应用正在追踪的 PR 有没有新包；同一个包推迟后按 [UpdateReminder] 再提示。PR 合并或关闭后说一声，不再追踪。 */
+    /** Dev 应用正在追踪的 PR 有没有新包；同一个包推迟后按 [pacingOf] 再提示。PR 合并或关闭后说一声，不再追踪。 */
     private suspend fun trackedPrUpdate(): AppUpdateInfo? {
         val store = PrWatchStore()
         val number = store.tracked.takeIf { it > 0 } ?: return null
@@ -181,8 +193,8 @@ class LaunchNotices(
     }
 
     internal fun dismissAutoUpdate() {
-        remindingKey?.let { credentialStore.postponeUpdate(it, System.currentTimeMillis()) }
-        remindingKey = null
+        reminding?.declined()
+        reminding = null
         autoUpdate = null
         bulletins.refreshHero()
     }
@@ -235,7 +247,10 @@ class LaunchNotices(
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.isSuccess
 
-    private fun postponeKey(update: AppUpdateInfo) = "auto_${update.channel}_${update.version}"
+    private companion object {
+        /** `update_notice_` 开头的键只留本机，不同步，见 `ArchiveRegistry`。 */
+        const val POSTPONED = "update_notice_later_"
+    }
 }
 
 /** 启动时要不要查更新：平时每天一次，PR 测试包每次都查（#1128）。 */

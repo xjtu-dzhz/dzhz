@@ -27,7 +27,6 @@ import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.data.DataCache
-import com.xjtu.toolbox.feedback.FeedbackPromptSheet
 import com.xjtu.toolbox.home.HomeSignals
 import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.home.HomeTab
@@ -151,10 +150,11 @@ internal fun MainScreen(
         // 反馈邀请与「密码可能已变更」
         sheets = {
             if (demo == null) {
-                FeedbackPromptSheet(
+                FeedbackOnReturn(
                     source = com.xjtu.toolbox.feedback.AppFeedbackSource,
                     versionCode = com.xjtu.toolbox.BuildConfig.VERSION_CODE,
                     versionName = com.xjtu.toolbox.BuildConfig.VERSION_NAME,
+                    tabs = tabs,
                 )
                 WindowPasswordInvalidatedDialog(loginState, AppWindow.MAIN, onUpdatePassword = { router.open(AppRoute.Settings) })
             }

@@ -43,6 +43,7 @@ import com.xjtu.toolbox.main.AppWindowActivity
 import com.xjtu.toolbox.main.ApplySystemWallpaperAfterTransition
 import com.xjtu.toolbox.main.BarTab
 import com.xjtu.toolbox.main.BottomTab
+import com.xjtu.toolbox.main.HomeReturn
 import com.xjtu.toolbox.main.MainHandoff
 import com.xjtu.toolbox.main.MainTabState
 import com.xjtu.toolbox.main.RegisterAppWindow
@@ -281,6 +282,7 @@ private fun WindowLifetime(window: AppWindow, loginState: com.xjtu.toolbox.auth.
             // 只在真的关窗时收：转屏、改字号重建时窗口 id 沿用，待重开的页面和插件页留给重建后的自己
             if (activity?.isFinishing == true) {
                 releaseWindowState(window.id, loginState)
+                HomeReturn.note(currentTop())
                 refreshHomeAfterLeaving(currentTop())
             }
         }

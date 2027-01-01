@@ -54,7 +54,7 @@ import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.data.SiteUsageStore
 import com.xjtu.toolbox.feedback.AppFeedbackSource
-import com.xjtu.toolbox.feedback.FeedbackPromptSheet
+import com.xjtu.toolbox.main.FeedbackOnReturn
 import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.home.BottomBarTabs
@@ -175,6 +175,7 @@ internal class KtorPageHost(private val workspace: KtorWorkspace) : MobilePageHo
     override fun recordOpenUsage(route: AppRoute) {
         if (workspace.isLoggedIn && !workspace.isDemo && route.id.none { it == '?' || it == '/' }) {
             usageStore.recordSiteUse(route.id)
+            com.xjtu.toolbox.util.AppUsage.add("open:${route.id}")
         }
     }
     override fun recordSiteUse(type: LoginType) {
@@ -414,10 +415,11 @@ private fun KtorMainTabs(
         canExit = true,
         sheets = {
             if (!demo && workspace.isLoggedIn) {
-                FeedbackPromptSheet(
+                FeedbackOnReturn(
                     source = AppFeedbackSource,
                     versionCode = workspace.platform.appVersionCode,
                     versionName = workspace.platform.appVersion,
+                    tabs = tabs,
                 )
             }
         },
