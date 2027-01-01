@@ -154,7 +154,7 @@ fun agentToolDefinitions(
     arr.add(agentTool("get_library",
         "图书馆：本人当前座位预约和各区域空座；给 area 返回该区域的空座和平面图。需图书馆登录。",
         agentParams(
-            "campus" to agentEnumProp(if (!switchLibraryCampus) "仅查询图书馆账号的当前校区，不切换校区。" else "缺省：偏好里的校区，没有时为账号在图书馆系统里的当前校区。", "兴庆", "雁塔", "创新港"),
+            "campus" to agentEnumProp(if (!switchLibraryCampus) "仅查询图书馆账号的当前校区，不切换校区。" else "缺省：账号在图书馆系统里的当前校区。", "兴庆", "雁塔", "创新港"),
             "area" to agentStrProp("区域名，模糊，如 北楼二层外文库。缺省：列出全部区域和空座数。"),
         )))
     arr.add(agentTool("list_zyxf",
