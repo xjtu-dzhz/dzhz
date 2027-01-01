@@ -366,7 +366,7 @@ private fun TripSheet(state: TripSheetState, ui: BusTripUi, vm: BusViewModel, to
     val strings = CampusStrings.current
     val repeat = ui.repeat(trip)
     val days = repeat?.days.orEmpty()
-    val dayRuns by produceState<List<BusRun>?>(null, trip.date) { 
+    val dayRuns by produceState<List<BusRun>?>(null, trip.date) {
         value = null
         value = vm.runsOn(trip.date)
     }
