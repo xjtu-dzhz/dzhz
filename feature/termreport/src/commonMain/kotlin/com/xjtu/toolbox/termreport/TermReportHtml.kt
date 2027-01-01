@@ -1095,7 +1095,8 @@ internal object Quotes {
     val YEAR_WINTER_START = "东风解冻，蛰虫始振。" to "《礼记·月令》"
     val YEAR_SPRING = "始雨水，桃始华，仓庚鸣。" to "《礼记·月令》"
     val YEAR_SUMMER = "温风始至，蟋蟀居壁。" to "《礼记·月令》"
-    val YEAR_AUTUMN = "凉风至，白露降，寒蝉鸣。" to "《礼记·月令》"
+    // 秋天不用《月令》：这一句写的就是长安
+    val YEAR_AUTUMN = "秋风生渭水，落叶满长安。" to "贾岛《忆江上吴处士》"
     val YEAR_WINTER_END = "冰益壮，地始坼。" to "《礼记·月令》"
     val YEAR_GRADES = "我知道什么？" to "蒙田《随笔集》"
     val YEAR_EXTRAS = "我步入丛林，因为我希望生活得有意义。" to "梭罗《瓦尔登湖》"
