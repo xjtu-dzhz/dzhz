@@ -156,8 +156,14 @@ class PublishTest(unittest.TestCase):
         for key in ("HARMONY_P12_B64", "HARMONY_KEY_PASSWORD", "HARMONY_CER_B64",
                     "HARMONY_P7B_B64", "HUAWEI_SERVICE_B64"):
             self.assertNotIn(key, ci)
-            self.assertIn("secrets." + key, gallery)
-            self.assertEqual(release.count("secrets." + key), 1)
+            self.assertIn("${{ secrets." + key + " }}", gallery)
+            self.assertEqual(release.count("${{ secrets." + key + " }}"), 1)
+        # 缺华为账号时整个任务跳过，不签名也不上传
+        steps = gallery.split("\n      - ")[1:]
+        self.assertIn("id: account", steps[0])
+        for step in steps[1:]:
+            if "Remove local signed copy" not in step:
+                self.assertIn("if: steps.account.outputs.ready == 'true'", step)
 
 
 if __name__ == "__main__":
