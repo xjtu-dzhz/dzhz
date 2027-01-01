@@ -60,7 +60,10 @@ internal data class SyncMetaDto(
 )
 
 @Serializable
-internal data class SyncRunBody(val trigger: String? = null, val manualUpload: Boolean = false, val force: Boolean = false)
+internal data class SyncRunBody(val trigger: String? = null, val manualUpload: Boolean = false, val force: Boolean = false,
+    /** 网页上确认时显示的原因。旧网页不带，按已确认处理。 */
+    val confirmedReason: String? = null,
+)
 
 @Serializable
 internal data class SyncRunResultDto(
@@ -96,7 +99,7 @@ internal fun Route.syncRoutes(host: ServeSyncHost) {
             val trigger = body.trigger?.trim()?.let { raw ->
                 SyncTrigger.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
             } ?: if (body.manualUpload) SyncTrigger.MANUAL_UPLOAD else SyncTrigger.MANUAL_SYNC
-            call.respond(ApiEnvelope.ok(host.runSync(trigger, body.force).toDto()))
+            call.respond(ApiEnvelope.ok(host.runSync(trigger, body.force, body.confirmedReason).toDto()))
         }
         post("undo") {
             host.undoLastAutoSync().fold(

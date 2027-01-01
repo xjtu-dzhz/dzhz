@@ -42,7 +42,7 @@ object ArchiveRegistry {
     /** 手账计数的旧数据在这台设备上并过没有（见 `DailyCounters`），带到别的设备上就不对了。 */
     const val COUNTERS_MOVED_STORE = "daily_counters_moved"
 
-    /** 这台设备在手账记录里的编号（见 `UsageLog`），带到别的设备上，两台会写同一份。 */
+    /** 这台设备在手账记录里的编号（见 `UsageLog`），带到别的设备上，两台会写同一份；还有每台手机单独打开的熄屏记录。 */
     const val USAGE_DEVICE_STORE = "usage_device"
 
     /** 端内私有、永不进档案的前缀（与 `WrittenAtKeys.kt` 保持一致）。 */
@@ -101,6 +101,9 @@ object ArchiveRegistry {
         "site_usage",
         "recent_site_keys",
     )
+
+    /** 「用得怎么样」认的是这台设备装的版本，各台不一样，同步了会互相覆盖。 */
+    private val feedbackDeviceLocalKeys = setOf("prompt_version_seen", "prompt_done_version", "prompt_first_seen")
 
     /**
      * 值语义是「字符串集合」的键：`store 名（base） → 键名`，键名以 `*` 结尾 = 前缀匹配。
@@ -208,6 +211,9 @@ object ArchiveRegistry {
         }
         // 手账的按天记录：每台设备一个月一份，各写各的，可以同步；这两天的还没并进去，只留在本机
         put("usage_log", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        // 订过的场馆（一个订单一条）、留给年底的自己的一句话（一年一条）
+        put("venue_log", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        put("year_note", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("usage_recent", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, excluded = true))
         put("empty_room_cache", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, rebuildable = true))
         put("campus_card", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
@@ -249,8 +255,13 @@ object ArchiveRegistry {
                 else -> SyncClass.CORE_SYNC
             }
         }
+        if (base == "feedback" && key in feedbackDeviceLocalKeys) return SyncClass.DEVICE_LOCAL
         return entryFor(base).syncClass
     }
+
+    /** 现在只留本机、旧版本还在同步的键：云端那份要原样留着，拿掉的话旧版本会当成被删。 */
+    fun isStillSyncedByOldVersions(base: String, key: String): Boolean =
+        base in usageCounters || base == "feedback" && key in feedbackDeviceLocalKeys
 
     /** 是否凭据族：默认不进档案，除非显式开关。 */
     fun isCredential(base: String): Boolean =

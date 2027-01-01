@@ -62,12 +62,7 @@ internal fun birthdayDay(date: LocalDate, classes: List<String>, txs: List<Trans
             1 -> add("上了「${classes[0]}」")
             else -> add("上了「${classes[0]}」等 ${classes.size} 门课")
         }
-        if (meal != null) {
-            val place = canteenOf(meal.displayMerchant).ifBlank { "食堂" }
-            add("在${place}吃了${if (meal === dinner) "晚饭" else "一顿"}")
-        } else spent.lastOrNull()?.let { tx ->
-            canteenOf(tx.displayMerchant).takeIf { it.isNotBlank() }?.let { add("在${it}刷了一笔卡") } ?: add("在学校刷了一笔卡")
-        }
+        if (meal != null) add("在${mealPlace(meal) ?: "食堂"}吃了${if (meal === dinner) "晚饭" else "一顿"}")
         libraryArea?.takeIf { it.isNotBlank() }?.let { add("约了图书馆$it") }
     }
     if (facts.isEmpty()) return null

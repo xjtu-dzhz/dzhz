@@ -307,6 +307,7 @@ private fun AppSessionContent(
                         heroBulletins = notices?.bulletins?.hero.orEmpty(),
                         onHeroBulletinTap = { notices?.bulletins?.onHeroTap(it) },
                         onHeroBulletinDismiss = { notices?.bulletins?.dismissHero(it) },
+                        launchSettled = { notices?.settled != false },
                     )
                 }
                 // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉。只画在主界面打开的那些

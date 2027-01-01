@@ -121,6 +121,14 @@ class YearReportTest {
     }
 
     @Test
+    fun `留给自己的话照样转义，打码时遮住`() {
+        val report = YearReport(2027, LocalDate(2027, 1, 1), LocalDate(2027, 12, 26),
+            null, null, null, null, null, null, null, null, null)
+        assertFalse("留给自己的话" in report.toHtml())
+        assertTrue("<span class=\"sens\">学会&lt;b&gt;游泳</span>" in report.copy(note = "学会<b>游泳").toHtml())
+    }
+
+    @Test
     fun keywordFallsBackWhenNothingStandsOut() {
         val empty = YearReport(2026, LocalDate(2026, 1, 1), LocalDate(2026, 12, 26),
             null, null, null, null, null, null, null, null, null)

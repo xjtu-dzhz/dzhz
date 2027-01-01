@@ -171,6 +171,7 @@
   "care_dinner": "记得吃晚饭",
   "care_colder": "明天降温，多穿点",
   "care_late_night": "上午没事，多睡会儿",
+  "care_phone_rest": "昨晚几点放下手机的？",
   "exam_weather_rain": "开考时有雨，{degrees}°",
   "exam_weather_snow": "开考时有雪，{degrees}°",
   "exam_weather": "开考时 {degrees}°",

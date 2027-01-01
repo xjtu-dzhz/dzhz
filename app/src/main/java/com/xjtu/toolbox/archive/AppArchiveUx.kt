@@ -12,7 +12,6 @@ import com.xjtu.toolbox.archive.remote.RemoteBackupHost
 import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
 import com.xjtu.toolbox.archive.remote.WebDavSyncStore
 import com.xjtu.toolbox.archive.sync.SyncOptions
-import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
 import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.archive.sync.WebDavSyncTransport
@@ -177,7 +176,7 @@ object AppArchiveUx {
             baselineStorage = FileSyncBaselineStorage(File(appContext.filesDir, BASELINE_FILE)),
             rollbackStorage = FileSyncRollbackStorage(File(appContext.filesDir, ROLLBACK_PATH)),
             // 同步直接改存储，隐藏开关要重读
-            onOutcome = { if (it is SyncOutcome.Synced && it.changedLocal) PrivateThings.reload() },
+            onOutcome = { if (it.changedLocal) PrivateThings.reload() },
         )
     }
 

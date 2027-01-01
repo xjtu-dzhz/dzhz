@@ -27,6 +27,7 @@ data class MergeConfig(
     val syncMedia: Boolean = true,
     val syncProfile: Boolean = true,
     val force: Boolean = false,
+    val confirmedReason: String? = null,
     val supportsBinaryFiles: Boolean = true,
     val supportsSessions: Boolean = true,
     val supportsRowFamily: (String) -> Boolean = { true },

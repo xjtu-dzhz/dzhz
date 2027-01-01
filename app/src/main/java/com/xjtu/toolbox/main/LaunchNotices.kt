@@ -22,6 +22,8 @@ import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.feedback.FeedbackStore
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.update.AppChangelog
 import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
@@ -32,10 +34,13 @@ import com.xjtu.toolbox.update.PrBuild
 import com.xjtu.toolbox.update.UpdateDownloads
 import com.xjtu.toolbox.update.UpdateNoticeDialog
 import com.xjtu.toolbox.update.UpdateTrack
+import com.xjtu.toolbox.util.AskPacing
+import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.shell.ShellLaunchLayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 启动时的公告（见 [LaunchBulletins]）、自动检查到的新版本、本地更新日志。 */
@@ -77,7 +82,17 @@ class LaunchNotices(
     var checkFinished by mutableStateOf(false)
         private set
 
-    private var pendingUpdate: AppUpdateInfo? = null
+    /** [autoUpdate] 是启动时自己弹的，不是用户点开的：只有这种关掉才算推迟了一次。 */
+    private var reminding: AskPacing? = null
+
+    /** 这是这个版本最后一次自己弹。 */
+    val isLastReminder: Boolean get() = reminding?.isLast == true
+
+    /** 启动时的几种弹框都查完、也都关掉了，别的面板这时再弹才不会叠在一起。 */
+    val settled: Boolean get() = checkFinished && autoUpdate == null && !showChangelog.value && bulletins.dialog == null
+
+    internal var pendingUpdate: AppUpdateInfo? = null
+    private val settings by lazy { keyValueStore(SettingsStore.APP_SETTINGS_FILE) }
     private var checkStarted = false
     private var bulletinPresented = false
 
@@ -95,9 +110,7 @@ class LaunchNotices(
     }
 
     suspend fun check() {
-        if (credentialStore.lastRunVersion != BuildConfig.VERSION_NAME) {
-            credentialStore.lastRunVersion = BuildConfig.VERSION_NAME
-        }
+        noteVersion()
         // #926：开发版搬去独立应用后，同包名的旧开发版收到过渡版，在这里切回测试版并提示一次
         if (credentialStore.migrateLegacyDevTrack()) {
             com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.mainDevSplitNotice)
@@ -125,14 +138,36 @@ class LaunchNotices(
         }
         if (presentBulletinsOnce(items)) {
             // 公告弹框优先，更新等下次
-        } else if (update != null && (update.prNumber > 0 || !credentialStore.isUpdateNoticeSeen(autoSeenKey(update)))) {
+        } else if (update != null && update.prNumber > 0) {
             // PR 测试包推迟后下次启动仍提示：测试时需要尽快换到最新构建
             autoUpdate = update
+        } else if (update != null && offer(update)) {
+            // 已经弹了
         } else if (BuildConfig.IS_DEV_APP) {
-            autoUpdate = trackedPrUpdate()
+            trackedPrUpdate()?.let { offer(it) }
         }
         checkFinished = true
     }
+
+    /** 装上新版本了，推迟过哪些旧版本不用再留。 */
+    internal fun noteVersion() {
+        if (credentialStore.lastRunVersion == BuildConfig.VERSION_NAME) return
+        credentialStore.lastRunVersion = BuildConfig.VERSION_NAME
+        settings.keys().filter { it.startsWith(POSTPONED) }.forEach(settings::remove)
+    }
+
+    /** 启动时查到了 [update]：推迟过的还没到时候就不弹，返回弹了没有。 */
+    internal fun offer(update: AppUpdateInfo, today: LocalDate = todayOnCampus()): Boolean {
+        val pacing = pacingOf(update)
+        if (!pacing.isDue(today)) return false
+        reminding = pacing
+        autoUpdate = update
+        return true
+    }
+
+    /** 点了「稍后提醒」的，3 天后再弹一次，再过 7 天弹一次，之后这个版本不再弹。 */
+    private fun pacingOf(update: AppUpdateInfo) =
+        AskPacing(settings, "$POSTPONED${update.channel}_${update.version}", listOf(3, 7))
 
     private fun presentBulletinsOnce(items: List<Bulletin>): Boolean {
         if (bulletinPresented || !bulletins.present(items)) return false
@@ -140,7 +175,7 @@ class LaunchNotices(
         return true
     }
 
-    /** Dev 应用正在追踪的 PR 有没有新包；同一个包只提示一次。PR 合并或关闭后说一声，不再追踪。 */
+    /** Dev 应用正在追踪的 PR 有没有新包；同一个包推迟后按 [pacingOf] 再提示。PR 合并或关闭后说一声，不再追踪。 */
     private suspend fun trackedPrUpdate(): AppUpdateInfo? {
         val store = PrWatchStore()
         val number = store.tracked.takeIf { it > 0 } ?: return null
@@ -154,7 +189,7 @@ class LaunchNotices(
                 com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.mainPrTrackingEnded(number, outcome))
                 null
             } else {
-                found.update?.takeUnless { credentialStore.isUpdateNoticeSeen(autoSeenKey(it)) }
+                found.update
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -164,8 +199,11 @@ class LaunchNotices(
         }
     }
 
-    internal fun dismissAutoUpdate() {
-        autoUpdate?.let { credentialStore.markUpdateNoticeSeen(autoSeenKey(it)) }
+    internal fun dismissAutoUpdate(today: LocalDate = todayOnCampus()) {
+        // 不再提醒的，首页更新条也一起收掉；只是稍后提醒的留着
+        if (isLastReminder) autoUpdate?.let { credentialStore.markUpdateNoticeSeen(BulletinRules.syntheticUpdate(it.version, it.channel).id) }
+        reminding?.declined(today)
+        reminding = null
         autoUpdate = null
         bulletins.refreshHero()
     }
@@ -218,7 +256,10 @@ class LaunchNotices(
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.isSuccess
 
-    private fun autoSeenKey(update: AppUpdateInfo) = "auto_${update.channel}_${update.version}"
+    private companion object {
+        /** `update_notice_` 开头的键只留本机，不同步，见 `ArchiveRegistry`。 */
+        const val POSTPONED = "update_notice_later_"
+    }
 }
 
 /** 启动时要不要查更新：平时每天一次，PR 测试包每次都查（#1128）。 */
@@ -259,7 +300,11 @@ fun LaunchNoticeDialogs(notices: LaunchNotices) {
     )) {
         ShellLaunchLayer.BULLETIN -> notices.bulletins.Dialog()
         ShellLaunchLayer.UPDATE -> update?.let { pending ->
-            AutoUpdateDialog(pending, onDismiss = notices::dismissAutoUpdate)
+            AutoUpdateDialog(
+                pending,
+                onDismiss = { notices.dismissAutoUpdate() },
+                dismissText = if (notices.isLastReminder) AppStrings.current.updateNoMoreReminders else AppStrings.current.updateRemindLater,
+            )
         }
         ShellLaunchLayer.CHANGELOG -> UpdateNoticeDialog(
             entries = notices.pendingChangelog,
