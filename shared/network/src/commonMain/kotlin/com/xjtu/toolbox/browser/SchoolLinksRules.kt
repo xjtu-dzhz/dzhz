@@ -7,6 +7,9 @@ import com.xjtu.toolbox.util.encodeUrlComponent
 import io.ktor.http.Url
 import io.ktor.http.parseUrl
 
+/** 学校根域名。子域（jwxt、ywtb、library……）都挂在它下面。 */
+const val SCHOOL_ROOT = "xjtu.edu.cn"
+
 /**
  * 体育场馆系统部署在独立 IP 上，不在 `xjtu.edu.cn` 下（见 VenueLogin.BASE_URL）。
  * 场馆预订页自己发起的「先过统一认证、再落到支付页」是应用内受控流程，白名单单独放行这一台主机。
@@ -166,6 +169,16 @@ private fun formatPort(port: Int?, dropHttpDefault: Boolean, dropHttpsDefault: B
     if (dropHttpDefault && port == 80) return ""
     if (dropHttpsDefault && port == 443) return ""
     return ":$port"
+}
+
+/**
+ * [host] 是否在学校域名白名单里：`xjtu.edu.cn` 本身或它的任意子域（大小写不敏感，容忍末尾的根点）。
+ * 只做字符串后缀判定，`xjtu.edu.cn.evil.com`、`notxjtu.edu.cn`、`evilxjtu.edu.cn` 一概不认。
+ */
+fun isSchoolHost(host: String?): Boolean {
+    val h = host?.trim()?.lowercase()?.removeSuffix(".") ?: return false
+    if (h.isEmpty()) return false
+    return h == SCHOOL_ROOT || h.endsWith(".$SCHOOL_ROOT")
 }
 
 /**

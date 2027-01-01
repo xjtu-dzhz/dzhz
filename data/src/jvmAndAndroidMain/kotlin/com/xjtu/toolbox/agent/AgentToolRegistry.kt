@@ -281,8 +281,12 @@ class AgentToolRegistry(
         )
     }
 
-    /** 姓名与学院：昵称、校园卡、记下的一网通办身份依次补，还缺且 [allowNetwork] 才联网拉一网通办。 */
-    private suspend fun nameAndCollege(allowNetwork: Boolean): Pair<String?, String?> {
+    /** 本人的学号和真实姓名，只读本机。 */
+    fun ownIdentity(): OwnIdentity =
+        if (demo != null) OwnIdentity(demo.student.studentId, demo.student.name)
+        else OwnIdentity(env.activeUsername, savedNameAndCollege().first.orEmpty())
+
+    private fun savedNameAndCollege(): Pair<String?, String?> {
         var name = runCatching { env.nickname() }
             .getOrNull()?.takeIf { it.isNotBlank() }
         var college: String? = null
@@ -298,6 +302,12 @@ class AgentToolRegistry(
                 if (college.isNullOrBlank()) college = id.college.takeIf { it.isNotBlank() }
             }
         }
+        return name to college
+    }
+
+    /** 姓名与学院：昵称、校园卡、记下的一网通办身份依次补，还缺且 [allowNetwork] 才联网拉一网通办。 */
+    private suspend fun nameAndCollege(allowNetwork: Boolean): Pair<String?, String?> {
+        var (name, college) = savedNameAndCollege()
         if (allowNetwork && (name.isNullOrBlank() || college.isNullOrBlank())) {
             campus.site(LoginType.YWTB).session?.let { ywtbSite ->
                 runCatching { env.ywtbIdentity(ywtbSite) }.getOrNull()?.let { (userName, organization) ->

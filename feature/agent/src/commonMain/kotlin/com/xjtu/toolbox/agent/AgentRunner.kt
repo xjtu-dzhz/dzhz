@@ -154,71 +154,29 @@ class AgentRunner(
 
         /**
          * 外部来源的结果统一由循环加定界（见 [AgentTools.isExternalSource]），不靠各工具自己记得加尾注。
-         * 定界里的内容只是数据；对话里出现过它，之后打开模型自己拼的网址就要用户点头。
+         * 定界里的内容只是数据；对话里出现过它，之后改偏好、日程这类就要用户点头。
          */
         fun wrapExternal(toolName: String, body: String): String =
             "$EXTERNAL_OPEN\"$toolName\">\n$body\n$EXTERNAL_CLOSE\n${ToolReply.EXTERNAL_DATA}"
 
-        /** 模型写在调用参数里的网址。参数是 JSON，`/` 可能写成 `\/`，要看解码以后的字符串；转调别的工具时里面还会再套一层。 */
-        private fun urlsWrittenIn(arguments: String): Set<String> {
-            val urls = ToolCallContext.urlsIn(arguments).toHashSet()
-            fun collect(element: JsonElement) {
-                when (element) {
-                    is JsonObject -> element.values.forEach(::collect)
-                    is JsonArray -> element.forEach(::collect)
-                    is JsonPrimitive -> if (element.isString) {
-                        urls += ToolCallContext.urlsIn(element.content)
-                        if (element.content.trimStart().startsWith('{')) parsed(element.content)?.let(::collect)
-                    }
-                }
-            }
-            parsed(arguments)?.let(::collect)
-            return urls
-        }
-
-        private fun parsed(json: String): JsonElement? = runCatching { AppJson.parseToJsonElement(json) }.getOrNull()
-
-        /**
-         * 这段对话此刻的出网口径：工具结果里出现过外部定界、或用户消息里带着外部快照（[AgentForward]），就算沾了外部内容；
-         * 对话里原样出现过的地址单独收起来，可以直接打开。
-         */
-        fun callContext(history: List<JsonElement>): ToolCallContext {
-            var tainted = false
-            val known = HashSet<String>()
-            // 模型自己写进调用参数里的地址：工具把它原样复述一遍，不等于对话里本来就有
-            val composed = HashSet<String>()
-            for (el in history) {
-                val m = el as? JsonObject ?: continue
-                val role = m["role"]?.stringValue
+        /** 这段对话有没有沾过外部内容：工具结果里出现过外部定界、用户消息里带着外部快照（[AgentForward]），或者模型在服务端搜过。 */
+        fun callContext(history: List<JsonElement>): ToolCallContext = ToolCallContext(
+            tainted = history.any { el ->
+                val m = el as? JsonObject ?: return@any false
                 val text = when (val c = m["content"]) {
                     is JsonPrimitive -> c.content
                     is JsonArray -> c.joinToString("\n") { (it as? JsonObject)?.get("text")?.stringValue.orEmpty() }
                     else -> ""
                 }
-                when {
-                    role == "tool" -> {
-                        if (EXTERNAL_OPEN in text) tainted = true
-                        known += ToolCallContext.urlsIn(text).filterNot { ToolCallContext.echoes(it, composed) }
-                    }
-                    role == "user" -> {
-                        if (ToolReply.EXTERNAL_DATA in text || ToolReply.EXTERNAL_DATA_BELOW in text) tainted = true
-                        known += ToolCallContext.urlsIn(text)
-                    }
+                when (m["role"]?.stringValue) {
+                    "tool" -> EXTERNAL_OPEN in text
+                    "user" -> ToolReply.EXTERNAL_DATA in text || ToolReply.EXTERNAL_DATA_BELOW in text
                     // 模型在服务端搜的结果不走工具消息
-                    role == "assistant" -> {
-                        AgentAnthropicFormat.searchedUrls(m)?.let {
-                            tainted = true
-                            known += it
-                        }
-                        (m["tool_calls"] as? JsonArray)?.forEach { call ->
-                            val arguments = ((call as? JsonObject)?.get("function") as? JsonObject)?.get("arguments")?.stringValue.orEmpty()
-                            composed += urlsWrittenIn(arguments) - known
-                        }
-                    }
+                    "assistant" -> AgentAnthropicFormat.searchedOnline(m)
+                    else -> false
                 }
-            }
-            return ToolCallContext(tainted, known)
-        }
+            },
+        )
     }
 
     /** 预先并行跑的一次调用：结果和它自己的产出格子（见 [AgentCallSink]）。 */
@@ -257,7 +215,7 @@ class AgentRunner(
             // 不执行的（参数错、未放出）和展示类不改数据，不挡后面的
             if (call.early != null || call.name in LOCAL_TOOLS) continue
             if (!tools.runsInParallel(call.name)) break
-            // 要拦一下的调用由循环按顺序处理，它和它后面的都不预取
+            // 要用户点头的调用由循环按顺序处理，它和它后面的都不预取
             if (tools.approvalFor(call.name, call.arguments, context) != null) break
             eligible += Triple(index, call.name, call.arguments)
         }
@@ -321,7 +279,7 @@ class AgentRunner(
         /** 非 null 时给模型 [AgentRetitle] 工具：传入新标题和是否用户要求，返回给模型的结果。 */
         retitle: ((title: String, byUser: Boolean) -> String)? = null,
         /**
-         * 要用户点头的调用（[ToolApproval]）在这里问；返回 true 才执行。
+         * 要用户点头的调用（[AgentTools.approvalFor]）在这里问；返回 true 才执行。
          * null = 没有人能点（后台任务、洞察卡）：这类调用一律不执行。
          */
         approve: (suspend (ToolApproval) -> Boolean)? = null,
@@ -568,20 +526,18 @@ class AgentRunner(
                     lastCallAt[site] = Clock.System.now().toEpochMilliseconds()
                 }
                 com.xjtu.toolbox.auth.checkSessionGuard()
-                // 先过一道关口（见 AgentTools.approvalFor）：不让做的、用户不同意或没人能问的都不执行
+                // 要点头的先问用户（见 AgentTools.approvalFor）；不同意或没人能问就不执行
                 val gate = if (call.early == null && pre == null && name !in LOCAL_TOOLS)
                     tools.approvalFor(name, args, callContext(messages + assistantMsg + toolResults)) else null
-                val refused = when (gate) {
-                    null -> null
-                    is ToolRefusal -> gate.reply
-                    is ToolApproval -> when {
+                val refused = gate?.let { approval ->
+                    when {
                         approve == null -> "status: not_executed; reason: needs_user_approval; 这里没有用户能确认，这件事做不了，告诉用户到对话里再提"
-                        !approve(gate) -> "status: declined_by_user; 用户没有同意，不要换个办法再做，直接告诉用户没做"
+                        !approve(approval) -> "status: declined_by_user; 用户没有同意，不要换个办法再做，直接告诉用户没做"
                         else -> null
                     }
                 }
                 // Waiting for approval can outlive the account or conversation that requested it.
-                if (gate is ToolApproval) com.xjtu.toolbox.auth.checkSessionGuard()
+                if (gate != null) com.xjtu.toolbox.auth.checkSessionGuard()
                 executingCall = true
                 // 顺序执行的这次也有自己的产出格子：被停止的上一个调用在后台收尾时，卡片和图落在它自己的格子里，
                 // 不会混进这一次（以及下一轮）的结果
@@ -649,7 +605,7 @@ class AgentRunner(
                 if (toolResult.isSuccess) {
                     result = toolResult.getOrThrow() as String
                     toolErrorMsg = call.early?.takeUnless { it.startsWith(AgentToolDeck.NOT_EXECUTED) }
-                        ?: refused?.let { (gate as? ToolRefusal)?.note ?: "用户未确认" }
+                        ?: refused?.let { "用户未确认" }
                     val executed = call.early == null && refused == null && name != AgentWidgetPresentation.TOOL
                     if (executed && name !in LOCAL_TOOLS && tools.isExternalSource(name)) {
                         result = wrapExternal(name, capToolResult(result, name))

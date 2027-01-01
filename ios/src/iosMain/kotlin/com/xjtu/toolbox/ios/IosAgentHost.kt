@@ -187,7 +187,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
                 CampusMapAgentTools(),
                 BusAgentTools(iosBus),
                 venueTools(source),
-                config.webSearchKey.takeIf { it.isNotEmpty() }?.let(::IosAgentWebTools),
+                config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key -> IosAgentWebTools(key) { com.xjtu.toolbox.agent.OwnIdentity(workspace.accountId, workspace.fullName) } },
                 jsPluginTools(),
             ),
         )

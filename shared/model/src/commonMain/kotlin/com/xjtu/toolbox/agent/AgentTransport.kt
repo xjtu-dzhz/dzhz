@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.browser.isSchoolPage
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -124,10 +123,11 @@ interface AgentTools {
     fun isExternalSource(toolName: String): Boolean = false
 
     /**
-     * 这次调用执行之前要不要拦一下：先让用户点头（[ToolApproval]），或者不做、把原因告诉模型（[ToolRefusal]）；
-     * null = 直接跑。做完能撤销的改动只在 [ToolCallContext.tainted] 时问。[context] 由循环给。
+     * 这次调用要不要先让用户点头（见 [ToolApproval]）；null = 直接跑。
+     * 做完能撤销的改动只在 [ToolCallContext.tainted] 时问；联网搜索不问；打开网页只在网址里带着本人信息时问，
+     * 见 [pageApproval]。[context] 由循环给。
      */
-    fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolGate? = null
+    fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? = null
 
     /** 取走这一轮工具读到的图（PDF 页面、图片附件，`data:image/…`）：循环随后作为一条 user 消息交给模型看。 */
     fun drainImages(): List<String> = emptyList()
@@ -155,67 +155,17 @@ interface AgentTools {
     }
 }
 
-/**
- * 一次调用发生时的上下文：[tainted] = 这段对话里已经有外部来源的内容（见 [AgentTools.isExternalSource]）；
- * [knownUrls] = 这段对话里原样出现过的地址（搜索结果、网页和通知正文、用户自己写的）。
- */
-class ToolCallContext(
-    val tainted: Boolean = false,
-    val knownUrls: Set<String> = emptySet(),
-) {
-    /**
-     * [url] 能不能打开，不能就给出原因。读过外部内容以后，它可能哄着模型把成绩、学号拼进网址里带出去，所以不打开模型自己拼的地址；
-     * 对话里原样出现过的带不走别的东西，学校网站不会外传，都直接打开。同一个网站在对话里出现过不算数。
-     * [url] 就是实际要打开的那串，除了结尾一个斜杠不做别的宽松，免得有人往后面夹东西。
-     */
-    fun openPage(url: String): ToolRefusal? =
-        if (!tainted || url.trim().removeSuffix("/") in knownUrls || isSchoolPage(url)) null
-        else ToolRefusal(
-            "error: url_not_in_chat; 这个地址不是对话里出现过的，请先搜索，用搜索结果里的原地址",
-            "网址不在对话里",
-        )
-
-    companion object {
-        /** 碰到中文就停：正文里网址后面常常直接跟着汉字。 */
-        private val URL = Regex("""https?://[^\s<>"')\]\u0080-\uFFFF]+""")
-
-        /** 网址自己带汉字的（百科词条那种）：只在「｜」「；」「，」这些中文标点处停。 */
-        private val URL_WITH_HAN = Regex("""https?://[^\s<>"')\]\u2000-\u206F\u3000-\u303F\uFF00-\uFFEF]+""")
-
-        /** 从一段文本里收地址，都是 [bare] 过的。后面跟着汉字时分不清是不是网址的一部分，两种都收。 */
-        fun urlsIn(text: String): Set<String> =
-            (URL.findAll(text) + URL_WITH_HAN.findAll(text)).mapTo(HashSet()) { bare(it.value) }
-
-        /** 去掉结尾的斜杠和句子的标点。 */
-        private fun bare(url: String) = url.trimEnd('/', '.', ',', ';', ':', '!')
-
-        /**
-         * [url] 是不是工具在复述模型自己写的 [written]：一样的，或者一个是另一个的开头（复述时接了别的字、截短了）。
-         * 只有域名的带不走东西，不按开头比，不然搜过一次站名，这个站的网址就都要问；
-         * 往下多出一段路径或参数的是网页里的子页面、下一页，不是复述。
-         */
-        fun echoes(url: String, written: Set<String>): Boolean = written.any { own ->
-            val (short, long) = if (url.length <= own.length) url to own else own to url
-            url == own || (long.startsWith(short) && short.substringAfter("://").any { it == '/' || it == '?' } &&
-                !(long == url && goesDeeper(long.substring(short.length))))
-        }
-
-        private fun goesDeeper(rest: String) = rest.length > 1 && rest[0] in "/?&#" && rest[1].isLetterOrDigit()
-    }
-}
-
-/** 一次调用执行前的关口，见 [AgentTools.approvalFor]。 */
-sealed interface ToolGate
-
-/** 不问用户，直接不做：[reply] 告诉模型为什么、该怎么办，[note] 给用户看的一句。 */
-class ToolRefusal(val reply: String, val note: String) : ToolGate
+/** 一次调用发生时的上下文：[tainted] = 这段对话里已经有外部来源的内容（见 [AgentTools.isExternalSource]）。 */
+class ToolCallContext(val tainted: Boolean = false)
 
 /**
  * 要用户点头才跑的一次调用：卡片上的标题和内容（写清要做什么、发到哪、写下什么）。
  * 用户拒绝时工具不执行，模型收到 `status: declined_by_user`；没有人能点（后台任务、洞察卡）时一律不执行。
  */
-class ToolApproval(val title: String, val detail: String, val kind: Kind) : ToolGate {
+class ToolApproval(val title: String, val detail: String, val kind: Kind) {
     enum class Kind {
+        /** 把本人信息发到外部（网址里带着学号、姓名的网页）。 */
+        OUTBOUND,
         /** 留下之后每次对话、后台都会生效的东西（偏好、后台任务、应用设置）。 */
         PERSISTENT,
         /** 只改本机上的一条记录，随时能撤（「我坐这儿」）。 */

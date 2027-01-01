@@ -77,10 +77,12 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     /** 要先点头的调用（见 [ToolApproval]）：同一个确认弹窗，写清要做什么。 */
     private suspend fun confirmApproval(approval: ToolApproval): Boolean = ask(
         ExternalToolRequest(
-            endpoint = "", tool = "", arguments = approval.detail,
+            // 带了什么已经写在内容里，不用再提醒一遍
+            endpoint = "", tool = "", arguments = approval.detail.takeIf { approval.kind != ToolApproval.Kind.OUTBOUND }.orEmpty(),
             title = approval.title,
             body = approval.detail,
             summary = when (approval.kind) {
+                ToolApproval.Kind.OUTBOUND -> "打开后，网址里的内容会发给这个网站。"
                 ToolApproval.Kind.PERSISTENT -> "确认后会一直生效（之后的对话和后台任务都会用到），可以在设置里改回。"
                 ToolApproval.Kind.LOCAL -> "只记在这台设备上，随时能取消。"
                 ToolApproval.Kind.SETTING -> AgentStrings.current.settingLocalSummary

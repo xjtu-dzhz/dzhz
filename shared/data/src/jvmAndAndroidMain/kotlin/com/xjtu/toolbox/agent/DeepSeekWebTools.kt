@@ -32,6 +32,8 @@ class DeepSeekWebTools(
     private val apiKey: String,
     private val localFetch: (suspend (url: String) -> String?)? = null,
     private val baseUrl: String = AgentConfig.DEEPSEEK_BASE_URL,
+    /** 本人是谁，网址里带了这些就先问（见 [pageApproval]）。 */
+    private val own: () -> OwnIdentity = { OwnIdentity() },
 ) : AgentTools {
 
     override val toolDefinitions: String by lazy {
@@ -65,10 +67,10 @@ class DeepSeekWebTools(
     /** 无状态的只读请求：和课表、校园卡这些同一轮一起跑。 */
     override fun runsInParallel(toolName: String): Boolean = toolName in NAMES
 
-    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolRefusal? {
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
         if (toolName != "web_fetch") return null
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
-        return context.openPage(args["url"].safeStringOrNull().orEmpty().trim())
+        return pageApproval(args["url"].safeStringOrNull().orEmpty().trim(), own())
     }
 
     override suspend fun execute(name: String, argsJson: String): String {
