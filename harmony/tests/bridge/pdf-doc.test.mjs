@@ -222,19 +222,10 @@ test('OfflineOcr checks SysCap, enforces RGBA_8888, releases resources on error,
   assert.equal(await instance.recognize(4, Buffer.from(sampleJpeg).toString('base64')), 'recovered')
 })
 
-test('agentPdf info and text handle API 23+ vs <23 and release the staged document on close', async () => {
+test('agentPdf count and text handle API 23+ vs <23 and release the staged document on close', async () => {
   const api23 = setup({ apiVersion: 23 })
-  const info23 = JSON.parse(await api23.callPdf({ action: 'info' }))
-  assert.deepEqual(info23, {
-    pageCount: 3,
-    textAvailable: true,
-    heads: [
-      { page: 1, head: '第一页标题' },
-      { page: 3, head: '第三页关键词命中' },
-    ],
-    blankPages: [2],
-    truncated: false,
-  })
+  const info23 = JSON.parse(await api23.callPdf({ action: 'count' }))
+  assert.deepEqual(info23, { pageCount: 3, textAvailable: true })
   const text23 = JSON.parse(await api23.callPdf({ action: 'text', pages: [1, 2] }))
   assert.equal(text23.textAvailable, true)
   assert.equal(text23.pages['1'], '第一页标题\n正文')
@@ -245,9 +236,8 @@ test('agentPdf info and text handle API 23+ vs <23 and release the staged docume
   assert.ok(api23.events.includes('doc.release'))
 
   const api20 = setup({ apiVersion: 20 })
-  const info20 = JSON.parse(await api20.callPdf({ action: 'info' }))
-  assert.equal(info20.textAvailable, false)
-  assert.deepEqual(info20.blankPages, [1, 2, 3])
+  const info20 = JSON.parse(await api20.callPdf({ action: 'count' }))
+  assert.deepEqual(info20, { pageCount: 3, textAvailable: false })
   const text20 = JSON.parse(await api20.callPdf({ action: 'text', pages: [1] }))
   assert.equal(text20.textAvailable, false)
   assert.equal(text20.pages['1'], '')
