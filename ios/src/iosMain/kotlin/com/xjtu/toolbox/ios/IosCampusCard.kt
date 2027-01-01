@@ -92,14 +92,14 @@ internal class IosCardCache(private val workspace: IosWorkspace) : CampusCardSto
     }
 }
 
-/** 静默取一次余额和近 30 天流水写进 [cache]。余额取不到就抛错。 */
-internal suspend fun refreshIosCard(cache: IosCardCache, session: IosCampusSession) {
+/** 静默取一次余额写进 [cache]，[withTransactions] 时连近 30 天的流水。余额取不到就抛错。 */
+internal suspend fun refreshIosCard(cache: IosCardCache, session: IosCampusSession, withTransactions: Boolean) {
     val before = cache.savedAt
     val source = session.campusCard(cache, interactive = false)
     val today = todayOnCampus()
     val from = today.minus(29, DateTimeUnit.DAY)
     val card = source.card()
-    val transactions = try {
+    val transactions = if (!withTransactions) null else try {
         source.allTransactions(from, today, maxPages = 10)
     } catch (_: Exception) {
         currentCoroutineContext().ensureActive()

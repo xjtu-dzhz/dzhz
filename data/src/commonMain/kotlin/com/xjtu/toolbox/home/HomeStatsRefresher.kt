@@ -80,6 +80,10 @@ object HomeStatsRefresher {
 
     private val lock = Mutex()
 
+    /** 正在跑的那一轮。 */
+    @Volatile
+    private var running: HomeStatsHost? = null
+
     /**
      * 本进程的第一轮里，当前没有任何内容的来源不等退避：用户重开 App 正是在期待它再试一次。
      * 已有内容的照常按间隔走，不会每次冷启动都全量重取。
@@ -88,14 +92,18 @@ object HomeStatsRefresher {
     var firstRunInProcess = true
 
     /**
-     * 跑一轮。[force] 是用户下拉，[focus] 是刚从哪一页回来：这两种会等正在跑的那一轮，其余的遇到就跳过。
+     * 跑一轮。[force] 是用户下拉，[focus] 是刚从哪一页回来：这两种会等正在跑的那一轮，其余的遇到就跳过；
+     * 正在跑的已经作废（刚换过账号）时也等它收尾。返回跑了没有。
      */
-    suspend fun refreshDue(host: HomeStatsHost, force: Boolean = false, focus: AppRoute? = null) {
-        if (force || focus != null) lock.lock() else if (!lock.tryLock()) return
+    suspend fun refreshDue(host: HomeStatsHost, force: Boolean = false, focus: AppRoute? = null): Boolean {
+        if (force || focus != null || running?.isCurrent() == false) lock.lock() else if (!lock.tryLock()) return false
+        running = host
         try {
             // 从界面事件进来时，第一个挂起点之前就会读缓存文件，整轮放到后台线程
             withContext(Dispatchers.IO) { if (host.isCurrent()) Round(host, force, focus).run() }
+            return true
         } finally {
+            running = null
             lock.unlock()
         }
     }

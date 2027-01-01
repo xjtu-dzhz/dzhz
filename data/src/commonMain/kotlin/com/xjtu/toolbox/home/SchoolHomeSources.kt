@@ -24,6 +24,7 @@ import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.judge.JudgeStatus
 import com.xjtu.toolbox.judge.QmsJudgeApi
 import com.xjtu.toolbox.jwapp.JwappApi
+import com.xjtu.toolbox.library.INACTIVE_BOOKING_STATUSES
 import com.xjtu.toolbox.library.LibraryLastSeat
 import com.xjtu.toolbox.library.LibraryService
 import com.xjtu.toolbox.library.MyBookingInfo
@@ -53,9 +54,6 @@ private const val COUPON_WARN_DAYS = 3
 /** 要登录的来源里，各端做法不同的几处。 */
 interface SchoolHomePorts {
     val accountId: String
-    val cache: ScheduleCacheStore
-
-    fun isCurrent(): Boolean
 
     /** 账号没换才执行 [block]，执行完之前也换不了。写提醒、待办和游标都经过它。 */
     fun publishIfCurrent(block: () -> Unit)
@@ -86,11 +84,11 @@ interface SchoolHomePorts {
 }
 
 /** 要登录学校的来源，全程静默。[undergraduate] 为 false 时没有快速考勤。 */
-fun schoolHomeSources(ports: SchoolHomePorts, undergraduate: Boolean): List<HomeStatSource> = listOfNotNull(
+fun schoolHomeSources(host: HomeStatsHost, ports: SchoolHomePorts, undergraduate: Boolean): List<HomeStatSource> = listOfNotNull(
     school(AppRoute.CampusCard, 5 * MINUTE_MS, LoginType.CAMPUS_CARD) { site -> HomeStat().takeIf { ports.refreshCard(site) } },
     school(AppRoute.Attendance, 2 * DAY_MS, LoginType.ATTENDANCE) { site -> weekAttendance(ports, AttendanceApi(site)) },
     school(AppRoute.Fitness, 2 * HOUR_MS, LoginType.FITNESS) { site -> latestFitness(ports.fitness(site)) },
-    school(AppRoute.JwappScore, DAY_MS, LoginType.JWAPP) { site -> scores(ports, JwappApi(site)) },
+    school(AppRoute.JwappScore, DAY_MS, LoginType.JWAPP) { site -> scores(ports, host.local.cache, JwappApi(site)) },
     HomeStatSource(
         AppRoute.Library, 10 * MINUTE_MS, LoginType.LIBRARY,
         // 待签到、待返座有时限，过了就释放座位，查得勤一些
@@ -105,7 +103,7 @@ fun schoolHomeSources(ports: SchoolHomePorts, undergraduate: Boolean): List<Home
         AppRoute.Lms(), HomeRefreshPolicy.LMS_MS, LoginType.LMS, changed = ports::homeworkChanged,
         fetch = { site ->
             val api = LmsApi(checkNotNull(site))
-            loadLmsHome(api::getMyCourses, api::getCourseActivities, ports::isCurrent) { ports.collectHomework(site) }
+            loadLmsHome(api::getMyCourses, api::getCourseActivities, host::isCurrent) { ports.collectHomework(site) }
         },
     ),
     school(AppRoute.Judge, 7 * DAY_MS, LoginType.QMS) { site ->
@@ -171,7 +169,7 @@ private suspend fun lastSwipe(api: IclassfaceApi): HomeStat {
 }
 
 /** 新出的分记进游标和收纳，和后台成绩检查共用，同一门只报一次。卡片只说本学期：还没出就写没出，不拿上学期的顶上。 */
-private suspend fun scores(ports: SchoolHomePorts, api: JwappApi): HomeStat? {
+private suspend fun scores(ports: SchoolHomePorts, cache: ScheduleCacheStore, api: JwappApi): HomeStat? {
     val terms = api.getGrade()
     val total = terms.sumOf { it.scoreList.size }
     if (total == 0) return null
@@ -182,7 +180,7 @@ private suspend fun scores(ports: SchoolHomePorts, api: JwappApi): HomeStat? {
     checkSessionGuard()
     val strings = DataStrings.current
     val latest = terms.maxByOrNull { it.termCode }
-    val current = optional { api.getCurrentTerm() }?.takeIf { it.isNotBlank() } ?: ScheduleCache.readCurrentTerm(ports.cache)
+    val current = optional { api.getCurrentTerm() }?.takeIf { it.isNotBlank() } ?: ScheduleCache.readCurrentTerm(cache)
     val shown = if (current == null) latest else terms.firstOrNull { it.termCode == current }
     val count = shown?.scoreList?.size ?: 0
     val recent = (shown ?: latest)?.scoreList.orEmpty().take(HOME_TILE_LINES).map { HomeLine("${it.courseName.take(10)}  ${it.score}") }
@@ -195,7 +193,8 @@ private suspend fun scores(ports: SchoolHomePorts, api: JwappApi): HomeStat? {
 }
 
 /**
- * 当前预约：座位号，下面是「区域 · 状态」。查失败要抛出去，不能当成没有预约把待办和提醒清掉。
+ * 查当前预约。有座位的由 [SchoolHomePorts.publishBooking] 记进本机，卡片读那一份，取消、隔天都跟着变；这里只写没有座位时说什么。
+ * 查失败要抛出去，不能当成没有预约把待办和提醒清掉。
  * 在图书馆自助机上约的座位不经过本 App，这里是唯一能发现它的地方。
  */
 private suspend fun booking(ports: SchoolHomePorts, library: LibraryService): HomeStat? {
@@ -203,12 +202,17 @@ private suspend fun booking(ports: SchoolHomePorts, library: LibraryService): Ho
     val booking = library.fetchMyBooking().getOrThrow()
     ports.publishBooking(booking, askedAt)
     checkSessionGuard()
-    if (booking == null) return lastSeat(ports, library)
-    return HomeStat(
-        booking.seatId?.takeIf { it.isNotBlank() } ?: DataStrings.current.homeLibReserved,
+    if (booking == null || booking.statusText in INACTIVE_BOOKING_STATUSES) return lastSeat(ports, library)
+    return bookingHomeStat(booking)
+}
+
+/** 有座位的是空的，卡片读本机的座位记录。 */
+internal fun bookingHomeStat(booking: MyBookingInfo): HomeStat =
+    if (!booking.seatId.isNullOrBlank()) HomeStat()
+    else HomeStat(
+        DataStrings.current.homeLibReserved,
         listOf(booking.area, booking.statusText).filterNot { it.isNullOrBlank() }.joinToString(" · ").ifBlank { null },
     )
-}
 
 /** 没有预约时说说上次约的座位。和账号同校区才顺带看一眼那个区域，看不到就只报座位号；从没约过是 null。 */
 private suspend fun lastSeat(ports: SchoolHomePorts, library: LibraryService): HomeStat? {

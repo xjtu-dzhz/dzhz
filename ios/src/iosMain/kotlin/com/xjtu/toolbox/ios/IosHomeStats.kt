@@ -50,13 +50,16 @@ internal class IosHomeLocal(private val workspace: IosWorkspace) : HomeLocalData
 
     override fun seatTimer(): LibraryBookingTimer? = library.timer
 
-    /** 后台检查通知时存下的；没开通知、后台没跑过就没有。 */
-    override fun notices(): List<NoticeCard.Entry> = NoticeWatchState().card().entries
+    /** 后台检查通知时存下的。没开通知、后台很久没跑过就没有，不把老通知说成最新的。 */
+    override fun notices(): List<NoticeCard.Entry> =
+        NoticeWatchState().card().takeIf { iosNowMs() - it.updatedAt in 0..HomeStatStore.TTL_MS }?.entries.orEmpty()
 
     override suspend fun agenda(): TermAgenda? = TermAgenda.load(cache, iosCustomCourses, accountId, holidays())
 
     override fun holidays(): Map<LocalDate, String> = workspace.schedule.holidays.peekCached(cache)
 }
+
+private const val TRANSACTIONS_MS = 30 * 60_000L
 
 /** 一轮首页刷新用的 iOS 环境。站点都静默打开，撞上短信验证只在卡片上说明。 */
 internal class IosHomeStatsHost(
@@ -65,7 +68,7 @@ internal class IosHomeStatsHost(
     private val changed: () -> Unit,
 ) : HomeStatsHost, SchoolHomePorts {
     override val accountId: String get() = session.accountId
-    override val cache: ScheduleCacheStore get() = workspace.cache
+    private val cache: ScheduleCacheStore get() = workspace.cache
     override val local: HomeLocalData = IosHomeLocal(workspace)
     override val store = HomeStatStore(workspace.cache)
 
@@ -73,7 +76,7 @@ internal class IosHomeStatsHost(
     override val sources: List<HomeStatSource> by lazy {
         val undergraduate = session.accountType == AccountType.UNDERGRADUATE
         publicHomeSources(iosBus, iosYellowPages(cache), iosSchoolCalendar(), iosPublicRooms, IosTermReportEnv(workspace)) +
-            schoolHomeSources(this, undergraduate).filter { undergraduate || it.route != AppRoute.Judge }
+            schoolHomeSources(this, this, undergraduate).filter { undergraduate || it.route != AppRoute.Judge }
     }
 
     override val sites = object : HomeSites {
@@ -95,7 +98,10 @@ internal class IosHomeStatsHost(
     override suspend fun onChanged() = withContext(Dispatchers.Main) { changed() }
 
     override suspend fun refreshCard(site: SiteChannel): Boolean {
-        refreshIosCard(IosCardCache(workspace), session)
+        val cache = IosCardCache(workspace)
+        // 余额查得勤，近 30 天的流水有好几页，半小时拉一次
+        val full = iosNowMs() - (cache.current()?.savedAt ?: 0L) !in 0 until TRANSACTIONS_MS
+        refreshIosCard(cache, session, withTransactions = full)
         return true
     }
 
@@ -104,7 +110,7 @@ internal class IosHomeStatsHost(
     override fun library(site: SiteChannel): LibraryService = session.silentLibrary()
 
     override suspend fun publishBooking(booking: MyBookingInfo?, askedAt: Long) =
-        withContext(Dispatchers.Main) { publishIosLibrary(workspace, booking, askedAt) }
+        withContext(Dispatchers.Main) { if (isCurrent()) publishIosLibrary(workspace, booking, askedAt) }
 
     override fun degree(): DegreeSource = session.degreeProgress(cache, interactive = false)
 

@@ -334,25 +334,17 @@ internal fun rememberAppHome(
                 com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.demo.DEMO_UNAVAILABLE)
                 return
             }
-            if (link.startsWith("app:")) {
-                com.xjtu.toolbox.nav.appRouteOf(link.removePrefix("app:"))?.let(::onRoute)
-            } else if (link.startsWith(com.xjtu.toolbox.library.LibraryLastSeat.LINK_PREFIX)) {
-                // 上次预约推荐里的座位：进图书馆页选中它，预约要用户自己点
-                com.xjtu.toolbox.library.LibraryLastSeat.parseLink(link)?.let(com.xjtu.toolbox.library.LibraryFocus::request)
-                onRoute(AppRoute.Library)
-            } else if (link.startsWith("agent:")) {
-                com.xjtu.toolbox.agent.AgentPendingPrompt.set(link.removePrefix("agent:"), draftOnly = true)
-                onRoute(AppRoute.Agent)
-            } else if (link.startsWith("tel:")) {
+            if (link.startsWith("tel:")) {
                 runCatching {
                     context.startActivity(
                         android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse(link))
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 }
-            } else {
-                navigateNow.value(AppRoute.Browser(link))
+                return
             }
+            val route = openHomeLink(link) ?: return
+            if (route is AppRoute.Browser) navigateNow.value(route) else onRoute(route)
         }
 
         override val paymentAccount: String? get() = loginState.accountId

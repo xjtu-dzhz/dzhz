@@ -35,6 +35,7 @@ import com.xjtu.toolbox.home.HomeStatsRefresher
 import com.xjtu.toolbox.home.collectHomeStats
 import com.xjtu.toolbox.home.HomeTone
 import com.xjtu.toolbox.home.homeDateLabel
+import com.xjtu.toolbox.home.openHomeLink
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
@@ -53,6 +54,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /** 桌面端的首页（`AppRoute.Main`）—— 与 Android 的首页是同一份屏（`:feature:home` 的 [HomeScreen]）。 */
 @Composable
@@ -73,6 +75,8 @@ internal fun DesktopHomeScreen(
     // 只在「进这一屏」「切账号」「课表同步过」时读一次；读的都是本机缓存，一个请求都不发。
     val demoBooking = demo?.library?.currentBooking?.collectAsState(initial = demo.library.bookingInfo())?.value
     LaunchedEffect(accountId, demo?.scheduleRevision ?: DesktopHomeSignals.scheduleVersion, campusNow, demoBooking, state.statsRevision) {
+        // 一轮里会接连变好几次，合在一起读
+        if (state.isLoaded) delay(300)
         val data = withContext(Dispatchers.IO) {
             val today = todayOnCampus()
             val schedule = HomeSchedule.read(cache, nowOnCampus(), { host.holidays.peekCached(it).keys }, host.rememberCourseNames) { code ->
@@ -97,10 +101,11 @@ internal fun DesktopHomeScreen(
     // 桌面首页只取不用登录的几格：学校那边的登录留给用户打开功能时
     if (demo == null) LaunchedEffect(accountId) {
         while (true) {
-            HomeStatsRefresher.refreshDue(
+            val ran = HomeStatsRefresher.refreshDue(
                 DesktopHomeStatsHost(accountId, DesktopHomeLocal(accountId, host, cache), DesktopTermReportEnv(auth)) { state.statsRevision++ },
             )
-            delay(10.minutes)
+            // 上一次打开首页的那一轮还没收尾，等一会儿再来
+            delay(if (ran) 10.minutes else 10.seconds)
         }
     }
 
@@ -260,6 +265,12 @@ internal class DesktopHomeHost(
 
     override fun onRoute(route: AppRoute) {
         onNavigate(DesktopTarget.App(route))
+    }
+
+    /** 电脑不能拨号，黄页的电话点了进黄页。 */
+    override fun onOpenLink(link: String) {
+        val route = if (link.startsWith("tel:")) AppRoute.YellowPage else openHomeLink(link)
+        if (route != null) onRoute(route)
     }
 
     override fun onProfile() {

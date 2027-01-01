@@ -34,6 +34,7 @@ import com.xjtu.toolbox.home.HomeStatsRefresher
 import com.xjtu.toolbox.home.collectHomeStats
 import com.xjtu.toolbox.home.HomeTone
 import com.xjtu.toolbox.home.homeDateLabel
+import com.xjtu.toolbox.home.openHomeLink
 import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
@@ -45,6 +46,7 @@ import com.xjtu.toolbox.platform.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
@@ -83,6 +85,8 @@ internal fun IosHomeScreen(context: IosPageContext, frame: HomeTabFrame, openPro
     }
     val gameVersion = GameStore.version
     LaunchedEffect(workspace, revision, demo?.scheduleRevision, demoBooking, now, state.statsRevision, gameVersion) {
+        // 一轮里会接连变好几次，合在一起读
+        if (state.stats.isNotEmpty()) delay(REREAD_DELAY_MS)
         val stats = demo?.homeStats(now.date) ?: collectHomeStats(IosHomeLocal(workspace), HomeStatStore(workspace.cache))
         awaitHomeSettled()
         state.stats = stats
@@ -93,7 +97,12 @@ internal fun IosHomeScreen(context: IosPageContext, frame: HomeTabFrame, openPro
     LaunchedEffect(workspace, visible, lifecycle) {
         if (demo != null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            snapshotFlow { visible.value }.filter { it }.collect { state.refresh(workspace, focus = state.takeOpened()) }
+            snapshotFlow { visible.value }.filter { it }.collect {
+                state.reread()
+                val from = state.takeOpened()
+                // 另起一路：一轮可能要半分钟，期间又离开、又回来也要接得住
+                launch { state.refresh(workspace, focus = from) }
+            }
         }
     }
 
@@ -104,6 +113,8 @@ internal fun IosHomeScreen(context: IosPageContext, frame: HomeTabFrame, openPro
         frame = frame,
     )
 }
+
+private const val REREAD_DELAY_MS = 300L
 
 internal class IosHomeData(
     val nextUp: HomeNextUp?,
@@ -143,6 +154,11 @@ internal class IosHomeState(pinned: List<String>?) {
     var statsRevision by mutableIntStateOf(0)
         private set
 
+    /** 刚离开的那一页可能已经写了新的，重读一遍本机。 */
+    fun reread() {
+        statsRevision++
+    }
+
     /** 用户下拉的那一轮还没完。 */
     var pulling by mutableStateOf(false)
         private set
@@ -170,8 +186,6 @@ internal class IosHomeState(pinned: List<String>?) {
         val session = workspace.session ?: return
         if (force && pulling) return
         if (force) pulling = true
-        // 刚离开的那一页可能已经写了新的
-        statsRevision++
         try {
             fillSchedule(workspace)
             HomeStatsRefresher.refreshDue(IosHomeStatsHost(workspace, session) { statsRevision++ }, force, focus)
@@ -312,7 +326,11 @@ internal class IosHomeHost(
     }
 
     override fun onProfile() = openProfile()
-    override fun onOpenLink(link: String) = if (link.startsWith("tel:")) openInSafari(link) else context.openWeb(link)
+    override fun onOpenLink(link: String) {
+        if (link.startsWith("tel:")) return openInSafari(link)
+        val route = openHomeLink(link) ?: return
+        if (route is AppRoute.Browser) context.openWeb(link) else onRoute(route)
+    }
     override fun onBulletinTap(bulletin: Bulletin) = context.bulletins.launch.onHeroTap(bulletin)
     override fun onBulletinDetail(bulletin: Bulletin, source: SeamlessCardSource?) =
         context.open(AppRoute.NoticeDetail.of(bulletin))

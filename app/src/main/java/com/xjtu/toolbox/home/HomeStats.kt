@@ -172,7 +172,7 @@ private class AndroidHomeStatsHost(
             reports = AndroidTermReportEnv(context),
         ) + HomeStatSource(AppRoute.Notification, HomeRefreshPolicy.NOTICES_MS) { latestNotice() } +
             if (manager == null || owner == null) emptyList()
-            else schoolHomeSources(AndroidSchoolPorts(manager, owner), undergraduate = undergraduate)
+            else schoolHomeSources(this, AndroidSchoolPorts(manager, owner), undergraduate)
     }
 
     private val undergraduate = accountType == AccountType.UNDERGRADUATE
@@ -206,13 +206,9 @@ private class AndroidHomeStatsHost(
     }
 
     private inner class AndroidSchoolPorts(private val manager: SessionManager, override val accountId: String) : SchoolHomePorts {
-        override val cache: ScheduleCacheStore get() = local.cache
-
-        override fun isCurrent(): Boolean = this@AndroidHomeStatsHost.isCurrent()
-
         override fun publishIfCurrent(block: () -> Unit) = publish(block)
 
-        override suspend fun refreshCard(site: SiteChannel): Boolean = refreshCampusCardCache(context, site as SiteSession, ::isCurrent)
+        override suspend fun refreshCard(site: SiteChannel): Boolean = refreshCampusCardCache(context, site as SiteSession, this@AndroidHomeStatsHost::isCurrent)
 
         override fun fitness(site: SiteChannel): FitnessSource = FitnessApi(site as SiteSession)
 
@@ -224,11 +220,11 @@ private class AndroidHomeStatsHost(
         override fun degree(): DegreeSource = appDegreeSource(context, manager)
 
         override suspend fun collectHomework(site: SiteChannel) {
-            LmsDueCollector.collect(LmsApi(site), accountId, isCurrent = ::isCurrent)
+            LmsDueCollector.collect(LmsApi(site), accountId, isCurrent = this@AndroidHomeStatsHost::isCurrent)
         }
 
         override suspend fun homeworkChanged(open: suspend () -> SiteChannel): Boolean =
-            LmsDueCollector.requeryPending(accountId, site = { open() as SiteSession }, isCurrent = ::isCurrent)
+            LmsDueCollector.requeryPending(accountId, site = { open() as SiteSession }, isCurrent = this@AndroidHomeStatsHost::isCurrent)
 
         override fun onCouponAlert(text: String?) {
             HomeSignals.couponAlert = text

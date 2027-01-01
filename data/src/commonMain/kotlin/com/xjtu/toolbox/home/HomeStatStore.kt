@@ -93,7 +93,7 @@ class HomeStatStore(
     private fun stamp(route: AppRoute, at: Long) {
         runCatching {
             cache.writeJson(stampKey(route), at.toString())
-            cache.dropJson(REST + route.id)
+            drop(REST + route.id)
         }
     }
 
@@ -122,9 +122,7 @@ class HomeStatStore(
 
     // ── 整页快照 ──
 
-    /** 上次显示的整页内容，冷启动首帧直接画。 */
-    fun snapshot(): Map<String, HomeStat> = decodeSnapshot(cache.readJson(SNAPSHOT, TTL_MS))
-
+    /** 存下这次显示的整页内容，冷启动首帧直接画。 */
     fun saveSnapshot(stats: Map<String, HomeStat>) = cache.writeAs(SNAPSHOT, stats)
 
     // 缓存接口不报告写没写成，读回来核对
@@ -134,6 +132,8 @@ class HomeStatStore(
     }
 
     private fun drop(key: String): Boolean {
+        // 有的端整份缓存是一个文件，本来就没有的键不去删，免得白写一次盘
+        if (cache.ageMsOfJson(key) == null) return true
         cache.dropJson(key)
         return cache.ageMsOfJson(key) == null
     }
@@ -142,7 +142,7 @@ class HomeStatStore(
         /** 摘要留 7 天，再旧宁可不显示。 */
         const val TTL_MS = 7L * 24 * 60 * 60 * 1000
         const val SNAPSHOT = "home_stats_snapshot"
-        private const val SHORT_TTL_MS = 10 * 60 * 1000L
+        private const val SHORT_TTL_MS = 20 * 60 * 1000L
         private const val SUMMARY = "home_stat_"
         private const val STAMP = "home_stat_at4_"
         private const val REST = "home_stat_rest_"
@@ -150,7 +150,7 @@ class HomeStatStore(
         private const val LMS_UNAVAILABLE = "home_lms_unavailable"
         private val LMS = AppRoute.Lms().id
 
-        /** 说的是此刻的，过了一会儿就不成立。 */
+        /** 说的是此刻的，过一会儿就不成立。比取数间隔长一倍，正在重取时不会先空一下。 */
         private val SHORT_LIVED = setOf(AppRoute.EmptyRoom.id, AppRoute.CampusBus.id)
 
         fun decodeSnapshot(json: String?): Map<String, HomeStat> =

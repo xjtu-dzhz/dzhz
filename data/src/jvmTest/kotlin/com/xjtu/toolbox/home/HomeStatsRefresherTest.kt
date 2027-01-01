@@ -7,6 +7,7 @@ import com.xjtu.toolbox.auth.MfaRequiredException
 import com.xjtu.toolbox.auth.SiteCall
 import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.SiteReply
+import com.xjtu.toolbox.error.SiteAuthenticationDeferred
 import com.xjtu.toolbox.library.LibraryBookingTimer
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.nav.AppRoute
@@ -56,8 +57,12 @@ class HomeStatsRefresherTest {
         override suspend fun image(url: String, referer: String?): ByteArray? = null
     }
 
-    private fun source(route: AppRoute, login: LoginType? = null, ttl: Long = 24 * 60 * minute, fetch: suspend () -> HomeStat? = { HomeStat("新") }) =
-        HomeStatSource(route, ttl, login) { fetched += route; fetch() }
+    private fun source(
+        route: AppRoute,
+        login: LoginType? = null,
+        changed: (suspend (suspend () -> SiteChannel) -> Boolean)? = null,
+        fetch: suspend () -> HomeStat? = { HomeStat("新") },
+    ) = HomeStatSource(route, 24 * 60 * minute, login, changed = changed) { fetched += route; fetch() }
 
     private fun refresh(vararg sources: HomeStatSource, force: Boolean = false, openSite: (LoginType) -> Unit = {}) = runBlocking {
         HomeStatsRefresher.refreshDue(
@@ -174,6 +179,48 @@ class HomeStatsRefresherTest {
     }
 
     @Test
+    fun `刚打开应用时，没有内容的不等退避，有内容的照常`() {
+        store.push(AppRoute.Judge, HomeStat("旧"))
+        val judge = source(AppRoute.Judge, LoginType.QMS) { error("维护") }
+        val score = source(AppRoute.JwappScore, LoginType.JWAPP) { error("维护") }
+        refresh(judge, score)
+        fetched.clear()
+        now += minute
+        HomeStatsRefresher.firstRunInProcess = true
+        refresh(judge, score)
+        assertEquals(listOf<AppRoute>(AppRoute.JwappScore), fetched)
+    }
+
+    @Test
+    fun `没到期时先问有没有变化，有才重取，正在歇的不问`() {
+        var changed = false
+        var asked = 0
+        val lms = source(AppRoute.Lms(), LoginType.LMS, changed = { open -> open(); asked++; changed })
+        refresh(lms)
+        now += 60 * minute
+        refresh(lms)
+        assertEquals(1 to 1, asked to fetched.size)
+        changed = true
+        refresh(lms)
+        assertEquals(2 to 2, asked to fetched.size)
+
+        refresh(source(AppRoute.Lms(), LoginType.LMS, changed = { changed }) { error("维护") })
+        now += minute
+        refresh(lms)
+        assertEquals(2, asked)
+    }
+
+    @Test
+    fun `站点在冷却期只跳过它，不记失败`() {
+        class Cooling : Exception("冷却中"), SiteAuthenticationDeferred
+        refresh(source(AppRoute.Judge, LoginType.QMS) { throw Cooling() }, source(AppRoute.Coupon, LoginType.COUPON))
+        assertEquals(listOf<AppRoute>(AppRoute.Judge, AppRoute.Coupon), fetched)
+        now += minute
+        refresh(source(AppRoute.Judge, LoginType.QMS))
+        assertEquals("新", store.pushed(AppRoute.Judge)?.value)
+    }
+
+    @Test
     fun `思源同步失败时标明，保存不下也算失败`() {
         val lms = AppRoute.Lms()
         store.push(lms, HomeStat("上次作业", "课程"))
@@ -181,6 +228,9 @@ class HomeStatsRefresherTest {
         refresh(source(lms, LoginType.LMS))
         cache.broken = false
         assertEquals("上次作业", store.pushed(lms)?.value)
+        assertTrue(store.pushed(lms)?.detail != "课程", "没保存下就要标明")
+
+        store.push(lms, HomeStat("上次作业", "课程"))
         validated += LoginType.LMS
         now += minute
         refresh(source(lms, LoginType.LMS) { error("学堂维护") }, force = true)
