@@ -18,6 +18,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.cache.DemoData
 import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.campus.l10n.CampusStringsTable
+import com.xjtu.toolbox.campusmap.campusShortLabel
 import com.xjtu.toolbox.emptyroom.SeatReminderRequest
 import com.xjtu.toolbox.ui.components.SearchFromTop
 import com.xjtu.toolbox.ui.l10n.CommonStrings
@@ -92,6 +93,8 @@ import kotlinx.datetime.toLocalDateTime
 /** 宽度够、又是横着的（手机横屏、平板）：筛选放左栏，时刻表占右边。 */
 private val TWO_PANE_MIN_WIDTH = 600.dp
 private val SIDE_PANE_WIDTH = 300.dp
+/** 末班车卡片先露几个方向。 */
+private const val LAST_RUNS_SHOWN = 2
 private val CARD_SHAPE = RoundedCornerShape(18.dp)
 
 /**
@@ -117,6 +120,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatRemind
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     var showDeparted by rememberSaveable { mutableStateOf(false) }
+    var showMoreLast by rememberSaveable { mutableStateOf(false) }
     val today = vm.dates.first()
     // 「下一班 / 已发车」跟着钟走：每半分钟重取一次当前时刻，过了零点顺带把日期往后挪（#1028）
     val nowHhmm by androidx.compose.runtime.produceState(
@@ -145,6 +149,11 @@ fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatRemind
     val strings = CampusStrings.current
     val toggle = { key: String -> expanded = if (expanded == key) null else key }
     val mine = remember(trips, nowHhmm) { trips?.upcoming().orEmpty() }
+    // 搜的时候是在找某一班，不插进来；选了分类只列那一类的，哪班最后仍按全部班次算
+    val lastRuns = remember(vm.runs, today, nowHhmm, trips, isToday, vm.query, vm.category) {
+        if (isToday && vm.query.isBlank()) lastRunsToCatch(vm.runs.orEmpty(), today, nowHhmm, trips).filter { vm.category == null || it.run.category == vm.category }
+        else emptyList()
+    }
     com.xjtu.toolbox.ui.components.ReportToPidai(strings.busTitle, hint = strings.busPidaiHint) {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             filter(strings.busPidaiFilterDate, if (isToday) strings.busPidaiTodayNow(nowHhmm) else vm.date)
@@ -198,6 +207,9 @@ fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatRemind
                         }
                         if (trips != null && mine.isNotEmpty()) fullLineItem(key = "my_trips") {
                             Box(Modifier.enterOnce()) { MyTripsCard(trips, mine, today, sheet) }
+                        }
+                        if (lastRuns.isNotEmpty()) fullLineItem(key = "last_runs") {
+                            Box(Modifier.enterOnce()) { LastRunsCard(lastRuns, today, trips, showMoreLast) { showMoreLast = !showMoreLast } }
                         }
                         when {
                             vm.runs == null && vm.error == null -> fullLineItem(key = "loading") {
@@ -341,6 +353,43 @@ private fun MyTripsCard(ui: BusTripUi, trips: List<BusTrip>, today: LocalDate, s
             }
         }
     }
+}
+
+/** 今天各方向的末班车，先露两个方向，其余展开看；要回来的人直接在这里设提醒。 */
+@Composable
+private fun LastRunsCard(runs: List<LastRun>, today: LocalDate, trips: BusTripUi?, open: Boolean, onToggleOpen: () -> Unit) {
+    val strings = CampusStrings.current
+    val more = runs.drop(LAST_RUNS_SHOWN)
+    SolidCard(Modifier.fillMaxWidth()) {
+        Text(
+            strings.busLastRuns, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted,
+        )
+        runs.take(LAST_RUNS_SHOWN).forEach { LastRunRow(it, today, trips) }
+        if (more.isNotEmpty()) ExpandRow(strings.busLastRunsMore, open, onToggleOpen) { Column { more.forEach { LastRunRow(it, today, trips) } } }
+    }
+}
+
+@Composable
+private fun LastRunRow(last: LastRun, today: LocalDate, trips: BusTripUi?) {
+    val strings = CampusStrings.current
+    val run = last.run
+    val state = trips?.stateOf(today, run)
+    // 日程和提醒都按始发时刻算，途中上车的把始发时刻也写出来
+    val departs = if (last.time == run.time) "" else "${run.time} "
+    ListRow(
+        "${last.time} · ${campusShortLabel("${last.from}校区", strings)} → ${campusShortLabel("${last.to}校区", strings)}", // l10n-ignore
+        note = "${BusRules.shortLineName(run.lineName)} · $departs${run.from} → ${run.to}",
+        trailing = {
+            // 来不及提醒的、发不了通知的端，只能加入日程
+            val canRemind = state?.choices?.isNotEmpty() == true
+            if (trips != null && state != null) PillButton(
+                if (canRemind) strings.busLastRemind else strings.busTripJoin,
+                { trips.join(today, run, mustRemind = canRemind) },
+                small = true,
+            )
+        },
+    )
 }
 
 /** 点开的是哪一班。面板收起时那一行可能已经不在了，所以放在整页这一层。 */
