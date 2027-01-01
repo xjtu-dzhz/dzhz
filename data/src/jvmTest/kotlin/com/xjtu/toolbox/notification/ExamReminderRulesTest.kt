@@ -43,7 +43,7 @@ class ExamReminderRulesTest {
     @Test
     fun `早的提醒过了，晚的仍要提醒；都提醒过就不发`() {
         val seenMath = ReminderRules.dueExams(exams, now) { it == ReminderRules.examId(exams[1]) }
-        assertEquals("19:00 考试：大学物理", messageOf(seenMath)?.title)
+        assertEquals("12月22日 19:00 考试：大学物理", messageOf(seenMath)?.title)
         assertNull(messageOf(ReminderRules.dueExams(exams, now) { true }))
     }
 

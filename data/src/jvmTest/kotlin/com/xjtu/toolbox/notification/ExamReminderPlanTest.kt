@@ -65,11 +65,23 @@ class ExamReminderPlanTest {
         val math = exam("高等数学", "2026-12-22", "09:00-11:00")
         assertEquals(listOf("2026-12-19T09:00", "2026-12-21T20:00", "2026-12-22T08:00"), times(math))
         val messages = ExamReminderPlan.rings(listOf(math)).map { ExamReminderPlan.messageOn(listOf(math), it.date, it.at)!! }
-        assertEquals(setOf("9:00 考试：高等数学"), messages.map { it.title }.toSet())
+        assertEquals(setOf("12月22日 9:00 考试：高等数学"), messages.map { it.title }.toSet())
         assertEquals(
             listOf("3 天内", "1 天内", "1 小时内").map { "12月22日 · 主楼A-101 · 座位 12 · $it" },
             messages.map { it.text },
         )
+    }
+
+    @Test
+    fun `实际剩余超过三天不写远近，超过一天不写一天内`() {
+        val evening = exam("高等数学", "2026-12-22", "21:00-23:00")
+        fun textAt(time: String) = ExamReminderPlan.message(listOf(evening), at(time))!!.text
+        assertEquals("12月22日 · 主楼A-101 · 座位 12", textAt("2026-12-19T09:00"))
+        assertTrue(textAt("2026-12-21T20:00").endsWith("3 天内"))
+        assertTrue(textAt("2026-12-21T21:00").endsWith("1 天内"))
+        // 没有钟点的不知道几点开考，按当天结束算才不会说近了
+        val undecided = exam("体育", "2026-12-22", "")
+        assertTrue(ExamReminderPlan.message(listOf(undecided), at("2026-12-21T20:00"))!!.text.endsWith("3 天内"))
     }
 
     @Test
@@ -94,11 +106,11 @@ class ExamReminderPlanTest {
         val day = listOf(physics, math)
         assertEquals(listOf("2026-12-19T09:00", "2026-12-21T20:00", "2026-12-22T08:00", "2026-12-22T13:00"), times(physics, math))
         val evening = ExamReminderPlan.notices(day, emptySet(), at("2026-12-21T20:00")).single()
-        assertEquals("9:00 考试：高等数学 等 2 场", evening.message.title)
+        assertEquals("12月22日 9:00 考试：高等数学 等 2 场", evening.message.title)
         assertEquals(listOf("12月22日 9:00 高等数学", "12月22日 14:00 大学物理"), evening.message.lines.map { it.substringBefore(" · ") })
         assertEquals(at("2026-12-22T09:00"), evening.until)
-        assertEquals("9:00 考试：高等数学", ExamReminderPlan.notices(day, emptySet(), at("2026-12-22T08:00")).single().message.title)
-        assertEquals("14:00 考试：大学物理", ExamReminderPlan.notices(day, emptySet(), at("2026-12-22T13:00")).single().message.title)
+        assertEquals("12月22日 9:00 考试：高等数学", ExamReminderPlan.notices(day, emptySet(), at("2026-12-22T08:00")).single().message.title)
+        assertEquals("12月22日 14:00 考试：大学物理", ExamReminderPlan.notices(day, emptySet(), at("2026-12-22T13:00")).single().message.title)
     }
 
     @Test
@@ -126,7 +138,7 @@ class ExamReminderPlanTest {
     }
 
     @Test
-    fun `改期算新的一场，换考场只改文字，取消后不再提醒`() {
+    fun `改期算新的一场，换考场只改文字，表里少了的那场不再提醒`() {
         val reminders = ExamReminders("change", state)
         val math = exam("高等数学", "2026-12-22", "09:00-11:00")
         assertEquals(1, reminders.round("2026-12-21T20:00", cacheOf(math)).size)
@@ -139,23 +151,26 @@ class ExamReminderPlanTest {
         val afternoon = cacheOf(math.copy(examTime = "14:00-16:00"))
         assertEquals(1, reminders.round("2026-12-22T08:00", moved).size)
         assertTrue(reminders.round("2026-12-22T08:20", afternoon).isEmpty())
-        assertEquals(listOf("14:00 考试：高等数学"), reminders.round("2026-12-22T13:00", afternoon))
+        assertEquals(listOf("12月22日 14:00 考试：高等数学"), reminders.round("2026-12-22T13:00", afternoon))
 
         val nextDay = cacheOf(math.copy(examDate = "2026-12-24"))
         assertEquals(listOf("2026-12-24"), reminders.also { it.refresh(nextDay, at("2026-12-22T13:10")) }.notices(at("2026-12-22T13:10")).map { it.date.toString() })
         assertEquals(1, reminders.round("2026-12-22T13:10").size)
 
-        reminders.refresh(cacheOf(), at("2026-12-22T13:20"))
-        assertTrue(reminders.notices(at("2026-12-22T13:20")).isEmpty())
-        assertNull(reminders.nextAt(at("2026-12-22T13:20")))
+        val other = exam("大学物理", "2027-01-08", "09:00-11:00")
+        reminders.refresh(cacheOf(other), at("2026-12-22T13:20"))
+        assertEquals(listOf("2027-01-08"), reminders.notices(at("2026-12-22T13:20")).map { it.date.toString() })
+        assertEquals(at("2027-01-05T09:00"), reminders.nextAt(at("2026-12-22T13:20")))
     }
 
     @Test
-    fun `没取到新数据时照旧，教务换了学期才清掉旧学期的`() {
+    fun `没取到或取到空表时照旧，教务换了学期才清掉旧学期的`() {
         val reminders = ExamReminders("keep", state)
         val now = at("2026-12-18T10:00")
         reminders.refresh(cacheOf(exam("高等数学", "2026-12-22", "09:00-11:00")), now)
         reminders.refresh(Cache(), now)
+        // 学校返回空表，页面缓存随之写成空的
+        reminders.refresh(cacheOf(), now)
         reminders.observe(term, emptyList(), confirmed = true, now = now)
         reminders.observe("2026-2027-2", emptyList(), confirmed = false, now = now)
         assertEquals(at("2026-12-19T09:00"), reminders.nextAt(now))
@@ -187,8 +202,8 @@ class ExamReminderPlanTest {
         val physics = exam("大学物理", "2026-12-23", "09:00-11:00")
         state.markExamDelivered(state.pendingExamKey("upgrade", listOf(ReminderRules.examId(math)))!!)
         val reminders = ExamReminders("upgrade", state)
-        assertEquals(listOf("9:00 考试：大学物理"), reminders.round("2026-12-20T10:00", cacheOf(math, physics)))
+        assertEquals(listOf("12月23日 9:00 考试：大学物理"), reminders.round("2026-12-20T10:00", cacheOf(math, physics)))
         assertTrue(reminders.round("2026-12-20T14:00").isEmpty())
-        assertEquals(listOf("9:00 考试：高等数学"), reminders.round("2026-12-21T20:00"))
+        assertEquals(listOf("12月22日 9:00 考试：高等数学"), reminders.round("2026-12-21T20:00"))
     }
 }

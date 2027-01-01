@@ -39,13 +39,9 @@ internal object TimedReminderAlarms {
             if (DemoOptions.isActive()) return cancelWakeup(context)
             val account = AccountStore().activeAccountId()
             ReminderNotifier.cancelTimedExcept(context, account)
-            BusRepeatWorker.sync(context, account)
-            if (account == null || !ReminderNotifier.canPost(context)) return cancelWakeup(context)
-            TimedReminders.deliver(account) { ReminderNotifier.notifyTimed(context, account, it) }
-            // 考试出错不连累校车、场馆
-            val exam = runCatching { syncExams(context, account) }
-                .onFailure { Log.w("TimedReminder", "考试提醒排期失败", it) }.getOrNull() // l10n-ignore
-            val at = listOfNotNull(TimedReminders.nextAt(account), exam).minOrNull() ?: return cancelWakeup(context)
+            // 两边各自兜住异常，一边出错不耽误另一边
+            val exam = account?.let { syncExams(context, it, System.currentTimeMillis()) }
+            val at = listOfNotNull(exam, syncTimed(context, account)).minOrNull() ?: return cancelWakeup(context)
             scheduleIdleWakeup(context, at, alarmIntent(context))
             WorkManager.getInstance(context).enqueueUniqueWork(
                 UNIQUE, ExistingWorkPolicy.REPLACE,
@@ -56,22 +52,39 @@ internal object TimedReminderAlarms {
         }.onFailure { Log.w("TimedReminder", "到点提醒排期失败", it) } // l10n-ignore
     }
 
-    /** 到点的响一次，已经在通知栏里的悄悄换成此刻的文字，改期、取消的撤掉。返回考试下次该醒的时刻。 */
-    private fun syncExams(context: Context, account: String): Long? {
+    /** 校车、场馆到点的发掉，返回下次该醒的时刻。 */
+    private fun syncTimed(context: Context, account: String?): Long? = runCatching {
+        BusRepeatWorker.sync(context, account)
+        if (account == null || !ReminderNotifier.canPost(context)) return null
+        TimedReminders.deliver(account) { ReminderNotifier.notifyTimed(context, account, it) }
+        TimedReminders.nextAt(account)
+    }.getOrElse {
+        Log.w("TimedReminder", "校车、场馆提醒排期失败", it) // l10n-ignore
+        System.currentTimeMillis() + ExamReminderPlan.RETRY_MS
+    }
+
+    /**
+     * 考试到点的响一次，已经在通知栏里的悄悄换成此刻的文字，改期、取消的撤掉。返回下次该醒的时刻，出错时过一会儿再试。
+     * 没有通知权限、渠道被关时不发也不算响过；重新打开时系统会叫醒 [TimedReminderReceiver]，补上还没开考的。
+     */
+    internal fun syncExams(context: Context, account: String, now: Long): Long? = runCatching {
         if (!ReminderStore.isEnabled(ReminderKind.SCHEDULE)) {
             ReminderNotifier.cancelExamsExcept(context, emptyList())
             return null
         }
-        val now = System.currentTimeMillis()
         val exams = ExamReminders(account)
         exams.refresh(DataCache(context, account), now)
         val notices = exams.notices(now)
         ReminderNotifier.cancelExamsExcept(context, notices)
+        if (!ReminderNotifier.canPostExam(context)) return null
         for (notice in notices) {
             if (notice.due.isEmpty()) ReminderNotifier.updateExam(context, account, notice)
             else if (ReminderNotifier.notifyExam(context, account, notice)) exams.delivered(notice, now)
         }
-        return exams.nextAt(now)
+        exams.nextAt(now)
+    }.getOrElse {
+        Log.w("TimedReminder", "考试提醒排期失败", it) // l10n-ignore
+        now + ExamReminderPlan.RETRY_MS
     }
 
     private fun cancelWakeup(context: Context) {
@@ -92,7 +105,7 @@ class TimedReminderWorker(context: Context, params: WorkerParameters) : Coroutin
     }
 }
 
-/** 到点的闹钟；重启、换包后由 [XjtuApp] 启动时重排。 */
+/** 到点的闹钟，以及系统里重新打开通知或渠道时的广播；重启、换包后由 [XjtuApp] 启动时重排。 */
 class TimedReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()

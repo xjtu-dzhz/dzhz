@@ -5,14 +5,24 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlinx.serialization.Serializable
 
-/** 一个账号的考试提醒依据。[confirmed]：[term] 是教务确认过的当前学期；[rung] 是响过的编号。 */
+/** 一个账号的考试提醒依据。[rung] 是响过的编号。 */
 @Serializable
 internal data class ExamPlanRecord(
     val term: String = "",
-    val confirmed: Boolean = false,
     val exams: List<ExamItem> = emptyList(),
     val rung: Set<String> = emptySet(),
-)
+) {
+    /**
+     * 并入 [newTerm] 的考试表。学校接口偶尔返回空表，同学期的空表不顶掉已有的：宁可多提醒，不能漏。
+     * 换了学期（[confirmed] 是教务确认过的）才清掉旧学期的；旧学期的表不再理会。
+     */
+    fun merged(newTerm: String, newExams: List<ExamItem>, confirmed: Boolean): ExamPlanRecord = when {
+        newTerm < term -> this
+        newExams.isNotEmpty() -> copy(term = newTerm, exams = newExams)
+        newTerm > term && confirmed -> copy(term = newTerm, exams = emptyList())
+        else -> this
+    }
+}
 
 /**
  * [account] 的考试提醒：记着最近一份考试表和响过哪几次，时刻和文字由 [ExamReminderPlan] 现算，
@@ -22,32 +32,19 @@ internal data class ExamPlanRecord(
  */
 class ExamReminders(private val account: String, private val state: ReminderState = ReminderState()) {
 
-    /** 后台刚取到的考试表。空表和按日期推出来的学期不可信，不顶掉已有的。 */
-    fun observe(term: String, exams: List<ExamItem>, confirmed: Boolean, now: Long) {
-        update(now) { old ->
-            val sameTerm = term == old.term
-            when {
-                sameTerm && exams.isEmpty() -> old
-                !sameTerm && !confirmed && old.term.isNotEmpty() -> old
-                else -> old.copy(term = term, confirmed = confirmed || sameTerm && old.confirmed, exams = exams)
-            }
-        }
+    /** 后台刚取到的考试表。 */
+    fun observe(term: String, exams: List<ExamItem>, confirmed: Boolean, now: Long) =
+        update(now) { it.merged(term, exams, confirmed) }
+
+    /** 并入日程页等处写下的考试表。 */
+    fun refresh(cache: ScheduleCacheStore, now: Long) {
+        val term = ScheduleCache.readCurrentTerm(cache) ?: return
+        val confirmed = ScheduleCache.readConfirmedCurrentTerm(cache) == term
+        observe(term, ScheduleCache.readExams(cache, term).orEmpty(), confirmed, now)
     }
 
-    /** 并入日程页写下的考试表；换了学期、那边还没有考试表的，旧学期的清掉。 */
-    fun refresh(cache: ScheduleCacheStore, now: Long) {
-        update(now) { old ->
-            val confirmed = ScheduleCache.readConfirmedCurrentTerm(cache)
-            val term = when {
-                confirmed == null -> old.term.ifEmpty { ScheduleCache.readCurrentTerm(cache) ?: return@update old }
-                // 后台先查到换了学期、日程页还没打开过：以新的为准
-                old.confirmed -> maxOf(old.term, confirmed)
-                else -> confirmed
-            }
-            val exams = ScheduleCache.readExams(cache, term) ?: if (term == old.term) old.exams else emptyList<ExamItem>()
-            old.copy(term = term, confirmed = confirmed != null || old.confirmed, exams = exams)
-        }
-    }
+    /** 提醒所依据的考试表。 */
+    val exams: List<ExamItem> get() = state.examPlan(account).exams
 
     fun notices(now: Long): List<ExamReminderPlan.Notice> =
         state.examPlan(account).let { ExamReminderPlan.notices(it.exams, it.rung, now) }

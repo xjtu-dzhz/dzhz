@@ -18,7 +18,7 @@ import kotlinx.datetime.plus
 /**
  * 考试提醒的时刻和文字，安卓和 iOS 共用：考前三天 9:00、前一晚 20:00、开考前 1 小时。
  *
- * 只有日期没有钟点的没有最后一次；同一天的考试早晚两次合成一条。文字写具体时刻，远近只说「几天内、几小时内」，
+ * 只有日期没有钟点的没有最后一次；同一天的考试早晚两次合成一条。文字写日期和时刻，远近只说「几天内、几小时内」，
  * 发晚了、看晚了也不会说错。时刻一律是 epoch 毫秒，钟点按北京时间。
  */
 object ExamReminderPlan {
@@ -33,9 +33,10 @@ object ExamReminderPlan {
     private val LATE_EVENING = LocalTime(22, 0)
     private const val HOUR_MS = 60 * 60_000L
     private const val HALF_HOUR_MS = 30 * 60_000L
+    private const val DAY_MS = 24 * HOUR_MS
 
     /** 到点了却没发出去，隔这么久再试。 */
-    private const val RETRY_MS = 15 * 60_000L
+    const val RETRY_MS = 15 * 60_000L
 
     /** 要响的一次。[keys] 是其中每场考试这一次的编号，改期后编号不同，算新的一场。 */
     data class Ring(val date: LocalDate, val at: Long, val keys: Set<String>)
@@ -144,7 +145,8 @@ object ExamReminderPlan {
     private fun messageOf(exams: List<Exam>, now: Long): ReminderMessage {
         val strings = DataStrings.current
         val first = exams.first()
-        val title = strings.examReminderTitle(first.clock ?: L10nFormat.monthDay(first.date), first.name)
+        // 当天也写日期：通知可能隔天才看到
+        val title = strings.examReminderTitle(listOfNotNull(L10nFormat.monthDay(first.date), first.clock).joinToString(" "), first.name)
         if (exams.size == 1) {
             return ReminderMessage(ReminderMessage.EXAM, title, detail(L10nFormat.monthDay(first.date), first, now), AppRoute.Schedule)
         }
@@ -159,15 +161,15 @@ object ExamReminderPlan {
         within(exam, now),
     ).joinToString(" · ")
 
+    /** 按实际剩余的时间说，超过三天的不说。没写钟点的按当天结束算，只说到天。 */
     private fun within(exam: Exam, now: Long): String? {
         val strings = DataStrings.current
-        val left = exam.start?.minus(now) ?: Long.MAX_VALUE
-        val days = exam.date.toEpochDays() - campusDateTimeOf(now).date.toEpochDays()
+        val left = exam.until - now
         return when {
-            left <= HALF_HOUR_MS -> strings.examReminderWithinHalfHour
-            left <= HOUR_MS -> strings.examReminderWithinHour
-            days <= 1 -> strings.examReminderWithinDay
-            days <= ReminderRules.EXAM_AHEAD_DAYS -> strings.examReminderWithinDays(ReminderRules.EXAM_AHEAD_DAYS)
+            exam.start != null && left <= HALF_HOUR_MS -> strings.examReminderWithinHalfHour
+            exam.start != null && left <= HOUR_MS -> strings.examReminderWithinHour
+            left <= DAY_MS -> strings.examReminderWithinDay
+            left <= ReminderRules.EXAM_AHEAD_DAYS * DAY_MS -> strings.examReminderWithinDays(ReminderRules.EXAM_AHEAD_DAYS)
             else -> null
         }
     }

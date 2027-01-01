@@ -9,6 +9,7 @@ import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.notification.ExamReminderPlan
+import com.xjtu.toolbox.notification.ExamReminders
 import com.xjtu.toolbox.notification.LibraryReminderDeadline
 import com.xjtu.toolbox.notification.LibraryReminderPlan
 import com.xjtu.toolbox.notification.LibraryReminderWork
@@ -83,7 +84,7 @@ internal object IosReminderPlan {
         val notices = buildList {
             if (term != null) {
                 addAll(classes(term, now, IosReminderOptions.classAheadMinutes, weather))
-                if (ReminderState().isEnabled(ReminderKind.SCHEDULE)) addAll(exams(term, now))
+                if (ReminderState().isEnabled(ReminderKind.SCHEDULE)) addAll(exams(accountId, cache, now))
             }
             addAll(IosTodoReminders.plan(accountId, now))
             addAll(studySeat(accountId, now))
@@ -130,10 +131,11 @@ internal object IosReminderPlan {
         )
     }
 
-    /** 考试：时刻和文字见 [ExamReminderPlan]，文字按响的那一刻写。 */
-    private fun exams(term: ScheduleCards.TermSchedule, now: Long): List<IosNotice> =
-        ExamReminderPlan.rings(term.exams).filter { it.at > now }.mapNotNull { ring ->
-            val message = ExamReminderPlan.messageOn(term.exams, ring.date, ring.at) ?: return@mapNotNull null
+    /** 考试：时刻和文字见 [ExamReminderPlan]，文字按响的那一刻写。考试表经 [ExamReminders]，学校返回空表时照原来的排。 */
+    private fun exams(accountId: String, cache: ScheduleCacheStore, now: Long): List<IosNotice> {
+        val exams = ExamReminders(accountId).also { it.refresh(cache, now) }.exams
+        return ExamReminderPlan.rings(exams).filter { it.at > now }.mapNotNull { ring ->
+            val message = ExamReminderPlan.messageOn(exams, ring.date, ring.at) ?: return@mapNotNull null
             IosNotice(
                 id = "exam:${ring.date}:${ring.at}",
                 title = message.title,
@@ -143,6 +145,7 @@ internal object IosReminderPlan {
                 thread = "exam",
             )
         }
+    }
 
     /** 「我坐这儿」：这间教室下一节有课之前提醒。 */
     private fun studySeat(accountId: String, now: Long): List<IosNotice> {

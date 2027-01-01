@@ -263,6 +263,9 @@ internal object ReminderNotifier {
         extras = pushAt?.let { mapOf(com.xjtu.toolbox.agent.AgentPushFocus.EXTRA_PUSH_AT to it) }.orEmpty(),
     )
 
+    /** 有通知权限、考试所在的渠道也没被关。 */
+    fun canPostExam(context: Context): Boolean = canPost(context) && channelShown(context, AppNotificationChannels.CHANNEL_APP)
+
     /** 考试提醒：同一天的考试只占一条，到开考由系统撤掉。每次到点都要响，前一条还在通知栏也响。 */
     fun notifyExam(context: Context, owner: String, notice: ExamReminderPlan.Notice): Boolean = postExam(context, owner, notice, alertOnce = false)
 
