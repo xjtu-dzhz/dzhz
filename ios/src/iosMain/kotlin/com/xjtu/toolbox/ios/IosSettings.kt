@@ -91,10 +91,10 @@ private class IosSettingsHost(
     override val agentModelPage: @Composable (String, () -> Unit) -> Unit = { title, back ->
         AgentSettingsStandalone(workspace.agent, title, back)
     }
-    override val agentAppearanceSection: (@Composable () -> Unit)? =
-        if (workspace.demo == null) ({ PidaiAppearancePanel() }) else null
-    override val agentReminderSection: (@Composable () -> Unit)? =
-        if (workspace.demo == null) ({ ShellPidaiReminderSection() }) else null
+    private val agentAppearance: @Composable () -> Unit = { PidaiAppearancePanel() }
+    private val agentReminders: @Composable () -> Unit = { ShellPidaiReminderSection() }
+    override val agentAppearanceSection = agentAppearance.takeIf { workspace.demo == null }
+    override val agentReminderSection = agentReminders.takeIf { workspace.demo == null }
 
     /** iOS 不允许应用自己更新自己。 */
     override val updateSection: (@Composable () -> Unit)? = {

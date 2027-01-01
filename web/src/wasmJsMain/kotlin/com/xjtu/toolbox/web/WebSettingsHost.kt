@@ -52,10 +52,10 @@ internal class WebSettingsHost(
 
     /** Web 端支持的设置项。 */
     override val supportsAgentToggle: Boolean get() = serveMode
-    override val agentAppearanceSection: (@Composable () -> Unit)? =
-        if (serveMode && !demo) ({ PidaiAppearancePanel(persona = false) }) else null
-    override val agentReminderSection: (@Composable () -> Unit)? =
-        if (serveMode && !demo) ({ ShellPidaiReminderSection() }) else null
+    private val agentAppearance: @Composable () -> Unit = { PidaiAppearancePanel(persona = false) }
+    private val agentReminders: @Composable () -> Unit = { ShellPidaiReminderSection() }
+    override val agentAppearanceSection = agentAppearance.takeIf { serveMode && !demo }
+    override val agentReminderSection = agentReminders.takeIf { serveMode && !demo }
 
     override val honoredRows: Set<SettingsRow> = buildSet {
         add(SettingsRow.DARK_MODE)

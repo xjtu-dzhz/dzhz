@@ -708,12 +708,14 @@ private fun DesktopPage(
         AppRoute.Settings -> SettingsScreen(
             store = desktopSettings,
             host = remember(demo) {
+                val agentAppearance: @Composable () -> Unit = { PidaiAppearancePanel() }
+                val agentReminders: @Composable () -> Unit = { ShellPidaiReminderSection() }
                 DesktopSettingsHost(
                     notifyAppearanceChanged = onAppearanceChanged,
                     notifyNetworkModeChanged = { auth.detectAccessMode() },
                     agentModelPage = { title, close -> AgentSettingsStandalone(agentHost, title, close) },
-                    agentAppearanceSection = if (demo == null) ({ PidaiAppearancePanel() }) else null,
-                    agentReminderSection = if (demo == null) ({ ShellPidaiReminderSection() }) else null,
+                    agentAppearanceSection = agentAppearance.takeIf { demo == null },
+                    agentReminderSection = agentReminders.takeIf { demo == null },
                 ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,
