@@ -9,6 +9,7 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.helloProfile
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.hello.MajorHistoryStore
+import com.xjtu.toolbox.hello.StudentEnrollment
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.MobileHomeSummaries
 import com.xjtu.toolbox.jwapp.withPreciseScores
@@ -217,6 +218,7 @@ private class PhoneReportDocuments(
 
 internal fun KtorAccounts.studentYearsFor(epoch: Long, account: String): StudentYears? {
     if (account.isBlank() || !ownsSession(epoch, account)) return null
+    StudentEnrollment.held(account)?.let { return StudentYears(it.year, it.schoolingYears) }
     return cachedStudentYears(profileFor(epoch, account)?.value, { ownsSession(epoch, account) }) {
         StudentInfoCache.cachedPublic(KeyValueScheduleCacheStore(StudentInfoCache.publicStore(account)))
     }

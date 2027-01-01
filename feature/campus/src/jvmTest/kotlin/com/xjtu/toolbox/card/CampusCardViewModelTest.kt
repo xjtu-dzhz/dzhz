@@ -2,6 +2,7 @@ package com.xjtu.toolbox.card
 
 import androidx.lifecycle.SavedStateHandle
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.hello.StudentEnrollment
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -214,6 +215,21 @@ class CampusCardViewModelTest {
         vm.load()
         vm.awaitIdle()
         assertEquals(1, vm.transactions.count { it == late })
+    }
+
+    @Test
+    fun `长范围的选项跟着入学时间走，到学制为止`() {
+        val today = LocalDate(2027, 1, 2)
+        assertEquals(1, StudentEnrollment(2026, 4).cardRangeYears(today), "大一没有更早的流水")
+        assertEquals(3, StudentEnrollment(2024, 4).cardRangeYears(today))
+        assertEquals(4, StudentEnrollment(2023, 4).cardRangeYears(today))
+        assertEquals(4, StudentEnrollment(2019, 8).cardRangeYears(today), "学制更长也只给到四年")
+        assertEquals(3, StudentEnrollment(2022, 3).cardRangeYears(today), "三年制到三年为止")
+        assertEquals(
+            listOf(TimeRange.ONE_MONTH, TimeRange.THREE_MONTHS, TimeRange.SIX_MONTHS, TimeRange.ONE_YEAR, TimeRange.TWO_YEARS),
+            TimeRange.within(2),
+        )
+        assertEquals(TimeRange.ONE_YEAR, CampusCardViewModel(FakeCardSource(), SavedStateHandle()).ranges.last(), "没有学籍信息时和以前一样")
     }
 
     @Test

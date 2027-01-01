@@ -256,6 +256,7 @@ internal suspend fun CampusSession.helloProfile(interactive: Boolean = false): H
             if (profile.sno.isNotBlank() && profile.sno != account.accountId) throw AuthExpiredException()
             runCatching { MajorHistoryStore.observe(account.accountId, hello.value, profile) }
             hello.value = profile
+            com.xjtu.toolbox.hello.StudentEnrollment.keep(account.accountId, profile)
             profile
         }
     }

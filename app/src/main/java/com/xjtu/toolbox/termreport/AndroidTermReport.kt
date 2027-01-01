@@ -68,13 +68,11 @@ class AndroidTermReportEnv(context: Context) : SiteTermReportEnv() {
     override suspend fun manager(): SessionManager? = HeadlessSessions.manager()
 
     /**
-     * 先看智慧社区档案（登录时抓、首页后台每 12 小时静默刷新，没打开过档案页也有），
+     * 先看智慧社区档案里记下的（登录时抓、首页后台静默刷新，没打开过档案页也有；换版本不清），
      * 再看个人档案页存下的学工系统公开字段（「2023级」「4年」）。
      */
     override fun studentYears(account: String?): StudentYears? {
-        com.xjtu.toolbox.hello.HelloProfileStore.cached(context, account)
-            ?.takeIf { it.grade in 1990..2100 && it.schoolingLen > 0 }
-            ?.let { return StudentYears(it.grade, it.schoolingLen) }
+        com.xjtu.toolbox.hello.StudentEnrollment.held(account)?.let { return StudentYears(it.year, it.schoolingYears) }
         val fields = account?.let { com.xjtu.toolbox.profile.StudentInfoSource.cachedPublic(context, it) }
             ?.parts?.flatMap { p -> p.rows.flatten() }.orEmpty()
         fun num(caption: String) = fields.firstOrNull { caption in it.caption }?.value
