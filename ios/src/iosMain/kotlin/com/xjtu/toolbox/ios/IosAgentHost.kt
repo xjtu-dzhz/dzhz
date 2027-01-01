@@ -5,7 +5,6 @@ import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.agent.agentReminderSettings
 import com.xjtu.toolbox.agent.AgentSetting
 import com.xjtu.toolbox.profile.CallNames
-import androidx.compose.ui.graphics.ImageBitmap
 import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.AgentCapability
 import com.xjtu.toolbox.agent.AgentConfig
@@ -18,6 +17,7 @@ import com.xjtu.toolbox.agent.AgentSessionPersistence
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.agent.AgentTransport
 import com.xjtu.toolbox.agent.CompositeAgentTools
+import com.xjtu.toolbox.agent.NetworkAgentImageLoader
 import com.xjtu.toolbox.agent.DecodedPlanImage
 import com.xjtu.toolbox.agent.McpAgentTools
 import com.xjtu.toolbox.agent.McpServer
@@ -55,8 +55,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -250,7 +248,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
         }
     }
 
-    override val images: AgentImageLoader get() = IosAgentImages
+    override val images: AgentImageLoader get() = iosAgentImages
 
     fun saveImages(photos: List<ByteArray>): List<String> = files.saveImages(photos)
     override fun imageFileExists(path: String): Boolean = files.imageExists(path)
@@ -281,36 +279,10 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     }
 }
 
-/** 回复里引用的网络图片。只取公开的 HTTPS 图，不带任何登录信息；留最近几张在内存里。 */
-private object IosAgentImages : AgentImageLoader {
-    private const val KEEP = 24
-    private const val EDGE = 1080
-    private val loaded = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
-    private val failed = MutableStateFlow<Set<String>>(emptySet())
-
-    override fun cached(url: String): ImageBitmap? = loaded.value[url]
-    override fun hasFailed(url: String): Boolean = url in failed.value
-
-    override suspend fun load(url: String): ImageBitmap? {
-        loaded.value[url]?.let { return it }
-        if (hasFailed(url)) return null
-        val image = try {
-            withContext(Dispatchers.IO) {
-                IosCommunity.image(url)?.let { bytes -> decodeImageSize(bytes)?.let { decodeImage(bytes, it, EDGE) } }
-            }
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            null
-        }
-        if (image == null) {
-            failed.update { it + url }
-        } else {
-            loaded.update { old -> old.entries.toList().takeLast(KEEP - 1).associate { it.key to it.value } + (url to image) }
-        }
-        return image
-    }
-}
+/** 回复里引用的网络图片。只取公开的 HTTPS 图，不带任何登录信息。各个小岱页面共用一份缓存。 */
+private val iosAgentImages = NetworkAgentImageLoader(
+    fetchBytes = { url, _ -> withContext(Dispatchers.IO) { IosCommunity.image(url) } },
+)
 
 /** 小岱能改的提醒开关，与设置页「通知与提醒」是同一份。 */
 private fun iosAgentReminderSettings(): List<AgentSetting.Edit> {
