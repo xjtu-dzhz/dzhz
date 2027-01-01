@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.profile.UsualCampus
+import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.account.ProvinceCode
 import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.AgentCapability
@@ -73,8 +75,8 @@ internal class IosDemoAgentTools(
     memory: AgentMemory,
     interactive: Boolean,
 ) : AgentToolBase(memory, interactive, Dispatchers.IO) {
-    private val queries = demoAgentQueries(demo, memory)
-    private val profile = demo.student.profileLines().joinToString("\n")
+    private val queries = demoAgentQueries(demo)
+    private val profile get() = demo.student.profileLines(CallNames.of(demo.login.accountId, demo.student.name)).joinToString("\n")
 
     override val toolDefinitions: String by lazy {
         val all = AppJson.parseToJsonElement(iosToolDefinitions(IOS_DEMO_AGENT_CAPABILITIES)).jsonArray
@@ -138,7 +140,9 @@ internal class IosAgentTools(
         val id = session.accountId
         val enrolled = ProvinceCode.enrollYear(id, todayOnCampus().year)
         return listOfNotNull(
-            (profile?.name?.ifBlank { null } ?: workspace.nickname)?.let { "- 姓名：$it" }, // l10n-ignore
+            // 只写怎么称呼，真实姓名不发给模型服务商
+            CallNames.of(id, workspace.fullName).ifEmpty { null }?.let { "- 称呼：$it" }, // l10n-ignore
+            "- 常用校区：${UsualCampus.of(id).campus}", // l10n-ignore
             // 登录名可能是手机号，那就不当学号写
             id.takeUnless { it.length == 11 && it.startsWith("1") }
                 ?.let { "- 学号：$it" + enrolled?.let { year -> "（$year 级，$year 年秋入学）" }.orEmpty() }, // l10n-ignore
@@ -148,7 +152,6 @@ internal class IosAgentTools(
             profile?.academyName?.ifBlank { null }?.let { "- 书院：$it" }, // l10n-ignore
             profile?.professionName?.ifBlank { null }?.let { "- 专业：$it" }, // l10n-ignore
             profile?.className?.ifBlank { null }?.let { "- 班级：$it" }, // l10n-ignore
-            profile?.campusName?.ifBlank { null }?.let { "- 校区：$it" }, // l10n-ignore
         ).joinToString("\n")
     }
 

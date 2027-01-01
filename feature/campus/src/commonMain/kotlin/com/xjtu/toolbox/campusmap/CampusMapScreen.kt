@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.campusmap
 
+import com.xjtu.toolbox.ui.components.campusTitle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -379,7 +380,7 @@ private fun SearchResults(query: String, current: CampusMapData, onPick: (Campus
                 val extra = place.note.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
                 ListRow(
                     place.name,
-                    note = strings.mapSearchItemNote(place.kind.localizedLabel(strings), campusFullLabel(map.campus, strings)) + extra,
+                    note = strings.mapSearchItemNote(place.kind.localizedLabel(strings), campusTitle(map.campus)) + extra,
                     onClick = { onPick(map, place) },
                 )
             }
@@ -425,7 +426,7 @@ private fun PlacePanel(map: CampusMapData, place: CampusPlace, here: CampusPlace
     val away = here?.let { remember(map, it, place, strings) { walkText(map, it, place, strings) } }
     val subtitle = listOfNotNull(
         place.kind.localizedLabel(strings),
-        campusFullLabel(map.campus, strings),
+        campusTitle(map.campus),
         away?.let { strings.mapDistanceAway(it) },
         place.note.takeIf { it.isNotEmpty() },
     ).joinToString("，")
@@ -508,13 +509,4 @@ private fun campusShortLabel(campus: String, strings: CampusStringsTable): Strin
     "曲江校区" -> strings.campusQujiangShort // l10n-ignore
     "苏州校区" -> strings.campusSuzhouShort // l10n-ignore
     else -> campus.removeSuffix("校区") // l10n-ignore
-}
-
-private fun campusFullLabel(campus: String, strings: CampusStringsTable): String = when (campus) {
-    "兴庆校区" -> strings.campusXingqingFull // l10n-ignore
-    "雁塔校区" -> strings.campusYantaFull // l10n-ignore
-    "创新港校区" -> strings.campusIharbourFull // l10n-ignore
-    "曲江校区" -> strings.campusQujiangFull // l10n-ignore
-    "苏州校区" -> strings.campusSuzhouFull // l10n-ignore
-    else -> campus
 }

@@ -2,6 +2,12 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.l10n.CommonStrings
+import com.xjtu.toolbox.ui.components.CallNameSheet
+import com.xjtu.toolbox.weather.CampusWeather
+import com.xjtu.toolbox.profile.UsualCampus
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeOut
@@ -129,7 +135,7 @@ internal fun HomeHeadAppearance(host: HomeHost, head: HomeHeadState) {
 }
 
 /**
- * 周次与网络一行小字，下面是问好大字。小字和右上角按钮同一排，大字落在头图上。
+ * 网络状态和版本一行小字，下面是问好大字，再下面是日期和天气。第一行和右上角按钮同一排，其余落在头图上。
  *
  * 有顶栏时画两份：顶栏里那份只管看（[touchable] = false），下拉时不动；滚动内容里同一位置放一份透明的，
  * 只管摸——从问好上起手照样能下拉、能滚，左右划切页、点网络状态也由它接。
@@ -140,9 +146,9 @@ internal fun HomeGreeting(
     head: HomeHeadState,
     modifier: Modifier = Modifier,
     touchable: Boolean = true,
-    /** 小字那一排的高度，和顶栏等高才对得上按钮的中线。 */
+    /** 第一行的高度，和顶栏等高才对得上按钮的中线。 */
     lineHeight: Dp = BOARD_BAR_HEIGHT,
-    /** 小字那一排右边让给按钮的宽度。 */
+    /** 第一行右边让给按钮的宽度。 */
     lineEnd: Dp = 0.dp,
     /** 只占位置、不画出来的那一份传 false，不白跑出场。 */
     drawn: Boolean = true,
@@ -151,36 +157,39 @@ internal fun HomeGreeting(
     val name = host.greetingName
     val greeting = AppSkins.greeting()
     val bright = head.head.lightInk || LocalIsDarkTheme.current
+    val status = host.statusLine
+    val badge = host.channelBadge
+    val firstLine = Modifier.heightIn(min = lineHeight).padding(end = lineEnd)
     Column(modifier.then(if (touchable) Modifier.tabSwipeZone() else Modifier.clearAndSetSemantics {})) {
-        Row(Modifier.heightIn(min = lineHeight).padding(end = lineEnd), verticalAlignment = Alignment.CenterVertically) {
-            val today = todayOnCampus()
-            val week = host.weekNumber.takeIf { HomeCard.WEEK_NUMBER in host.honoredCards && it in 1..MAX_TEACHING_WEEK }
-            // 天气单独接收点击，日期可以省略，给右侧网络状态和版本按钮留出空间。
-            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
-                val date = if (week != null) strings.weekWithWeekday(week, L10nFormat.weekdayShort(today.dayOfWeek)) else host.dateLabel
-                Text(
-                    listOfNotNull(date, SolarTerms.today()).joinToString(" · "),
-                    fontSize = TextSizes.Note,
-                    color = head.head.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                GreetingWeather(host, head.head.muted, touchable)
-            }
-            host.statusLine?.let {
-                Spacer(Modifier.width(10.dp))
-                HeroStatusLine(it, head.head.muted, bright = bright, busy = host.pullRefreshing, touchable = touchable)
-            }
-            host.channelBadge?.let {
-                Spacer(Modifier.width(8.dp))
-                HomeChannelBadgePill(it, host.onChannelBadgeTap.takeIf { touchable }, compact = true)
-            }
+        val statusRow = status != null || badge != null
+        if (statusRow) Row(firstLine, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            status?.let { HeroStatusLine(it, head.head.muted, Modifier.weight(1f, fill = false), bright = bright, busy = host.pullRefreshing, touchable = touchable) }
+            badge?.let { HomeChannelBadgePill(it, host.onChannelBadgeTap.takeIf { touchable }, compact = true) }
         }
         val hello = if (name.isBlank()) greeting else strings.greetingWithName(greeting, name)
         val style = Editorial.masthead.copy(fontSize = TextSizes.Large, lineHeight = 38.sp)
-        if (drawn) BlurRevealText(hello, style = style, color = head.head.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        else Text(hello, style = style, color = head.head.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        var renaming by remember { mutableStateOf(false) }
+        // 没有状态那一排的端，问好自己和右上角按钮同一排
+        val rename = if (touchable) Modifier.clickable(null, null, onClickLabel = CommonStrings.current.callNameEdit, role = Role.Button) { renaming = true } else Modifier
+        Box(if (statusRow) Modifier else firstLine, Alignment.CenterStart) {
+            if (drawn) BlurRevealText(hello, rename, style = style, color = head.head.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            else Text(hello, rename, style = style, color = head.head.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (touchable) CallNameSheet(renaming, host.studySeatAccount, host.fullName) { renaming = false }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val today = todayOnCampus()
+            val week = host.weekNumber.takeIf { HomeCard.WEEK_NUMBER in host.honoredCards && it in 1..MAX_TEACHING_WEEK }
+            val date = if (week != null) strings.weekWithWeekday(week, L10nFormat.weekdayShort(today.dayOfWeek)) else host.dateLabel
+            Text(
+                listOfNotNull(date, SolarTerms.today()).joinToString(" · "),
+                fontSize = TextSizes.Note,
+                color = head.head.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            GreetingWeather(host, head.head.muted, touchable)
+        }
     }
 }
 
@@ -239,14 +248,27 @@ private fun rememberHeadline(host: HomeHost): Headline {
     val todos = host.inbox.takeIf { HomeCard.INBOX in honored }?.todos.orEmpty()
     // 冷启动先用上次存的那场，可能已经考完了
     val exam = rememberHomeExam(host)?.takeIf { HomeCard.GLANCE in honored && it.startAt.date >= now.date }
+    val weather = if (host.showsCampusWeather) rememberCampusForecast(host) else null
+    val examWithWeather = remember(exam, weather, now, AppLocale.current) { exam?.withWeather(weather, now) }
     val hint = host.hint
     val seat = remember(com.xjtu.toolbox.emptyroom.StudySeatStore.revision, host.studySeatAccount, now) {
         com.xjtu.toolbox.emptyroom.StudySeatStore.current(host.studySeatAccount, now)
     }
-    val head = remember(scheduled, todos, exam, notices, hint, tip, now, seat, AppLocale.current) {
-        HomeHeadlines.of(scheduled, todos, exam, notices, hint, hasTip = tip != null, now = now, seat = seat)
+    val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, AppLocale.current) {
+        HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat)
     }
     return Headline(head, tip, now)
+}
+
+/** 常用校区此刻可用的天气；刚换校区、新的还没取到时是 null。 */
+@Composable
+private fun rememberCampusForecast(host: HomeHost): CampusWeather? {
+    val weather by CampusWeatherStore.snapshots.collectAsState()
+    val minute = rememberCampusNow()
+    val chosen = remember(host.studySeatAccount, UsualCampus.revision) { UsualCampus.chosen(host.studySeatAccount) }
+    return remember(weather, minute, chosen) {
+        weather?.takeIf { it.isUsable(Clock.System.now()) && (chosen == null || it.campus == chosen) }
+    }
 }
 
 /** 大卡加小行：同一块玻璃，小行没有内容时不占高度。 */
@@ -473,11 +495,7 @@ private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
 private fun GreetingWeather(host: HomeHost, tint: Color, touchable: Boolean) {
     if (!host.showsCampusWeather) return
     val strings = HomeStrings.current
-    val weather by CampusWeatherStore.snapshots.collectAsState()
-    val minute = rememberCampusNow()
-    val forecast = remember(weather, minute) {
-        weather?.takeIf { it.isUsable(Clock.System.now()) }
-    } ?: return
+    val forecast = rememberCampusForecast(host) ?: return
     val label = forecast.current.label ?: return
     var open by remember { mutableStateOf(false) }
     if (touchable && open) {

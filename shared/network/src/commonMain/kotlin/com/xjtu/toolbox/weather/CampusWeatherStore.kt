@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.weather
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
@@ -16,42 +19,47 @@ import kotlinx.serialization.Serializable
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-/** 各端直接查 Open-Meteo，成功后一小时内不再请求。 */
+/** 各端直接查 Open-Meteo，取常用校区的，每个校区分开存；成功后一小时内不再请求。 */
 object CampusWeatherStore {
     private const val FRESH_SECONDS = 3600L
     private const val RETRY_SECONDS = 60L
     private val prefs by lazy { keyValueStore("campus_weather") }
     private val client by lazy { createToolboxClient() }
     private val mutex = Mutex()
-    private var lastAttempt: Long? = null
-    private var cachedEntry: StoredWeather? = null
+    private val lastAttempts = mutableMapOf<String, Long>()
     private val updates = MutableStateFlow<CampusWeather?>(null)
     val snapshots = updates.asStateFlow()
 
     @Serializable
     private data class StoredWeather(val checkedAt: Long, val snapshot: CampusWeather)
 
-    private fun readStored(): StoredWeather? = runCatching {
-        prefs.getString("snapshot")?.let { AppJson.decodeFromString<StoredWeather>(it) }
+    /** 以前只有兴庆，沿用原来的键。 */
+    private fun keyOf(campus: String) = if (campus == UsualCampus.DEFAULT) "snapshot" else "snapshot_$campus"
+
+    private fun readStored(campus: String): StoredWeather? = runCatching {
+        prefs.getString(keyOf(campus))?.let { AppJson.decodeFromString<StoredWeather>(it) }
     }.getOrNull()
 
     /** 提醒和闲话可以从这里读盘，完全不触发网络。 */
-    fun cached(now: Instant = Clock.System.now()): CampusWeather? =
-        (updates.value ?: readStored()?.snapshot)?.takeIf { it.isUsable(now) }
+    fun cached(now: Instant = Clock.System.now()): CampusWeather? {
+        val campus = UsualCampus.of().campus
+        return (updates.value?.takeIf { it.campus == campus } ?: readStored(campus)?.snapshot)?.takeIf { it.isUsable(now) }
+    }
 
     suspend fun refresh(): CampusWeather? = mutex.withLock {
         val now = Clock.System.now()
-        val stored = cachedEntry ?: readStored()?.also { cachedEntry = it }
+        val campus = withContext(Dispatchers.Default) { UsualCampus.of().campus }
+        val stored = readStored(campus)
         val previous = stored?.snapshot?.takeIf { it.isUsable(now) }
         updates.value = previous
         if (previous != null && stored != null && now.epochSeconds - stored.checkedAt in 0 until FRESH_SECONDS) {
             return@withLock previous
         }
-        if (lastAttempt?.let { now.epochSeconds - it in 0 until RETRY_SECONDS } == true) return@withLock previous
+        if (lastAttempts[campus]?.let { now.epochSeconds - it in 0 until RETRY_SECONDS } == true) return@withLock previous
         val downloaded = try {
             withTimeoutOrNull(8_000) {
-                val response = client.get(OPEN_METEO_URL)
-                if (response.status.isSuccess()) response.body<OpenMeteoForecast>().toCampusWeather(Clock.System.now().epochSeconds) else null
+                val response = client.get(openMeteoUrl(campus))
+                if (response.status.isSuccess()) response.body<OpenMeteoForecast>().toCampusWeather(Clock.System.now().epochSeconds, campus) else null
             }
         } catch (e: CancellationException) {
             throw e
@@ -59,14 +67,13 @@ object CampusWeatherStore {
             null
         }
         val finishedAt = Clock.System.now()
-        lastAttempt = finishedAt.epochSeconds
+        lastAttempts[campus] = finishedAt.epochSeconds
         val weather = if (downloaded != null && downloaded.isUsable(finishedAt) &&
             (previous == null || downloaded.fetchedAt >= previous.fetchedAt)
         ) {
             val entry = StoredWeather(finishedAt.epochSeconds, downloaded)
-            cachedEntry = entry
             runCatching {
-                prefs.putString("snapshot", AppJson.encodeToString(StoredWeather.serializer(), entry))
+                prefs.putString(keyOf(campus), AppJson.encodeToString(StoredWeather.serializer(), entry))
             }
             downloaded
         } else {

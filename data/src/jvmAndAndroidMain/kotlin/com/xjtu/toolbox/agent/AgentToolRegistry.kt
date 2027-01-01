@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.profile.UsualCampus
+import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.ProvinceCode
 import com.xjtu.toolbox.attendance.AppAttendanceSource
@@ -83,12 +85,11 @@ class AgentToolRegistry(
     private val campus = CampusQueries(
         env.sessionManager, env.cache, env.customCourses, SchoolCalendarApi(), allowInteractiveLogin, ::isCurrent,
     )
-    private val rooms: RoomAgentQueries = demo?.let { demoAgentRooms(it, memory) } ?: campus.rooms(
+    private val rooms: RoomAgentQueries = demo?.let { demoAgentRooms(it) } ?: campus.rooms(
         store = env.emptyRoomStore,
         sourcePref = { keyValueStore("empty_room").getString("empty_room_source") },
         here = env::locate,
-        preferredCampus = memory::preferredCampus,
-        profileCampus = env::profileCampus,
+        usualCampus = { UsualCampus.of(account) },
         seatAccount = { account },
     )
     private val materials = ZyxfAgentQuery(
@@ -100,7 +101,7 @@ class AgentToolRegistry(
     private val ocr = ocrKey.takeIf { it.isNotBlank() }?.let { DeepSeekOcr(it) }
 
     private val queries: AcademicQueries = demo?.let {
-        demoAgentQueries(it, memory, ::notices, ::yellowPage, ::findFaculty, ::listMaterials)
+        demoAgentQueries(it, ::notices, ::yellowPage, ::findFaculty, ::listMaterials)
     } ?: AcademicQueries(
         schedule = { name, args -> campus.schedule(name, args, ::lmsLinks, ::calendarNote) },
         grades = ::grades,
@@ -121,7 +122,7 @@ class AgentToolRegistry(
                 ScheduleAgentResult(CouponAgentQuery.read(status, env.cache, CouponApi(it)::queryCoupons, ::isCurrent))
             }.text
         },
-        library = { args -> campus.query(LoginType.LIBRARY) { AgentLibraryLookup(it, env, memory).query(args) } },
+        library = { args -> campus.query(LoginType.LIBRARY) { AgentLibraryLookup(it, env).query(args) } },
         card = { days, detail ->
             campus.query(LoginType.CAMPUS_CARD) {
                 CardAgentQuery.query(AppCampusCardSource(it, env.cardStore), env.cache, days, detail, ::isCurrent)
@@ -253,7 +254,7 @@ class AgentToolRegistry(
     private val YWTB_IDENTITY_KEY = "agent_ywtb_identity"
 
     /**
-     * 组装用户画像，注入首条 system prompt：姓名、学号（解析入学年/年级·学期、生源地）、学院。
+     * 组装用户画像，注入首条 system prompt：称呼、常用校区、学号（解析入学年/年级·学期、生源地）、学院。
      * 姓名/学院优先读缓存（昵称、校园卡），缺失则在线拉一网通办个人信息并缓存。
      *
      * **不缓存拼好的结果。** 这段话是从昵称、校园卡、学籍档案几处**本地**存储拼出来的，
@@ -266,12 +267,14 @@ class AgentToolRegistry(
      *   撞一次网络只会白等，所以由调用方控制节奏（见 AgentViewModel）。
      */
     override suspend fun userContext(allowNetwork: Boolean): String = withContext(Dispatchers.IO) {
-        if (demo != null) return@withContext demo.student.profileLines().joinToString("\n")
+        if (demo != null) return@withContext demo.student.profileLines(CallNames.of(account, demo.student.name)).joinToString("\n")
         val sid = env.activeUsername
         val (name, college) = nameAndCollege(allowNetwork)
 
         val lines = mutableListOf<String>()
-        name?.let { lines.add("- 姓名：$it") } // l10n-ignore
+        // 只写怎么称呼，真实姓名不发给模型服务商
+        CallNames.of(account, name.orEmpty()).takeIf { it.isNotEmpty() }?.let { lines.add("- 称呼：$it") } // l10n-ignore
+        lines.add("- 常用校区：${UsualCampus.of(account).campus}") // l10n-ignore
         // 登录名是手机号时不当学号写进画像，也不从里面推年级和生源地
         val enrolled = ProvinceCode.enrollYear(sid, todayOnCampus().year)
         if (sid.isNotBlank() && !(sid.length == 11 && sid.startsWith("1"))) {

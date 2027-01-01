@@ -156,6 +156,18 @@
   "theme_text_too_long_or_multiline": "At most {max} characters and no line breaks allowed",
   "theme_greeting_period_invalid": "Unknown period; expected one of: {valid}",
   "theme_chatter_too_many": "At most {max} lines allowed",
+  "campus_xingqing": "Xingqing Campus",
+  "campus_yanta": "Yanta Campus",
+  "campus_iharbour": "iHarbour Campus",
+  "campus_qujiang": "Qujiang Campus",
+  "campus_suzhou": "Suzhou Campus",
+  "call_name_title": "What to call you",
+  "call_name_given_note": "Given name",
+  "call_name_full_note": "Full name",
+  "call_name_custom": "Custom",
+  "call_name_custom_label": "Name",
+  "call_name_hidden": "Hidden",
+  "call_name_edit": "Change name",
   "theme_font_format_unsupported": "Only ttf and otf fonts are supported",
   "list_separator": ", "
 }

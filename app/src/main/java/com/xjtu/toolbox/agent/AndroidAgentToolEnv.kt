@@ -71,7 +71,6 @@ class AndroidAgentToolEnv(
             p.academyName.takeIf { it.isNotBlank() }?.let { add("- 书院：$it") }
             p.professionName.takeIf { it.isNotBlank() }?.let { add("- 专业：$it") }
             p.className.takeIf { it.isNotBlank() }?.let { add("- 班级：$it") }
-            p.campusName.takeIf { it.isNotBlank() }?.let { add("- 校区：$it") }
             if (p.grade > 0) add("- 年级：${p.grade} 级")
             // 系统提示每段对话都发给服务商：辅导员、班主任只带名字，电话、办公室要用时经学生资料工具（逐次确认）读
             if (p.counselorName.isNotBlank()) add("- 辅导员：${p.counselorName}")
@@ -98,7 +97,6 @@ class AndroidAgentToolEnv(
         return p?.departmentName to p?.academyName
     }
 
-    override fun profileCampus(): String? = HelloProfileStore.cached(context)?.campusName?.takeIf { it.isNotBlank() }
 
     override suspend fun locate(): Pair<Double, Double>? = AgentLocation.current(context)
 

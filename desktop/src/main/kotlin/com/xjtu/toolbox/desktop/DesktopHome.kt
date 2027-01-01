@@ -191,7 +191,7 @@ internal class DesktopHomeHost(
 
     @Composable
     override fun weatherDay() = state.weatherDay
-    override val greetingName: String = demo?.student?.name.orEmpty()
+    override val fullName: String = demo?.student?.name.orEmpty()
     override val showsCampusWeather: Boolean get() = demo == null
 
     override val dateLabel: String get() = homeDateLabel(today())

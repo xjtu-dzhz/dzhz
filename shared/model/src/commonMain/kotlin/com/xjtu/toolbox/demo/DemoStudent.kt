@@ -25,9 +25,10 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
     val schoolingYears = 4
     val cardNumber = "DEMO0001"
 
-    fun profileLines() = listOf(
-        "- 姓名：$name", "- 学号：$studentId", "- 学院：$department", "- 专业：$major",
-        "- 书院：$academy", "- 校区：$campus", "- 年级：${grade}级", "- 学制：${schoolingYears}年", "- 班级：$className",
+    /** [callName] 是怎么称呼，空串不写。 */
+    fun profileLines(callName: String) = listOfNotNull(
+        "- 称呼：$callName".takeIf { callName.isNotEmpty() }, "- 学号：$studentId", "- 学院：$department", "- 专业：$major",
+        "- 书院：$academy", "- 常用校区：$campus", "- 年级：${grade}级", "- 学制：${schoolingYears}年", "- 班级：$className",
     )
     val cardInfo = CardInfo(account = studentId, name = name, studentNo = studentId,
         balance = DEMO_CARD_BALANCE_CENTS / 100.0, pendingAmount = 0.0, lostFlag = false, frozenFlag = false,
