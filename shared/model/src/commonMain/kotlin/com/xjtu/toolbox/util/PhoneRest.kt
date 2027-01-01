@@ -11,7 +11,12 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.minus
 
-enum class ScreenChange { ON, OFF, LOCKED, UNLOCKED }
+enum class ScreenChange {
+    ON, OFF, LOCKED, UNLOCKED,
+
+    /** 关机或开机。没电、重启时来不及记熄屏，正用着的那一段不知道停在几点。 */
+    POWER,
+}
 
 class ScreenMoment(val atMs: Long, val change: ScreenChange)
 
@@ -59,14 +64,29 @@ object PhoneRest {
         source?.switched(false)
     }
 
-    /** 离上次取满 [leastGapMs] 才取。往回多看一天：上次取的时候手机多半正用着，那一段还没结束。 */
+    /**
+     * 离上次取满 [leastGapMs] 才取。往回多看一天：上次取的时候手机多半正用着，那一段还没结束。
+     * 关着的那段时间、别的账号登录着的时候，都不补：换了账号或重新打开，从当下开始。
+     */
     fun take(account: String?, leastGapMs: Long = LEAST_GAP_MS, nowMs: Long = Clock.System.now().toEpochMilliseconds()) {
         val settings = SettingsStore()
-        if (account == null || account == DEMO_ACCOUNT_ID || !settings.yearRecords || !on) return
+        val before = settings.phoneRestOwner
+        if (account == null || account == DEMO_ACCOUNT_ID || !settings.yearRecords || !on) {
+            if (before != null) settings.phoneRestSince = nowMs
+            return
+        }
+        // 只用来认出换没换账号，不留学号
+        val owner = Sha256.hex(account.encodeToByteArray()).take(8)
+        if (owner != before) {
+            settings.phoneRestOwner = owner
+            settings.phoneRestTakenAt = 0
+            if (before != null) settings.phoneRestSince = nowMs
+        }
         val last = settings.phoneRestTakenAt.takeIf { it in 1..nowMs }
         if (last != null && nowMs - last < leastGapMs) return
         val source = source ?: return
-        val moments = runCatching { source.moments((last ?: (nowMs - FIRST_LOOK_MS)) - DAY_MS) }.getOrNull() ?: return
+        val from = maxOf((last ?: (nowMs - FIRST_LOOK_MS)) - DAY_MS, settings.phoneRestSince)
+        val moments = runCatching { source.moments(from) }.getOrNull() ?: return
         for ((night, minute) in nights(moments, source.hasLock())) {
             UsageLog.edit(UsageLog.PHONE_OFF, night, account) { it[MINUTE] = maxOf(it[MINUTE] ?: 0L, minute.toLong()) }
         }
@@ -103,6 +123,11 @@ object PhoneRest {
                 ScreenChange.UNLOCKED -> {
                     locked = false
                     lit = true
+                }
+                ScreenChange.POWER -> {
+                    locked = hasLock
+                    lit = false
+                    since = null
                 }
             }
             if (lit && !locked) {

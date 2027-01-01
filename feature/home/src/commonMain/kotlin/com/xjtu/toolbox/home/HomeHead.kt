@@ -14,7 +14,6 @@ import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.components.CallNameSheet
 import com.xjtu.toolbox.ui.components.PhoneRestSheet
-import com.xjtu.toolbox.ui.components.phoneRestOn
 import com.xjtu.toolbox.util.PhoneRest
 import com.xjtu.toolbox.weather.CampusWeather
 import com.xjtu.toolbox.profile.UsualCampus
@@ -319,7 +318,7 @@ private fun rememberHeadline(host: HomeHost, holdsNameLine: Boolean): Headline {
     } else null
     val care = rememberCare(host, weather, todos, exam, now)
     val askPhone = care == CareKind.LATE_NIGHT && PhoneRest.source != null && SettingsStore().yearRecords &&
-        remember(HomeCare.revision, account, now.date) { HomeCare.phoneAsk(account).due(now.date) } && !phoneRestOn()
+        remember(HomeCare.revision, account, now.date) { HomeCare.phoneAsk(account).due(now.date) } && !SettingsStore().phoneRestChosen
     val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, askName, care, askPhone, AppLocale.current) {
         HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat, askName = askName, care = care, askPhone = askPhone)
     }

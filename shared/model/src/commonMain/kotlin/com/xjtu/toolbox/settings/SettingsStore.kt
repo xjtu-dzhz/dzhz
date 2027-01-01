@@ -62,6 +62,18 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
             phoneRestRevision++
         }
 
+    /** 用户自己开过或关过，首页就不再问。 */
+    val phoneRestChosen: Boolean get() = phoneRestRevision.let { thisDevice.contains("phone_rest") }
+
+    /** 上次取的是哪个账号的（摘要）、从哪一刻起才算。 */
+    var phoneRestOwner: String?
+        get() = thisDevice.getString("phone_rest_owner")
+        set(value) = thisDevice.putString("phone_rest_owner", value)
+
+    var phoneRestSince: Long
+        get() = thisDevice.getLong("phone_rest_since", 0)
+        set(value) = thisDevice.putLong("phone_rest_since", value)
+
     var phoneRestTakenAt: Long
         get() = thisDevice.getLong("phone_rest_taken_at", 0)
         set(value) = thisDevice.putLong("phone_rest_taken_at", value)

@@ -512,10 +512,11 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                     var writing by rememberSaveable { mutableStateOf(false) }
                     EntryRow("给年底的自己留句话", "12 月 26 日在年度手账里打开") { writing = true }
                     YearNoteDialog(writing, today.year, onDismiss = { writing = false }) { text ->
-                        YearNote.save(account, today.year, text)
-                        writing = false
-                        noted = true
-                        showBriefMessage("存好了，12 月 26 日见")
+                        runCatching { YearNote.save(account, today.year, text) }.onSuccess {
+                            writing = false
+                            noted = true
+                            showBriefMessage("存好了，12 月 26 日见")
+                        }.onFailure { showFailure("没存上，再试一次") }
                     }
                 }
 

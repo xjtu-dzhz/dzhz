@@ -214,7 +214,9 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             com.xjtu.toolbox.notification.CommunityWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.agent.PidaiJobScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.archive.WebDavSyncScheduler.apply(this@XjtuApp)
-            com.xjtu.toolbox.usage.PhoneRestWorker.sync(this@XjtuApp, com.xjtu.toolbox.util.PhoneRest.on)
+            com.xjtu.toolbox.usage.PhoneRestWorker.sync(
+                this@XjtuApp, com.xjtu.toolbox.util.PhoneRest.on && com.xjtu.toolbox.settings.SettingsStore().yearRecords,
+            )
         }
     }
 }

@@ -182,7 +182,7 @@
   "call_name_custom_label": "Up to 24 letters",
   "call_name_hidden": "Hidden",
   "phone_rest_title": "When You Put the Phone Down",
-  "phone_rest_summary": "Curious when you put your phone down each night? The yearly journal will show your latest night. Only the time the screen goes off is read, never what you use, and nothing is uploaded.",
+  "phone_rest_summary": "Curious when you put your phone down each night? The yearly journal will show your latest night. Only the time the screen goes off is read, never what you use; the last few days the system still has are filled in. Not uploaded except by your own sync.",
   "phone_rest_open": "Turn On",
   "phone_rest_later": "Later",
   "phone_rest_never": "Don't Ask Again",

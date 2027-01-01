@@ -606,9 +606,10 @@ private fun YearReport.nightSlide(n: LateNight): String {
             if (n.examWeek) append("，那是期末周")
         })
         if (n.nights > 1) note("moon", when {
-            n.nights >= 60 -> "一年有 ${n.nights} 个晚上过了零点，差不多每 ${days / n.nights} 天一次，明年收一收"
-            n.nights >= 15 -> "有 ${n.nights} 个晚上过了零点，比你以为的多吧"
-            else -> "只有 ${n.nights} 个晚上过了零点，难得"
+            n.nights >= 60 -> "记到 ${n.nights} 个晚上过了零点，${howOften(n.nights, days)}，明年收一收"
+            n.nights >= 15 -> "记到 ${n.nights} 个晚上过了零点，比你以为的多吧"
+            n.phoneNights >= 200 -> "只有 ${n.nights} 个晚上过了零点，难得"
+            else -> "记到 ${n.nights} 个晚上过了零点"
         })
         val nearDawn = n.clock.startsWith("3:") || n.clock.startsWith("4:")
         quote(when {
@@ -619,6 +620,12 @@ private fun YearReport.nightSlide(n: LateNight): String {
             else -> "这个点，整栋楼也没剩几盏灯了"
         })
     }
+}
+
+private fun howOften(nights: Int, days: Int): String = when {
+    nights * 4 >= days * 3 -> "几乎天天如此"
+    nights * 5 >= days * 2 -> "差不多隔天一次"
+    else -> "差不多每 ${(days + nights / 2) / nights} 天一次"
 }
 
 /** 留给自己的一句话，分享打码时一起遮住。 */

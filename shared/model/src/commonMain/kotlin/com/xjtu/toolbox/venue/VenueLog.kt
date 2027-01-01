@@ -31,6 +31,7 @@ object VenueLog {
         val cleared = UsageLog.clearedThrough(account)?.toString().orEmpty()
         synchronizedBlock(lock) {
             val store = store(account)
+            store.keys().filter { key -> visits(store.getString(key)).let { it.isNotEmpty() && it.all { visit -> visit.date < oldest } } }.forEach(store::remove)
             for (order in orders) {
                 val saved = store.getString(order.orderId)
                 when (order.status) {
@@ -51,8 +52,15 @@ object VenueLog {
         store.keys().forEach { store.putString(it, "[]") }
     }
 
-    fun all(account: String): List<VenueVisit> = synchronizedBlock(lock) {
-        val store = store(account)
-        store.keys().mapNotNull(store::getString)
-    }.flatMap { runCatching { AppJson.decodeFromString<List<VenueVisit>>(it) }.getOrDefault(emptyList()) }.sortedBy { it.date + it.slot }
+    /** 别的设备清空过的日子也不算，它那时可能还有没同步过来的。 */
+    fun all(account: String): List<VenueVisit> {
+        val cleared = UsageLog.clearedThrough(account)?.toString().orEmpty()
+        return synchronizedBlock(lock) {
+            val store = store(account)
+            store.keys().flatMap { visits(store.getString(it)) }
+        }.filter { it.date > cleared }.sortedBy { it.date + it.slot }
+    }
+
+    private fun visits(saved: String?): List<VenueVisit> =
+        saved?.let { runCatching { AppJson.decodeFromString<List<VenueVisit>>(it) }.getOrNull() }.orEmpty()
 }

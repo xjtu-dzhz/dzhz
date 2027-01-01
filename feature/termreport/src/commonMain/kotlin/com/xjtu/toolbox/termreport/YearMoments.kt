@@ -18,7 +18,8 @@ import kotlinx.datetime.plus
 /**
  * 这一年最晚的一夜。[clock] 是「3:12」（那晚刷了卡，精确到分钟）或「3 点多」（只记了几点打开过盒子）；
  * [byPhone] 是取到了放下手机的时刻，没取到的只能说那时候还在用盒子；
- * [where] 是那笔卡刷在哪；[isMeal] 那笔是不是餐饮；[examWeek] 落在期末那两周；[nights] 这一年过了零点的晚上一共几个。
+ * [where] 是那笔卡刷在哪；[isMeal] 那笔是不是餐饮；[examWeek] 落在期末那两周；[nights] 记到过了零点的晚上一共几个；
+ * [phoneNights] 有几个晚上记了放下手机的时刻，记得少就不能说「只有」几个。
  */
 data class LateNight(
     val date: LocalDate,
@@ -28,6 +29,7 @@ data class LateNight(
     val nights: Int,
     val isMeal: Boolean = false,
     val byPhone: Boolean = false,
+    val phoneNights: Int = 0,
 )
 
 /** 留在学校的节日（除夕、春节、中秋那天还在刷校园卡）。[line] 是那天的一句；[ateAtCanteen] 那天有没有餐饮消费。 */
@@ -99,7 +101,7 @@ internal fun lateNight(
     val best = cands.maxWithOrNull(compareBy<Cand>({ it.minutes }, { if (it.where != null) 1 else 0 })) ?: return null
     // 期末周：正常学期最后两周多一点（小学期没有期末周）
     val exam = terms.any { t -> !t.code.endsWith("-3") && best.date in t.endDate.minus(16, DateTimeUnit.DAY)..t.endDate }
-    return LateNight(best.date, best.clock, best.where, exam, cands.map { it.date }.distinct().size, best.isMeal, best.byPhone)
+    return LateNight(best.date, best.clock, best.where, exam, cands.map { it.date }.distinct().size, best.isMeal, best.byPhone, phone.size)
 }
 
 private const val DAY_MINUTES = 24 * 60

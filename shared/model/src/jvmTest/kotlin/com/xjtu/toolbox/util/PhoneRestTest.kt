@@ -5,6 +5,7 @@ import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.ScreenChange.LOCKED
 import com.xjtu.toolbox.util.ScreenChange.OFF
 import com.xjtu.toolbox.util.ScreenChange.ON
+import com.xjtu.toolbox.util.ScreenChange.POWER
 import com.xjtu.toolbox.util.ScreenChange.UNLOCKED
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -84,6 +85,29 @@ class PhoneRestTest {
         source.all = use(at(6, 0, 30), at(6, 3, 0))
         PhoneRest.take("a", nowMs = at(6, 9, 0))
         assertEquals(mapOf(night to 27 * 60), PhoneRest.between(night, night, "a"))
+    }
+
+    @Test
+    fun `用着的时候没电或重启，那一段不算`() {
+        val died = moments(at(5, 23, 0) to ON, at(5, 23, 0) to UNLOCKED, at(6, 8, 0) to POWER, at(6, 8, 1) to ON, at(6, 8, 1) to UNLOCKED, at(6, 8, 30) to OFF)
+        assertEquals(emptyMap(), PhoneRest.nights(died, hasLock = true))
+        assertEquals(mapOf(night to 22 * 60 + 30), PhoneRest.nights(use(at(5, 22, 0), at(5, 22, 30)) + died, hasLock = true))
+    }
+
+    @Test
+    fun `换了账号、关过再开，都不补之前的`() {
+        PhoneRest.source = Source(granted = true, all = use(at(5, 22, 0), at(5, 23, 0)) + use(at(8, 22, 0), at(8, 23, 0)))
+        SettingsStore().phoneRest = true
+        PhoneRest.take("a", nowMs = at(5, 23, 30))
+        PhoneRest.take("b", nowMs = at(6, 9, 0))
+        assertEquals(mapOf(night to 23 * 60), PhoneRest.between(night, night, "a"))
+        assertEquals(emptyMap(), PhoneRest.between(night, night, "b"))
+
+        SettingsStore().yearRecords = false
+        PhoneRest.take("b", nowMs = at(9, 9, 0))
+        SettingsStore().yearRecords = true
+        PhoneRest.take("b", nowMs = at(9, 11, 0))
+        assertEquals(emptyMap(), PhoneRest.between(night, LocalDate(2026, 12, 8), "b"))
     }
 
     @Test

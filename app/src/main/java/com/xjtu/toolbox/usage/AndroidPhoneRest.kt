@@ -51,6 +51,7 @@ class AndroidPhoneRest(private val context: Context) : PhoneRestSource {
                     Event.SCREEN_NON_INTERACTIVE -> ScreenChange.OFF
                     Event.KEYGUARD_SHOWN -> ScreenChange.LOCKED
                     Event.KEYGUARD_HIDDEN -> ScreenChange.UNLOCKED
+                    Event.DEVICE_SHUTDOWN, Event.DEVICE_STARTUP -> ScreenChange.POWER
                     else -> continue
                 }
                 add(ScreenMoment(event.timeStamp, change))

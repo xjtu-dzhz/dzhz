@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import com.xjtu.toolbox.util.UsageLog
 import com.xjtu.toolbox.util.todayOnCampus
@@ -33,6 +34,13 @@ class VenueLogTest {
         VenueLog.record("a", listOf(order("1", 1)))
         UsageLog.clear("a")
         VenueLog.record("a", listOf(order("1", 1)))
+        assertEquals(emptyList(), VenueLog.all("a"))
+    }
+
+    @Test
+    fun `别的设备清空过的，同步回来也不算`() {
+        VenueLog.record("a", listOf(order("1", 1)))
+        keyValueStore("usage_log_a").putString("cleared|pad", todayOnCampus().toString())
         assertEquals(emptyList(), VenueLog.all("a"))
     }
 }
