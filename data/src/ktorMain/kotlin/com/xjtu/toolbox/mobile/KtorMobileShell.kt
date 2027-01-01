@@ -656,7 +656,7 @@ internal fun rememberKtorMobileAgentVoice(workspace: KtorWorkspace): MobileAgent
             notify = ::showBriefMessage,
             autoSendTranscript = false,
             offlineRecognizer = {
-                if (workspace.agent.loadConfig().offlineVoice) bridge::transcribeOffline else null
+                if (bridge.prefersSystemRecognition || workspace.agent.loadConfig().offlineVoice) bridge::transcribeOffline else null
             },
         )
     }

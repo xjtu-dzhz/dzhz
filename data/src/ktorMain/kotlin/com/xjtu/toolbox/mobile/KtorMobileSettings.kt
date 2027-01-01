@@ -1,5 +1,12 @@
 package com.xjtu.toolbox.mobile
 
+import io.github.dzhz.ui.controls.TextLink
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -110,7 +117,9 @@ internal fun KtorSettingsPage(context: KtorPageContext) {
         val host = rememberGuestSettingsHost(
             version = mobileVersionText(platform.appVersion, platform.appVersionCode, preview = platform.appPreview),
             onAppearanceChanged = workspace.refreshAppearance,
-            dataPrivacySection = remember(platform) { { KtorDataPrivacySection(null, workspace.refreshAppearance, platform) } },
+            dataPrivacySection = remember(platform) { {
+                KtorDataPrivacySection(workspace.takeIf { platform.archive.availableToGuest }, workspace.refreshAppearance, platform)
+            } },
         ).withDeveloperOptions(workspace.options)
         SettingsScreen(store = ktorSettings, host = host, onBack = context.back)
         return
@@ -129,22 +138,33 @@ internal fun KtorAccountsPage(context: KtorPageContext) {
     val workspace = context.workspace
     val accounts = workspace.accounts
     val state by accounts.state.collectAsState()
-    AccountManagerScreen(
-        accountManager = remember(accounts, workspace.options) { workspace.options.accounts(accounts) },
-        activeAccountId = if (workspace.isDemo) DEMO_ACCOUNT_ID else workspace.accountId.ifEmpty { null },
-        canAddAccount = !workspace.isDemo,
-        canManageRealAccounts = !workspace.isDemo,
-        accountPhoto = if (workspace.isDemo || workspace.isGuest) null else remember(workspace) {
-            com.xjtu.toolbox.account.AccountPhotoSource { id ->
-                produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, workspace) {
-                    value = runCatching { workspace.platform.profile.cachedAccountAvatar(id, workspace::isCurrent) }.getOrNull()
-                }.value
-            }
-        },
-        accountsRevision = state to workspace.options.added,
-        onOpenSettings = if (!workspace.isLoggedIn) { { context.open(AppRoute.Settings) } } else null,
-        onBack = context.back,
-    )
+    Box(Modifier.fillMaxSize()) {
+        AccountManagerScreen(
+            accountManager = remember(workspace) { workspace.options.accounts(workspace.platform.accountsController) },
+            activeAccountId = if (workspace.isDemo) DEMO_ACCOUNT_ID else workspace.accountId.ifEmpty { null },
+            canAddAccount = !workspace.isDemo,
+            canManageRealAccounts = !workspace.isDemo,
+            accountPhoto = if (workspace.isDemo || workspace.isGuest) null else remember(workspace) {
+                com.xjtu.toolbox.account.AccountPhotoSource { id ->
+                    produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, workspace) {
+                        value = runCatching { workspace.platform.profile.cachedAccountAvatar(id, workspace::isCurrent) }.getOrNull()
+                    }.value
+                }
+            },
+            accountsRevision = state to workspace.options.added,
+            onOpenSettings = if (!workspace.isLoggedIn) { { context.open(AppRoute.Settings) } } else null,
+            onBack = context.back,
+        )
+        if (workspace.isGuest && workspace.platform.offersDemoToGuest) {
+            TextLink(
+                text = DataStrings.current.ktorEnterDemo,
+                onClick = {
+                    if (!workspace.options.add() || !workspace.options.select()) showFailure(DataStrings.current.ktorActionFailedRetry)
+                },
+                modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
+            )
+        }
+    }
 }
 
 private suspend fun loadKtorChangelog(): List<ChangelogEntry> = withContext(Dispatchers.IO) {
@@ -495,7 +515,7 @@ internal fun KtorDataPrivacySection(
 ) {
     val scope = rememberCoroutineScope()
     val platform = workspace?.platform ?: guestPlatform
-    val owner = workspace?.takeIf { !it.isDemo && !it.isGuest && it.isCurrent() }
+    val owner = workspace?.takeIf { !it.isDemo && (!it.isGuest || it.platform.archive.availableToGuest) && it.isCurrent() }
     val archive = owner?.platform?.archive
     val s = DataStrings.current
 
@@ -769,7 +789,7 @@ private suspend fun tryVisitKtorCache(workspace: KtorWorkspace?, platform: KtorM
 
 private suspend fun visitKtorClearableCache(workspace: KtorWorkspace?, platform: KtorMobilePlatform, clear: Boolean): Long {
     var total = 0L
-    if (workspace != null && !workspace.isDemo) {
+    if (workspace != null && !workspace.isDemo && !workspace.isGuest) {
         total += visitOfficialServicesCache(workspace.accountId, clear, platform::appCacheDirectory)
         total += workspace.privateStorage.visitCachedEntries(clear)
     }
