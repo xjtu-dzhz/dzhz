@@ -21,12 +21,9 @@ private const val SURNAMES =
 private val COMPOUND_SURNAMES =
     setOf("欧阳", "上官", "皇甫", "令狐", "诸葛", "司徒", "司马", "申屠", "夏侯", "贺兰", "完颜", "慕容", "尉迟", "长孙")
 
-/** 人口最多的 20 个单姓。名字的第二个字是它们时，可能是父姓加母姓。 */
-private val MAJOR_SURNAMES = SURNAMES.take(20)
-
 /**
  * 建议的叫法：张建国、欧阳建国都是「建国」。只是一个可选项，不直接生效。下面这些没有建议，原样返回：
- * 两个字的、去掉复姓只剩一个字的、四个字却不是复姓的、可能是父母双姓的（张杨果）、表外的姓，
+ * 两个字的、去掉复姓只剩一个字的、四个字却不是复姓的、表外的姓，
  * 以及带间隔号、字母、生僻字（不在基本汉字区）的。
  */
 fun callNameOf(fullName: String): String {
@@ -34,7 +31,7 @@ fun callNameOf(fullName: String): String {
     return when {
         name.any { it !in '一'..'鿿' } -> fullName.trim()
         name.take(2) in COMPOUND_SURNAMES -> if (name.length == 4) name.drop(2) else name
-        name.length == 3 && name[0] in SURNAMES && name[1] !in MAJOR_SURNAMES -> name.drop(1)
+        name.length == 3 && name[0] in SURNAMES -> name.drop(1)
         else -> name
     }
 }

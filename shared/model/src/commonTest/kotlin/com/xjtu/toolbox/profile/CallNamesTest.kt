@@ -13,13 +13,13 @@ class CallNamesTest {
     @Test
     fun theGivenNameIsSuggestedWhenTheSurnameIsCertain() {
         for (name in listOf("张建国", "欧阳建国", " 张建国 ", "张 建国", "欧阳\u3000建国")) assertEquals("建国", callNameOf(name), name)
+        assertEquals("高峰", callNameOf("王高峰"))
     }
 
     @Test
     fun nothingIsSuggestedWhenItIsNot() {
         val names = listOf(
             "张伟", "欧阳雪", "欧阳锋", "司马", // 只剩一个字，或者没有名字
-            "张杨果", "王李明", // 可能是父母双姓
             "张王易阳", "陈方安生", "田中太郎", // 四个字，不是复姓
             "萨日娜", "阿依古丽", // 表外的姓
             "迪丽热巴·迪力木拉提", "买买提•艾力", "阿里・汗", "阿里．汗", "John Smith", "张A国", // 间隔号、字母
