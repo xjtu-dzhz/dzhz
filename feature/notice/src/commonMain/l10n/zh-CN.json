@@ -130,6 +130,7 @@
   "own_attendance_source": "考勤",
   "own_campus_card_source": "校园卡",
   "own_campus_card_low_title": "校园卡余额不足",
+  "own_campus_card_low_hidden": "余额不足，记得充值",
   "own_schedule_source": "课表",
   "own_schedule_change_title": "课表有变动",
   "own_exam_source": "考试",

@@ -130,6 +130,7 @@
   "own_attendance_source": "Attendance",
   "own_campus_card_source": "Campus Card",
   "own_campus_card_low_title": "Low Campus Card Balance",
+  "own_campus_card_low_hidden": "Your balance is low. Please top up soon.",
   "own_schedule_source": "Schedule",
   "own_schedule_change_title": "Schedule Changed",
   "own_exam_source": "Exams",

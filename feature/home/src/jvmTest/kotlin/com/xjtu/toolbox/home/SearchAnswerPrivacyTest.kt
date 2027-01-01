@@ -23,7 +23,7 @@ class SearchAnswerPrivacyTest {
         override val greetingName = ""
         override val dateLabel = ""
         override val weekNumber = 0
-        override val stats = mapOf(AppRoute.CampusCard.id to HomeStat("¥32.10"))
+        override val stats = mapOf(AppRoute.CampusCard.id to HomeStat("¥32.10", amount = true))
     }
 
     @Test fun balanceAnswerFollowsTheHideAmountsSetting() = SwingUtilities.invokeAndWait {

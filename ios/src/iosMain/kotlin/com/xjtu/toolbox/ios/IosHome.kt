@@ -319,7 +319,12 @@ internal class IosHomeHost(
     override val glances: List<HomeGlanceItem>
         get() = buildList {
             state.stats[AppRoute.CampusCard.id]?.let { card ->
-                add(HomeGlanceItem(HomeIcons.of(AppRoute.CampusCard), IosStrings.current.homeCardBalance, card.value, card.detail, route = AppRoute.CampusCard))
+                add(
+                    HomeGlanceItem(
+                        HomeIcons.of(AppRoute.CampusCard), IosStrings.current.homeCardBalance, card.value, card.detail,
+                        route = AppRoute.CampusCard, amount = card.amount, captionAmount = card.detailAmount,
+                    ),
+                )
             }
             state.stats[EXAM_KEY]?.let { exam ->
                 add(

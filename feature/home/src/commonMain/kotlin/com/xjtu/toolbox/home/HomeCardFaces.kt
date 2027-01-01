@@ -1,10 +1,13 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.ui.skin.AppSkins
 import io.github.dzhz.ui.board.CardFace
 import io.github.dzhz.ui.board.CardLine
 import io.github.dzhz.ui.board.CardTone
+import io.github.dzhz.ui.board.CardVeil
 import io.github.dzhz.ui.nav.ZoomOrigin
 
 /** 一个功能入口换成卡片板上的卡面。 */
@@ -25,13 +28,25 @@ internal fun HomeServiceRow.toFace(openCard: (ZoomOrigin) -> Unit): CardFace {
             HomeTone.ALERT -> CardTone.ALERT
             HomeTone.MUTED -> CardTone.MUTED
         },
-        lines = lines.map { CardLine(it.text, it.link, it.detail, it.badge) },
+        lines = lines.map { CardLine(it.text, it.link, it.detail, it.badge, if (it.amount) spendVeil() else null) },
         onLink = onLink,
         heroIsTitle = heroIsTitle,
         sentence = key in LIST_TILES,
         scene = AppSkins.scene(key),
+        statVeil = statVeil,
+        detailVeil = detailVeil,
     )
 }
+
+/** 大字、说明是金额时怎么遮，两种首页共用；读屏念「校园卡余额，已隐藏」。 */
+internal val HomeServiceRow.statVeil: CardVeil? get() = if (amount) CardVeil(PrivateThings.Amounts, HomeStrings.current.summaryCardBalance) else null
+internal val HomeServiceRow.detailVeil: CardVeil? get() = if (detailAmount) spendVeil() else null
+
+private fun spendVeil() = CardVeil(PrivateThings.Amounts, HomeStrings.current.summaryRecentSpend)
+
+/** 速览格的内容按状态排进卡片、分类行。 */
+internal fun HomeGlanceItem.toStat() =
+    HomeStat(number?.let { yuanText(it.toFloat()) } ?: value, caption, amount = amount, detailAmount = captionAmount)
 
 /**
  * 状态天生是一句话、不适合当大字数字排的功能（空教室「今日暂无空教室」、通知「3 条未读」）。

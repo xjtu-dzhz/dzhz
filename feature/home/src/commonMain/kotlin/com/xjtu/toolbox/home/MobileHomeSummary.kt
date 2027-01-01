@@ -79,14 +79,17 @@ object MobileHomeSummary {
         val strings = HomeStrings.current
         val last = transactions.firstOrNull()
         fun signed(amount: Double) = (if (amount >= 0) "+" else "") + formatFixed(amount, 2)
+        val recent = last?.takeIf { balance >= 20.0 }
         return HomeStat(
             "¥" + formatFixed(balance, 2),
             when {
                 balance < 20.0 -> strings.summaryBalanceRechargeHint
-                last != null -> strings.summaryRecentMerchant(last.displayMerchant.take(8), signed(last.amount))
+                recent != null -> strings.summaryRecentMerchant(recent.displayMerchant.take(8), signed(recent.amount))
                 else -> strings.summaryCardBalance
             },
-            lines = transactions.take(4).map { t -> HomeLine(t.displayMerchant.take(10) + "  " + signed(t.amount)) },
+            lines = transactions.take(4).map { t -> HomeLine(t.displayMerchant.take(10) + "  " + signed(t.amount), amount = true) },
+            amount = true,
+            detailAmount = recent != null,
         )
     }
 }

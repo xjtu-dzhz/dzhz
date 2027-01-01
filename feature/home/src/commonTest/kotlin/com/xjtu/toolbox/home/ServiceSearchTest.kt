@@ -89,7 +89,7 @@ class ServiceSearchTest {
         }
         assertTrue(searchAnswers("余额", Home(stats = mapOf(AppRoute.CampusCard.id to HomeStat("待验证"))), now).isEmpty())
         val home = Home(
-            stats = mapOf(AppRoute.CampusCard.id to HomeStat("¥32.10"), EXAM_KEY to HomeStat("高等数学", "还有 3 天", startAt = "2027-01-07T09:00")),
+            stats = mapOf(AppRoute.CampusCard.id to HomeStat("¥32.10", amount = true), EXAM_KEY to HomeStat("高等数学", "还有 3 天", startAt = "2027-01-07T09:00")),
             weekNumber = 17,
             nextUp = waiting.copy(title = "线性代数", startAt = LocalDateTime(2027, 1, 4, 8, 0)),
         )
