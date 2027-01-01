@@ -8,6 +8,7 @@ import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.agent.argStr
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.libraryRequest
+import com.xjtu.toolbox.auth.refreshLibraryLogin
 import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.error.AccountSwitchedFailure
@@ -177,6 +178,14 @@ internal class KtorLibraryHost(
     val source = MobileLibrarySource(
         service, scope, Dispatchers.IO, plans, ::isCurrent,
     )
+
+    suspend fun reAuthenticate() {
+        withContext(Dispatchers.IO) {
+            withSessionGuard(::isCurrent) {
+                accounts.withAccount(epoch) { it.refreshLibraryLogin() }
+            }
+        }
+    }
 
     fun publishBooking(booking: MyBookingInfo?, desk: Boolean) {
         accounts.withIdentityLock {

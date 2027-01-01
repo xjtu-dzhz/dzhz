@@ -235,12 +235,28 @@ class ReportArchive(private val documents: ReportDocuments) {
     fun saveTerm(code: String, html: String, meta: TermReportMeta?) {
         documents.write("$code.html", html)
         documents.remove("$code.txt")
-        if (meta != null) runCatching { documents.write("$code.meta.json", AppJson.encodeToString(meta)) }
+        if (meta != null) saveTermMeta(code, meta)
+    }
+
+    fun saveTermMeta(code: String, meta: TermReportMeta) {
+        runCatching { documents.write("$code.meta.json", AppJson.encodeToString(meta)) }
     }
 
     fun termMeta(code: String): TermReportMeta? = runCatching {
         documents.read("$code.meta.json")?.let { AppJson.decodeFromString<TermReportMeta>(it) }
     }.getOrNull()
+
+    fun readDocument(name: String): String? = documents.read(name)
+
+    fun writeDocument(name: String, content: String) {
+        if (name.isBlank()) return
+        documents.write(name, content)
+    }
+
+    fun removeDocument(name: String) {
+        if (name.isBlank()) return
+        documents.remove(name)
+    }
 
     fun loadTerm(code: String): String? = documents.read("$code.html")
 
