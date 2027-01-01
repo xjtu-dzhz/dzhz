@@ -96,7 +96,7 @@ class SecureAgentConfigTest {
     }
 
     @Test fun mcpEndpointAndTokenAreSavedOnlyInTheAccountVault() {
-        val config = a.copy(mcpEnabled = true, mcpEndpoint = "https://tools.invalid/mcp", mcpToken = "fixture-mcp-token")
+        val config = a.copy(mcpEnabled = true, mcpServers = listOf(McpServer(id = "tools", endpoint = "https://tools.invalid/mcp", token = "fixture-mcp-token")))
         store().save("owner", config)
         assertEquals(config, store().load("owner"))
         assertTrue(vault.rows.values.single().contains("fixture-mcp-token"))
@@ -104,7 +104,7 @@ class SecureAgentConfigTest {
     }
 
     @Test fun mcpConfigurationDoesNotCrossAccountPartitions() {
-        val config = a.copy(mcpEnabled = true, mcpEndpoint = "https://tools.invalid/mcp", mcpToken = "fixture-mcp-token")
+        val config = a.copy(mcpEnabled = true, mcpServers = listOf(McpServer(id = "tools", endpoint = "https://tools.invalid/mcp", token = "fixture-mcp-token")))
         store().save("owner-a", config)
         assertNull(store().load("owner-b"))
         assertEquals(config, store().load("owner-a"))

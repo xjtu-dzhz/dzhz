@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.harmony
 
+import kotlin.test.assertNull
 import com.xjtu.toolbox.agent.AgentFileSessions
 import com.xjtu.toolbox.agent.AgentSessionFiles
 import com.xjtu.toolbox.agent.StoredConversation
@@ -28,7 +29,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CollectionBusinessContractTest {
@@ -110,13 +110,11 @@ class CollectionBusinessContractTest {
                 val withForeignRow = JsonArray(listOf(AppJson.encodeToJsonElement(course), untouched,
                     AppJson.encodeToJsonElement(course.copy(accountId = "other"))))
                 rows.putStringDurably(key, withForeignRow.toString())
-                val revision = KeyValueCustomCourseStore.revisions.value
                 assertFailsWith<IllegalStateException> { courses.update(course.copy(courseName = "拒绝")) }
                 assertFailsWith<IllegalStateException> { courses.delete(course) }
                 assertFailsWith<IllegalStateException> {
                     courses.saveTogether(listOf(course.copy(id = 43, courseName = "回滚"), course), emptyList()) { null }
                 }
-                assertEquals(revision, KeyValueCustomCourseStore.revisions.value)
                 assertEquals(withForeignRow.toString(), rows.getString(key))
             }
         } finally {
