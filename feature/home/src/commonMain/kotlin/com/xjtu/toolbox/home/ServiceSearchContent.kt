@@ -224,7 +224,7 @@ private fun SearchResultList(
                     SearchResultRow(
                         SearchIcon.Route(group.directory.owner), hit.title, hit.note,
                         // 同名的楼靠校区区分，说明也要念
-                        spoken = "${hit.title}，${hit.note}", // l10n-ignore
+                        spoken = "${hit.title}, ${hit.note}",
                         onClickLabel = strings.searchA11yCall.takeIf { hit.route == null },
                     ) { hit.route?.let(onNavigate) ?: hit.link?.let(onOpenLink) }
                 }

@@ -36,8 +36,8 @@ internal object CampusPlaceDirectory : SearchDirectory {
 
     /** 说了校区的先在那个校区找；没说的全部校区都找，名字完全一样的排前面。 */
     internal fun places(subject: String): List<Pair<CampusMapData, CampusPlace>> {
-        val said = CampusMaps.all.firstOrNull { subject.startsWith(it.campus.removeSuffix("校区")) }
-        val rest = said?.let { subject.removePrefix(it.campus).removePrefix(it.campus.removeSuffix("校区")).trim() }.orEmpty()
+        val said = CampusMaps.all.firstOrNull { subject.startsWith(shortOf(it)) }
+        val rest = said?.let { subject.removePrefix(it.campus).removePrefix(shortOf(it)).trim() }.orEmpty()
         return (if (said != null && rest.length >= 2) places(rest, said) else emptyList()).ifEmpty { places(subject, null) }
     }
 
@@ -57,6 +57,8 @@ internal object CampusPlaceDirectory : SearchDirectory {
 
     /** 各校区有同名的楼，带上校区才打得准。 */
     private fun addressOf(map: CampusMapData, place: CampusPlace) = "${map.campus} ${place.name}"
+
+    private fun shortOf(map: CampusMapData) = map.campus.removeSuffix("校区") // l10n-ignore
 
     private fun namesOf(place: CampusPlace) = listOf(place.name, place.name.replace(" ", "")) + place.aliases
 }
