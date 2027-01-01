@@ -1,19 +1,24 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.inbox.SchoolInboxEndpoint
 import com.xjtu.toolbox.qrlogin.CasQrLogin
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnUrl
+import com.xjtu.toolbox.ywtb.YwtbProfile
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
 
-/** 在学术域钩子之上补充扫码确认接口（仅用户主动触发时放行）的白名单策略。 */
+/** 在学术域钩子之上补充一网通办的资料、服务目录和收件箱，以及扫码确认接口（仅用户主动触发时放行）。 */
 internal object CampusLifeSiteHooks : AcademicSiteHooks {
+    private val ywtbPages = SchoolInboxEndpoint.entries.mapTo(mutableSetOf(YwtbProfile.URL, YWTB_SERVICE_LIST_URL)) { it.url }
+
     override fun acceptsSite(type: LoginType, url: Url): Boolean =
-        AcademicDomainsSiteHooks.acceptsSite(type, url)
+        AcademicDomainsSiteHooks.acceptsSite(type, url) || type == LoginType.YWTB && url.toString() in ywtbPages
 
     override fun canPostSite(type: LoginType, url: Url): Boolean =
-        AcademicDomainsSiteHooks.canPostSite(type, url)
+        AcademicDomainsSiteHooks.canPostSite(type, url) ||
+            type == LoginType.YWTB && url.toString() == YWTB_SERVICE_LIST_URL
 
     override fun acceptsExtraCas(type: LoginType, url: Url, post: Boolean): Boolean =
         type == LoginType.YWTB && CasQrLogin.acceptsRequest(url.toString(), post)
