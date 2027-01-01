@@ -227,7 +227,7 @@ kotlin {
     }
     sourceSets {
         commonMain {
-            for (module in listOf("ui", "markdown")) kotlin.srcDir(uiRoot.resolve("$module/src/commonMain/kotlin"))
+            for (module in listOf("ui", "markdown", "rive")) kotlin.srcDir(uiRoot.resolve("$module/src/commonMain/kotlin"))
             kotlin.srcDir(uiRoot.resolve("markdown/src/ohosMain/kotlin"))
             val modules = listOf("shared/model", "shared/designsystem", "shared/network", "shared/navigation",
                 "thirdparty/pinyin", "feature/game", "feature/home", "feature/schedule", "feature/agent", "core",
@@ -235,6 +235,7 @@ kotlin {
                 "feature/notice", "feature/lms", "feature/library", "feature/jiaocai", "feature/settings",
                 "feature/termreport")
             modules.forEach { kotlin.srcDir(repo.resolve("$it/src/commonMain/kotlin")) }
+            kotlin.srcDir(repo.resolve("feature/agent-rive/src/commonMain/kotlin"))
             kotlin.srcDir(rootProject.file(".deps/icons"))
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
             kotlin.exclude("**/ui/markdown/GithubCoil.kt")
@@ -277,6 +278,7 @@ kotlin {
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("jvmMain") })
             kotlin.srcDir(skikoActuals)
             kotlin.srcDir(uiRoot.resolve("ui/src/ohosMain/kotlin"))
+            kotlin.srcDir(uiRoot.resolve("rive/src/ohosMain/kotlin"))
             kotlin.srcDir(repo.resolve("shared/data/src/ktorMain/kotlin"))
             kotlin.srcDir(repo.resolve("data/src/ktorMain/kotlin"))
             dependencies {

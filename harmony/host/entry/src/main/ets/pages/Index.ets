@@ -243,7 +243,9 @@ struct Index {
   private cameraPreview: CameraPreview = new CameraPreview()
   private video: VideoSurfaces = new VideoSurfaces()
   private videoWindow: VideoWindow = new VideoWindow()
-  private rive: RiveSurfaces = new RiveSurfaces()
+  private rive: RiveSurfaces = new RiveSurfaces(1, (token: number, event: number, payload: string) => {
+    native.receive(token, event, payload)
+  })
   private fix: ForegroundFix = new ForegroundFix()
   private speech: OfflineSpeech = new OfflineSpeech()
   private ringer: RingerModeWatcher = new RingerModeWatcher()
@@ -1177,7 +1179,9 @@ struct Index {
     try {
       this.video = new VideoSurfaces()
       registerVideoSurface(this.video)
-      this.rive = new RiveSurfaces()
+      this.rive = new RiveSurfaces(1, (token: number, event: number, payload: string) => {
+        native.receive(token, event, payload)
+      })
       registerRiveSurface(this.rive)
       registerReportSurface()
       // The previous window can have a different display. Reset before Compose reads its first frame.

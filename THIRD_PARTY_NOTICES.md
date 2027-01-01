@@ -111,12 +111,7 @@ SOFTWARE.
 
 ### Rive 运行时
 
-绘制「大肥鱼」「橘猫」和「早八人」用的运行时，四端各一个：
-
-- **安卓**：[rive-app/rive-android](https://github.com/rive-app/rive-android)，MIT，Copyright (c) 2020-2024 Rive。
-- **网页**：[rive-app/rive-wasm](https://github.com/rive-app/rive-wasm)（npm 包 `@rive-app/canvas-advanced`），MIT，Copyright (c) 2020-2021 Rive。
-- **桌面**：[muazkadan/Rive-CMP](https://github.com/muazkadan/Rive-CMP)（`rive-cmp-jvm` 与 `rive-cmp-runtime-*`），[Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)，作者 Muaz KADAN。其中打包的官方 C++ 运行时 [rive-app/rive-runtime](https://github.com/rive-app/rive-runtime) 为 MIT，Copyright (c) 2020 Rive。
-- **鸿蒙**：[@ohos/rive](https://ohpm.openharmony.cn/#/cn/detail/@ohos%2Frive) 1.0.4（[openharmony-tpc/openharmony_tpc_samples](https://gitcode.com/openharmony-tpc/openharmony_tpc_samples/tree/master/ohos_rive) `ohos_rive`，基于 `rive-android` 移植），MIT，Copyright (c) 2020-2024 Rive。
+绘制「大肥鱼」「橘猫」和「早八人」的四端 Rive 运行时与播放器已随 `compose-dzhz-ui:rive` 引入，具体来源与许可声明见子模块 [`thirdparty/compose-dzhz-ui/THIRD_PARTY_NOTICES.md`](thirdparty/compose-dzhz-ui/THIRD_PARTY_NOTICES.md)。
 
 ## 合成西交大
 

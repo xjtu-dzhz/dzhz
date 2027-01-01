@@ -171,7 +171,7 @@ object Host {
                 in 70..72 -> OhosNearLink.receive(id, success, value)
                 in 30..39 -> HarmonyVideoLane.receive(id, success, value)
                 40, 41 -> HarmonyReportViewer.receive(id, success, value)
-                80, 81 -> OhosRiveSurface.receive(id, success, value)
+                80, 81 -> ohosRiveHost?.receive(id, success, value)
                 else -> GameSurface.receive(id, success, value)
             }
             return
@@ -263,7 +263,7 @@ private fun detachController() {
     com.xjtu.toolbox.feedback.publicFeedbackClient = null
     GameSurface.detach()
     HarmonyVideoLane.detach()
-    OhosRiveSurface.detach()
+    detachOhosPidaiRive()
     com.xjtu.toolbox.game.OhosGameAudio.foreground(false)
     Host.detach()
 }
@@ -368,7 +368,7 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?, database: CPoin
     )
     com.xjtu.toolbox.library.LibraryLog.markBackend = LibraryLogRowBackend
     com.xjtu.toolbox.feedback.FeedbackStore.prependTicket = ::prependFeedbackTicket
-    com.xjtu.toolbox.agent.installSurfacePidaiRigs(OhosRiveSurface)
+    installOhosPidaiRive()
     return ComposeArkUIViewController(env) {
         DisposableEffect(rootBack) {
             onDispose {

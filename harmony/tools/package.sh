@@ -88,6 +88,9 @@ if hvigor_mode == "release":
 profile.write_text(json.dumps(config))
 PY
 cp tests/build/profiles/shortcuts_config.json "$entry/src/main/resources/base/profile/"
+rive_surface=../thirdparty/compose-dzhz-ui/rive/ohos/host/RiveSurface.ets
+if [[ ! -f $rive_surface ]]; then rive_surface=.deps/dzhz-ui/rive/ohos/host/RiveSurface.ets; fi
+cp "$rive_surface" "$entry/src/main/ets/pages/RiveSurface.ets"
 mkdir -p "$entry/libs/$abi" "$entry/src/main/cpp/include/$abi"
 cp "$native/libkn.so" "$entry/libs/$abi/"
 if [[ $abi == x86_64 && -n ${DZHZ_SIMULATOR_RIVE_SO:-} ]]; then
@@ -124,6 +127,9 @@ cp -R NOTICE/. "$notice/"
 cp ../LICENSE ../THIRD_PARTY_NOTICES.md "$notice/"
 cp ../thirdparty/pinyin/LICENSE "$notice/kmp-pinyin-LICENSE.txt"
 cp ../thirdparty/pinyin/NOTICE "$notice/kmp-pinyin-NOTICE.txt"
+ui_notices=../thirdparty/compose-dzhz-ui/THIRD_PARTY_NOTICES.md
+if [[ ! -f $ui_notices ]]; then ui_notices=.deps/dzhz-ui/THIRD_PARTY_NOTICES.md; fi
+cp "$ui_notices" "$notice/compose-dzhz-ui-THIRD_PARTY_NOTICES.md"
 cd "$stage"
 ohpm install --all
 # @ohos/rive 1.0.4 bundles ~19.4 MB of upstream demo/test rawfiles in its HAR.

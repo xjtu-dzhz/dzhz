@@ -98,14 +98,10 @@ Markdown 解析与语法高亮
 
 骨骼动画
 
-  @ohos/rive 1.0.4 (ohos_tpc / Rive), MIT
-  Copyright (c) 2020-2024 Rive
-  许可全文见 ohos-rive-MIT.txt。
-  OHPM: https://ohpm.openharmony.cn/#/cn/detail/@ohos%2Frive
-  上游源码: https://gitcode.com/openharmony-tpc/openharmony_tpc_samples/tree/master/ohos_rive
-  （基于 rive-android 10.5.0 移植）
-  构建打包时仅在临时构建目录剔除 HAR 附带的 93 个未用上游示例/测试
-  rawfile，不修改源码与原生库。
+  Rive 运行时与鸿蒙播放器由 compose-dzhz-ui 内置的 rive 模块提供，
+  来源与许可声明见同目录 compose-dzhz-ui-THIRD_PARTY_NOTICES.md。
+  构建打包时仅在临时构建目录剔除 @ohos/rive HAR 附带的 93 个未用上游
+  示例/测试 rawfile，不修改源码与原生库。
 
 构建与发布工具（不随安装包分发）
 

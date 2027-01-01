@@ -44,8 +44,8 @@
 ## 骨骼动画运行时（@ohos/rive）
 
 - **依赖与摘要**：[OHPM 锁文件](host/entry/oh-package-lock.json5)固定 `@ohos/rive@1.0.4`（`https://ohpm.openharmony.cn/ohpm/@ohos/rive/-/rive-1.0.4.har`，SHA-512 `sha512-vFX7Yq13wZokXoIdar6jb8ZKIduvd5XmRzFULu4QvhoF5x72HDlrVFUYp7MOu4Gxlpnzp07HKLity9ZTn7E/rw==`）。
-- **上游来源与许可**：[openharmony-tpc/openharmony_tpc_samples (`ohos_rive`)](https://gitcode.com/openharmony-tpc/openharmony_tpc_samples/tree/master/ohos_rive)，基于 `rive-android` 10.5.0 移植，MIT（Copyright (c) 2020-2024 Rive，全文见 [NOTICE/ohos-rive-MIT.txt](NOTICE/ohos-rive-MIT.txt)）。
-- **接入方式与资源裁剪**：仅通过 [RiveSurface.ets](host/entry/src/main/ets/pages/RiveSurface.ets) 调用 `'@ohos/rive'` 顶层公开 API，经纯纹理 `XComponentType.TEXTURE` 槽位挂载，由共享 [SurfacePidaiRig.kt](../feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/SurfacePidaiRig.kt) 驱动。`@ohos/rive@1.0.4` HAR 内含 93 个未用上游示例/测试 `rawfile`（约 19.43 MB）；[package.sh](tools/package.sh) 仅在临时构建目录剔除该目录，不修改仓库或上游 HAR，并由 [verify.py](tools/verify.py) 拦截任何泄漏至 `resources/rawfile/rive/` 外的 `.riv` 文件。
+- **上游来源与许可**：[openharmony-tpc/openharmony_tpc_samples (`ohos_rive`)](https://gitcode.com/openharmony-tpc/openharmony_tpc_samples/tree/master/ohos_rive)，基于 `rive-android` 10.5.0 移植，MIT；许可声明统一由 [`compose-dzhz-ui/THIRD_PARTY_NOTICES.md`](../thirdparty/compose-dzhz-ui/THIRD_PARTY_NOTICES.md) 维护，打包时随 `NOTICE/` 一并收入。
+- **接入方式与资源裁剪**：复用 `thirdparty/compose-dzhz-ui/rive` 内置的 `OhosRiveHost`（[RiveSurface.ohos.kt](client/src/ohosMain/kotlin/RiveSurface.ohos.kt)）与 `RiveSurface.ets`（[package.sh](tools/package.sh) 打包暂存时复制到 `entry/src/main/ets/pages/`），仅调用 `'@ohos/rive'` 顶层公开 API，经纯纹理 `XComponentType.TEXTURE` 槽位挂载，由四端共用的 [RivePidaiRigRenderer.kt](../feature/agent-rive/src/commonMain/kotlin/com/xjtu/toolbox/agent/rive/RivePidaiRigRenderer.kt) 驱动。`@ohos/rive@1.0.4` HAR 内含 93 个未用上游示例/测试 `rawfile`（约 19.43 MB）；[package.sh](tools/package.sh) 仅在临时构建目录剔除该目录，不修改仓库或上游 HAR，并由 [verify.py](tools/verify.py) 拦截任何泄漏至 `resources/rawfile/rive/` 外的 `.riv` 文件。
 
 ## HTTP 与原生库
 
