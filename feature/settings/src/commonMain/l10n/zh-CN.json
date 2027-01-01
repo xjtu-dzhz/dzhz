@@ -174,7 +174,7 @@
   "sponsor_left_unknown": "暂时无法读取本月余量，请到官网查看",
   "sponsor_board_button": "查看官网投喂页",
   "sponsor_no_stock": "爱发电暂时缺货，请稍后再来",
-  "sponsor_message_label": "想对小岱（盒子）说的话（选填）",
+  "sponsor_message_label": "想对小岱说的话（选填）",
   "sponsor_public_note": "称呼和留言会随订单提交，审核后可能展示在官网感谢墙。",
   "sponsor_left_loading": "正在读取本月余量",
   "sponsor_left": "本月还可投喂 {left} 元",
