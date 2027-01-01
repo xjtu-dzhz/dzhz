@@ -96,7 +96,7 @@ class ReminderSessionTest {
         store.upsert(account, setActive = true)
         assertNull(sessions.read(owner, { true }) { session ->
             assertFailsWith<MfaRequiredException> { session.loginSite(LoginType.ATTENDANCE) }
-            assertFailsWith<AccountSwitchedException> { session.loginSite(LoginType.ATTENDANCE) }
+            assertFailsWith<MfaRequiredException> { session.loginSite(LoginType.ATTENDANCE) }
             "partial result"
         })
         assertEquals(listOf("/sa/auth/cas/login/student-pc", "/cas/login"), requests)

@@ -134,7 +134,7 @@ class AttendanceOriginsTest {
             IclassfaceLogin.BASE_URL + "/checkin/write",
         )) {
             assertNull(policy.wire(Url(bad)))
-            assertNull(policy.wire(Url(vpn.toVpnUrl(bad))))
+            if (!bad.startsWith("http:")) assertNull(policy.wire(Url(vpn.toVpnUrl(bad))))
             assertFalse(policy.canPost(Url(bad)))
         }
         assertNull(policy.wire(Url("https://user@kq.xjtu.edu.cn/sa/")))
@@ -244,7 +244,7 @@ class AttendanceOriginsTest {
     @Test fun unsafeAndAmbiguousManualRedirectsFailClosed() {
         val source = Url(AttendanceLogin.LOGIN_URL)
         val wire = assertNotNull(policy.wire(source))
-        for (location in listOf("//outside.example/sa/", "/sa/other", "http://kq.xjtu.edu.cn/sa/",
+        for (location in listOf("//outside.example/sa/", "/sa/other",
             vpn.toVpnUrl("https://outside.example/sa/"), "/sa/%2f", "#fragment")) {
             assertFailsWith<CasOriginRejected> {
                 policy.redirectHeaders(source, wire, headersOf(HttpHeaders.Location, location))

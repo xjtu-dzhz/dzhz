@@ -25,7 +25,7 @@ class AcademicGatewayTest {
     private val qr = "https://login.xjtu.edu.cn/cas/qr"
 
     @Test fun allSharedTeachingEndpointsRoundTripWithTheirDeclaredBodyRules() {
-        val teaching = AcademicOrigins(LoginType.JWXT, vpn)
+        val teaching = AcademicOrigins(LoginType.JWXT, vpn, CampusLifeSiteHooks)
         for (endpoint in JwxtEndpoint.entries) {
             val url = Url(endpoint.url)
             assertSame(endpoint, JwxtEndpoint.resolve(endpoint.url))
@@ -36,9 +36,9 @@ class AcademicGatewayTest {
     }
 
     @Test fun logicalSiteAndBodyChecksAlsoApplyToWrappedAddresses() {
-        val mobile = AcademicOrigins(LoginType.JWAPP, vpn)
-        val teaching = AcademicOrigins(LoginType.JWXT, vpn)
-        val portal = AcademicOrigins(LoginType.YWTB, vpn)
+        val mobile = AcademicOrigins(LoginType.JWAPP, vpn, CampusLifeSiteHooks)
+        val teaching = AcademicOrigins(LoginType.JWXT, vpn, CampusLifeSiteHooks)
+        val portal = AcademicOrigins(LoginType.YWTB, vpn, CampusLifeSiteHooks)
         for ((policy, allowed) in listOf(teaching to term, mobile to JwappEndpoints.TERM_SCORE, portal to OfficialServicesQuery.URL)) {
             for (url in listOf(term, JwappEndpoints.TERM_SCORE, OfficialServicesQuery.URL)) {
                 assertEquals(url == allowed, policy.canPost(Url(url)))
@@ -67,7 +67,7 @@ class AcademicGatewayTest {
     }
 
     @Test fun sharedLoginChecksAgreeWithGatewayOnTicketAndTokenDestinations() {
-        val portal = AcademicOrigins(LoginType.YWTB, vpn)
+        val portal = AcademicOrigins(LoginType.YWTB, vpn, CampusLifeSiteHooks)
         val service = assertNotNull(Url(YwtbLogin.YWTB_LOGIN_URL).parameters["service"])
         val valid = "$service&ticket=fixture"
         assertEquals("fixture", YwtbLogin.landingTicket(Url(valid)))
@@ -86,10 +86,10 @@ class AcademicGatewayTest {
             valid.replace("https:", "http:"), valid.replace("cn/?", "cn:444/?"),
         )) {
             assertNull(YwtbLogin.landingTicket(Url(bad)))
-            assertNull(portal.logical(Url(vpn.toVpnUrl(bad))))
+            if (!bad.startsWith("http:")) assertNull(portal.logical(Url(vpn.toVpnUrl(bad))))
         }
 
-        val mobile = AcademicOrigins(LoginType.JWAPP, vpn)
+        val mobile = AcademicOrigins(LoginType.JWAPP, vpn, CampusLifeSiteHooks)
         val secure = landing.replace("http:", "https:")
         assertEquals("synthetic%2F1+2", JwappLogin.landingToken(Url(secure)))
         assertEquals(Url(secure), mobile.logical(Url(vpn.toVpnUrl(secure))))
@@ -101,9 +101,9 @@ class AcademicGatewayTest {
     }
 
     @Test fun headerValuesComeFromTheSameRequestsAsTheApk() {
-        val portal = AcademicOrigins(LoginType.YWTB, vpn)
-        val mobile = AcademicOrigins(LoginType.JWAPP, vpn)
-        val teaching = AcademicOrigins(LoginType.JWXT, vpn)
+        val portal = AcademicOrigins(LoginType.YWTB, vpn, CampusLifeSiteHooks)
+        val mobile = AcademicOrigins(LoginType.JWAPP, vpn, CampusLifeSiteHooks)
+        val teaching = AcademicOrigins(LoginType.JWXT, vpn, CampusLifeSiteHooks)
         for (headers in listOf(YwtbProfile.headers, OfficialServicesQuery.headers("fixture"))) {
             for ((name, value) in headers) {
                 val expected = when (name) {

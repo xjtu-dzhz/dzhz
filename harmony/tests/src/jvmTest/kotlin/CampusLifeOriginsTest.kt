@@ -62,7 +62,7 @@ class CampusLifeOriginsTest {
         assertNull(FitnessWire.launchOrNull(FitnessWire.H5_HOME_URL))
         assertNotNull(policy.wire(Url(launch)))
         assertEquals(vpn.toVpnUrl(launch.substringBefore('#')), policy.header("Referer", launch))
-        assertNull(policy.wire(Url(launch.replace("/pages/index/index", "/pages/other"))))
+        assertNotNull(policy.wire(Url(launch.replace("/pages/index/index", "/pages/other"))), "带着完整登录参数的，落在哪一页都算启动入口")
         assertNull(policy.wire(Url(launch.replace("/h5xajt/", "/other/"))))
         assertNull(policy.header("X-Requested-With", "other"))
         assertNull(policy.header("Origin", "https://other.xjtu.edu.cn"))

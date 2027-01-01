@@ -31,6 +31,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -263,10 +264,10 @@ class TextbookTransportTest {
             networkMode = { SettingsStore.NETWORK_DIRECT },
         )
         try {
-            val call = async { owner.textbookRequest(CasRequest(search, form = emptyList())) }
+            val call = async { runCatching { owner.textbookRequest(CasRequest(search, form = emptyList())) } }
             entered.await()
             owner.close()
-            assertFailsWith<kotlinx.coroutines.CancellationException> { call.await() }
+            assertIs<AccountSwitchedException>(call.await().exceptionOrNull())
         } finally {
             owner.close()
         }
