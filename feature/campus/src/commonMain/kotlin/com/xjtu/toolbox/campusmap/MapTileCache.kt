@@ -27,13 +27,19 @@ internal class MapTileCache(
     private val fs = SystemFileSystem
     private val lock = Mutex()
     private var dir: Path? = null
-    private val tiles = HashMap<String, Tile>()
+
+    /** 越靠后越是刚看过的。 */
+    private val tiles = LinkedHashMap<String, Tile>()
+
+    /** 打开地图时调：过期的马上删，不等用到联网底图。 */
+    suspend fun tidy() = lock.withLock { runCatching { open() }; Unit }
 
     /** [key] 只用字母、数字和下划线。[download] 取不到时返回 null。 */
     suspend fun get(key: String, download: suspend () -> ByteArray?): ByteArray? {
         val saved = lock.withLock { runCatching { open(); read(key) }.getOrNull() }
         if (saved != null && now() - saved.second < FRESH_MS) return saved.first
-        val bytes = download() ?: return saved?.first
+        // 等下载的工夫里可能刚好过期
+        val bytes = download() ?: return saved?.takeUnless { expired(it.second) }?.first
         // 存不下不影响这次显示
         lock.withLock { runCatching { write(key, bytes) } }
         return bytes
@@ -43,13 +49,18 @@ internal class MapTileCache(
     private suspend fun open() {
         if (dir != null) return
         val path = Path(cacheRoot(), MAP_TILE_CACHE_DIR)
-        fs.createDirectories(path)
-        for (file in fs.list(path)) {
+        val found = mutableListOf<Pair<String, Tile>>()
+        for (file in if (fs.exists(path)) fs.list(path) else emptyList()) {
             val parts = file.name.split('.')
             val fetchedAt = parts.getOrNull(1)?.toLongOrNull()
             val viewedDay = parts.getOrNull(2)?.toLongOrNull()
-            if (parts.size != 3 || fetchedAt == null || viewedDay == null || expired(fetchedAt) || parts[0] in tiles) fs.delete(file, mustExist = false)
-            else tiles[parts[0]] = Tile(file, fs.metadataOrNull(file)?.size ?: 0, fetchedAt, viewedDay)
+            if (parts.size != 3 || fetchedAt == null || viewedDay == null || expired(fetchedAt)) fs.delete(file, mustExist = false)
+            else found += parts[0] to Tile(file, fs.metadataOrNull(file)?.size ?: 0, fetchedAt, viewedDay)
+        }
+        // 换新时中断会留下同一张的两份，后取回的盖掉先取回的
+        for ((key, tile) in found.sortedWith(compareBy({ it.second.viewedDay }, { it.second.fetchedAt }))) {
+            tiles.remove(key)?.let { fs.delete(it.path, mustExist = false) }
+            tiles[key] = tile
         }
         dir = path
     }
@@ -76,14 +87,16 @@ internal class MapTileCache(
 
     private fun write(key: String, bytes: ByteArray) {
         val at = now()
+        // 用着用着目录也可能被系统或「清除缓存」整个删掉
+        fs.createDirectories(checkNotNull(dir))
         val path = pathOf(key, at, at / DAY_MS)
         val unfinished = Path("$path.tmp")
         fs.sink(unfinished).buffered().use { it.write(bytes) }
         fs.atomicMove(unfinished, path)
-        tiles.put(key, Tile(path, bytes.size.toLong(), at, at / DAY_MS))?.let { if (it.path != path) fs.delete(it.path, mustExist = false) }
+        tiles.remove(key)?.let { if (it.path != path) fs.delete(it.path, mustExist = false) }
+        tiles[key] = Tile(path, bytes.size.toLong(), at, at / DAY_MS)
         var total = tiles.values.sumOf { it.size }
-        if (total <= maxBytes) return
-        for ((oldKey, tile) in tiles.entries.sortedWith(compareBy({ it.value.viewedDay }, { it.value.fetchedAt })).map { it.key to it.value }) {
+        for ((oldKey, tile) in tiles.entries.map { it.key to it.value }) {
             if (total <= maxBytes) break
             tiles -= oldKey
             total -= tile.size

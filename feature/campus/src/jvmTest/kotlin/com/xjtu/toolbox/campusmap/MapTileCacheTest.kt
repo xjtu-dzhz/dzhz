@@ -61,6 +61,43 @@ class MapTileCacheTest {
     }
 
     @Test
+    fun `同一天里也先删最久没看的`() = runTest {
+        val cache = cache(maxBytes = 10)
+        cache.text("a", "12345")
+        now += 1000
+        cache.text("b", "12345")
+        cache.text("a", null)
+        cache.text("c", "12345")
+        assertEquals(setOf("a", "c"), folder.list()!!.map { it.substringBefore('.') }.toSet())
+    }
+
+    @Test
+    fun `打开地图就删掉满三十天的，不用等到取底图；没存过的不建目录`() = runTest {
+        cache().tidy()
+        assertFalse(folder.exists())
+        cache().text("a", "旧")
+        now += 30 * day
+        cache().tidy()
+        assertEquals(emptyList(), folder.list()!!.toList())
+    }
+
+    @Test
+    fun `等下载时刚好满三十天，旧的也不再用`() = runTest {
+        cache().text("a", "旧")
+        now += 30 * day - 1
+        assertNull(cache().get("a") { now += 1; null })
+    }
+
+    @Test
+    fun `用着的时候整个目录被清掉，后面照样能存`() = runTest {
+        val open = cache()
+        open.text("a", "旧")
+        folder.deleteRecursively()
+        open.text("b", "新")
+        assertEquals("新", cache().text("b", null))
+    }
+
+    @Test
     fun `文件被系统清掉就重新取，没写完的不当成底图`() = runTest {
         val open = cache()
         open.text("a", "旧")

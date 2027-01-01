@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.campusmap
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.ui.components.MapTileLoader
@@ -39,8 +40,10 @@ internal fun tileSources(key: String, dark: Boolean): List<TileSource> {
  * 都取不到时返回 null，地图停在内置的离线底图上。
  */
 @Composable
-internal fun rememberCampusTileLoader(cacheRoot: (suspend () -> String)?): MapTileLoader = remember {
-    campusTileLoader(CARTO_BASEMAP_KEY, cacheRoot?.let { MapTileCache(it) }, ::downloadTile)
+internal fun rememberCampusTileLoader(cacheRoot: (suspend () -> String)?): MapTileLoader {
+    val cache = remember { cacheRoot?.let { MapTileCache(it) } }
+    LaunchedEffect(cache) { withContext(Dispatchers.Default) { cache?.tidy() } }
+    return remember(cache) { campusTileLoader(CARTO_BASEMAP_KEY, cache, ::downloadTile) }
 }
 
 internal fun campusTileLoader(key: String, cache: MapTileCache?, download: suspend (url: String) -> ByteArray?) = MapTileLoader { z, x, y, dark ->
