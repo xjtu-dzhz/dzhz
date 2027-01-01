@@ -26,6 +26,18 @@ class BusRulesTest {
         assertFalse(BusRules.runsBetween(yanta, "兴庆", "雁塔"))
     }
 
+    @Test fun lastRunIsPickedPerDirection() {
+        val early = run("3号线", "创新港", "思源中心", time = "17:30")
+        val late = run("3号线", "创新港", "思源中心", time = "22:10")
+        // 末班经停兴庆，也算兴庆到创新港的
+        val passing = run("B2线", "医学行政楼", "思源南广场", "创新港", time = "21:00")
+        val outbound = run("3号线", "思源中心", "创新港", time = "19:00")
+        assertEquals(
+            listOf(LastRun("创新港", "兴庆", late), LastRun("兴庆", "创新港", passing), LastRun("雁塔", "创新港", passing), LastRun("雁塔", "兴庆", passing)),
+            BusRules.lastRuns(listOf(late, early, passing, outbound)),
+        )
+    }
+
     @Test fun missingStopNeverMatches() {
         assertFalse(BusRules.runsBetween(toPort, "不存在", null))
         assertFalse(BusRules.runsBetween(toPort, null, "不存在"))

@@ -40,14 +40,14 @@ internal class BusTripUi(private val account: String, private val request: SeatR
     }
 
     /**
-     * 加入日程，提醒照上次选的；来不及那么早的，用还来得及的里面最早的。
+     * 加入日程，提醒照上次选的，上次选的是不提醒就用 [fallback]；来不及那么早的，用还来得及的里面最早的。
      * 先存进日程再要通知权限：等授权时页面可能重建或离开，结果不一定回得来。
      */
-    fun join(date: LocalDate, run: BusRun) {
+    fun join(date: LocalDate, run: BusRun, fallback: Int? = null) {
         val choices = stateOf(date, run)?.choices ?: return
         BusTrips.put(account, BusTrip(date, run))
         val added = BusTrips.taking(account, date, run) ?: return
-        val wanted = BusTrips.preferredAhead(account)
+        val wanted = BusTrips.preferredAhead(account) ?: fallback
         val ahead = wanted?.let { choices.lastOrNull { minutes -> minutes <= it } }
         when {
             // 取消过的那天加回来，提醒还是原来那份设置
@@ -91,6 +91,10 @@ internal class BusTripUi(private val account: String, private val request: SeatR
         }
     }
 }
+
+/** 还赶得上的末班车；已经加进日程的不列，它在「要坐的车」里。 */
+internal fun lastRunsToCatch(runs: List<BusRun>, date: LocalDate, nowHhmm: String, ui: BusTripUi?): List<LastRun> =
+    BusRules.lastRuns(runs).filter { !BusRules.hasDeparted(it.run, nowHhmm) && ui?.stateOf(date, it.run)?.joined != true }
 
 /** 让桌面校车卡片跟着这页的筛选走。只有桌面上摆了校车卡片时才给。 */
 @Stable

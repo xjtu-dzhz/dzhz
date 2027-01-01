@@ -84,4 +84,27 @@ class BusTripUiTest {
         assertEquals(listOf<Int?>(null), aheads())
         assertEquals(listOf(CampusStrings.current.busRemindTooLate), briefs)
     }
+
+    @Test
+    fun `平时选的是不提醒，在末班车上点提醒我照样提醒`() {
+        BusTrips.preferAhead(account, null)
+        val (date, run) = busIn(1.days)
+        val ui = BusTripUi(account, request = { it(true) })
+        ui.join(date, run)
+        assertEquals(listOf<Int?>(null), aheads())
+        ui.leave(date, run)
+        ui.join(date, run, fallback = 15)
+        assertEquals(listOf<Int?>(15), aheads())
+    }
+
+    @Test
+    fun `末班车发走了或已在日程里就不列`() {
+        val ui = BusTripUi(account, request = null)
+        val (date, departing) = busIn(1.days)
+        val run = departing.copy(from = "思源中心", to = "创新港", stops = listOf(BusStop("思源中心"), BusStop("创新港")))
+        assertEquals(listOf(run), lastRunsToCatch(listOf(run), date, "00:00", ui).map { it.run })
+        assertEquals(emptyList(), lastRunsToCatch(listOf(run), date, "24:00", ui))
+        ui.join(date, run)
+        assertEquals(emptyList(), lastRunsToCatch(listOf(run), date, "00:00", ui))
+    }
 }

@@ -33,6 +33,9 @@ data class BusRun(
     val isTight: Boolean get() = seats > 0 && seatsLeft * 5 < seats
 }
 
+/** [from] 到 [to] 当天的最后一班，两头是校区简称。 */
+data class LastRun(val from: String, val to: String, val run: BusRun)
+
 /** 校车取数端口。 */
 interface BusSource {
     suspend fun runs(date: LocalDate): List<BusRun>
@@ -45,6 +48,9 @@ object BusRules {
     /** 校区名不是站名：兴庆校区的站叫思源中心、思源南广场，雁塔校区的叫医学行政楼。 */
     private val ALIASES = mapOf("兴庆" to listOf("思源"), "雁塔" to listOf("医学"))
     private val ROUTE_SEPARATOR = Regex("""\s*(?:到|至|→|->|-|\s)\s*""")
+
+    /** 校车连着的校区，两两都是一个方向；创新港和兴庆之间走的人最多，排在前面。 */
+    private val DIRECTIONS = listOf("创新港" to "兴庆", "创新港" to "雁塔", "兴庆" to "雁塔").flatMap { (a, b) -> listOf(a to b, b to a) }
 
     private fun terms(query: String): List<String> {
         val whole = query.trim()
@@ -101,6 +107,11 @@ object BusRules {
     fun nearby(runs: List<BusRun>, run: BusRun, each: Int = 2): List<BusRun> {
         val same = runs.filter { it.from == run.from && it.to == run.to }.distinctBy { it.time to it.lineName }.sortedBy { it.time }
         return same.filter { it.time < run.time }.takeLast(each) + same.filter { it.time > run.time }.take(each)
+    }
+
+    /** 每个方向的最后一班，没有车的方向不列；同一时刻发几辆的取余座多的。[runs] 要是同一天的。 */
+    fun lastRuns(runs: List<BusRun>): List<LastRun> = DIRECTIONS.mapNotNull { (from, to) ->
+        runs.filter { runsBetween(it, from, to) }.maxWithOrNull(compareBy({ it.time }, { it.seatsLeft }))?.let { LastRun(from, to, it) }
     }
 
     /** 同一分钟算还没走：人可能正在上车。 */

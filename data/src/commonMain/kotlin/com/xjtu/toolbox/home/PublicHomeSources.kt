@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.bus.BusRules
 import com.xjtu.toolbox.bus.BusRun
 import com.xjtu.toolbox.bus.BusSource
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
@@ -48,12 +49,21 @@ fun publicHomeSources(
     HomeStatSource(AppRoute.Community, 30 * MINUTE_MS) { latestPosts() },
 )
 
-/** 今天的下一班；末班也发走了就没有。 */
+/** 今天的下一班，是它那个方向最后一班时写明；末班也发走了就没有。 */
 private suspend fun nextBus(bus: BusSource): HomeStat? {
     val now = nowOnCampus()
+    return nextBusStat(bus.runs(now.date), now.hour * 60 + now.minute)
+}
+
+internal fun nextBusStat(runs: List<BusRun>, minuteOfDay: Int): HomeStat? {
+    val strings = DataStrings.current
     fun minutes(run: BusRun) = (run.time.substringBefore(':').toIntOrNull() ?: 0) * 60 + (run.time.substringAfter(':', "0").toIntOrNull() ?: 0)
-    val next = bus.runs(now.date).filter { minutes(it) >= now.hour * 60 + now.minute }.minByOrNull(::minutes) ?: return null
-    return HomeStat(next.time, DataStrings.current.homeBusNextDetail(next.from, next.to, next.seatsLeft))
+    val next = runs.filter { minutes(it) >= minuteOfDay }.minByOrNull(::minutes) ?: return null
+    val last = BusRules.lastRuns(runs).any { BusRules.sameDeparture(it.run, next) }
+    return HomeStat(
+        next.time,
+        if (last) strings.homeBusLastDetail(next.from, next.to, next.seatsLeft) else strings.homeBusNextDetail(next.from, next.to, next.seatsLeft),
+    )
 }
 
 private suspend fun schoolCalendar(calendar: SchoolCalendarSource): HomeStat? {

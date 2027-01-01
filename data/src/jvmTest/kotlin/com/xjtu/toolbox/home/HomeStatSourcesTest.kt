@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.bus.BusRun
+import com.xjtu.toolbox.bus.BusStop
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.nav.AppRoute
@@ -34,6 +36,15 @@ class HomeStatSourcesTest {
         assertNull(store.pushed(AppRoute.CampusBus))
         assertNull(store.pushed(AppRoute.EmptyRoom))
         assertEquals("内容", store.pushed(AppRoute.Judge)?.value)
+    }
+
+    @Test
+    fun `首页的下一班是那个方向最后一班时写明末班`() {
+        fun run(time: String) = BusRun("3号线", time, "创新港班车", 45, 15, "陕A", "创新港", "思源中心", listOf(BusStop("创新港"), BusStop("思源中心")))
+        val runs = listOf(run("17:30"), run("22:10"))
+        assertEquals("创新港 → 思源中心 · 余 30 座", nextBusStat(runs, 17 * 60)?.detail)
+        assertEquals("末班 · 创新港 → 思源中心 · 余 30 座", nextBusStat(runs, 18 * 60)?.detail)
+        assertNull(nextBusStat(runs, 23 * 60))
     }
 
     @Test
