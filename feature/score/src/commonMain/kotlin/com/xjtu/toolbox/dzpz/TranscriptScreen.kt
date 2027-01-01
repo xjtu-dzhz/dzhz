@@ -191,13 +191,14 @@ private fun TranscriptDock(vm: TranscriptViewModel, sink: TranscriptSaveSink?) {
         }
         if (file != null) {
             val place = sink?.locationLabel.orEmpty()
-            ListRow(
-                file.filename,
-                overline = step,
-                note = if (file.filesize.isNotEmpty() && place.isNotEmpty()) strings.transcriptFilesizeLocation(file.filesize, place) else file.filesize,
-                leading = { IconTile(Icons.Default.PictureAsPdf, SemanticColors.current.info.foreground) },
-                contentPadding = PaddingValues(horizontal = 4.dp),
-            )
+            SolidCard(Modifier.fillMaxWidth()) {
+                ListRow(
+                    file.filename,
+                    overline = step,
+                    note = if (file.filesize.isNotEmpty() && place.isNotEmpty()) strings.transcriptFilesizeLocation(file.filesize, place) else file.filesize,
+                    leading = { IconTile(Icons.Default.PictureAsPdf, SemanticColors.current.info.foreground) },
+                )
+            }
         }
         val modifier = Modifier.fillMaxWidth()
         if (file == null) {
