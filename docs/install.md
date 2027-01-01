@@ -16,6 +16,27 @@ iPhone 和 iPad 的安装方法见 [ios.md](ios.md)。
 xattr -dr com.apple.quarantine /Applications/xjtu-dzhz.app
 ```
 
+## 桌面端经代理访问校园网
+
+桌面端和自行部署的网页端默认直连学校网站。如果你要靠系统代理才能进校园网，可能会被识别为校外，或者无法登录。这时先**完全退出**应用（包括托盘），再用下面的方式启动：
+
+macOS（Linux 把路径换成 `/opt/xjtu-dzhz/bin/xjtu-dzhz`）：
+
+```sh
+JAVA_TOOL_OPTIONS="-Dxjtu.toolbox.proxyCampus=true" /Applications/xjtu-dzhz.app/Contents/MacOS/xjtu-dzhz
+```
+
+Windows，保存为 `.cmd` 文件后运行：
+
+```bat
+setlocal
+set "JAVA_TOOL_OPTIONS=-Dxjtu.toolbox.proxyCampus=true"
+"%LOCALAPPDATA%\Programs\DaizongBox\岱宗盒子.exe"
+endlocal
+```
+
+只对这一次启动有效，从图标正常打开就恢复直连。代理地址和分流规则仍要自己配置。
+
 ## 核对安卓安装包是不是官方的
 
 来源不确定时，可以核对签名证书。证书相当于安装包上的印章，只有我们能盖，所有官方版本都相同。对不上就不要安装，也不要在里面登录。
