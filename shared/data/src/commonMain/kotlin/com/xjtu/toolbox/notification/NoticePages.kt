@@ -6,7 +6,7 @@ import kotlinx.io.IOException
 internal open class NoticeSiteBlocked(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /** 取学校各网站的公开页面，不带登录信息。人机验证、断网站点怎么处理，各端网络库不同。 */
-internal interface NoticePages {
+interface NoticePages {
     /** 取一页正文。列表页不存在时返回空串，由解析那边换备选路径；整站取不到抛 [NoticeSiteBlocked]。 */
     suspend fun page(url: String): String
 

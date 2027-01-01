@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.library
 
 /** One ordering per workspace. All access is protected by the account identity lock. */
-internal class KtorBookingHistoryOrder {
+class KtorBookingHistoryOrder {
     private var issued = 0L
     private var recorded = 0L
     var needsHomeRefresh = false

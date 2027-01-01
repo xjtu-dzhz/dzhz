@@ -3,8 +3,8 @@ package com.xjtu.toolbox.webvpn
 /** WebVPN 地址的纯判据（代理包裹后的 URL 长什么样）。 */
 object WebVpnUrl {
 
-    internal const val INSTITUTION = "webvpn.xjtu.edu.cn"
-    internal const val GATEWAY_ORIGIN = "https://$INSTITUTION"
+    const val INSTITUTION = "webvpn.xjtu.edu.cn"
+    const val GATEWAY_ORIGIN = "https://$INSTITUTION"
     private const val LOGIN_PATH = "/login"
     internal const val LOGIN_URL = "$GATEWAY_ORIGIN$LOGIN_PATH?cas_login=true"
 
