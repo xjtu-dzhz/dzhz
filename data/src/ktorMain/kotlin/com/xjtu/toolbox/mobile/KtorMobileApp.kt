@@ -100,7 +100,6 @@ import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.KtorScheduleHost
 import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.profile.UsualCampus
-import com.xjtu.toolbox.schedule.PrivateScheduleStorage
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleHost
@@ -369,7 +368,7 @@ internal class KtorWorkspace(
 
     internal val privateStorage by lazy {
         check(!isGuest) { "Guest workspace has no private storage" }
-        PrivateScheduleStorage(accountId, ::isCurrent)
+        platform.scheduleStorage(accountId, ::isCurrent)
     }
     val cache: ScheduleCacheStore by lazy {
         when {
@@ -592,6 +591,7 @@ internal class KtorWorkspace(
             epoch = epoch,
             accountId = if (isGuest) "" else accountId,
             accountType = accountType,
+            files = if (isGuest) null else privateStorage,
             lms = lms,
             online = { platform.isOnline() != false },
             onShareIcs = platform.calendar::shareIcs,
@@ -766,7 +766,7 @@ private fun KtorAccountRoot(
             AccountPageScope(session, demo != null) {
                 val accountScope = rememberCoroutineScope()
                 val workspace = remember(session, demo != null) {
-                    platform.onWorkspaceCreated(epoch, id, demo != null)
+                    platform.onWorkspaceCreated(epoch, id, demo != null, refreshAppearance)
                     KtorWorkspace(
                         platform = platform,
                         accounts = accounts,

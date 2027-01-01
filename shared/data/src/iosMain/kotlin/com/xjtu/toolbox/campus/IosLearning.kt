@@ -2,6 +2,9 @@
 
 package com.xjtu.toolbox.campus
 
+import kotlinx.coroutines.CancellationException
+import com.xjtu.toolbox.lms.lmsUploadContentUrl
+import com.xjtu.toolbox.auth.lmsAttachment
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
 import com.xjtu.toolbox.jiaocai.AppJiaocaiSource
 import com.xjtu.toolbox.lms.LmsFiles
@@ -44,12 +47,12 @@ fun iosAccountHash(accountId: String): String =
 /** 回放任务的键：同一个视频每次签名都不同，靠它认出是同一个。没有下载地址时是 null。 */
 fun iosReplayTaskKey(activityId: Int, video: LmsReplayVideo): String? = lmsReplayTaskKey(activityId, video)
 
-/** 思源学堂，只看不存。页面上的那份在公共外壳里，这里给小岱、后台检查和回放下载用。 */
+/** 思源学堂，附件能读不能存。页面上的那份在公共外壳里，这里给小岱、后台检查和回放下载用。 */
 internal fun IosCampusSession.lms(interactive: Boolean = false): LmsSource {
     val site = campus.channel(LoginType.LMS, interactive)
     return AppLmsSource(
         siteProvider = { site },
-        files = ReadOnlyLmsFiles,
+        files = ReadOnlyLmsFiles(this),
         // Darwin 会在断线后自己重发 PUT，数字签到由学堂页面做
         canAnswerRollcall = false,
         // 录播服务是另一个站，用它自己的凭证，不带学堂的 Cookie
@@ -84,18 +87,30 @@ fun iosCachesDirectory(): String = checkNotNull(
     NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true).firstOrNull() as? String,
 ) { SharedDataStrings.current.commonCannotAccessCacheDir }
 
-private fun textbookDisk(accountId: String) = Jiaocai1PageDisk(
-    root = { Path(iosCachesDirectory(), "textbook-online", iosAccountHash(accountId)) },
+/** 全文库页图在 Caches 下的目录名。 */
+const val IOS_TEXTBOOK_PAGES = "textbook-online"
+
+fun textbookDisk(accountId: String) = Jiaocai1PageDisk(
+    root = { Path(iosCachesDirectory(), IOS_TEXTBOOK_PAGES, iosAccountHash(accountId)) },
     lastModified = { path ->
         val modified = NSFileManager.defaultManager.attributesOfItemAtPath(path.toString(), null)?.get(NSFileModificationDate) as? NSDate
         modified?.timeIntervalSince1970?.toLong() ?: 0L
     },
 )
 
-private object ReadOnlyLmsFiles : LmsFiles {
+private class ReadOnlyLmsFiles(private val session: IosCampusSession) : LmsFiles {
     override val canSave: Boolean = false
     override suspend fun image(url: String): ByteArray? = null
-    override suspend fun upload(upload: LmsUpload): ByteArray? = null
+    override suspend fun upload(upload: LmsUpload): ByteArray? {
+        val url = lmsUploadContentUrl(upload, allowPreview = true) ?: return null
+        return try {
+            session.call { it.lmsAttachment(url, upload.name, upload.type, IosPublicHttp.client).bytes }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
+    }
     override suspend fun save(job: LmsDownloadJob): LmsDownloadResult = LmsDownloadResult.Failed
     override fun publicPathLabel(): String = ""
     override val supportsVideoQueue: Boolean = false

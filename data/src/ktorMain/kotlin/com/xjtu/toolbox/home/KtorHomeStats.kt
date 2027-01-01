@@ -63,7 +63,8 @@ internal class KtorHomeLocal(private val workspace: KtorWorkspace) : HomeLocalDa
 
     override fun seatTimer(): LibraryBookingTimer? = notifications.loadLibraryTimer(accountId)
 
-    override fun notices(): List<NoticeCard.Entry> = workspace.noticeDelivery.watchState.card().entries
+    override fun notices(): List<NoticeCard.Entry> = workspace.noticeDelivery.watchState.card()
+        .takeIf { Clock.System.now().toEpochMilliseconds() - it.updatedAt in 0..HomeStatStore.TTL_MS }?.entries.orEmpty()
 
     override suspend fun agenda(): TermAgenda? =
         TermAgenda.load(cache, workspace.schedule.customCourses, accountId, holidays())

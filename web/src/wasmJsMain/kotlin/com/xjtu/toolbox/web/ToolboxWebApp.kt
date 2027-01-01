@@ -243,7 +243,9 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             ) { opened, insets ->
                 when (val t = opened.target) {
                     is ShellTarget.App -> insets.ProvideBottomPadding(t.route) {
-                        val ports = remember(client, pageMode, serveAuthorized, demo, visibleRouteIds, session, agent, shellSettings, settingsHost, accountsState, webOptions, navigate) {
+                        // 每次重组都是新对象，不能拿来当键，否则数据源跟着重建
+                        val accountsNow by rememberUpdatedState(accountsState)
+                        val ports = remember(client, pageMode, serveAuthorized, demo, visibleRouteIds, session, agent, shellSettings, settingsHost, webOptions, navigate) {
                             WebAppCorePorts(
                                 client = client,
                                 mode = pageMode,
@@ -253,7 +255,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                                 session = session,
                                 agent = agent,
                                 accountsPage = {
-                                    accountsState.Content(
+                                    accountsNow.Content(
                                         onBack = { navigate(WebTarget.Profile) },
                                         onOpenSettings = { navigate(WebTarget.App(AppRoute.Settings)) },
                                         selection = webOptions,

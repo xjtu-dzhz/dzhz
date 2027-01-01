@@ -31,6 +31,18 @@ interface MobileEmbeddedBrowserPage {
     fun load(url: String) {}
     fun back(): Boolean = false
     fun hidden() {}
+
+    /** 不会再回到这一页了。 */
+    fun release() {}
+
+    /** 打不开时交给系统浏览器的地址；没有能交出去的是 null。 */
+    fun failureUrl(vpn: WebVpnCodec): String? = actionUrl(vpn)
+
+    /** 打不开时可以改走 WebVPN 的地址。 */
+    val failureVpnUrl: String? get() = null
+
+    /** 打不开时还能不能重试。 */
+    val canRetry: Boolean get() = true
     fun toggleDesktop()
     fun toggleDark()
 }

@@ -342,5 +342,8 @@
   "ktor_sports_run_live_timing": "跑步计时中",
   "ktor_sports_run_preparing": "正在准备跑步页面…",
   "ktor_sports_start_run_action": "启动校园乐跑",
-  "ktor_sports_title_home": "校园体育"
+  "ktor_sports_title_home": "校园体育",
+  "ktor_enter_demo": "进入演示账号",
+  "ktor_judge_pg_unsupported": "暂不支持研究生评教",
+  "ktor_judge_pg_unsupported_hint": "研究生评教请在安卓版使用"
 }

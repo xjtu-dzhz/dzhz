@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.browser
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -160,15 +162,21 @@ fun BrowserLeaveDialog(show: Boolean, message: String?, stay: () -> Unit, leave:
 @Composable
 fun MobileBrowserError(
     message: String,
-    retry: () -> Unit,
+    retry: (() -> Unit)?,
     openOriginal: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    openInWebVpn: (() -> Unit)? = null,
 ) {
     val strings = WebVpnStrings.current
     io.github.dzhz.ui.feedback.ErrorState(
         message, retry, modifier,
-        secondaryAction = if (openOriginal == null) null else {
-            { PillButton(strings.openOriginalInSystemBrowser, openOriginal) }
+        secondaryAction = if (openOriginal == null && openInWebVpn == null) null else {
+            {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    openInWebVpn?.let { PillButton(strings.openViaWebvpn, it) }
+                    openOriginal?.let { PillButton(strings.openOriginalInSystemBrowser, it) }
+                }
+            }
         },
     )
 }

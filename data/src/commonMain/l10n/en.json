@@ -342,5 +342,8 @@
   "ktor_sports_run_live_timing": "Timing run",
   "ktor_sports_run_preparing": "Preparing run page…",
   "ktor_sports_start_run_action": "Start campus run",
-  "ktor_sports_title_home": "Campus sports"
+  "ktor_sports_title_home": "Campus sports",
+  "ktor_enter_demo": "Try Demo Account",
+  "ktor_judge_pg_unsupported": "Graduate evaluation not supported yet",
+  "ktor_judge_pg_unsupported_hint": "Please use the Android app for graduate course evaluations."
 }

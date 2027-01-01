@@ -1,6 +1,22 @@
 package com.xjtu.toolbox.ios
 
 import com.xjtu.toolbox.archive.ArchiveZip
+import platform.UIKit.UIScreen
+import platform.LocalAuthentication.LAPolicyDeviceOwnerAuthentication
+import platform.LocalAuthentication.LAContext
+import platform.Foundation.NSFileModificationDate
+import kotlinx.coroutines.coroutineScope
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.feedback.LoadingState
+import com.xjtu.toolbox.schedule.ScheduleStorage
+import com.xjtu.toolbox.media.DownloadedFilesHost
+import com.xjtu.toolbox.campus.textbookDisk
+import com.xjtu.toolbox.campus.iosAccountHash
+import com.xjtu.toolbox.campus.IOS_TEXTBOOK_PAGES
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.account.AccountsController
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.background
 import com.xjtu.toolbox.schedule.CustomCourseDraft
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
@@ -20,7 +36,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.viewinterop.UIKitView
 import androidx.lifecycle.Lifecycle
 import com.xjtu.toolbox.account.KtorAccounts
-import com.xjtu.toolbox.account.ProfileCustomAvatar
 import com.xjtu.toolbox.agent.AcademicQueries
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentDocReader
@@ -166,7 +181,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
-import kotlinx.io.files.Path
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
@@ -211,31 +225,35 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     private val lmsNoticeAckState = LmsNoticeAckState()
     private val platformScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private var cachedWorkspaceKey: Triple<Long, String, Boolean>? = null
+    private var cachedWorkspaceKey: Triple<Long, String, AccountType?>? = null
     private var cachedWorkspace: IosWorkspace? = null
     private var cachedScope: CoroutineScope? = null
     private var lastPluginNavigate: (AppRoute) -> Unit = {}
+    private var onAppearanceChanged: () -> Unit = {}
 
-    fun currentWorkspace(epoch: Long, accountId: String, isDemo: Boolean): IosWorkspace {
-        val key = Triple(epoch, accountId, isDemo)
-        val existing = cachedWorkspace
-        if (existing != null && cachedWorkspaceKey == key) return existing
+    /** 账号、代次或身份变了就重建，旧的那份连同没跑完的取数一起取消。[accountId] 没登录是空。 */
+    fun currentWorkspace(epoch: Long, accountId: String?): IosWorkspace {
+        val id = accountId.orEmpty()
+        val demo = id == DEMO_ACCOUNT_ID
+        // 切账号的空当里页面会把自己当成没登录，别因此拆掉这个账号的工作区
+        cachedWorkspace?.takeIf { id.isEmpty() && cachedWorkspaceKey?.first == epoch }?.let { return it }
+        val active = if (demo) null else iosAccounts.current().active?.takeIf { it.accountId == id }
+        val key = Triple(epoch, id, active?.accountType)
+        cachedWorkspace?.takeIf { cachedWorkspaceKey == key }?.let { return it }
         cachedScope?.cancel()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        val session = if (isDemo || accountId.isEmpty()) null else iosAccounts.session(iosAccounts.current())
-        val demo = if (isDemo) DemoScheduleHost() else null
-        val ws = IosWorkspace(
+        val workspace = IosWorkspace(
             accounts = iosAccounts,
             options = LocalDemoAccountSettings(),
-            session = session,
-            demo = demo,
+            session = if (active == null) null else iosAccounts.session(iosAccounts.current()),
+            demo = if (demo) DemoScheduleHost() else null,
             scope = scope,
-            refreshAppearance = {},
+            refreshAppearance = { onAppearanceChanged() },
         )
         cachedWorkspaceKey = key
         cachedScope = scope
-        cachedWorkspace = ws
-        return ws
+        cachedWorkspace = workspace
+        return workspace
     }
 
     override val appVersion: String get() = IOS_VERSION
@@ -251,6 +269,14 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     override val supportsLiveSportsRun: Boolean = false
     override val supportsDynamicSchedule: Boolean = false
     override val fitHomeCardGroups: Boolean = true
+    override val offersDemoToGuest: Boolean = true
+
+    /** 删账号要先作废同步记录，再放到不随页面结束的作用域里跑，这两步在 [iosAccounts] 里。 */
+    override val accountsController: AccountsController get() = iosAccounts
+
+    /** 小组件、提醒、小岱和存档一直读这一份。 */
+    override fun scheduleStorage(accountId: String, isCurrent: () -> Boolean): ScheduleStorage =
+        IosScheduleStorage(accountId, isCurrent)
     override val openableRouteIdsExtra: Set<String> = setOf(
         AppRoute.Plugin("", "").id,
         AppRoute.PluginTools("").id,
@@ -275,17 +301,18 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         if (iosAccounts.current().committed) IosNetwork.recheckPath()
     }
 
-    override fun onWorkspaceCreated(epoch: Long, accountId: String, isDemo: Boolean) {
-        currentWorkspace(epoch, accountId, isDemo)
+    override fun onWorkspaceCreated(epoch: Long, accountId: String, isDemo: Boolean, refreshAppearance: () -> Unit) {
+        onAppearanceChanged = refreshAppearance
+        currentWorkspace(epoch, accountId)
     }
 
     override suspend fun onWorkspaceSync(epoch: Long, accountId: String, isDemo: Boolean) {
-        IosSystem.sync(currentWorkspace(epoch, accountId, isDemo))
+        IosSystem.sync(currentWorkspace(epoch, accountId))
     }
 
     override suspend fun onWorkspaceResumed(epoch: Long, accountId: String, isDemo: Boolean) {
         if (!isDemo && accountId.isNotEmpty()) {
-            IosAutoSync.runIfDue(currentWorkspace(epoch, accountId, false))
+            IosAutoSync.runIfDue(currentWorkspace(epoch, accountId))
         }
     }
 
@@ -309,7 +336,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
                     (slot.accountId == null && it.accountId.isEmpty()) ||
                         (it.accountId == slot.accountId && it.demo != null == slot.isDemo)
                 }
-                IosIndividualArchiveSection(workspace = ws, isCurrent = slot.isCurrent, onChanged = slot.onChanged)
+                IosIndividualArchiveSection(workspace = ws?.takeIf { it.hasAccount }, isCurrent = slot.isCurrent, onChanged = slot.onChanged)
             }
         }
     }
@@ -320,6 +347,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         override suspend fun transcribeSpeech(apiKey: String, wav: ByteArray): Result<String> =
             iosSpeechTranscript(apiKey, wav)
         override suspend fun transcribeOffline(wav: ByteArray): Result<String> = recognizeOnIos(wav)
+        override val prefersSystemRecognition: Boolean get() = iosSpeechAvailable()
     }
 
     override val shortcuts: KtorShortcutsBridge = object : KtorShortcutsBridge {
@@ -333,10 +361,12 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     }
 
     override val browser: KtorBrowserBridge = object : KtorBrowserBridge {
+        override val keepsPages: Boolean = true
         override fun openPage(spec: KtorBrowserOpenSpec, lmsIdentity: KtorLmsIdentity): MobileEmbeddedBrowserPage {
-            val ws = currentWorkspace(spec.epoch, spec.accountId.orEmpty(), spec.accountId == null)
+            val ws = currentWorkspace(spec.epoch, spec.accountId)
             val route = AppRoute.Browser(spec.startUrl, then = spec.thenUrl, external = spec.staticLink)
             val model = IosBrowserModel(ws, route, faceCheckIn = spec.faceCheckIn)
+            model.pageFilter = spec.pageFilter
             return IosEmbeddedBrowserAdapter(model, spec.parent)
         }
 
@@ -370,7 +400,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             epoch: Long,
             accountId: String,
         ): KtorFaceCheckInBrowserHandle {
-            val ws = currentWorkspace(epoch, accountId, isDemo = false)
+            val ws = currentWorkspace(epoch, accountId)
             val model = IosBrowserModel(ws, AppRoute.Browser(entry), faceCheckIn = true)
             return IosFaceCheckInHandle(model)
         }
@@ -415,10 +445,12 @@ internal object IosMobilePlatform : KtorMobilePlatform {
                 openFile = { uri -> ws?.study?.files?.openUri(uri) },
             )
         }
+        override fun downloadedFiles(epoch: Long, accountId: String): DownloadedFilesHost =
+            currentWorkspace(epoch, accountId).study.files
         override fun createVideoPlayer(allowLocalReplay: (String) -> Boolean, ownsAccount: () -> Boolean): VideoPlayerHost =
             IosVideoPlayer(allowLocal = allowLocalReplay, ownsAccount = ownsAccount)
         override fun createStudyHost(epoch: Long, accountId: String?, scope: CoroutineScope): KtorStudyHostHandle {
-            val ws = currentWorkspace(epoch, accountId.orEmpty(), accountId == null)
+            val ws = currentWorkspace(epoch, accountId)
             val files = ws.study.files
             val transfer = ZyxfTransfer(IosPublicHttp.client)
             val zyxfHost = object : ZyxfBrowseHost {
@@ -447,7 +479,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             }
         }
         override fun createLmsFiles(epoch: Long, accountId: String, files: ExportedFileHistory): KtorLmsFileDelegate {
-            val ws = currentWorkspace(epoch, accountId, isDemo = false)
+            val ws = currentWorkspace(epoch, accountId)
             return object : KtorLmsFiles(iosAccounts.ktor, epoch, accountId) {
                 override suspend fun store(
                     job: LmsDownloadJob,
@@ -461,7 +493,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             scope: CoroutineScope,
             freshDetail: suspend (Int) -> LmsActivity,
         ): KtorReplayDownloadsHandle {
-            val ws = currentWorkspace(epoch, accountId, isDemo = false)
+            val ws = currentWorkspace(epoch, accountId)
             val replays = checkNotNull(ws.study.replays)
             return object : KtorReplayDownloadsHandle {
                 override val delegate: KtorLmsReplayDelegate = object : KtorLmsReplayDelegate {
@@ -486,7 +518,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         override fun transcriptSaver(
             epoch: Long, accountId: String?, scope: CoroutineScope, files: ExportedFileHistory,
         ): TranscriptSaveSink {
-            val ws = currentWorkspace(epoch, accountId.orEmpty(), accountId == null)
+            val ws = currentWorkspace(epoch, accountId)
             // 存进下载管理，再弹系统分享面板：打印、另存、发给别人都在里面
             return object : TranscriptSaveSink {
                 override val actionLabel get() = IosStrings.current.academicTranscriptSaveShare
@@ -523,16 +555,9 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         override val shelf: Jiaocai1ShelfStore get() = iosTextbookShelf
         override fun createLocalPdfStore(): LocalPdfBookStore = IosLocalPdfStore()
         override suspend fun importLocalPdf(shelf: Jiaocai1ShelfStore): Jiaocai1ShelfRecord? = importIosPdf(shelf)
-        override fun disk(accountId: String): Jiaocai1PageDisk = Jiaocai1PageDisk(
-            root = { Path(iosCachesDirectory(), "textbook-pages", accountId) },
-            lastModified = { path ->
-                NSFileManager.defaultManager.attributesOfItemAtPath(path.toString(), null)
-                    ?.get(platform.Foundation.NSFileModificationDate)
-                    ?.let { (it as? NSDate)?.timeIntervalSince1970?.times(1000)?.toLong() } ?: 0L
-            },
-        )
-        override fun partition(accountId: String): String = accountId
-        override val textbookPageCacheDir: String = "textbook-pages"
+        override fun disk(accountId: String): Jiaocai1PageDisk = textbookDisk(accountId)
+        override fun partition(accountId: String): String = iosAccountHash(accountId)
+        override val textbookPageCacheDir: String = IOS_TEXTBOOK_PAGES
         override val pageTempPrefix: String = "p_"
     }
 
@@ -574,10 +599,15 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         override fun bumpChanges() = IosSignals.scheduleChanged()
         override suspend fun exportCalendarImage(
             image: SchoolCalendarImage, bytes: ByteArray, files: ExportedFileHistory, isCurrent: () -> Boolean,
-        ): CalendarImageSaveResult = if (isCurrent() && canAddPhotos() && addToPhotos(bytes.toNSData())) {
-            CalendarImageSaveResult.Saved
-        } else {
-            CalendarImageSaveResult.Cancelled
+        ): CalendarImageSaveResult {
+            if (!isCurrent()) return CalendarImageSaveResult.Cancelled
+            if (!canAddPhotos()) {
+                showFailure(IosStrings.current.commonAllowPhotosSettings)
+                return CalendarImageSaveResult.Cancelled
+            }
+            if (addToPhotos(bytes.toNSData())) return CalendarImageSaveResult.Saved
+            showFailure(IosStrings.current.photoAddFailed)
+            return CalendarImageSaveResult.Cancelled
         }
     }
 
@@ -688,14 +718,8 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     }
 
     override val profile: KtorProfileBridge = object : KtorProfileBridge {
-        override fun createAvatarStorage(epoch: Long, accountId: String): KtorProfileAvatarHandle =
-            object : KtorProfileAvatarHandle {
-                override fun isCurrent(): Boolean = cachedWorkspace?.let { it.accountId == accountId && it.isCurrent() } == true
-                override suspend fun readCustom(): ProfileCustomAvatar? = null
-                override suspend fun writeCustom(bitmap: ImageBitmap): Boolean = false
-                override suspend fun removeCustom(): Boolean = false
-                override suspend fun schoolPortrait(url: String): ImageBitmap? = null
-            }
+        /** iPhone 还没有自选头像，头像点不开。 */
+        override fun createAvatarStorage(epoch: Long, accountId: String): KtorProfileAvatarHandle? = null
         override suspend fun cachedAccountAvatar(accountId: String, allowed: () -> Boolean): ImageBitmap? = null
         override val profileAvatarDecodeEdge: Int = 512
         override val deviceDiagnosticsLabel: String get() = "$IOS_VERSION ($IOS_BUILD) ios"
@@ -707,6 +731,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     }
 
     override val archive: KtorArchiveBridge = object : KtorArchiveBridge {
+        override val availableToGuest: Boolean = true
         override fun buildSettingsArchiveZip(): ByteArray? = IosArchive.export()
         override suspend fun pickArchiveEntries(): Map<String, String>? {
             val zip = pickIosZip() ?: return null
@@ -717,19 +742,21 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         override fun importLedger(): ArchiveImportLedger =
             KeyValueArchiveImportLedger(keyValueStore(SharedArchiveImport.LEDGER_STORE))
         override fun importTarget(manifest: ArchiveManifest, isCurrent: () -> Boolean): ArchiveImportTarget {
-            val owner = cachedWorkspace?.accountId
+            val owner = cachedWorkspace?.accountId?.ifEmpty { null }
             return IosArchiveTarget(owner, listOf(""), isCurrent) { owner }
         }
         override fun createRemoteBackupHost(allowCredentials: Boolean, onScheduleChanged: () -> Unit): RemoteBackupHost =
-            IosSync.host(cachedWorkspace, onScheduleChanged)
+            IosSync.host(cachedWorkspace?.takeIf { it.hasAccount }, onScheduleChanged)
     }
 
     override fun isOnline(): Boolean? = IosNetwork.online.value
     override fun notify(message: String) = showBriefMessage(message)
     override fun errorMessage(error: Throwable, fallback: String): String =
         FriendlyError.of(error, fallback)
+    /** 小组件读的是写好的文件，先按本机现有的数据重写，再请系统重画。 */
     override fun refreshWidgets(target: String) {
-        IosEntry.reloadWidgets?.invoke()
+        val workspace = cachedWorkspace?.takeIf { it.hasAccount } ?: return
+        workspace.scope.launch { IosSystem.sync(workspace) }
     }
     override fun setNetworkChangeListener(listener: (() -> Unit)?): () -> Unit = {}
     override suspend fun openExternalBrowser(url: String): Boolean {
@@ -741,9 +768,25 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     override suspend fun nextLaunchIntent(): KtorLaunchIntent = neverIntent.await()
     override fun currentLaunchGeneration(): Long = 0L
     override fun markLaunchRestored(epoch: Long) = Unit
-    override fun acquireWindowBrightness(): () -> Unit = {}
+    /** 系统不会替应用恢复亮度；期间用户自己调暗过，就按用户的来。 */
+    override fun acquireWindowBrightness(): () -> Unit {
+        val screen = UIScreen.mainScreen
+        val before = screen.brightness
+        screen.brightness = 1.0
+        return { if (screen.brightness > 0.95) screen.brightness = before }
+    }
     override suspend fun verifyDevice(title: String, description: String): DeviceVerificationResult =
-        DeviceVerificationResult.MISSING
+        withContext(Dispatchers.Main) {
+            val context = LAContext()
+            // 没设锁屏密码时系统直接说不行
+            if (!context.canEvaluatePolicy(LAPolicyDeviceOwnerAuthentication, null)) return@withContext DeviceVerificationResult.MISSING
+            suspendCancellableCoroutine { waiting ->
+                context.evaluatePolicy(LAPolicyDeviceOwnerAuthentication, localizedReason = description.ifBlank { title }) { passed, _ ->
+                    if (waiting.isActive) waiting.resume(if (passed) DeviceVerificationResult.VERIFIED else DeviceVerificationResult.DENIED)
+                }
+                waiting.invokeOnCancellation { context.invalidate() }
+            }
+        }
     override suspend fun foregroundFix(radius: Int): Pair<Double, Double>? = IosLocation.current()
     override suspend fun pickSystemPhotos(maxCount: Int, maxEdge: Int): List<ByteArray> = pickIosPhotos(maxCount)
     override fun decodeCampusText(bytes: ByteArray): String = sharedDecodeCampusText(bytes)
@@ -762,11 +805,13 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     override suspend fun publicRequest(url: String, form: String?): String =
         IosPublicHttp.text(url, form)
     override suspend fun appCacheDirectory(): String = iosCachesDirectory()
-    override fun lastModifiedMillis(path: String): Long = 0L
+    override fun lastModifiedMillis(path: String): Long =
+        (NSFileManager.defaultManager.attributesOfItemAtPath(path, null)?.get(NSFileModificationDate) as? NSDate)
+            ?.timeIntervalSince1970?.times(1000)?.toLong() ?: 0L
     override fun enrollYearOf(epoch: Long, accountId: String): Int? =
         iosAccounts.session(iosAccounts.current())?.cachedProfile()?.grade?.takeIf { it > 0 }
     override fun createAgent(epoch: Long, accountId: String): KtorMobileAgentHandle {
-        val ws = currentWorkspace(epoch, accountId, isDemo = accountId.isEmpty())
+        val ws = currentWorkspace(epoch, accountId)
         val agent = ws.agent
         return object : KtorMobileAgentHandle {
             override val host: AgentHost get() = agent
@@ -807,7 +852,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     override suspend fun capturePageSnapshot(privacyBlocked: Boolean): String? = null
     override fun createPlugins(navigate: (AppRoute) -> Unit, onSitesInvalidated: suspend (String) -> Unit): KtorPluginsHandle {
         lastPluginNavigate = navigate
-        val ws = cachedWorkspace ?: currentWorkspace(iosAccounts.current().epoch, iosAccounts.current().active?.accountId.orEmpty(), false)
+        val ws = cachedWorkspace ?: currentWorkspace(iosAccounts.current().epoch, iosAccounts.current().active?.accountId)
         val pluginHost = ensureIosPluginHost(ws).also { it.attachNavigator(navigate) }
         return object : KtorPluginsHandle {
             override val host: MobilePluginHost get() = pluginHost
@@ -840,18 +885,31 @@ private class IosEmbeddedBrowserAdapter(
     override val siteDark: Boolean get() = model.darkChoice == true
     override val canUseVpn: Boolean get() = model.canUseWebVpn
     override val publicEntry: String? get() = model.currentPublicLink()
-    override var menuOpen: Boolean = false
+    override var menuOpen: Boolean by mutableStateOf(false)
     override val failure: String? get() = model.failure?.message
-    override var bounds: Rect = Rect.Zero
+    override var bounds: Rect by mutableStateOf(Rect.Zero)
     override val attempt: Int = 0
     override val requestedLink: String? get() = null
     override val actionLocation: String get() = model.url
 
     override fun current(): Boolean = true
-    override suspend fun show(): Boolean {
-        model.monitor()
-        return model.shown
+
+    /** 一直看着网页，直到它自己要关闭或已经退到头，返回 true 由页面离开。 */
+    override suspend fun show(): Boolean = coroutineScope {
+        val closing = CompletableDeferred<Unit>()
+        model.onClose = { closing.complete(Unit) }
+        val watching = launch { model.monitor() }
+        try {
+            closing.await()
+            true
+        } finally {
+            watching.cancel()
+        }
     }
+    override fun release() = model.release()
+    override fun failureUrl(vpn: WebVpnCodec): String? = model.failure?.safari
+    override val failureVpnUrl: String? get() = model.failure?.webVpn
+    override val canRetry: Boolean get() = model.failure?.retryable != false
     override fun takeLink(): String? = null
     override fun updateArea(darkTheme: Boolean) = model.useTheme(darkTheme)
     override fun actionUrl(vpn: WebVpnCodec): String? = model.currentPublicLink()
@@ -868,6 +926,11 @@ private class IosEmbeddedBrowserAdapter(
     @Composable
     fun render(modifier: Modifier) {
         UIKitView(factory = { model.webView }, modifier = modifier, properties = iosWebInterop)
+        when {
+            model.shown || model.failure != null -> Unit
+            model.downloading -> LoadingState(IosStrings.current.browserDownloading, modifier.background(DzhzTheme.colors.page))
+            model.preparing -> LoadingState(IosStrings.current.browserOpening, modifier.background(DzhzTheme.colors.page))
+        }
     }
 }
 
@@ -880,7 +943,7 @@ private class IosFaceCheckInHandle(
     override val progress: Float? get() = model.progress
     override val cameraConfirming: Boolean = false
     override val attempt: Int = 0
-    override var bounds: Rect = Rect.Zero
+    override var bounds: Rect by mutableStateOf(Rect.Zero)
 
     override fun current(): Boolean = true
     override fun setFaceVisible(visible: Boolean) = model.faceVisibility(visible)
@@ -901,7 +964,7 @@ private class IosFaceCheckInHandle(
         }
     }
     override fun retry() = model.refresh()
-    override fun close() = model.hidden()
+    override fun close() = model.release()
 
     @Composable
     fun render(modifier: Modifier) {
@@ -936,9 +999,11 @@ private class IosMergeGameSurface(
     private val session: MergeGameSession,
     private val onLost: () -> Unit,
 ) : KtorGameSurfaceHandle {
-    private var webView: WKWebView? = null
+    private var webView: WKWebView? by mutableStateOf(null)
     private var paused = false
-    private var dark = false
+
+    /** 网页创建时就要定深浅，第一次 [display] 才知道。 */
+    private var dark: Boolean? by mutableStateOf(null)
     private var lastRestart = -1
     override val ready: Boolean get() = webView != null
 
@@ -986,7 +1051,7 @@ private class IosMergeGameSurface(
     }
 
     override fun display(bounds: Rect, state: MergeDisplay) {
-        dark = state.dark
+        if (dark == null) dark = state.dark
         paused = state.paused
         if (lastRestart >= 0 && state.restart != lastRestart) {
             run("restartGame")
@@ -1010,6 +1075,7 @@ private class IosMergeGameSurface(
 
     @Composable
     fun render(modifier: Modifier) {
+        val dark = dark ?: return
         UIKitView(
             factory = { createView(dark).also { webView = it } },
             modifier = modifier.fillMaxSize(),

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import kotlinx.coroutines.cancel
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -653,8 +654,10 @@ internal class IosBrowserModel(
         }
     }
 
-    private fun release() {
+    /** 不会再回到这一页了：停掉、解除回调，网页随后被系统收走。 */
+    fun release() {
         if (closed) return
+        viewModelScope.cancel()
         faceVisibility(false)
         closed = true
         events.close()
@@ -671,8 +674,6 @@ internal class IosBrowserModel(
         }
         IosBrowserData.closed(this)
     }
-
-    override fun onCleared() = release()
 
     private companion object {
         fun normalize(raw: String): String {

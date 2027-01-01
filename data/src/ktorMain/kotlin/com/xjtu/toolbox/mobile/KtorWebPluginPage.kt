@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +53,10 @@ internal fun KtorWebPluginRoute(
     if (visible() && identity.ready && !identity.unavailable) {
         key(route, epoch, active?.accountId) {
             var page by remember { mutableStateOf<MobileEmbeddedBrowserPage?>(null) }
+            DisposableEffect(page) {
+                val shown = page
+                onDispose { shown?.release() }
+            }
             var failure by remember { mutableStateOf<String?>(null) }
             val strings = DataStrings.current
             var pluginName by remember { mutableStateOf(strings.ktorWebPluginTitle) }

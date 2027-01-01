@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.mobile
 
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.feedback.EmptyState
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.ViewModel
 import com.xjtu.toolbox.schedule.CustomCourseDraft
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -433,7 +437,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
                     if (route.external || workspace.isGuest || !workspace.isCurrent()) null
                     else KtorBrowserHandoffBus.consume(workspace.epoch, route.url)
                 }
-                val page = remember(workspace, route) {
+                val open = {
                     workspace.platform.browser.openPage(
                         KtorBrowserOpenSpec(
                             startUrl = route.url,
@@ -446,6 +450,9 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
                         workspace.lmsIdentity,
                     )
                 }
+                val page = if (workspace.platform.browser.keepsPages) {
+                    viewModel(key = route.id) { KeptBrowserPage(open()) }.page
+                } else remember(workspace, route) { open() }
                 KtorEmbeddedBrowserView(
                     page = page,
                     workspace = workspace,
@@ -976,6 +983,11 @@ private fun rememberKtorInlineLogin(workspace: KtorWorkspace, loggedIn: Boolean)
     )
 }
 
+/** 跟着页面栈走的网页：这一页真正离开时才关。 */
+private class KeptBrowserPage(val page: MobileEmbeddedBrowserPage) : ViewModel() {
+    override fun onCleared() = page.release()
+}
+
 private class KtorProfileIdentity(val profile: HelloProfile?, val avatar: ProfileAvatarState?)
 
 @Composable
@@ -1158,6 +1170,13 @@ private fun KtorSchoolCoursePage(context: KtorPageContext) {
 private fun KtorJudgePage(context: KtorPageContext) {
     val s = DataStrings.current
     if (context.isDemo) return KtorNoDemoPage(s.ktorPageJudge, context)
+    if (context.workspace.accountType == AccountType.POSTGRADUATE) {
+        // 研究生评教是另一个系统，只有安卓接了
+        PageScaffold(title = s.ktorPageJudge, onBack = context.back) { page ->
+            EmptyState(title = s.ktorJudgePgUnsupported, subtitle = s.ktorJudgePgUnsupportedHint, modifier = Modifier.fillMaxSize().padding(top = page.top))
+        }
+        return
+    }
     KtorSiteGate(context, LoginType.QMS) { workspace ->
         val vm: JudgeViewModel<QmsQuestionnaire> = viewModel(key = "judge-qms-${workspace.epoch}") {
             JudgeViewModel(workspace.accounts.judge(workspace.epoch)) { unfinished, finished ->
@@ -1303,9 +1322,9 @@ internal fun KtorPaymentCodeOverlay(router: AppRouter, context: KtorPageContext,
             onBack = close,
             asCard = true,
         ) {
-            DisposableEffect(workspace) {
+            LifecycleResumeEffect(workspace) {
                 val release = workspace.platform.acquireWindowBrightness()
-                onDispose(release)
+                onPauseOrDispose { release() }
             }
             Box(Modifier.sensitive()) {
                 PaymentCodeScreen(
@@ -1634,10 +1653,12 @@ private fun KtorLmsPage(context: KtorPageContext, route: AppRoute.Lms) {
                                     staticLink = false,
                                     epoch = workspace.epoch,
                                     accountId = workspace.accountId,
+                                    pageFilter = com.xjtu.toolbox.lms.LmsClassroomTask.Companion::allowsPage,
                                 ),
                                 workspace.lmsIdentity,
                             )
                         }
+                        DisposableEffect(page) { onDispose { page.release() } }
                         KtorEmbeddedBrowserView(page, workspace, onClose, classroom = true)
                     } else {
                         LaunchedEffect(task.url) {
@@ -1829,7 +1850,7 @@ private fun KtorDownloadsPage(context: KtorPageContext, route: AppRoute.Download
         KtorPageBox { ErrorState(DataStrings.current.ktorSessionExpired, onRetry = null, modifier = Modifier.fillMaxSize()) }
         return
     }
-    val files = workspace.exportedFiles
+    val files = remember(workspace) { workspace.platform.media.downloadedFiles(workspace.epoch, workspace.accountId) }
     var playing by remember(replays) { mutableStateOf<VideoPlayRequest?>(null) }
     val player = remember(replays) {
         workspace.platform.media.createVideoPlayer(allowLocalReplay = replays::canPlayLocal, ownsAccount = workspace::isCurrent)
@@ -1953,10 +1974,13 @@ internal fun KtorEmbeddedBrowserView(
         ) {
             workspace.platform.HostSlot(KtorHostSlot.Browser(page, Modifier.fillMaxSize()))
             page.failure?.let { msg ->
+                val original = page.failureUrl(workspace.vpn)
+                val viaVpn = page.failureVpnUrl
                 MobileBrowserError(
                     message = msg,
-                    retry = page::retry,
-                    openOriginal = openOriginal,
+                    retry = if (page.canRetry) page::retry else null,
+                    openOriginal = original?.let { link -> { workspace.openPublicLink(link) } },
+                    openInWebVpn = viaVpn?.let { link -> { page.load(link) } },
                 )
             }
         }

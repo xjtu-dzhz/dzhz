@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.media.DownloadedFilesHost
+import com.xjtu.toolbox.account.AccountsController
+import com.xjtu.toolbox.schedule.ScheduleStorage
+import com.xjtu.toolbox.schedule.PrivateScheduleStorage
 import com.xjtu.toolbox.termreport.TermReportHost
 import com.xjtu.toolbox.termreport.TermReportEnv
 import com.xjtu.toolbox.termreport.ReportFiles
@@ -157,6 +161,8 @@ internal data class KtorBrowserOpenSpec(
     val pluginCookieHosts: List<String>? = null,
     val faceCheckIn: Boolean = false,
     val canContinue: (String) -> Boolean = { true },
+    /** 只许打开这些地址，课堂互动用；null 不限制。 */
+    val pageFilter: ((String) -> Boolean)? = null,
 )
 
 internal interface KtorFaceCheckInBrowserHandle {
@@ -178,6 +184,8 @@ internal interface KtorFaceCheckInBrowserHandle {
 }
 
 internal interface KtorBrowserBridge {
+    /** 从网页打开别的页再回来，网页还是原来的样子。为 false 时离开就关。 */
+    val keepsPages: Boolean get() = false
     fun openPage(spec: KtorBrowserOpenSpec, lmsIdentity: KtorLmsIdentity): MobileEmbeddedBrowserPage
     fun createSportsRunController(
         entry: String,
@@ -199,6 +207,9 @@ internal interface KtorVoiceBridge {
     val systemSpeechCapture: SpeechCapture
     suspend fun transcribeSpeech(apiKey: String, wav: ByteArray): Result<String>
     suspend fun transcribeOffline(wav: ByteArray): Result<String>
+
+    /** 系统自带的语音识别能用，不用开关就优先用它。 */
+    val prefersSystemRecognition: Boolean get() = false
 }
 
 internal interface KtorShortcutsBridge {
@@ -250,6 +261,9 @@ internal interface KtorReplayDownloadsHandle {
 
 internal interface KtorMediaBridge {
     fun exportedFileHistory(accountId: String): ExportedFileHistory
+
+    /** 下载管理里列的文件。能真的删掉文件的端自己给；默认只管记录。 */
+    fun downloadedFiles(epoch: Long, accountId: String): DownloadedFilesHost = exportedFileHistory(accountId)
     fun createVideoPlayer(
         allowLocalReplay: (String) -> Boolean = { false },
         ownsAccount: () -> Boolean,
@@ -436,7 +450,8 @@ internal interface KtorProfileAvatarHandle {
 }
 
 internal interface KtorProfileBridge {
-    fun createAvatarStorage(epoch: Long, accountId: String): KtorProfileAvatarHandle
+    /** 自选头像和学校证件照；这一端没有就是 null，头像点不开。 */
+    fun createAvatarStorage(epoch: Long, accountId: String): KtorProfileAvatarHandle?
     suspend fun cachedAccountAvatar(accountId: String, allowed: () -> Boolean): ImageBitmap?
     val profileAvatarDecodeEdge: Int
     val deviceDiagnosticsLabel: String
@@ -445,6 +460,8 @@ internal interface KtorProfileBridge {
 }
 
 internal interface KtorArchiveBridge {
+    /** 登录之前也能恢复存档、连云端备份。 */
+    val availableToGuest: Boolean get() = false
     fun buildSettingsArchiveZip(): ByteArray?
     suspend fun pickArchiveEntries(): Map<String, String>?
     fun importLedger(): ArchiveImportLedger
@@ -500,6 +517,12 @@ internal interface KtorMobilePlatform {
     fun lastModifiedMillis(path: String): Long
     fun enrollYearOf(epoch: Long, accountId: String): Int?
     fun createAgent(epoch: Long, accountId: String): KtorMobileAgentHandle
+
+    /** 课表缓存和自建日程存在哪。小组件、后台提醒读的要是同一份。 */
+    fun scheduleStorage(accountId: String, isCurrent: () -> Boolean): ScheduleStorage = PrivateScheduleStorage(accountId, isCurrent)
+
+    /** 账号管理页用的那一份。 */
+    val accountsController: AccountsController get() = accounts
     suspend fun capturePageSnapshot(privacyBlocked: Boolean): String?
     fun createPlugins(navigate: (AppRoute) -> Unit, onSitesInvalidated: suspend (String) -> Unit): KtorPluginsHandle
 
@@ -525,10 +548,13 @@ internal interface KtorMobilePlatform {
     val supportsLiveSportsRun: Boolean get() = true
     val supportsDynamicSchedule: Boolean get() = true
     val fitHomeCardGroups: Boolean get() = false
+
+    /** 没登录时在账号页给出「进入演示账号」。 */
+    val offersDemoToGuest: Boolean get() = false
     val openableRouteIdsExtra: Set<String> get() = emptySet()
     fun onAppearanceApplied(darkMode: String) {}
     fun onDemoModeChanged(demo: Boolean) {}
-    fun onWorkspaceCreated(epoch: Long, accountId: String, isDemo: Boolean) {}
+    fun onWorkspaceCreated(epoch: Long, accountId: String, isDemo: Boolean, refreshAppearance: () -> Unit) {}
     suspend fun onWorkspaceSync(epoch: Long, accountId: String, isDemo: Boolean) {}
     suspend fun onWorkspaceResumed(epoch: Long, accountId: String, isDemo: Boolean) {}
     val externalPendingLinks: StateFlow<String?>? get() = null
