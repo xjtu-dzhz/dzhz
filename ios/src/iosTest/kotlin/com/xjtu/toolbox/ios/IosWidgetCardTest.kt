@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.widget.BalanceCard
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,6 +18,7 @@ class IosWidgetCardTest {
         assertFalse("42.5" in text, text)
         assertFalse("18.25" in text, text)
         assertEquals(BalanceCard.HIDDEN, saved.toIosWidget(hidden = true)?.mask)
+        assertEquals(CommonStrings.current.amountHidden, saved.toIosWidget(hidden = true)?.maskLabel)
         assertEquals(IosWidgetCard(1_000L, 42.5, 18.25), saved.toIosWidget(hidden = false))
     }
 

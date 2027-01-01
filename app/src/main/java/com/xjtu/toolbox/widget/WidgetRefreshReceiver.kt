@@ -12,6 +12,7 @@ import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.PrivateThings
 
 /**
  * 装完新包重画桌面小组件。
@@ -62,8 +63,13 @@ internal fun refreshAllWidgets(
     requestRefresh(AppStrings.current.widgetRefreshTodo) { TodoWidgetUpdater.requestUpdate(context) }
 }
 
-/** 「隐藏余额和成绩」一改就重画会显示金额的小组件：校园卡、叠放、智能卡片。只重画，不联网。 */
-internal fun refreshAmountWidgets(context: Context) {
+/** 应用启动时接一次：「隐藏余额和成绩」在设置页、小岱里改，或者由导入、同步带来，桌面小组件都马上跟着变。 */
+internal fun followHiddenAmounts(context: Context) {
+    PrivateThings.onHidesAmountsChanged = { refreshAmountWidgets(context) }
+}
+
+/** 重画会显示金额的小组件：校园卡、叠放、智能卡片。只重画，不联网。 */
+private fun refreshAmountWidgets(context: Context) {
     requestRefresh(AppStrings.current.widgetRefreshCard) { CampusCardWidgetUpdater.requestUpdate(context, refreshSmartWidget = false) }
     requestRefresh(AppStrings.current.widgetRefreshSmart) { SmartWidgetUpdater.requestUpdate(context, redrawOnly = true) }
 }

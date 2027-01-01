@@ -395,7 +395,7 @@ object SmartWidgetUpdater {
             .map { requestCode(widgetId, it) }
 
     private fun RemoteViews.putText(id: Int, value: String?) {
-        setTextViewText(id, value.orEmpty())
+        setAmountText(id, value.orEmpty())
         setViewVisibility(id, if (value.isNullOrBlank()) View.GONE else View.VISIBLE)
     }
 

@@ -14,6 +14,7 @@ import com.xjtu.toolbox.schedule.courseColorMap
 import com.xjtu.toolbox.schedule.termCourseColorNames
 import com.xjtu.toolbox.schedule.withoutSaved
 import com.xjtu.toolbox.ui.PrivateThings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
@@ -109,12 +110,14 @@ internal data class IosWidgetCard(
     val todaySpend: Double? = null,
     /** 「隐藏余额和成绩」开着时代替金额显示的字；没开是 null。 */
     val mask: String? = null,
+    /** 遮住时读屏念的字；没遮是 null。 */
+    val maskLabel: String? = null,
 )
 
 /** 余额卡写给小组件的内容；没查过余额是 null。 */
 internal fun BalanceCard.toIosWidget(hidden: Boolean): IosWidgetCard? = when {
     cacheTime == 0L -> null
-    hidden -> IosWidgetCard(savedAt = cacheTime, balance = null, mask = BalanceCard.HIDDEN)
+    hidden -> IosWidgetCard(savedAt = cacheTime, balance = null, mask = BalanceCard.HIDDEN, maskLabel = CommonStrings.current.amountHidden)
     else -> IosWidgetCard(cacheTime, balance.toDouble(), todaySpend.takeIf { it >= 0f }?.toDouble())
 }
 
