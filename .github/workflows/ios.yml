@@ -226,8 +226,7 @@ jobs:
           path: build/out/ios-simulator-*.png
           if-no-files-found: warn
 
-      # 先用 Debug：Release 链接（整程序优化）在 7 GB 的 runner 上 Java heap space（`linkReleaseFrameworkIosArm64`），
-      # 而 Debug 链接模拟器包已经跑通。Debug 包运行慢一些，装进 LiveContainer / SideStore / iDroid 试用够了；Release 等精简依赖或换大 runner 再开。
+      # CI 真机产物仍编 Debug 以控构建耗时（Release 在 ios/build.gradle.kts 跳过全程序 IR 分析后已可在 4 GB 堆内链接，本地 Archive 可直出，CI 暂不跑 Release）。
       # 先停掉上一步留下的 Gradle 守护进程，让这次链接从干净的堆开始
       - name: 真机包（Debug）
         run: |
@@ -259,9 +258,11 @@ jobs:
           test -s "$app/content/campus-guide.md"
           test -f "$app/Assets.car"
           test -f "$app/PrivacyInfo.xcprivacy"
+          plutil -lint "$app/PrivacyInfo.xcprivacy"
           # Info.plist 里手写的键与图标配置要原样进包（Compose 要求的高刷新率开关、显示名、免加密合规声明）
           plutil -extract CADisableMinimumFrameDurationOnPhone raw "$app/Info.plist"
           plutil -extract CFBundleIcons xml1 -o /dev/null "$app/Info.plist"
+          [ "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "com.xjtu.dzhz" ]
           [ "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist")" = "false" ]
           [ "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "岱宗盒子" ]
           [ "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$IOS_VERSION_NAME" ]

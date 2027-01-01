@@ -23,8 +23,7 @@ kotlin {
                 // 不设会在链接时警告「Cannot infer a bundle ID」
                 binaryOption("bundleId", "com.xjtu.dzhz.kit")
                 if (buildType == org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE) {
-                    // 全程序 Kotlin IR 堆分析（BuildDFG / 去虚化 / 调用图）在大型 CMP 工程中会超过 12 GB JVM 堆；
-                    // 跳过这组全程序分析阶段后仍保留 Release 剥离与 LLVM 原生优化，可在 4 GB 默认堆内完成链接。
+                    // 全程序 IR 分析在大型 CMP 工程中会 OOM（>12 GB 堆），跳过后可在 4 GB 堆内链接；升级 Kotlin 或精简依赖后复测移除
                     freeCompilerArgs += "-Xdisable-phases=BuildDFG,RemoveRedundantCallsToStaticInitializersPhase,PreCodegenInliner,DevirtualizationAnalysis,Devirtualization,DCEPhase,GHAPhase,EscapeAnalysis"
                 }
             }
