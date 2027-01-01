@@ -3,6 +3,7 @@ package com.xjtu.toolbox.account
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import com.xjtu.toolbox.platform.usesCollectionRows
+import com.xjtu.toolbox.util.AppSession
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,6 +42,20 @@ class AccountPreferencesCleanupTest {
             assertEquals(listOf("inbox_student_1"), AccountPreferences.stores("inbox", "student-1"))
         } finally {
             usesCollectionRows = previous
+        }
+    }
+
+    @Test fun clearingAnAccountDropsItsCurrentSession() {
+        val previous = keyValueStoreRootOverride
+        keyValueStoreRootOverride = Files.createTempDirectory("account-session-").toFile()
+        AccountContext.activeAccountId = "student-1"
+        try {
+            AppSession.start().record()
+            AccountPreferences.clearSavedData("student-1")
+            assertNull(AppSession.stop())
+        } finally {
+            AccountContext.activeAccountId = null
+            keyValueStoreRootOverride = previous
         }
     }
 

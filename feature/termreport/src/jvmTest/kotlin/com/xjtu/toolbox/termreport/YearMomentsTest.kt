@@ -34,6 +34,16 @@ class YearMomentsTest {
     }
 
     @Test
+    fun `有放下手机的时刻就用它，那晚不再看几点开过盒子`() {
+        val night = LocalDate(2026, 5, 8)
+        val morning = LocalDate(2026, 5, 9)
+        val hours = mapOf(morning to setOf(3), LocalDate(2026, 5, 20) to setOf(1))
+        val n = lateNight(hours, emptyList(), emptyList(), mapOf(night to 26 * 60 + 13, LocalDate(2026, 5, 10) to 23 * 60))!!
+        assertEquals(LateNight(morning, "2:13", null, examWeek = false, nights = 2, byPhone = true, phoneNights = 2), n)
+        assertEquals(false, lateNight(hours, emptyList(), emptyList())!!.byPhone)
+    }
+
+    @Test
     fun noLateNightWhenNothingAfterMidnight() {
         val d = LocalDate(2026, 5, 9)
         assertNull(lateNight(mapOf(d to setOf(22, 23)), listOf(tx(d, "07:10", "康桥苑一楼")), emptyList()))

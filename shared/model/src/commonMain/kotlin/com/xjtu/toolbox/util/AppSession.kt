@@ -11,7 +11,9 @@ import kotlinx.datetime.minus
  * 盒子在前台的一段，从打开到退到后台。每天只留第一次和最后一次的时刻、前台总时长，中间几点用过不记。
  * 凌晨 [DAY_STARTS_AT] 点前算前一晚，时刻从那天零点数起，过了零点的超过 24 小时。
  */
-class AppSession private constructor(private val startMs: Long, private var account: String?) {
+class AppSession private constructor(private val startMs: Long, account: String?) {
+    @Volatile
+    private var account = account
 
     /** 打开时先记一次时刻，免得之后被系统直接杀掉、这一天什么都没留下；退出时再补上最后的时刻和时长。 */
     fun record(endMs: Long? = null) {
