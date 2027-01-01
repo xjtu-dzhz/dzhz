@@ -33,6 +33,7 @@ import androidx.compose.runtime.snapshotFlow
 import com.xjtu.toolbox.agent.AgentInsightEngine
 import com.xjtu.toolbox.agent.AgentInsightHub
 import com.xjtu.toolbox.agent.AgentInsights
+import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.ChatterFactsLoader
 import com.xjtu.toolbox.agent.MobileAgentVoice
 import com.xjtu.toolbox.agent.PidaiStage
