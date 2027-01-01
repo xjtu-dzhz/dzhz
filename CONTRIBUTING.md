@@ -177,7 +177,7 @@
 | [`docs/bundled-content.md`](docs/bundled-content.md) | 校园指南等随包文本 |
 | [`docs/one-take-sharedview-kit.md`](docs/one-take-sharedview-kit.md) | 一镜到底（安卓实验功能） |
 | **功能** | |
-| [`docs/pidai.md`](docs/pidai.md)、[`docs/pidai-rive.md`](docs/pidai-rive.md) | 小岱、小岱的骨骼角色 |
+| [`docs/pidai.md`](docs/pidai.md)、[`docs/pidai-rive.md`](docs/pidai-rive.md) | 小岱的对话循环、工具与模型接口，骨骼角色 |
 | [`docs/plugins.md`](docs/plugins.md) | 插件的格式、接口、市场与安全模型 |
 | [`docs/archive-format.md`](docs/archive-format.md) | 存档格式与 WebDAV 同步 |
 | [`docs/library-plan.md`](docs/library-plan.md) | 图书馆座位图的数据与画法 |
