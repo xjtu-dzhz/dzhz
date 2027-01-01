@@ -2,10 +2,14 @@ package com.xjtu.toolbox.feedback
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
+import com.xjtu.toolbox.util.AppSession
 import com.xjtu.toolbox.util.AppUsage
+import com.xjtu.toolbox.util.campusEpochMsOf
 import java.nio.file.Files
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlin.test.AfterTest
@@ -30,8 +34,8 @@ class FeedbackPromptRulesTest {
         AccountContext.activeAccountId = null
     }
 
-    private fun due(use: FeedbackUse?, declineOver: Boolean = true, since: LocalDate = today) =
-        FeedbackPromptRules.isDue(use, declineOver, since, today)
+    private fun due(use: FeedbackUse?, declineOver: Boolean = true, since: LocalDate = today, versionSeen: LocalDate = since) =
+        FeedbackPromptRules.isDue(use, declineOver, versionSeen, since, today)
 
     @Test
     fun `天数和用量都够了才问，划掉过的还要等够`() {
@@ -48,6 +52,7 @@ class FeedbackPromptRulesTest {
     fun `没有使用记录的只看隔了多少天`() {
         assertFalse(due(null, since = today.minus(17, DateTimeUnit.DAY)))
         assertTrue(due(null, since = today.minus(18, DateTimeUnit.DAY)))
+        assertFalse(due(null, since = today.minus(18, DateTimeUnit.DAY), versionSeen = today.minus(2, DateTimeUnit.DAY)), "刚升级的先用几天")
     }
 
     @Test
@@ -57,9 +62,11 @@ class FeedbackPromptRulesTest {
             val day = asked.plus(n, DateTimeUnit.DAY)
             AppUsage.add("launch", 4, day)
             AppUsage.add("open:score", 2, day)
+            val noon = campusEpochMsOf(LocalDateTime(day, LocalTime(12, 0)))
+            AppSession.start(noon).record(noon + 600_000)
         }
         val use = FeedbackPromptRules.useOf("a", asked, versionSeen = asked.plus(2, DateTimeUnit.DAY), today)
-        assertEquals(FeedbackUse(versionDays = 2, days = 3, opens = 6, seconds = 0), use)
+        assertEquals(FeedbackUse(versionDays = 2, days = 3, opens = 6, seconds = 1800), use)
         assertEquals(6, FeedbackPromptRules.useOf("a", null, versionSeen = today, today).days)
     }
 }

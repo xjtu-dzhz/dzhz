@@ -12,7 +12,7 @@ import com.xjtu.toolbox.feedback.FeedbackPromptSheet
 import com.xjtu.toolbox.feedback.FeedbackSource
 import com.xjtu.toolbox.feedback.FeedbackStore
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.awaitWindowSettled
+import com.xjtu.toolbox.nav.awaitHomeSettled
 import com.xjtu.toolbox.shell.LocalShellCover
 import com.xjtu.toolbox.util.singletonState
 import io.github.dzhz.ui.overlay.LocalOverlayHost
@@ -43,12 +43,13 @@ internal fun tabLeftForHome(before: String?, now: String): String? = before?.tak
 /**
  * 用完一个功能、回到首页时，问一次用得怎么样：从功能页退回来，或者从底栏别的页签切回来。
  * 不在刚打开时问：那会儿多半赶着付款、看教室，只会顺手划掉。
- * 放在主界面的弹层里；首页没露全、又切走了、已经开着别的面板（更新、公告）就不问，等下次回来。
+ * 放在主界面的弹层里；首页没露全、又切走了、开着别的面板或对话框、启动时的公告和更新还没查完（[launchSettled]）就不问，等下次回来。
  */
 @Composable
-fun FeedbackOnReturn(source: FeedbackSource, versionCode: Int, versionName: String, tabs: MainTabState) {
+fun FeedbackOnReturn(source: FeedbackSource, versionCode: Int, versionName: String, tabs: MainTabState, launchSettled: () -> Boolean) {
     var ask by remember { mutableStateOf(false) }
-    val sheets = LocalOverlayHost.current?.sheets
+    val overlay = LocalOverlayHost.current
+    val settled by rememberUpdatedState(launchSettled)
     val cover by rememberUpdatedState(LocalShellCover.current)
     LaunchedEffect(versionCode) {
         withContext(Dispatchers.Default) { FeedbackStore.versionSeen(versionCode) }
@@ -62,8 +63,9 @@ fun FeedbackOnReturn(source: FeedbackSource, versionCode: Int, versionName: Stri
             if (ask || !asksAfter(from)) return@collect
             val due = withContext(Dispatchers.Default) { FeedbackStore.shouldPrompt(versionCode, source.isConfigured) }
             if (!due) return@collect
-            awaitWindowSettled()
-            ask = tabs.selectedId == BottomTab.HOME.name && !cover.covered() && sheets?.anyOpen != true
+            awaitHomeSettled()
+            ask = tabs.selectedId == BottomTab.HOME.name && !cover.covered() && settled() &&
+                overlay?.blocking != true && overlay?.sheets?.anyOpen != true
         }
     }
     if (ask) FeedbackPromptSheet(source, versionCode, versionName)

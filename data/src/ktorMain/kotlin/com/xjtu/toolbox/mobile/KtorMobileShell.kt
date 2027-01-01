@@ -420,6 +420,7 @@ private fun KtorMainTabs(
                     versionCode = workspace.platform.appVersionCode,
                     versionName = workspace.platform.appVersion,
                     tabs = tabs,
+                    launchSettled = { workspace.bulletins.launch.dialog == null },
                 )
             }
         },

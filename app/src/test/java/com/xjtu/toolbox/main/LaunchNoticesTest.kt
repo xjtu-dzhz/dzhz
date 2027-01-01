@@ -4,11 +4,17 @@ import android.app.Application
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.platform.initDataPlatform
+import com.xjtu.toolbox.update.AppUpdateInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,6 +60,52 @@ class LaunchNoticesTest {
         notices.checkOnce { count++ }
         notices.checkOnce { count++ }
         assertEquals(1, count)
+    }
+
+    private val day = LocalDate(2027, 1, 2)
+    private fun update(version: String) = AppUpdateInfo(version, "", "", "", channelLabel = "")
+
+    @Test
+    fun postponedUpdateComesBackAfterThreeAndSevenDaysThenStops() {
+        val notices = createNotices()
+        val update = update("99.0.1")
+        fun after(days: Int) = day.plus(days, DateTimeUnit.DAY)
+
+        assertTrue(notices.offer(update, day))
+        notices.dismissAutoUpdate(day)
+        assertFalse(notices.offer(update, day))
+        assertFalse(notices.offer(update, after(2)))
+        assertTrue(notices.offer(update, after(3)))
+        notices.dismissAutoUpdate(after(3))
+        notices.pendingUpdate = update
+        assertNotNull("稍后提醒的，首页更新条留着", notices.heroNotice())
+        assertTrue(notices.offer(update, after(10)))
+        assertTrue(notices.isLastReminder)
+        notices.dismissAutoUpdate(after(10))
+        assertFalse(notices.offer(update, after(100)))
+        assertNull("不再提醒的一起收掉", notices.heroNotice())
+    }
+
+    @Test
+    fun closingAnUpdateOpenedByTheUserIsNotAPostponement() {
+        val notices = createNotices()
+        val update = update("99.0.2")
+        notices.pendingUpdate = update
+        notices.openUpdate(null)
+        assertEquals(update, notices.autoUpdate)
+        notices.dismissAutoUpdate(day)
+        assertTrue(notices.offer(update, day))
+    }
+
+    @Test
+    fun installingAnotherVersionForgetsPostponements() {
+        val notices = createNotices()
+        val update = update("99.0.3")
+        notices.offer(update, day)
+        notices.dismissAutoUpdate(day)
+        CredentialStore(RuntimeEnvironment.getApplication()).lastRunVersion = "0.0.1"
+        notices.noteVersion()
+        assertTrue(notices.offer(update, day))
     }
 
     @Test

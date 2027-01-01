@@ -153,9 +153,14 @@ open class FeedbackStore(private val preferencesName: String) {
         if (seen?.firstOrNull()?.toIntOrNull() == versionCode) {
             seen.getOrNull(1)?.toLongOrNull()?.let { return campusDateTimeOf(it).date }
         }
+        if (store.getString(K_FIRST_SEEN) == null) store.putString(K_FIRST_SEEN, seen?.getOrNull(1) ?: now().toString())
         store.putString(K_VERSION_SEEN, "$versionCode:${now()}")
         return todayOnCampus()
     }
+
+    /** 第一次见到盒子是哪天，换版本不重新算；早先没单独记的，是见到当前版本那天。 */
+    private fun firstSeen(versionSeen: LocalDate): LocalDate =
+        store.getString(K_FIRST_SEEN)?.toLongOrNull()?.let { minOf(campusDateTimeOf(it).date, versionSeen) } ?: versionSeen
 
     /** 该不该问一次用得怎么样：每个版本最多一次，用得够了才问，见 [FeedbackPromptRules]。要算使用记录，放后台。 */
     fun shouldPrompt(versionCode: Int, isConfigured: Boolean): Boolean {
@@ -165,7 +170,7 @@ open class FeedbackStore(private val preferencesName: String) {
         val today = todayOnCampus()
         val use = AccountContext.activeAccountId?.takeIf { SettingsStore().yearRecords }
             ?.let { FeedbackPromptRules.useOf(it, askedOn, versionSeen, today) }
-        return FeedbackPromptRules.isDue(use, pacing.isDue(today), askedOn ?: versionSeen, today)
+        return FeedbackPromptRules.isDue(use, pacing.isDue(today), versionSeen, askedOn ?: firstSeen(versionSeen), today)
     }
 
     /** 问过了。划走也算问过，这个版本不再问；[answered] 为 false 时下次隔久一点。 */
@@ -229,6 +234,7 @@ open class FeedbackStore(private val preferencesName: String) {
         private const val K_SCOPE_CLOSED = "scope_notice_closed"
         private const val K_PROMPT_DECLINED = "prompt_declined"
         private const val K_VERSION_SEEN = "prompt_version_seen"
+        private const val K_FIRST_SEEN = "prompt_first_seen"
         private const val HEX = "0123456789abcdef"
     }
 }

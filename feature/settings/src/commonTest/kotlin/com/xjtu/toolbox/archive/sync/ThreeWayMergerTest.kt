@@ -213,6 +213,20 @@ class ThreeWayMergerTest {
         }
     }
 
+    @Test
+    fun `问卷认的版本只留本机，旧版本同步上来的原样留在远端`() {
+        fun feedback(version: String) = StoreSnapshot(
+            "feedback", mapOf("prompt_version_seen" to StoreValue.S("$version:1"), "prompt_last_at" to StoreValue.S("5")),
+        )
+        val remote = SyncBundle(accounts = listOf(accountA), stores = listOf(feedback("89")))
+        val base = SyncBaseline(keys = SyncLocalApply.flattenSharedStores(remote.stores, listOf(accountA.suffix), true).mapValues { BaselineKeyEntry(it.value.hash, it.value.at) })
+        val ok = assertIs<MergeOutcome.Ok>(
+            ThreeWayMerger.merge(base, SyncBundle(accounts = listOf(accountA), stores = listOf(feedback("90"))), remote, defaultConfig),
+        )
+        assertEquals(feedback("89").keys, ok.mergedSharedStores.single().keys)
+        assertTrue(ok.localKeyMutations.isEmpty())
+    }
+
     /** 手账清空只留日期、把各月清成空表：不算删键，另一台不会停下来要用户确认，它没同步的那一份里旧内容由日期挡住。 */
     @Test
     fun `另一台清空了手账记录，这边直接合并，清空日期传过来`() {

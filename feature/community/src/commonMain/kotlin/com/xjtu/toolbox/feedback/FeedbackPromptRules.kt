@@ -30,11 +30,12 @@ internal object FeedbackPromptRules {
     private const val SECONDS = 60 * 60
 
     /**
-     * [use] 为 null 是没有记录可看（没登录、关了使用记录），只看从 [since]（上次问，没问过的是第一次见到这个版本）起满没满 [GAP_DAYS]。
+     * [use] 为 null 是没有记录可看（没登录、关了使用记录），只看日子：[versionSeen] 装上这个版本满 3 天，
+     * 从 [since]（上次问，没问过的是第一次用盒子）起满 [GAP_DAYS]。
      * [declineOver] 是上次划掉没答的，隔够了没有。
      */
-    fun isDue(use: FeedbackUse?, declineOver: Boolean, since: LocalDate, today: LocalDate): Boolean =
-        if (use == null) today >= since.plus(GAP_DAYS, DateTimeUnit.DAY)
+    fun isDue(use: FeedbackUse?, declineOver: Boolean, versionSeen: LocalDate, since: LocalDate, today: LocalDate): Boolean =
+        if (use == null) today >= versionSeen.plus(VERSION_DAYS, DateTimeUnit.DAY) && today >= since.plus(GAP_DAYS, DateTimeUnit.DAY)
         else declineOver && use.versionDays >= VERSION_DAYS && use.days >= USED_DAYS && (use.opens >= OPENS || use.seconds >= SECONDS)
 
     /** [account] 从 [askedOn] 的第二天起用了多少；读盘，放后台。 */

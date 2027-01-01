@@ -65,6 +65,8 @@ internal fun MainScreen(
     heroBulletins: List<Bulletin>,
     onHeroBulletinTap: (Bulletin) -> Unit,
     onHeroBulletinDismiss: (Bulletin) -> Unit,
+    /** 启动时的公告、更新弹框都处理完了。 */
+    launchSettled: () -> Boolean,
 ) {
     val demo = pageDeps.demo
     val context = LocalContext.current
@@ -155,6 +157,7 @@ internal fun MainScreen(
                     versionCode = com.xjtu.toolbox.BuildConfig.VERSION_CODE,
                     versionName = com.xjtu.toolbox.BuildConfig.VERSION_NAME,
                     tabs = tabs,
+                    launchSettled = launchSettled,
                 )
                 WindowPasswordInvalidatedDialog(loginState, AppWindow.MAIN, onUpdatePassword = { router.open(AppRoute.Settings) })
             }

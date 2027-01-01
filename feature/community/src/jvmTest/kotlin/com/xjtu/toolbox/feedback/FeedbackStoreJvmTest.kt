@@ -1,6 +1,14 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.AppUsage
+import com.xjtu.toolbox.util.campusEpochMsOf
+import com.xjtu.toolbox.util.todayOnCampus
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.minus
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -95,6 +103,38 @@ class FeedbackStoreJvmTest {
         assertTrue(FeedbackStore.shouldPrompt(versionCode = 89, isConfigured = true))
         FeedbackStore.markPrompted(versionCode = 89, answered = true)
         assertFalse(FeedbackStore.shouldPrompt(versionCode = 89, isConfigured = true))
+    }
+
+    @Test
+    fun `划掉没答的要再隔 18 天，升级不让没问过的人重新算`() {
+        val today = todayOnCampus()
+        fun ago(days: Int) = today.minus(days, DateTimeUnit.DAY)
+        AccountContext.activeAccountId = "feedback-declined"
+        try {
+            for (n in 1..20) {
+                AppUsage.add("launch", 1, ago(n))
+                AppUsage.add("open:score", 2, ago(n))
+            }
+            raw.putString("prompt_version_seen", "89:0")
+            FeedbackStore.markPrompted(versionCode = 88, answered = false)
+            assertEquals("1|$today", raw.getString("prompt_declined"))
+            fun askedAgo(days: Int) {
+                raw.putString("prompt_last_at", campusEpochMsOf(LocalDateTime(ago(days), LocalTime(12, 0))).toString())
+                raw.putString("prompt_declined", "1|${ago(days)}")
+            }
+            askedAgo(17)
+            assertFalse(FeedbackStore.shouldPrompt(versionCode = 89, isConfigured = true))
+            askedAgo(18)
+            assertTrue(FeedbackStore.shouldPrompt(versionCode = 89, isConfigured = true))
+        } finally {
+            AccountContext.activeAccountId = null
+        }
+
+        raw.clear()
+        raw.putString("prompt_version_seen", "89:0")
+        FeedbackStore.versionSeen(90)
+        raw.putString("prompt_version_seen", "90:${campusEpochMsOf(LocalDateTime(ago(3), LocalTime(12, 0)))}")
+        assertTrue(FeedbackStore.shouldPrompt(versionCode = 90, isConfigured = true))
     }
 
     @Test
