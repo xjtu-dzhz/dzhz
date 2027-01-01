@@ -114,8 +114,9 @@ suspend fun refreshCampusCardCache(
                     .putFloat("card_balance_cache", info.balance.toFloat())
                     .putString("card_name_cache", info.name)
                     .putLong("card_cache_time", System.currentTimeMillis())
+                    .putMealLog(prefs, info.balance, recentTx)
                 if (recentTx != null) {
-                    editor.putTodaySummary(todaySummaryOf(recentTx)).putDailyRate(dailySpendRate(recentTx)).putMealDays(prefs, recentTx)
+                    editor.putTodaySummary(todaySummaryOf(recentTx)).putDailyRate(dailySpendRate(recentTx))
                 }
                 editor.apply()
                 if (recentTx != null) runCatching {

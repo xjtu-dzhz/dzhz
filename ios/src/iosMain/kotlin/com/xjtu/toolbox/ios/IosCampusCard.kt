@@ -5,6 +5,7 @@ import com.xjtu.toolbox.campus.campusCard
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.card.CampusCardStore
 import com.xjtu.toolbox.card.CardInfo
+import com.xjtu.toolbox.card.MealLog
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.card.coversCurrentCardPeriod
@@ -30,8 +31,9 @@ internal class IosCardCache(private val workspace: IosWorkspace) : CampusCardSto
     /** 上次写入的时刻，没写过是 0。拿它认出手里的结果是不是已经旧了。 */
     val savedAt: Long get() = store.getLong(KEY_AT, 0L)
 
-    /** 流水最近一次确认是新的是什么时候：刚取过，或者查了余额没有变。 */
-    val transactionsAt: Long get() = store.getLong(KEY_TRANSACTIONS_AT, 0L)
+    /** 记着的三餐，和流水跟没跟上余额。 */
+    val mealLog: MealLog
+        get() = store.getString(KEY_MEALS)?.let { runCatching { AppJson.decodeFromString<MealLog>(it) }.getOrNull() } ?: MealLog()
 
     override suspend fun load(accountId: String?): CampusCardSnapshot? = if (accountId == owner) current() else null
 
@@ -61,7 +63,7 @@ internal class IosCardCache(private val workspace: IosWorkspace) : CampusCardSto
                 val previous = current() ?: return@publishIfCurrent
                 // KEY_AT 和小组件的余额时间戳只在余额请求成功时更新。
                 store.putString(KEY, AppJson.encodeToString(previous.withTransactions(transactions, from, to)))
-                noteTransactions(previous, previous.cardInfo.balance, transactions, iosNowMs())
+                noteMeals(previous.cardInfo.balance, transactions, iosNowMs())
             }
         }
     }
@@ -82,31 +84,20 @@ internal class IosCardCache(private val workspace: IosWorkspace) : CampusCardSto
                 }
                 store.putString(KEY, AppJson.encodeToString(next))
                 store.putLong(KEY_AT, now)
-                noteTransactions(previous, card.balance, recent, now)
+                noteMeals(card.balance, recent, now)
                 written = true
             }
         }
         if (written) IosSystem.onCardBalance(workspace, card.balance, recent)
     }
 
-    /**
-     * 记下流水算不算新：余额没变就还是新的；余额变了，要等到流水里多出一笔才算，学校的流水可能比余额慢。
-     * [fresh] 是刚取到的流水，这次只查了余额是 null。
-     */
-    private fun noteTransactions(previous: CampusCardSnapshot?, balance: Double, fresh: List<Transaction>?, now: Long) {
-        val changed = previous != null && previous.cardInfo.balance != balance
-        val waiting = changed || store.getBoolean(KEY_WAITING, false)
-        val arrived = fresh != null && fresh.maxOfOrNull { it.time } != previous?.transactions?.maxOfOrNull { it.time }
-        val current = if (waiting) arrived else fresh != null || transactionsAt > 0L
-        store.putBoolean(KEY_WAITING, waiting && !arrived)
-        if (current) store.putLong(KEY_TRANSACTIONS_AT, now) else store.remove(KEY_TRANSACTIONS_AT)
-    }
+    private fun noteMeals(balance: Double, fresh: List<Transaction>?, now: Long) =
+        store.putString(KEY_MEALS, AppJson.encodeToString(mealLog.noted(balance, fresh, now)))
 
     private companion object {
-        const val KEY_WAITING = "transactions_waiting"
         const val KEY = "snapshot"
         const val KEY_AT = "saved_at"
-        const val KEY_TRANSACTIONS_AT = "transactions_at"
+        const val KEY_MEALS = "meal_log"
 
         /** 首页和详情页各有一个实例，共用一把锁。 */
         val lock = Mutex()
@@ -120,7 +111,8 @@ internal suspend fun refreshIosCard(cache: IosCardCache, session: IosCampusSessi
     val today = todayOnCampus()
     val from = today.minus(29, DateTimeUnit.DAY)
     val card = source.card()
-    val spent = card.balance != cache.current()?.cardInfo?.balance
+    // 余额变过、流水还没跟上的，也接着取
+    val spent = card.balance != cache.current()?.cardInfo?.balance || cache.mealLog.waitingSince > 0L
     val transactions = if (!withTransactions && !spent) null else try {
         source.allTransactions(from, today, maxPages = 10)
     } catch (_: Exception) {

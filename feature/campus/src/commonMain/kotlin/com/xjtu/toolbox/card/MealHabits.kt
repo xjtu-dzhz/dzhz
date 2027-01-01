@@ -1,10 +1,12 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.minus
 import kotlinx.serialization.Serializable
+import kotlin.math.abs
 
 private const val WEEKS = 3
 private const val LEAST_DINNERS = 5
@@ -47,4 +49,54 @@ fun mealFactsOf(days: List<MealDay>, today: LocalDate, checkedAt: LocalDateTime?
         lastUsed = days.maxOfOrNull { it.day }?.let { LocalDate.parse(it) },
         checkedAt = checkedAt,
     )
+}
+
+private const val WAIT_MS = 60 * 60_000L
+
+/** 一分钱以内算相等：安卓存余额用的是单精度。 */
+private const val CENT = 0.011
+
+/**
+ * 本机记着的三餐，和流水跟没跟上余额，按账号存一份。
+ * 学校的流水可能比余额慢：刚付完钱，余额已经扣了，流水里还没有这一笔，这时不能说没吃。
+ */
+@Serializable
+data class MealLog(
+    val days: List<MealDay> = emptyList(),
+    /** 流水对得上的那次余额；没对过是 null。 */
+    val balance: Double? = null,
+    /** 那时见过的流水，只记 [since] 那天起的。 */
+    val seen: Set<String> = emptySet(),
+    val since: String = "",
+    /** 从什么时候起余额变了、流水还没对上；对得上是 0。 */
+    val waitingSince: Long = 0L,
+    /** 流水最近一次确认是新的；0 是没有。 */
+    val checkedAt: Long = 0L,
+) {
+    /** 查了一次余额。[transactions] 是一起取到的流水，没取或没取到是 null；先到的旧流水、补传的旧流水都认得出来。 */
+    fun noted(balance: Double, transactions: List<Transaction>?, nowMs: Long): MealLog {
+        val today = campusDateTimeOf(nowMs).date
+        fun near(a: Double, b: Double) = abs(a - b) < CENT
+        if (transactions == null) {
+            val unspent = this.balance != null && near(this.balance, balance)
+            return if (unspent && waitingSince == 0L) copy(checkedAt = if (checkedAt > 0L) nowMs else 0L) else waiting(nowMs)
+        }
+        val merged = copy(days = mergeMealDays(days, transactions, today))
+        val arrived = transactions.filter { it.time.take(10) >= since && it.uniqueKey() !in seen }
+        val settled = this.balance == null || near(this.balance + arrived.sumOf { it.amount }, balance) ||
+            waitingSince > 0L && nowMs - waitingSince >= WAIT_MS
+        if (!settled) return merged.waiting(nowMs)
+        // 只记这几天的就够对账；这次取的区间更短时，从取到的那天记起
+        val from = maxOf(today.minus(2, DateTimeUnit.DAY).toString(), transactions.minOfOrNull { it.time.take(10) } ?: today.toString())
+        return merged.copy(
+            balance = balance, since = from, waitingSince = 0L, checkedAt = nowMs,
+            seen = transactions.filter { it.time.take(10) >= from }.mapTo(mutableSetOf()) { it.uniqueKey() },
+        )
+    }
+
+    private fun waiting(nowMs: Long) = copy(waitingSince = waitingSince.takeIf { it > 0L } ?: nowMs, checkedAt = 0L)
+
+    /** [saved] 是存着的整份流水，补上记录里还没有的早些日子。流水没确认过是新的时 null。 */
+    fun facts(saved: List<Transaction>, today: LocalDate): MealFacts? =
+        if (checkedAt == 0L) null else mealFactsOf(mergeMealDays(days, saved, today), today, campusDateTimeOf(checkedAt))
 }

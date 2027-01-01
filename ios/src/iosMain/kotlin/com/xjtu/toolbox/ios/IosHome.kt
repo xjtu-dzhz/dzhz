@@ -1,9 +1,12 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.schedule.ScheduleHost
+import com.xjtu.toolbox.schedule.SystemCalendarRules
+import com.xjtu.toolbox.schedule.TermWeeks
+import com.xjtu.toolbox.schedule.weekCalendar
+import com.xjtu.toolbox.schedule.withoutSaved
 import com.xjtu.toolbox.card.MealFacts
-import com.xjtu.toolbox.card.mealFactsOf
-import com.xjtu.toolbox.card.mergeMealDays
-import com.xjtu.toolbox.util.campusDateTimeOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -144,18 +147,26 @@ private suspend fun readIosHome(workspace: IosWorkspace, now: LocalDateTime): Io
         host.customCourses.getByTerm(workspace.accountId, term)
     }
     return IosHomeData(
-        weatherDay = schedule.weatherDay,
+        weatherDay = schedule.start?.let { start -> schedule.weatherDay?.alsoBusy(todayCalendar(host, schedule, start, now.date), start) },
         nextUp = schedule.nextUp(),
         scheduleMissing = schedule.missing,
         weekNumber = schedule.weekNumber,
     )
 }
 
+/** 系统日历里今天这周的日程，没授权、没打开时是空的。只用来判断此刻有没有事。 */
+private suspend fun todayCalendar(host: ScheduleHost, schedule: HomeSchedule, start: LocalDate, today: LocalDate): List<CourseItem> {
+    val (from, to) = SystemCalendarRules.queryWindow(today, 1)
+    val events = host.systemCalendarEvents(from, to).withoutSaved(schedule.custom, start)
+    if (events.isEmpty()) return emptyList()
+    val week = TermWeeks.weekOf(start, today)
+    return weekCalendar((1..7).map { TermWeeks.dateOf(start, week, it) }, week, events).slots
+}
+
 /** 只读本机存着的流水。 */
 private fun iosMealFacts(workspace: IosWorkspace, today: LocalDate): MealFacts? {
     val cache = IosCardCache(workspace)
-    val at = cache.transactionsAt.takeIf { it > 0L } ?: return null
-    return mealFactsOf(mergeMealDays(emptyList(), cache.current()?.transactions.orEmpty(), today), today, campusDateTimeOf(at))
+    return cache.mealLog.facts(cache.current()?.transactions.orEmpty(), today)
 }
 
 @Stable

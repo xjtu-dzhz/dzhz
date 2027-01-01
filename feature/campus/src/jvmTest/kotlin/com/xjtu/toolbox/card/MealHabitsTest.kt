@@ -1,8 +1,12 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.util.CampusTimeZone
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.minus
+import kotlinx.datetime.toInstant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -48,5 +52,55 @@ class MealHabitsTest {
         assertEquals(MealDay("2026-12-27", breakfast = true, dinner = 18 * 60), merged.single { it.day == "2026-12-27" })
         assertEquals(3, merged.size)
         assertEquals(2, mergeMealDays(merged, emptyList(), LocalDate(2026, 12, 29)).size, "过了三周的去掉")
+    }
+
+    private val noon = LocalDateTime(today, LocalTime(12, 0)).toInstant(CampusTimeZone).toEpochMilliseconds()
+    private fun at(hour: Int, minute: Int = 0) = noon + ((hour - 12) * 60L + minute) * 60_000
+    private val lunch = tx(0, "12:10", amount = -15.0)
+    private val dinner = tx(0, "18:00", amount = -20.0)
+    private val settled = MealLog().noted(100.0, listOf(lunch), at(13))
+
+    @Test
+    fun `余额先变、流水没到时不算新，到了才算`() {
+        assertEquals(at(13), settled.checkedAt)
+        val lagging = settled.noted(80.0, listOf(lunch), at(18, 1))
+        assertNull(lagging.facts(emptyList(), today))
+        assertNull(lagging.noted(80.0, null, at(18, 6)).facts(emptyList(), today), "余额没再变也不能当新的")
+        val arrived = lagging.noted(80.0, listOf(dinner, lunch), at(18, 11))
+        assertEquals(at(18, 11), arrived.checkedAt)
+        assertTrue(arrived.facts(emptyList(), today)?.hadDinner == true)
+    }
+
+    @Test
+    fun `隔了几笔才打开，只到了一部分不算齐`() {
+        val night = tx(0, "19:00", amount = -5.0)
+        val part = settled.noted(75.0, listOf(dinner, lunch), at(19, 1))
+        assertEquals(0L, part.checkedAt)
+        assertEquals(at(19, 6), part.noted(75.0, listOf(night, dinner, lunch), at(19, 6)).checkedAt)
+    }
+
+    @Test
+    fun `补传的流水时间更早也认得`() {
+        val log = MealLog().noted(100.0, listOf(tx(0, "19:20", amount = -5.0)), at(19, 21))
+        assertEquals(at(19, 30), log.noted(80.0, listOf(tx(0, "19:20", amount = -5.0), dinner), at(19, 30)).checkedAt)
+    }
+
+    @Test
+    fun `只查余额没花钱就还是新的，一直对不上过一小时放行`() {
+        assertEquals(at(14), settled.noted(100.0, null, at(14)).checkedAt)
+        assertEquals(0L, MealLog().noted(100.0, null, at(14)).checkedAt, "从没取过流水")
+        val odd = settled.noted(90.0, listOf(lunch), at(14))
+        assertEquals(0L, odd.noted(90.0, listOf(lunch), at(14, 30)).checkedAt)
+        val released = odd.noted(90.0, listOf(lunch), at(15))
+        assertEquals(at(15), released.checkedAt)
+        assertEquals(at(15, 5), released.noted(90.0, null, at(15, 5)).checkedAt)
+    }
+
+    @Test
+    fun `换成更短的区间不丢早些日子的记录`() {
+        val long = MealLog().noted(100.0, (1..15).flatMap { listOf(tx(it, "07:30"), tx(it, "18:00")) }, at(13))
+        val short = long.noted(100.0, listOf(tx(1, "18:00")), at(14))
+        assertEquals(15, short.facts(emptyList(), today)?.breakfastDays)
+        assertEquals(at(14), short.checkedAt)
     }
 }

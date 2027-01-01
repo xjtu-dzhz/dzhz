@@ -32,22 +32,17 @@ fun android.content.SharedPreferences.Editor.putTodaySummary(s: TodaySpendSummar
 /** 「今日」那组值算的是哪一天（北京时间 yyyy-MM-dd）。 */
 private const val TODAY_DATE_KEY = "card_today_date"
 
-private const val MEAL_DAYS_KEY = "card_meal_days"
-private const val MEALS_AT_KEY = "card_meals_at"
+private const val MEAL_LOG_KEY = "card_meal_log"
 
-private fun SharedPreferences.mealDays(): List<MealDay> =
-    getString(MEAL_DAYS_KEY, null)?.let { runCatching { AppJson.decodeFromString<List<MealDay>>(it) }.getOrNull() }.orEmpty()
+private fun SharedPreferences.mealLog(): MealLog =
+    getString(MEAL_LOG_KEY, null)?.let { runCatching { AppJson.decodeFromString<MealLog>(it) }.getOrNull() } ?: MealLog()
 
-/** 记下每天吃没吃、几点吃的，首页据此说关心的话。后台只取最近几十笔，逐次并进来。 */
-internal fun SharedPreferences.Editor.putMealDays(prefs: SharedPreferences, transactions: List<Transaction>): SharedPreferences.Editor =
-    putString(MEAL_DAYS_KEY, AppJson.encodeToString(mergeMealDays(prefs.mealDays(), transactions, com.xjtu.toolbox.util.todayOnCampus())))
-        .putLong(MEALS_AT_KEY, System.currentTimeMillis())
+/** 查过一次余额就记一次，首页据此说关心的话。[transactions] 是一起取到的流水，没取到是 null。 */
+internal fun SharedPreferences.Editor.putMealLog(prefs: SharedPreferences, balance: Double, transactions: List<Transaction>?): SharedPreferences.Editor =
+    putString(MEAL_LOG_KEY, AppJson.encodeToString(prefs.mealLog().noted(balance, transactions, System.currentTimeMillis())))
 
-/** [saved] 是校园卡页存下的流水，补上后台没取到的早些日子。没取过流水是 null。 */
-internal fun savedMealFacts(prefs: SharedPreferences, saved: List<Transaction>, today: LocalDate): MealFacts? {
-    val at = prefs.getLong(MEALS_AT_KEY, 0L).takeIf { it > 0L } ?: return null
-    return mealFactsOf(mergeMealDays(prefs.mealDays(), saved, today), today, com.xjtu.toolbox.util.campusDateTimeOf(at))
-}
+/** [saved] 是校园卡页存下的流水，补上后台没取到的早些日子。 */
+internal fun savedMealFacts(prefs: SharedPreferences, saved: List<Transaction>, today: LocalDate): MealFacts? = prefs.mealLog().facts(saved, today)
 
 /**
  * 读「今日」那组值（今日消费、早中晚三餐）；算它的那天不是今天就返回 -1（显示成「--」）。
@@ -63,12 +58,12 @@ fun android.content.SharedPreferences.todayCardFloat(key: String): Float {
 }
 
 
-internal data class CardAmounts(val balance: Float? = null, val dailyRate: Float = -1f, /** 流水最近一次取到的时刻。 */ val mealsAt: Long = 0L)
+internal data class CardAmounts(val balance: Float? = null, val dailyRate: Float = -1f, /** 流水最近一次确认是新的时刻。 */ val mealsAt: Long = 0L)
 
 private fun SharedPreferences.amounts() = CardAmounts(
     getFloat("card_balance_cache", Float.NaN).takeIf { it.isFinite() },
     getFloat("card_daily_rate_cache", -1f),
-    getLong(MEALS_AT_KEY, 0L),
+    mealLog().checkedAt,
 )
 
 /** 首页和仍在栈内的校园卡页都直接观察当前账号的余额，不必等整段流水取完。 */
@@ -80,7 +75,7 @@ internal fun rememberCardAmounts(accountId: String): CardAmounts {
     var amounts by remember(prefs) { mutableStateOf(prefs.amounts()) }
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key == "card_balance_cache" || key == "card_daily_rate_cache" || key == MEALS_AT_KEY) {
+            if (key == null || key == "card_balance_cache" || key == "card_daily_rate_cache" || key == MEAL_LOG_KEY) {
                 amounts = prefs.amounts()
             }
         }
