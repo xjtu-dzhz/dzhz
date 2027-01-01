@@ -46,6 +46,7 @@ class ExamNotificationTest {
         AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
         initAndroidPlatform(app)
         initDataPlatform(app)
+        app.getSharedPreferences("timed_reminder_retry", Context.MODE_PRIVATE).edit().clear().commit()
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         AppNotificationChannels.ensureChannels(app)
         AccountStore().upsert(Account(owner, "synthetic-pw"), setActive = true)
@@ -138,5 +139,28 @@ class ExamNotificationTest {
         assertTrue(shown.isEmpty())
         sync("08T08:15")
         assertEquals(1, shown.size)
+    }
+
+    @Test fun `连着出错四次后改为一小时一次，成功后重新算`() {
+        val broken = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getCacheDir(): File = error("storage unavailable")
+        }
+        fun delay() = sync("06T10:00", broken)!! - at("06T10:00")
+        val quarter = 15 * 60_000L
+        assertEquals(listOf(quarter, quarter, quarter, 4 * quarter, 4 * quarter), List(5) { delay() })
+        // 这时已经有排好的计划：重试再慢也不错过后面的时刻
+        sync("06T10:00")
+        assertEquals(quarter, delay())
+        repeat(4) { delay() }
+        assertEquals(at("07T20:00"), sync("07T19:50", broken))
+    }
+
+    @Test fun `读账号或收旧通知时出错，也要排下一次`() {
+        val broken = object : ContextWrapper(app) {
+            override fun getSystemService(name: String): Any =
+                if (name == Context.NOTIFICATION_SERVICE) error("service unavailable") else super.getSystemService(name)!!
+        }
+        assertEquals(at("08T08:15"), TimedReminderAlarms.nextWakeup(broken, at("08T08:00")))
     }
 }

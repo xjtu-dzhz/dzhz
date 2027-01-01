@@ -70,6 +70,7 @@ class ScheduleReminder(
         holidays: () -> Map<LocalDate, String> = { emptyMap() },
         scheduleChanged: () -> Unit = {},
         examsChanged: () -> Unit = {},
+        planExams: (List<ExamItem>) -> Boolean = { false },
     ): List<ReminderMessage> {
         if (owner.isBlank() || reading.term.isBlank() || !current() || !state.isEnabled(ReminderKind.SCHEDULE)) {
             return emptyList()
@@ -80,7 +81,7 @@ class ScheduleReminder(
             schedule = { reading.schedule }, exams = { reading.exams },
             publish = { if (current()) it() }, send = { messages += it },
             scheduleChanged = scheduleChanged, examsChanged = examsChanged,
-            retryScheduleFailure = false,
+            retryScheduleFailure = false, planExams = planExams,
         )
         return if (current()) messages else emptyList()
     }

@@ -183,6 +183,27 @@ class ExamReminderPlanTest {
     }
 
     @Test
+    fun `教务切到下学期又切回来，本学期的提醒恢复，响过的不重复`() {
+        val reminders = ExamReminders("rollback", state)
+        val now = at("2026-12-19T10:00")
+        val math = exam("高等数学", "2026-12-22", "09:00-11:00")
+        assertEquals(1, reminders.round("2026-12-19T10:00", cacheOf(math)).size)
+        val ahead = cacheOf(term = "2026-2027-2")
+        reminders.observe("2026-2027-2", emptyList(), confirmed = true, now = now)
+        reminders.refresh(ahead, now)
+        assertNull(reminders.nextAt(now))
+
+        reminders.observe(term, listOf(math), confirmed = true, now = now)
+        // 页面缓存还停在下学期，每次重排都会读到，不能又清掉
+        repeat(2) {
+            reminders.refresh(ahead, now)
+            assertEquals(at("2026-12-21T20:00"), reminders.nextAt(now))
+            reminders.observe(term, listOf(math), confirmed = true, now = now)
+        }
+        assertTrue(reminders.round("2026-12-19T10:10").isEmpty())
+    }
+
+    @Test
     fun `同一场考试在两个账号里各提醒各的，删掉一个不影响另一个`() {
         val first = ExamReminders("schedule-a", state)
         val other = ExamReminders("schedule_a", state)

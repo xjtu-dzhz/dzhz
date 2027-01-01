@@ -112,13 +112,13 @@ object ExamReminderPlan {
         upcoming(exams, now).takeIf { it.isNotEmpty() }?.let { messageOf(it, now) }
 
     /** 下次要响、要换成「半小时内」、或者没发出去要再试的时刻。 */
-    fun nextAt(exams: List<ExamItem>, rung: Set<String>, now: Long): Long? {
+    fun nextAt(exams: List<ExamItem>, rung: Set<String>, now: Long, retryMs: Long = RETRY_MS): Long? {
         val day = upcoming(exams, now)
         val rings = ringsOf(day).filterNot { rung.containsAll(it.keys) }.map {
             when {
                 it.at > now -> it.at
                 isQuiet(campusDateTimeOf(now).time) -> quietEnd(now)
-                else -> now + RETRY_MS
+                else -> now + retryMs
             }
         }
         return (rings + day.mapNotNull { it.start?.minus(HALF_HOUR_MS) }).filter { it > now }.minOrNull()
