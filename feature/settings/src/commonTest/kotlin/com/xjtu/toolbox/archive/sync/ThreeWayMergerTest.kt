@@ -213,6 +213,35 @@ class ThreeWayMergerTest {
         }
     }
 
+    @Test
+    fun `问卷认的版本只留本机，旧版本同步上来的原样留在远端`() {
+        fun feedback(version: String) = StoreSnapshot(
+            "feedback", mapOf("prompt_version_seen" to StoreValue.S("$version:1"), "prompt_last_at" to StoreValue.S("5")),
+        )
+        val remote = SyncBundle(accounts = listOf(accountA), stores = listOf(feedback("89")))
+        val base = SyncBaseline(keys = SyncLocalApply.flattenSharedStores(remote.stores, listOf(accountA.suffix), true).mapValues { BaselineKeyEntry(it.value.hash, it.value.at) })
+        val ok = assertIs<MergeOutcome.Ok>(
+            ThreeWayMerger.merge(base, SyncBundle(accounts = listOf(accountA), stores = listOf(feedback("90"))), remote, defaultConfig),
+        )
+        assertEquals(feedback("89").keys, ok.mergedSharedStores.single().keys)
+        assertTrue(ok.localKeyMutations.isEmpty())
+    }
+
+    /** 走一遍真的读云端：解快照那一步就丢了的话，后面想留也留不住。 */
+    @Test
+    fun `旧版本还在同步的，从云端读进来再传上去都还在`() {
+        val playtime = StoreSnapshot("game_playtime${accountA.suffix}", mapOf("counts" to StoreValue.S("旧")))
+        val feedback = StoreSnapshot("feedback", mapOf("prompt_done_version" to StoreValue.S("89")))
+        fun upload(stores: List<StoreSnapshot>) =
+            SyncLegacyMigration.encodeSharedSnapshotEntries(listOf(accountA), "test", "1.0", stores, emptyList(), 0L)
+        val remote = SyncLegacyMigration.bundleFromArchiveEntries(upload(listOf(playtime, feedback)), null, null, emptyMap(), syncMedia = true)
+        val local = SyncBundle(accounts = listOf(accountA), stores = listOf(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark")))))
+        val ok = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(null, local, remote, defaultConfig))
+        assertTrue(ok.localKeyMutations.isEmpty())
+        val again = SyncLegacyMigration.bundleFromArchiveEntries(upload(ok.mergedSharedStores), null, null, emptyMap(), syncMedia = true)
+        for (store in listOf(playtime, feedback)) assertEquals(store.keys, again.stores.single { it.rawName == store.rawName }.keys)
+    }
+
     /** 手账清空只留日期、把各月清成空表：不算删键，另一台不会停下来要用户确认，它没同步的那一份里旧内容由日期挡住。 */
     @Test
     fun `另一台清空了手账记录，这边直接合并，清空日期传过来`() {
@@ -275,6 +304,51 @@ class ThreeWayMergerTest {
             config = defaultConfig,
         )
         assertIs<MergeOutcome.NeedsConfirmation>(mismatch)
+    }
+
+    private fun shelf(ids: IntRange) = ArchiveFile(
+        "", com.xjtu.toolbox.archive.ArchiveRowFamilies.JIAOCAI_SHELF_REL, ids.joinToString(",", "[", "]") { """{"ssno":"$it","title":"书$it"}""" },
+    )
+
+    private fun chats(ids: IntRange): List<ArchiveFile> = ids.map {
+        ArchiveFile(accountA.suffix, "agent_sessions/convo_$it.json", """{"messages":[{"role":"user","content":"$it"}],"llmHistory":"[]"}""")
+    } + ArchiveFile(accountA.suffix, "agent_sessions/index.json", ids.joinToString(",", "[", "]") { """{"id":"$it","title":"$it","updatedAt":$it}""" })
+
+    @Test
+    fun `对话和书架被大量删除也要先确认，各类分开算`() {
+        // 设置和课表缓存很多而且没有变动，不能把别的类里的删除摊薄
+        val settings = StoreSnapshot("app_settings", (1..100).associate { "custom_color_k$it" to StoreValue.S("v$it") })
+        val caches = (1..30).map { ArchiveFile(accountA.suffix, "schedule/page_$it.json", "{}") }
+        fun bundle(chats: IntRange, shelf: IntRange) =
+            SyncBundle(accounts = listOf(accountA), stores = listOf(settings), files = caches + chats(chats) + shelf(shelf))
+        val full = bundle(1..10, 1..10)
+        val base = baselineOf(full)
+        fun merge(remote: SyncBundle) = ThreeWayMerger.merge(base, full, remote, defaultConfig)
+
+        assertEquals(4, assertIs<MergeOutcome.NeedsConfirmation>(merge(bundle(1..10, 1..6))).deletedKeysCount)
+        assertEquals(4, assertIs<MergeOutcome.NeedsConfirmation>(merge(bundle(1..6, 1..10))).deletedKeysCount)
+        assertIs<MergeOutcome.Ok>(merge(bundle(1..7, 1..7)))
+    }
+
+    @Test
+    fun `确认过以后又多删了东西，再问一次`() {
+        val full = SyncBundle(accounts = listOf(accountA), files = listOf(shelf(1..10)))
+        val base = baselineOf(full)
+        fun remote(ids: IntRange) = SyncBundle(accounts = listOf(accountA), files = listOf(shelf(ids)))
+        val seen = assertIs<MergeOutcome.NeedsConfirmation>(ThreeWayMerger.merge(base, full, remote(1..6), defaultConfig)).reason
+        val confirmed = defaultConfig.copy(force = true, confirmedReason = seen)
+        assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, full, remote(1..6), confirmed))
+        assertIs<MergeOutcome.NeedsConfirmation>(ThreeWayMerger.merge(base, full, remote(1..1), confirmed))
+    }
+
+    @Test
+    fun `账号不一致时，大量删除在同一次确认里说清楚`() {
+        val full = SyncBundle(accounts = listOf(accountA), files = listOf(shelf(1..10)))
+        val remote = SyncBundle(accounts = listOf(accountA, accountB), files = listOf(shelf(1..2)))
+        val strings = com.xjtu.toolbox.settings.l10n.SettingsStrings.current
+        val asked = assertIs<MergeOutcome.NeedsConfirmation>(ThreeWayMerger.merge(baselineOf(full), full, remote, defaultConfig))
+        assertTrue(strings.syncConfirmAccountsMismatch in asked.reason)
+        assertTrue(strings.syncConfirmDeletesShelf(8, 10) in asked.reason)
     }
 
     @Test

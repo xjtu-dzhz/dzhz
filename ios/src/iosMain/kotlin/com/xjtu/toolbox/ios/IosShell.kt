@@ -15,7 +15,7 @@ import com.xjtu.toolbox.main.SiteLoginHost
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.MobilePageHost
 import com.xjtu.toolbox.platform.showFailure
-import com.xjtu.toolbox.termreport.AppUsage
+import com.xjtu.toolbox.util.AppUsage
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred

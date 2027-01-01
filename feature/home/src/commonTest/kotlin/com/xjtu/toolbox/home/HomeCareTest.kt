@@ -11,10 +11,13 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class HomeCareTest {
     private val day = LocalDate(2026, 12, 28)
@@ -24,6 +27,32 @@ class HomeCareTest {
 
     private fun pick(facts: CareFacts, shown: Map<LocalDate, CareKind> = emptyMap()) = HomeCareRules.pick(facts, shown)
     private val eight = listOf(8 * 60 until 10 * 60)
+
+    @Test
+    fun `问要不要记放下手机：没答应就隔一周、两周、四周再问，一共四次，同一天只算一次`() {
+        var ask = PhoneAsk()
+        var today = day
+        for (gap in listOf(7, 14, 28)) {
+            assertTrue(ask.due(today))
+            ask = ask.shown(today).shown(today)
+            assertTrue(ask.due(today) && !ask.isLast, "当天一直在")
+            assertFalse(ask.copy(closed = true).due(today), "点了以后再说，当天不再出现")
+            assertFalse(ask.due(today.plus(gap - 1, DateTimeUnit.DAY)))
+            today = today.plus(gap, DateTimeUnit.DAY)
+        }
+        assertTrue(ask.due(today))
+        ask = ask.shown(today)
+        assertTrue(ask.isLast)
+        assertFalse(ask.due(today.plus(365, DateTimeUnit.DAY)))
+    }
+
+    @Test
+    fun `问过几次按账号记着`() {
+        HomeCare.phoneAsked("phone-a", day)
+        HomeCare.phoneAskClosed("phone-a")
+        assertEquals(PhoneAsk(1, day, closed = true), HomeCare.phoneAsk("phone-a"))
+        assertEquals(PhoneAsk(), HomeCare.phoneAsk("phone-b"))
+    }
 
     @Test
     fun `早饭：有早课要来得及，没早课说到十点半`() {
