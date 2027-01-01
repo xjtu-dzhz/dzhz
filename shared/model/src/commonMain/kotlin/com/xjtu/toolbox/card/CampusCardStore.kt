@@ -80,6 +80,32 @@ fun CampusCardSnapshot.extendedBack(
     return if (from < start && to >= start.minus(1, DateTimeUnit.DAY)) withTransactions(transactions, from, to) else null
 }
 
+/**
+ * 两台设备各存的一份合成一份：卡面取较新的，流水取并集。和谁合谁无关，合过的再合一遍不变。
+ *
+ * 两段接不上时留历史更早的那段：下次打开校园卡会从它的最后一天接着拉，中间和近期的都能补回来。
+ */
+fun CampusCardSnapshot.mergedWith(other: CampusCardSnapshot): CampusCardSnapshot {
+    val newer = if (other.savedAt > savedAt) other else this
+    val older = if (newer === this) other else this
+    val newerRange = newer.heldRange()
+    val olderRange = older.heldRange()
+    val ledger = when {
+        olderRange == null -> newer
+        newerRange == null -> older
+        else -> {
+            val newerEndsLater = newerRange.endInclusive >= olderRange.endInclusive
+            val (late, lateRange) = if (newerEndsLater) newer to newerRange else older to olderRange
+            val (early, earlyRange) = if (newerEndsLater) older to olderRange else newer to newerRange
+            when {
+                lateRange.start <= earlyRange.endInclusive -> early.withTransactions(late.transactions, lateRange.start, lateRange.endInclusive)
+                else -> early
+            }
+        }
+    }
+    return ledger.copy(cardInfo = newer.cardInfo, savedAt = newer.savedAt)
+}
+
 /** 旧区间不能用来算今日消费和近 30 天日均，也不能覆盖首页和下次进屏所读的近期流水。 */
 fun coversCurrentCardPeriod(to: LocalDate, today: LocalDate = com.xjtu.toolbox.util.todayOnCampus()) =
     to >= today

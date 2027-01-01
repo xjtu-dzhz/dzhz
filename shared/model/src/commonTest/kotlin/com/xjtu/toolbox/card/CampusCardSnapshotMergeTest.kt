@@ -58,4 +58,42 @@ class CampusCardSnapshotMergeTest {
         assertNull(held.extendedBack(listOf(tx(day(3))), day(1), day(8)), "9 日没取过，接不上")
         assertNull(held.extendedBack(emptyList(), day(12), day(15)), "已经存着的那段不动")
     }
+
+    private fun snapshot(from: LocalDate, to: LocalDate, savedAt: Long, vararg days: LocalDate) =
+        CampusCardSnapshot(CardInfo(balance = savedAt.toDouble()), savedAt = savedAt).withTransactions(days.map { tx(it) }, from, to)
+
+    @Test
+    fun twoDevicesKeepBothHistories() {
+        val phone = snapshot(day(1, 1), day(20), 1_000L, day(20), day(5, 3))
+        val tablet = snapshot(day(1), day(25), 2_000L, day(25), day(20))
+        val merged = phone.mergedWith(tablet)
+        assertEquals("2026-01-01", merged.rangeStart)
+        assertEquals("2026-10-25", merged.rangeEnd)
+        assertEquals(listOf(tx(day(25)), tx(day(20)), tx(day(5, 3))), merged.transactions)
+        assertEquals(2_000.0, merged.cardInfo.balance, "余额取较新的")
+        assertEquals(merged, tablet.mergedWith(phone), "谁合谁都一样")
+        assertEquals(merged, merged.mergedWith(phone), "合过的再合一遍不变")
+        assertEquals(merged, merged.mergedWith(tablet))
+    }
+
+    @Test
+    fun disconnectedDevicesKeepTheOlderHistory() {
+        val phone = snapshot(day(1, 1), day(1, 6), 1_000L, day(5, 3))
+        val tablet = snapshot(day(1), day(25), 2_000L, day(25))
+        val merged = phone.mergedWith(tablet)
+        assertEquals(merged, tablet.mergedWith(phone))
+        assertEquals("2026-01-01", merged.rangeStart)
+        assertEquals("2026-06-01", merged.rangeEnd, "不把中间缺的标成已有")
+        assertEquals(2_000.0, merged.cardInfo.balance)
+    }
+
+    @Test
+    fun deviceWithoutHistoryDoesNotEraseTheOther() {
+        val phone = snapshot(day(1, 1), day(20), 1_000L, day(5, 3))
+        val fresh = CampusCardSnapshot(CardInfo(balance = 9.0), savedAt = 3_000L)
+        val merged = fresh.mergedWith(phone)
+        assertEquals(phone.transactions, merged.transactions)
+        assertEquals(9.0, merged.cardInfo.balance)
+        assertEquals(merged, phone.mergedWith(fresh))
+    }
 }
