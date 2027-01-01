@@ -346,7 +346,7 @@ internal fun WebDavStatusRow(
         },
         trailing = if (!busy) null else ({
             LoadingArc(Modifier.padding(end = if (onCancel == null) 10.dp else 0.dp), size = 16.dp, strokeWidth = 2.dp)
-            if (onCancel != null) PillButton(CommonStrings.current.cancel, onCancel, small = true)
+            if (onCancel != null) PillButton(CommonStrings.current.cancel, onCancel, primary = true, tonal = true, small = true)
         }),
     )
 }
