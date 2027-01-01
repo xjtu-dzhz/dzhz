@@ -75,7 +75,7 @@ internal class AcademicOrigins(
 
     override fun header(name: String, value: String): String? {
         if (name.equals(HttpHeaders.Accept, true)) return value
-        if (name.equals(HttpHeaders.Referrer, true)) return super.header(name, value)
+        if (name.equals(HttpHeaders.Referrer, true)) return super.header(name, value) ?: hooks?.filterHeader(type, name, value, vpn)
         if (type == LoginType.JWXT && CasRequest.isAjaxHeader(name, value)) return value
         if (type == LoginType.YWTB && (isYwtbTokenHeader(name) || isYwtbClientHeader(name, value))) return value
         return hooks?.filterHeader(type, name, value, vpn)
