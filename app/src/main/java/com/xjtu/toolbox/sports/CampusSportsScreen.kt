@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.sports
 
-import io.github.dzhz.ui.controls.AppCheckLine
+import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.lists.PageList
@@ -263,8 +263,8 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                 Text(if (vm.unknownWrite) AppStrings.current.sportsReleaseUnknownBody
                     else AppStrings.current.sportsReleaseKnownBody)
                 Text(AppStrings.current.sportsReleaseRiskNote)
-                AppCheckLine(AppStrings.current.sportsReleaseCheck1, schoolRecordsChecked, { schoolRecordsChecked = it })
-                AppCheckLine(AppStrings.current.sportsReleaseCheck2, releaseRiskAccepted, { releaseRiskAccepted = it })
+                AppCheckbox(schoolRecordsChecked, { schoolRecordsChecked = it }, AppStrings.current.sportsReleaseCheck1)
+                AppCheckbox(releaseRiskAccepted, { releaseRiskAccepted = it }, AppStrings.current.sportsReleaseCheck2)
                 DialogButtons(
                     AppStrings.current.sportsReleaseConfirm,
                     {
