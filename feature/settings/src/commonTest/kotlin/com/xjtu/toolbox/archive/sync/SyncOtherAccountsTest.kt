@@ -484,6 +484,77 @@ class SyncOtherAccountsTest {
     }
 
     @Test
+    fun `新登录的账号同步下来后撤销，云端和其他设备都不删，下次同步取回`() = runTest {
+        val home = homeWithBoth()
+        val phone = client("phone", AccountDevice(listOf(a)))
+        phone.sync()
+        phone.device.saved = listOf(a, b)
+        phone.sync()
+        phone.device.assertHas(b)
+
+        phone.engine.undoLastAutoSync().getOrThrow()
+        assertTrue(phone.device.files.keys.none { it.first == b.suffix })
+        assertTrue(phone.device.rows.of(b.accountId).isEmpty())
+        phone.sync()
+        assertCloudHas(a)
+        assertCloudHas(b)
+        phone.device.assertHas(b)
+        home.sync()
+        home.device.assertHas(b)
+    }
+
+    @Test
+    fun `撤销同步带来的删除，恢复的内容留在本机并补回云端`() = runTest {
+        val home = client("home", AccountDevice(listOf(a)).apply { fill(a) })
+        home.sync()
+        val phone = client("phone", AccountDevice(listOf(a)))
+        phone.sync()
+        home.device.wipe(a)
+        home.sync()
+        phone.sync()
+        assertTrue(phone.device.rows.isEmpty())
+
+        phone.engine.undoLastAutoSync().getOrThrow()
+        phone.sync()
+        phone.device.assertHas(a)
+        assertCloudHas(a)
+    }
+
+    @Test
+    fun `云端有两个账号就升级版本，没有改动也升，旧版设备读不懂会停下`() = runTest {
+        val home = homeWithBoth()
+        assertEquals(MULTI_ACCOUNT_SYNC_VERSION, state().schemaVersion)
+
+        // 升级前留下的目录
+        transport.putDirect(SyncPaths.STATE_FILE, AppJson.encodeToString(state().copy(schemaVersion = 1)).encodeToByteArray())
+        home.baseline.save(destination, checkNotNull(home.baseline.load(destination)).copy(minimumSchemaVersion = 1))
+        home.sync()
+        val version = (AppJson.parseToJsonElement(transport.objects.getValue(SyncPaths.STATE_FILE).bytes.decodeToString()) as JsonObject)
+            .getValue("schemaVersion")
+        // 旧版只认数字 1 和 {"major":2}
+        assertEquals(JsonObject(mapOf("major" to JsonPrimitive(3))), version)
+        assertCloudHas(a)
+        assertCloudHas(b)
+    }
+
+    @Test
+    fun `本机的日程读不出来时，云端那几条不删并取回，以后照常删除`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
+        phone.sync()
+        val added = JsonObject(course(a.accountId) + ("courseName" to JsonPrimitive("新建的")))
+        phone.device.unreadableCourses = "坏掉的原文"
+        phone.device.rows = listOf(added)
+        phone.sync()
+        assertEquals(setOf(course(a.accountId), added), phone.device.rows.of(a.accountId).toSet())
+        assertEquals(setOf(course(a.accountId), added), cloudRows().of(a.accountId).toSet())
+
+        // 另存的原文一直留着，但这一次已经补回来了
+        phone.device.rows = listOf(added)
+        phone.sync()
+        assertEquals(listOf(added), cloudRows().of(a.accountId))
+    }
+
+    @Test
     fun `基线的键坏了认不出来时，不推断删除`() = runTest {
         val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
         phone.sync()

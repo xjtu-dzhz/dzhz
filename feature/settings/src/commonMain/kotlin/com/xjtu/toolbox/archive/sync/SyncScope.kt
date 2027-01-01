@@ -125,9 +125,10 @@ internal class SyncScope(
      * - 有账号从本机拿掉了，它的内容（包括书架这种不写账号的）是跟着账号走的，本机缺的都不算用户删的；
      * - 旧版本的基线没记当时本机有哪些账号，两边少的可能都是旧版本误删的，哪边缺了都不算；
      * - 上次之后才登录的账号，本机若留着旧副本又没有写入时间，当作没改过，以云端为准；
-     * - 旧版 Serve 把自建日程整段当一个键同步，没有按行的基线，本机的行同样当作没改过。
+     * - 旧版 Serve 把自建日程整段当一个键同步，没有按行的基线，本机的行同样当作没改过；
+     * - 上次之后本机有日程读不出来了（[coursesLost]），本机缺的行都不算用户删的。
      */
-    fun rebase(base: SyncBaseline, local: SyncBundle, remote: SyncBundle): SyncBaseline {
+    fun rebase(base: SyncBaseline, local: SyncBundle, remote: SyncBundle, coursesLost: Boolean = false): SyncBaseline {
         val saved = base.localAccountIds
         val trustRemote = saved != null
         val trustLocal = saved != null && accountIds.containsAll(saved)
@@ -135,7 +136,8 @@ internal class SyncScope(
         val theirs = Contents(remote)
         fun <V> Map<String, V>.usable(here: Set<String>, there: Set<String>, owns: (String, String) -> Boolean) = filterKeys { key ->
             val (space, item) = SyncValueCodec.splitEntryKey(key) ?: return@filterKeys false
-            owns(space, item) && (trustLocal || key in here) && (trustRemote || key in there)
+            val trusted = trustLocal && !(coursesLost && space == ArchiveRowFamilies.CUSTOM_COURSES_REL)
+            owns(space, item) && (trusted || key in here) && (trustRemote || key in there)
         }
         val trimmed = base.copy(
             keys = base.keys.usable(mine.keys.keys, theirs.keys.keys) { store, key -> ownsStore(store) && ownsKey(store, key) },

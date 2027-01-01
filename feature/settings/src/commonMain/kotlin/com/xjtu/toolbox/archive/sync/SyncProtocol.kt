@@ -64,28 +64,27 @@ data class SyncBlobRef(
     val mime: String = "application/octet-stream",
 )
 
+/** 同一节次有几条分钟预约，只认节次的旧版会把它们压成一条。 */
 internal const val MINUTE_SYNC_VERSION = 2
+
+/** 云端不止一个账号。没有账号记录的旧版会把自己没登录的账号当成被删了，再从云端删掉。 */
+internal const val MULTI_ACCOUNT_SYNC_VERSION = 3
 
 /**
  * v1 的读取器只解码 Int，从不检查它的值。直接写数字 2 仍会让旧端合并并覆盖多条预约。
- * v2 开始用结构化版本号，旧端在读取 state.json 时即停止，不能进入合并或发布阶段。
+ * v2 开始用结构化版本号，不认识的旧端在读取 state.json 时即停止，不能进入合并或发布阶段。
  */
 private object SyncVersionSerializer : JsonTransformingSerializer<Int>(Int.serializer()) {
     private val legacy = JsonPrimitive(1)
-    private val current = JsonPrimitive(MINUTE_SYNC_VERSION)
-    private val header = JsonObject(mapOf("major" to current))
+    private val headers = (MINUTE_SYNC_VERSION..MULTI_ACCOUNT_SYNC_VERSION).map(::JsonPrimitive)
+        .associateWith { JsonObject(mapOf("major" to it)) }
 
-    override fun transformSerialize(element: JsonElement): JsonElement = when (element) {
-        legacy -> legacy
-        current -> header
-        else -> error(SettingsStrings.current.syncErrUnsupportedVersion)
-    }
+    override fun transformSerialize(element: JsonElement): JsonElement =
+        if (element == legacy) legacy else headers[element] ?: error(SettingsStrings.current.syncErrUnsupportedVersion)
 
-    override fun transformDeserialize(element: JsonElement): JsonElement = when (element) {
-        legacy -> legacy
-        header -> current
-        else -> error(SettingsStrings.current.syncErrUnsupportedVersion)
-    }
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        if (element == legacy) legacy
+        else headers.entries.firstOrNull { it.value == element }?.key ?: error(SettingsStrings.current.syncErrUnsupportedVersion)
 }
 
 @Serializable
@@ -136,6 +135,8 @@ data class SyncBaseline(
     val localAccountIds: List<String>? = null,
     /** 已确认的远端版本下限。旧快照缺失的预约不能当成用户删除。 */
     val minimumSchemaVersion: Int = 1,
+    /** 存的时候 [SyncSnapshotProvider.unreadableCourses] 的摘要。变了就是又有日程读不出来了，见 [SyncScope.rebase]。 */
+    val unreadableCourses: String? = null,
 )
 
 @Serializable
@@ -157,6 +158,9 @@ enum class SyncTrigger {
 }
 
 sealed interface SyncOutcome {
+    /** 本机数据真的动了，界面和小组件要重读。 */
+    val changedLocal: Boolean get() = false
+
     data class Synced(
         val rev: Long,
         val uploaded: Boolean,
@@ -167,8 +171,7 @@ sealed interface SyncOutcome {
         val migratedLegacy: Boolean = false,
         val summary: String = "",
     ) : SyncOutcome {
-        /** 本机数据真的动了，界面和小组件要重读。 */
-        val changedLocal: Boolean get() = appliedKeys + deletedKeys + appliedFiles > 0
+        override val changedLocal: Boolean get() = appliedKeys + deletedKeys + appliedFiles > 0
     }
 
     data class UpToDate(val rev: Long) : SyncOutcome
@@ -192,6 +195,8 @@ sealed interface SyncOutcome {
         val message: String,
         val retryAfterMs: Long = 0L,
         val cause: Throwable? = null,
+        /** 写回本机时中途失败，前面几项可能已经写进去了。 */
+        override val changedLocal: Boolean = false,
     ) : SyncOutcome
 }
 
@@ -235,6 +240,9 @@ interface SyncSnapshotProvider {
     fun readFiles(): List<ArchiveFile>
     fun readBinaryFiles(): List<ArchiveBinaryFile>
     fun importTarget(): ArchiveImportTarget
+
+    /** 自建日程读不全时另存的原文，没有是 null。那些行不在快照里，但不是用户删的。 */
+    val unreadableCourses: String? get() = null
 
     /** 这个账号是不是本机的。没有账号表的端自己认。 */
     fun ownsAccount(accountId: String, accounts: List<ArchiveAccount>): Boolean = accounts.any { it.accountId == accountId }

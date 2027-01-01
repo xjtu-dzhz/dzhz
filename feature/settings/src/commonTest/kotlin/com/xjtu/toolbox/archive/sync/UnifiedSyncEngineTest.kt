@@ -426,7 +426,7 @@ class UnifiedSyncEngineTest {
     }
 
     @Test
-    fun `undoLastAutoSync 保留基线，使撤回的远端新增在下一次同步中被视作删除`() = runTest {
+    fun `撤回的远端新增不会从云端删掉，下次同步重新取回`() = runTest {
         val transport = FakeSyncTransport()
         val phone = FakeHost(listOf(account)).apply {
             seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))))
@@ -442,8 +442,8 @@ class UnifiedSyncEngineTest {
         assertEquals(null, tablet.store("app_settings")?.keys?.get("dark_mode"))
 
         val afterUndo = assertIs<SyncOutcome.Synced>(tabletEngine.syncNow(SyncTrigger.MANUAL_SYNC))
-        assertTrue(afterUndo.uploaded)
-        assertEquals(null, tablet.store("app_settings")?.keys?.get("dark_mode"))
+        assertFalse(afterUndo.uploaded)
+        assertEquals(StoreValue.S("dark"), tablet.store("app_settings")?.keys?.get("dark_mode"))
     }
 
     @Test
@@ -786,7 +786,8 @@ class UnifiedSyncEngineTest {
         assertEquals(1, read("1")?.schemaVersion)
         assertEquals(2, read("""{"major":2}""")?.schemaVersion)
         assertEquals(null, read("2"))
-        assertEquals(null, read("""{"major":3}"""))
+        assertEquals(3, read("""{"major":3}""")?.schemaVersion)
+        assertEquals(null, read("""{"major":4}"""))
     }
 
     private fun legacyRowHashes(): Map<String, String> {

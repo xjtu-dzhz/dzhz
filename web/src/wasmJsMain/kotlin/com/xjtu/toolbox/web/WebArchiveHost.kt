@@ -31,7 +31,6 @@ import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
 import com.xjtu.toolbox.archive.remote.WebDavSyncStore
 import com.xjtu.toolbox.archive.sync.SyncBaseline
 import com.xjtu.toolbox.archive.sync.SyncBaselineStorage
-import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.archive.sync.SyncRollbackStorage
 import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
 import com.xjtu.toolbox.archive.sync.SyncSourceSnapshot
@@ -40,6 +39,7 @@ import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.web.l10n.WebStrings
@@ -161,7 +161,7 @@ internal object WebArchiveHost {
             baselineStorage = InMemoryBaselineStorage(baselineMem),
             rollbackStorage = InMemoryRollbackStorage(rollbackMem),
             // WebDavSyncOperations.performSyncNow 会统一写回结果，这里只重读隐藏开关，避免失败计数翻倍。
-            onOutcome = { if (it is SyncOutcome.Synced && it.changedLocal) PrivateThings.reload() },
+            onOutcome = { if (it.changedLocal) PrivateThings.reload() },
         )
         return object : RemoteBackupHost {
             override val store: WebDavSyncStore = syncStore
@@ -222,6 +222,8 @@ internal object WebArchiveHost {
             return WebArchiveRows.filesOf() + listOfNotNull(scoreFileOf(listOfNotNull(score)))
         }
         override fun readBinaryFiles() = emptyList<com.xjtu.toolbox.archive.ArchiveBinaryFile>()
+        override val unreadableCourses: String?
+            get() = keyValueStore(WebScheduleHost.CUSTOM_COURSE_STORE).getString(KeyValueCustomCourseStore.BROKEN_KEY)
         override fun importTarget(): ArchiveImportTarget = WebArchiveImportTarget()
     }
 

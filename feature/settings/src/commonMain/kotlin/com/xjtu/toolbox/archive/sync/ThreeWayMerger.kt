@@ -12,16 +12,6 @@ import com.xjtu.toolbox.settings.l10n.SettingsStrings
 object ThreeWayMerger {
 
     fun merge(base: SyncBaseline?, local: SyncBundle, remote: SyncBundle, config: MergeConfig): MergeOutcome {
-        val localAcc = local.accountIds.toSet()
-        val remoteAcc = remote.accountIds.toSet()
-        val strings = SettingsStrings.current
-        if (!config.force && localAcc.isNotEmpty() && remoteAcc.isNotEmpty() && localAcc != remoteAcc) {
-            return MergeOutcome.NeedsConfirmation(
-                reason = strings.syncConfirmAccountsMismatch,
-                localAccounts = local.accountIds,
-                remoteAccounts = remote.accountIds,
-            )
-        }
         val allAccounts = (local.accounts + remote.accounts)
             .distinctBy { "${it.accountId}|${it.suffix}" }
             .sortedBy { it.suffix }
@@ -37,15 +27,6 @@ object ThreeWayMerger {
         val keyMutations = kv.mutations + profile.mutations
         val deletedKeys = keyMutations.count { it.value == null }
         val localTotal = localKv.size + if (config.syncProfile) local.profileKeys.size else 0
-        if (!config.force && deletedKeys > 0 && localTotal >= 10 && deletedKeys * 10 > localTotal * 3) {
-            return MergeOutcome.NeedsConfirmation(
-                reason = strings.syncConfirmDeletesThreshold(deletedKeys, localTotal),
-                deletedKeysCount = deletedKeys,
-                localTotalKeys = localTotal,
-                localAccounts = local.accountIds,
-                remoteAccounts = remote.accountIds,
-            )
-        }
         val effectiveSessions = config.syncSessions && config.supportsSessions
         val sessions = SyncSessionMerger.mergeSessions(
             base?.files.orEmpty(),
@@ -62,6 +43,25 @@ object ThreeWayMerger {
             config.syncMedia,
             config.supportsBinaryFiles,
         )
+        val fileMutations = plains.mutations + sessions.localMutations
+        if (!config.force) {
+            val strings = SettingsStrings.current
+            val files = Deletion(
+                fileMutations.count { it.content == null } + bins.mutations.count { it.bytes == null },
+                local.files.count { !SyncRowMerger.isAnyRowFamily(it.relPath) } + local.binaryFiles.size,
+            )
+            val courses = Deletion(
+                rows.localMutations.sumOf { it.removeBusinessKeys.size }, SyncRowMerger.hashLocalRows(local.files, config.supportsRowFamily).size,
+            )
+            askBefore(
+                local, remote,
+                listOfNotNull(
+                    Deletion(deletedKeys, localTotal).takeIf { it.isMany }?.let { it to strings.syncConfirmDeletesSettings(it.deleted, it.total) },
+                    files.takeIf { it.isMany }?.let { it to strings.syncConfirmDeletesFiles(it.deleted, it.total) },
+                    courses.takeIf { it.isMany }?.let { it to strings.syncConfirmDeletesRows(it.deleted, it.total) },
+                ),
+            )?.let { return it }
+        }
 
         val mergedBlobs = linkedMapOf<String, SyncBlobRef>().apply {
             putAll(kv.blobRefs)
@@ -75,7 +75,6 @@ object ThreeWayMerger {
         val mergedAccountIds = (local.accountIds + remote.accountIds).distinct().sorted()
         val mergedFiles = (plains.mergedFiles + sessions.mergedFiles + rows.mergedFiles)
             .sortedWith(compareBy({ it.suffix }, { it.relPath }))
-        val fileMutations = plains.mutations + sessions.localMutations
         val remoteChanged = kv.remoteChanged || profile.remoteChanged || sessions.remoteChanged ||
             rows.remoteChanged || plains.remoteChanged || bins.remoteChanged ||
             uploads.isNotEmpty() || mergedAccountIds != remote.accountIds
@@ -113,6 +112,31 @@ object ThreeWayMerger {
                 sessionsSkipped = !effectiveSessions,
             ),
             deletedKeysCount = deletedKeys,
+        )
+    }
+
+    /** 同步会从本机删掉 [total] 里的 [deleted] 个。 */
+    private class Deletion(val deleted: Int, val total: Int) {
+        /** 一类里删掉三成以上才问；总共没几个的，删一两个很平常。 */
+        val isMany: Boolean get() = total >= 10 && deleted * 10 > total * 3
+    }
+
+    /** 要先问用户的事一次说全：确认一次就照做，不能确认了账号，顺带放过没提到的大量删除。 */
+    private fun askBefore(local: SyncBundle, remote: SyncBundle, deletions: List<Pair<Deletion, String>>): MergeOutcome.NeedsConfirmation? {
+        val strings = SettingsStrings.current
+        val here = local.accountIds.toSet()
+        val there = remote.accountIds.toSet()
+        val reasons = listOfNotNull(
+            strings.syncConfirmAccountsMismatch.takeIf { here.isNotEmpty() && there.isNotEmpty() && here != there },
+            deletions.takeIf { it.isNotEmpty() }?.let { all -> strings.syncConfirmDeletes(all.joinToString(strings.syncConfirmSeparator) { it.second }) },
+        )
+        if (reasons.isEmpty()) return null
+        return MergeOutcome.NeedsConfirmation(
+            reason = reasons.joinToString("\n"),
+            deletedKeysCount = deletions.sumOf { it.first.deleted },
+            localTotalKeys = deletions.sumOf { it.first.total },
+            localAccounts = local.accountIds,
+            remoteAccounts = remote.accountIds,
         )
     }
 

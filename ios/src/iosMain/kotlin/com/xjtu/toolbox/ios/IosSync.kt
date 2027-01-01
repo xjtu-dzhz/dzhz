@@ -37,6 +37,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootPath
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.util.AppJson
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
@@ -150,7 +151,7 @@ internal object IosSync {
             rollbackStorage = IosRollbackStorage(rollbackPath),
             onOutcome = { outcome ->
                 IosSyncProvider.end()
-                if (outcome is SyncOutcome.Synced && outcome.changedLocal) {
+                if (outcome.changedLocal) {
                     dispatch_async(dispatch_get_main_queue()) { refreshAfterIosArchive(refreshAppearance) }
                 }
             },
@@ -332,6 +333,9 @@ private object IosSyncProvider : SyncSnapshotProvider {
     override fun readStores(): List<StoreSnapshot> = IosArchiveSnapshot.stores(accounts())
     override fun readFiles(): List<ArchiveFile> = IosArchiveSnapshot.files(accounts())
     override fun readBinaryFiles(): List<ArchiveBinaryFile> = emptyList()
+
+    override val unreadableCourses: String?
+        get() = keyValueStore(IOS_CUSTOM_COURSE_STORE).getString(KeyValueCustomCourseStore.BROKEN_KEY)
 
     /** 引擎每轮一开始就要一次，后缀那时算好留着，后面再要就不会抛。 */
     override fun importTarget(): ArchiveImportTarget = endOnFailure {

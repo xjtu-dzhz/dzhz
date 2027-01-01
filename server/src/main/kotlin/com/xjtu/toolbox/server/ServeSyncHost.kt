@@ -12,6 +12,7 @@ import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.dataRootDir
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.server.l10n.ServerStrings
 import com.xjtu.toolbox.util.AppJson
 import java.io.File
@@ -279,6 +280,8 @@ internal class ServeSnapshotProvider(
         }
     }
     override fun readBinaryFiles(): List<ArchiveBinaryFile> = emptyList()
+    override val unreadableCourses: String?
+        get() = secureKeyValueStore(ArchiveRowFamilies.Family.CUSTOM_COURSES.key).getString(KeyValueCustomCourseStore.BROKEN_KEY)
     override fun importTarget(): ArchiveImportTarget = ServeArchiveImportTarget(dataRoot)
 }
 

@@ -119,6 +119,13 @@ internal object SyncRowMerger {
         return hashes
     }
 
+    /** 两份内容里一样的行，返回基线里的键；有一份读不出来就当作都不一样。 */
+    fun sameRows(relPath: String, a: String?, b: String?): Set<String> = runCatching {
+        fun rowsOf(text: String?) = hashLocalRows(listOfNotNull(text?.let { ArchiveFile("", relPath, it) }))
+        val other = rowsOf(b)
+        rowsOf(a).filter { (key, hash) -> other[key] == hash }.keys
+    }.getOrDefault(emptySet())
+
     /** 旧基线只记到节次，同一行在那里是另一个键。 */
     fun sectionKeys(files: List<ArchiveFile>): Set<String> {
         val family = ArchiveRowFamilies.Family.CUSTOM_COURSES

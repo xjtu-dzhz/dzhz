@@ -113,6 +113,7 @@ internal class AccountDevice(
     val files = linkedMapOf<Pair<String, String>, String>()
     val avatars = linkedMapOf<String, ByteArray>()
     var rows = emptyList<JsonObject>()
+    override var unreadableCourses: String? = null
 
     override val createdBy = "test"
     override val appVersion = "1.0"

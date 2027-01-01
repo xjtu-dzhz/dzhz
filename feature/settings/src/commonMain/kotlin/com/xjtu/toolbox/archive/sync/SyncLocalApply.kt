@@ -56,13 +56,13 @@ internal object SyncLocalApply {
             .mapTo(mutableSetOf()) { SyncValueCodec.fileKey(it.suffix, it.relPath) }
     }
 
-    private fun record(rollbackStore: SyncRollbackStore, plan: ApplyPlan, ok: MergeOutcome.Ok, rev: Long, ts: Long) {
+    private fun record(rollbackStore: SyncRollbackStore, plan: ApplyPlan, ok: MergeOutcome.Ok, rev: Long, ts: Long, destination: String) {
         rollbackStore.record(
             rollbackStore.captureBeforeApply(
                 id = "sync-$rev-$ts", createdAtMs = ts, rev = rev, target = plan.target,
                 keyMutations = plan.keyMutations, fileMutations = plan.fileMutations,
                 binaryMutations = ok.localBinaryMutations, rowMutations = ok.localRowMutations,
-                pending = true,
+                pending = true, destination = destination,
             )
         )
     }
@@ -77,9 +77,10 @@ internal object SyncLocalApply {
         ok: MergeOutcome.Ok,
         rev: Long,
         ts: Long,
+        destination: String,
     ): Result<Boolean> = runCatching {
         val p = plan(provider, ok) ?: return@runCatching false
-        record(rollbackStore, p, ok, rev, ts)
+        record(rollbackStore, p, ok, rev, ts, destination)
         true
     }
 
@@ -89,13 +90,14 @@ internal object SyncLocalApply {
         ok: MergeOutcome.Ok,
         rev: Long,
         ts: Long,
+        destination: String = "",
         journaled: Boolean = false,
     ): Result<Unit> = runCatching {
         val p = plan(provider, ok) ?: return@runCatching
         val target = p.target
         val keyMutations = p.keyMutations
         val fileMutations = p.fileMutations
-        if (!journaled) record(rollbackStore, p, ok, rev, ts)
+        if (!journaled) record(rollbackStore, p, ok, rev, ts, destination)
         val strings = SettingsStrings.current
         keyMutations.forEach { m ->
             if (m.value == null) {
