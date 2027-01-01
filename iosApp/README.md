@@ -14,7 +14,7 @@
 
 ## 首次试用
 
-1. 从最新 `iOS Build` 构建产物获取 `dzhz-ios-no-widget.ipa`，按 [`docs/ios.md`](../docs/ios.md) 通过 LiveContainer 或 SideStore 安装；若使用 Mac + Xcode 或付费开发者账号，可安装带小组件的 `dzhz-ios.ipa`。
+1. 从 [iOS Build](https://github.com/xjtu-dzhz/dzhz/actions/workflows/ios.yml?query=branch%3Adev) 中 `dev` 或 `main` 分支的构建获取（不要用 PR 的构建） `dzhz-ios-no-widget.ipa`，按 [`docs/ios.md`](../docs/ios.md) 通过 LiveContainer 或 SideStore 安装；若使用 Mac + Xcode 或付费开发者账号，可安装带小组件的 `dzhz-ios.ipa`。
 2. 登录学校账号。失败时停在原处，不会自动再试；点几次就发几次，别连着点。
 3. 看课表，再彻底退出重开，确认还在登录状态。
 4. 依次打开成绩、校园卡、图书馆、思源学堂、官方服务。

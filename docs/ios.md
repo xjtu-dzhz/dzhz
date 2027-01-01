@@ -1,6 +1,6 @@
 # 在 iPhone、iPad 上安装
 
-需要 iOS / iPadOS 16.0 及以上。TestFlight 正在接入，开放前用下面的方法安装，安装包在最近一次成功的 [iOS Build](https://github.com/xjtu-dzhz/dzhz/actions/workflows/ios.yml) 页面底部下载，需要登录 GitHub。
+需要 iOS / iPadOS 16.0 及以上。TestFlight 正在接入，开放前用下面的方法安装，安装包在 [iOS Build](https://github.com/xjtu-dzhz/dzhz/actions/workflows/ios.yml?query=branch%3Adev) 中 `dev` 或 `main` 分支的构建页面底部下载，需要登录 GitHub。其他分支的构建来自尚未合并的 PR，代码未经审核，不要安装，更不要在其中登录学校账号。
 
 ## 安装包说明
 
