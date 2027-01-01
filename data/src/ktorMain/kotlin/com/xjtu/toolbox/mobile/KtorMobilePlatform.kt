@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.termreport.TermReportHost
+import com.xjtu.toolbox.termreport.TermReportEnv
+import com.xjtu.toolbox.termreport.ReportFiles
 import com.xjtu.toolbox.schedule.CustomCourseDraft
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import androidx.compose.runtime.Composable
