@@ -117,8 +117,8 @@
 +    com.xjtu.toolbox.harmony.perfSample("agenda_reload")
      files.reloadExternal()
      val cache = KeyValueScheduleCacheStore(FileStore(), timetable = files)
---- a/harmony/client/src/ohosMain/kotlin/CommunityImages.ohos.kt
-+++ b/harmony/client/src/ohosMain/kotlin/CommunityImages.ohos.kt
+--- a/harmony/client/src/ohosMain/kotlin/CommunityPictures.ohos.kt
++++ b/harmony/client/src/ohosMain/kotlin/CommunityPictures.ohos.kt
 @@ -1,5 +1,8 @@
  package com.xjtu.toolbox.community
 
