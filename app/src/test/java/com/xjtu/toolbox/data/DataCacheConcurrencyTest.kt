@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.data
 
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
 import com.xjtu.toolbox.account.AccountContext
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -46,7 +48,7 @@ class DataCacheConcurrencyTest {
             assertTrue(cache.put("snapshot", "fresh"))
             snapshot.publish(account, "fresh")
             resume.countDown()
-            preloading.get(5, TimeUnit.SECONDS)
+            assertEquals("fresh", preloading.get(5, TimeUnit.SECONDS))
             assertEquals("fresh", snapshot.read(app, account))
             assertNull(snapshot.read(app, "$account-other"))
             assertEquals("fresh", snapshot.read(app, account))
@@ -55,6 +57,21 @@ class DataCacheConcurrencyTest {
             workers.shutdownNow()
             cache.clearAll()
         }
+    }
+
+    @Test
+    fun pendingReadDoesNotEvictAnotherAccountsMemoryOnlyUpdate() {
+        val snapshot = DataCache.Snapshot("account-switch", Long.MAX_VALUE) { it }
+        val other = "$account-other"
+        val pending = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context {
+                // 旧账号开始读盘时，另一账号已经刷新，但写盘失败，只剩内存里的新值。
+                snapshot.publish(other, "fresh")
+                return app
+            }
+        }
+        assertNull(snapshot.read(pending, account))
+        assertEquals("fresh", snapshot.read(app, other))
     }
 
     @Test
