@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.widget.smart
 
+import kotlinx.datetime.plus
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.DateTimeUnit
+import com.xjtu.toolbox.util.campusEpochMsOf
+import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.inbox.InboxCategories
@@ -697,4 +703,36 @@ fun SmartFacts.walkMinutesTo(course: WidgetCourse): Int? {
     val a = com.xjtu.toolbox.campusmap.CampusMaps.find(from.location)?.second ?: return null
     val b = com.xjtu.toolbox.campusmap.CampusMaps.find(course.location)?.second ?: return null
     return com.xjtu.toolbox.campusmap.CampusMaps.walkMinutes(a, b)
+
+    /**
+     * 下一个场景边界（epoch 毫秒）：课前提醒起点、上课、**打卡窗口关**、下课、饭点起止、待办临近和截止、
+     * 自习座位到点、跨天零点。到这一刻只本地重画，零联网。
+     *
+     * 「打卡窗口关」（[attendanceEndMinute]）不能少：系统只在边界时刻重画，
+     * 而「没刷上卡」恰恰在这一刻才成立——偏偏那是这张卡片最有用的信息。
+     */
+    fun nextRefreshAt(facts: SmartFacts): Long {
+        val today = campusDateTimeOf(facts.nowMs).date
+        val dayStart = campusEpochMsOf(LocalDateTime(today, LocalTime(0, 0)))
+        val midnight = campusEpochMsOf(LocalDateTime(today.plus(1, DateTimeUnit.DAY), LocalTime(0, 0)))
+        val boundaries = buildList {
+            fun minute(value: Int) = add(dayStart + value * 60_000L)
+            facts.courses.forEach {
+                minute(it.startMinute - NEXT_CLASS_HORIZON_MIN)
+                minute(it.startMinute - CLASS_LEAD_MIN)
+                minute(it.startMinute)
+                minute(attendanceEndMinute(it))
+                minute(it.endMinute)
+            }
+            MEALS.forEach { (_, start, end) -> minute(start); minute(end) }
+            facts.todos.filter { it.expiresAt > 0L }.forEach {
+                add(it.expiresAt - TODO_P1_MIN * 60_000L)
+                add(it.expiresAt - TODO_P0_MIN * 60_000L)
+                add(it.expiresAt)
+            }
+            facts.studySeat?.untilMinute?.takeIf { it in 0..1439 }?.let(::minute)
+            add(midnight)
+        }
+        return boundaries.filter { it > facts.nowMs }.minOrNull() ?: midnight
+    }
 }
