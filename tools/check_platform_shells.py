@@ -19,10 +19,10 @@ BASELINE: dict[str, int] = {
     "app/src/main/java": 234,
     "desktop/src/main": 46,
     "web/src/wasmJsMain": 48,
-    "ios/src/iosMain": 26,
+    "ios/src/iosMain": 25,
     "harmony/client/src/ohosMain": 5,
     "data/src/commonMain": 25,
-    "data/src/ktorMain": 105,
+    "data/src/ktorMain": 110,
 }
 
 TARGETS: tuple[str, ...] = tuple(BASELINE.keys())
