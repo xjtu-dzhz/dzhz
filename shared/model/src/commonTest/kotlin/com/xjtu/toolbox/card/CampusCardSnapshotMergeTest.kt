@@ -6,7 +6,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.datetime.LocalDate
 
-/** 存着的流水只增不减，但绝不能把缺了一截的当成整段都有。 */
+/** 学校更正过的以学校为准，学校清掉的本机留着，缺了一截的绝不能当成整段都有。 */
 class CampusCardSnapshotMergeTest {
     private fun day(d: Int, month: Int = 10) = LocalDate(2026, month, d)
     private fun tx(date: LocalDate, clock: String = "12:00:00", amount: Double = -8.0) =
@@ -27,6 +27,18 @@ class CampusCardSnapshotMergeTest {
         )
         assertEquals(held.cardInfo, merged.cardInfo)
         assertEquals(1_000L, merged.savedAt)
+    }
+
+    @Test
+    fun correctedTransactionReplacesTheOldOne() {
+        val corrected = tx(day(20), amount = -5.0)
+        val merged = held.withTransactions(listOf(corrected), day(1), day(20))
+        assertEquals(listOf(corrected, tx(day(10))), merged.transactions, "20 日那笔换成更正后的，更早的学校没给，留着")
+    }
+
+    @Test
+    fun emptyAnswerDoesNotEraseWhatWasHeld() {
+        assertEquals(held.transactions, held.withTransactions(emptyList(), day(10), day(21)).transactions)
     }
 
     @Test

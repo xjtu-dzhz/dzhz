@@ -221,6 +221,19 @@ class CampusCardViewModelTest {
     }
 
     @Test
+    fun `学校更正过的一笔只留更正后的`() {
+        val source = LedgerSource()
+        val vm = CampusCardViewModel(source, SavedStateHandle())
+        vm.awaitIdle()
+        val corrected = source.upstream[1].copy(amount = -5.0)
+        source.upstream[1] = corrected
+        vm.load()
+        vm.awaitIdle()
+        assertEquals(listOf(corrected), vm.transactions.filter { it.time == corrected.time })
+        assertEquals(source.between(vm.range.first, vm.range.second), source.held?.transactions)
+    }
+
+    @Test
     fun `学校清掉的旧流水，本机存着的还在`() {
         val source = LedgerSource()
         val vm = CampusCardViewModel(source, SavedStateHandle())

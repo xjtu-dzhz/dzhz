@@ -44,8 +44,18 @@ fun CampusCardSnapshot.heldRange(): ClosedRange<LocalDate>? {
 }
 
 /**
- * 把 [from]..[to] 的整段流水并进已存的一份，卡面和余额更新时间不变。
- * 已存的一笔都不删：学校只留一段时间，这次没取到的可能是它已经清掉了。
+ * 已存的流水里，学校这次给的 [fetched]（查到 [to] 为止）管不到的。
+ *
+ * 从学校给的最早一笔起都以学校的为准：它会更正金额和说明，留着旧的就成了两笔。
+ * 更早的可能是学校已经清掉的，只剩本机这一份，要留着；一笔都没给时全部留着。
+ */
+fun List<Transaction>.notCoveredBy(fetched: List<Transaction>, to: LocalDate): List<Transaction> {
+    val oldest = fetched.minOfOrNull { it.time } ?: return this
+    return filter { it.time < oldest || it.time.take(10) > to.toString() }
+}
+
+/**
+ * 把 [from]..[to] 的整段流水并进已存的一份，卡面和余额更新时间不变。已存的哪些留下见 [notCoveredBy]。
  *
  * 两段接不上时只留新的：中间缺一截还当成整段都有，下次就不会去补。
  * 已存的最后一天当时还没过完，所以新的一段要从那天或更早取起才算接上。
@@ -62,10 +72,9 @@ fun CampusCardSnapshot.withTransactions(
             rangeEnd = to.toString(),
             transactionsComplete = true,
         )
-    val fetched = transactions.mapTo(HashSet()) { it.uniqueKey() }
     return copy(
         // 首页按「最新的在前」取最近几笔
-        transactions = (transactions + this.transactions.filter { it.uniqueKey() !in fetched }).sortedWith(NEWEST_FIRST),
+        transactions = (transactions + this.transactions.notCoveredBy(transactions, to)).sortedWith(NEWEST_FIRST),
         rangeStart = minOf(from, held.start).toString(),
         rangeEnd = maxOf(to, held.endInclusive).toString(),
     )
@@ -86,6 +95,7 @@ fun CampusCardSnapshot.extendedBack(
 
 /**
  * 两台设备各存的一份合成一份：卡面取较新的，流水取并集。和谁合谁无关，合过的再合一遍不变。
+ * 分不清少的那笔是学校更正了还是这台没取到，所以都留着；下次从学校取到时以学校的为准。
  *
  * 两段接不上时留历史更早的那段：下次打开校园卡会从它的最后一天接着拉，中间和近期的都能补回来。
  */
@@ -102,7 +112,11 @@ fun CampusCardSnapshot.mergedWith(other: CampusCardSnapshot): CampusCardSnapshot
             val (late, lateRange) = if (newerEndsLater) newer to newerRange else older to olderRange
             val (early, earlyRange) = if (newerEndsLater) older to olderRange else newer to newerRange
             when {
-                lateRange.start <= earlyRange.endInclusive -> early.withTransactions(late.transactions, lateRange.start, lateRange.endInclusive)
+                lateRange.start <= earlyRange.endInclusive -> early.copy(
+                    transactions = (late.transactions + early.transactions).distinctBy { it.uniqueKey() }.sortedWith(NEWEST_FIRST),
+                    rangeStart = minOf(lateRange.start, earlyRange.start).toString(),
+                    rangeEnd = lateRange.endInclusive.toString(),
+                )
                 else -> early
             }
         }

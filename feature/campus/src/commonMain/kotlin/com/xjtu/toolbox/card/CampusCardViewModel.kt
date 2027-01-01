@@ -354,12 +354,15 @@ internal class CampusCardViewModel(
         val known = kept.mapTo(HashSet()) { it.uniqueKey() }
         var total = 0
         val fresh = transactionsUntilKnown(from, end, maxPages = 400, pageSize = PAGE_SIZE, onTotal = { total = it }) { it.uniqueKey() in known }
-        var recent = fresh.distinctBy { it.uniqueKey() }.filter { it.uniqueKey() !in known } + kept
+        val freshKeys = fresh.mapTo(HashSet()) { it.uniqueKey() }
+        // 取到的最后一页可能只含同一秒里的一部分，那一秒的按内容认
+        val oldest = fresh.minOfOrNull { it.time }
+        var recent = fresh.distinctBy { it.uniqueKey() } +
+            kept.filter { oldest == null || it.time < oldest || it.time == oldest && it.uniqueKey() !in freshKeys }
         // 服务端的条数比手里的多：离线终端晚传的一笔排在很后面，没拉到，整段重对一遍
         if (recent.size < total) {
             val all = allTransactions(from, end, maxPages = 400)
-            val seen = all.mapTo(HashSet()) { it.uniqueKey() }
-            recent = all + kept.filter { it.uniqueKey() !in seen }
+            recent = all + kept.notCoveredBy(all, end)
         }
         val older = if (start < heldStart) allTransactions(start, heldStart.minus(1, DateTimeUnit.DAY), maxPages = 400) else emptyList()
         return (recent + older).sortedByDescending { it.time } to start
