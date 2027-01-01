@@ -49,6 +49,7 @@ import com.xjtu.toolbox.archive.SharedArchivePlanOutcome
 import com.xjtu.toolbox.archive.remote.WebDavBackupPreference
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.MobileUpdateStatus
+import com.xjtu.toolbox.campusmap.MAP_TILE_CACHE_DIR
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.demo.isAvailableInDemo
@@ -799,6 +800,7 @@ private suspend fun visitKtorClearableCache(workspace: KtorWorkspace?, platform:
     if (root != null) {
         val disposable = setOf(
             LibraryPlanCache.DIRECTORY,
+            MAP_TILE_CACHE_DIR,
             platform.textbooks.textbookPageCacheDir,
         ) + if (workspace == null || workspace.isDemo) setOf(OFFICIAL_SERVICE_ICON_CACHE_DIR) else emptySet()
         val tempPrefix = platform.textbooks.pageTempPrefix

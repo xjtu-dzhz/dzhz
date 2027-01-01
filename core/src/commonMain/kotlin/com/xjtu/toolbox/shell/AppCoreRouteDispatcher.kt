@@ -56,7 +56,7 @@ fun AppCoreRouteContent(
             if (config != null) YellowPageScreen(api = config.api, onBack = ports.onBack, errorText = config.errorText)
             else ports.renderHostRoute(route, insets)
         }
-        is AppRoute.CampusMap -> CampusMapScreen(initialPlace = route.place, onBack = ports.onBack)
+        is AppRoute.CampusMap -> CampusMapScreen(initialPlace = route.place, onBack = ports.onBack, cacheRoot = ports.mapCacheRoot)
         AppRoute.CampusBus -> {
             val source = remember(ports) { ports.busSource() }
             if (source != null) BusScreen(source = source, onBack = ports.onBack)

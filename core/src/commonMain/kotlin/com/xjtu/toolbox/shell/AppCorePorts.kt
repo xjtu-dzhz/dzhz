@@ -75,6 +75,9 @@ interface AppCorePorts {
     fun facultySource(): FacultySource? = null
     fun yellowPageConfig(): YellowPagePortConfig? = null
     fun busSource(): BusSource? = null
+
+    /** 地图底图缓存放在哪个目录下；没有就不在本机缓存。 */
+    val mapCacheRoot: (suspend () -> String)? get() = null
     fun emptyRoomConfig(): EmptyRoomPortConfig? = null
     fun notificationConfig(): NotificationPortConfig? = null
     fun communityConfig(): CommunityPortConfig? = null

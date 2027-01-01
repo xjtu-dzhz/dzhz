@@ -139,6 +139,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          CARTO_BASEMAP_KEY: ${{ secrets.CARTO_BASEMAP_KEY }}
         run: >-
           ./gradlew :app:testReleaseUnitTest :app:assembleRelease
           -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
@@ -288,6 +289,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          CARTO_BASEMAP_KEY: ${{ secrets.CARTO_BASEMAP_KEY }}
           # 本次算出的 beta 序号，作为 -PpreviewSuffix 传给 Gradle（两条路都用它）
           BETA: ${{ steps.preview.outputs.num }}
         run: |
@@ -443,6 +445,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          CARTO_BASEMAP_KEY: ${{ secrets.CARTO_BASEMAP_KEY }}
           DEV_NUM: ${{ steps.dev_build.outputs.num }}
           VERSION: ${{ steps.dev_build.outputs.version }}
         run: |
@@ -482,6 +485,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          CARTO_BASEMAP_KEY: ${{ secrets.CARTO_BASEMAP_KEY }}
           DEV_NUM: ${{ steps.dev_build.outputs.num }}
         run: ./gradlew :app:assembleDebug -PpreviewSuffix=dev.${DEV_NUM} -PdevApp
 
