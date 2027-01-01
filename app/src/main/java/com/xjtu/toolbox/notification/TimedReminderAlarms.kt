@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.xjtu.toolbox.XjtuApp
 import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.util.RequestCodes
 import kotlinx.coroutines.Job
@@ -20,7 +21,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
- * [TimedReminders]（场馆快开始、校车快发车）在安卓上的叫醒和通知，做法同 [StudySeatReminders]：
+ * [TimedReminders]（场馆快开始、校车快发车）和 [ExamReminders]（考试）在安卓上的叫醒和通知，做法同 [StudySeatReminders]：
  * 闹钟管准时，WorkManager 兜底；[sync] 一次只跑一个，两边都到时一条也只发一次。
  */
 internal object TimedReminderAlarms {
@@ -41,7 +42,10 @@ internal object TimedReminderAlarms {
             BusRepeatWorker.sync(context, account)
             if (account == null || !ReminderNotifier.canPost(context)) return cancelWakeup(context)
             TimedReminders.deliver(account) { ReminderNotifier.notifyTimed(context, account, it) }
-            val at = TimedReminders.nextAt(account) ?: return cancelWakeup(context)
+            // 考试出错不连累校车、场馆
+            val exam = runCatching { syncExams(context, account) }
+                .onFailure { Log.w("TimedReminder", "考试提醒排期失败", it) }.getOrNull() // l10n-ignore
+            val at = listOfNotNull(TimedReminders.nextAt(account), exam).minOrNull() ?: return cancelWakeup(context)
             scheduleIdleWakeup(context, at, alarmIntent(context))
             WorkManager.getInstance(context).enqueueUniqueWork(
                 UNIQUE, ExistingWorkPolicy.REPLACE,
@@ -50,6 +54,24 @@ internal object TimedReminderAlarms {
                     .build(),
             )
         }.onFailure { Log.w("TimedReminder", "到点提醒排期失败", it) } // l10n-ignore
+    }
+
+    /** 到点的响一次，已经在通知栏里的悄悄换成此刻的文字，改期、取消的撤掉。返回考试下次该醒的时刻。 */
+    private fun syncExams(context: Context, account: String): Long? {
+        if (!ReminderStore.isEnabled(ReminderKind.SCHEDULE)) {
+            ReminderNotifier.cancelExamsExcept(context, emptyList())
+            return null
+        }
+        val now = System.currentTimeMillis()
+        val exams = ExamReminders(account)
+        exams.refresh(DataCache(context, account), now)
+        val notices = exams.notices(now)
+        ReminderNotifier.cancelExamsExcept(context, notices)
+        for (notice in notices) {
+            if (notice.due.isEmpty()) ReminderNotifier.updateExam(context, account, notice)
+            else if (ReminderNotifier.notifyExam(context, account, notice)) exams.delivered(notice, now)
+        }
+        return exams.nextAt(now)
     }
 
     private fun cancelWakeup(context: Context) {
