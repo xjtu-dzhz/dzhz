@@ -1,27 +1,19 @@
 package com.xjtu.toolbox.library
 
-import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.agent.LibraryAgentQuery
 import com.xjtu.toolbox.agent.ScheduleAgentResult
-import com.xjtu.toolbox.agent.ToolReply
-import com.xjtu.toolbox.agent.argStr
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.libraryRequest
 import com.xjtu.toolbox.auth.refreshLibraryLogin
 import com.xjtu.toolbox.auth.withSessionGuard
-import com.xjtu.toolbox.data.l10n.DataStrings
-import com.xjtu.toolbox.error.AccountSwitchedFailure
-import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.inbox.OwnInbox
-import com.xjtu.toolbox.platform.keyValueStore
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,10 +76,6 @@ internal class KtorLibraryHost(
 
     private val plans = LibraryPlanCache(cacheDirectory, lastModifiedMillis)
 
-    private fun homeCampus(): LibraryHomeCampus? = account?.takeIf { it.isNotBlank() }?.let {
-        LibraryHomeCampus(keyValueStore(LibraryHomeCampus.PREF_NAME), AccountContext.suffixFor(it))
-    }
-
     private fun libraryQuery(reader: LibraryService) = LibraryAgentQuery(
         reader::getFloorAreas, { reader.cachedAreaStats }, LibraryService.AREA_MAP, reader::getSeats,
     ) { code ->
@@ -96,18 +84,7 @@ internal class KtorLibraryHost(
         plans.get(name, reader::getPlanImage)?.let { name to layout }
     }
 
-    private suspend fun trySwitchCampus(target: LibraryCampus): Boolean? {
-        if (!isCurrent()) throw StaleSessionOperation()
-        return try {
-            service.switchCampus(target, interactive = false)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (e is SessionExpiredFailure || e is AccountSwitchedFailure) throw e
-            null
-        }
-    }
-
+    /** 手机上小岱只查账号当前的校区，不切换。 */
     suspend fun agentAvailability(args: JsonObject): ScheduleAgentResult =
         withContext(Dispatchers.IO) {
             withSessionGuard(::isCurrent) {
@@ -115,86 +92,6 @@ internal class KtorLibraryHost(
                 libraryQuery(reader).readOnly(args, reader.getCurrentCampus(interactive = false), reader.fetchMyBooking())
             }
         }
-
-    suspend fun agentAvailabilityWithCampusSwitch(
-        args: JsonObject,
-        preferredCampus: String? = null,
-    ): ScheduleAgentResult = withContext(Dispatchers.IO) {
-        withSessionGuard(::isCurrent) {
-            val reader = service.silentReader()
-            val bookingResult = reader.fetchMyBooking()
-            val reservation = bookingResult.fold(LibraryAgentQuery::bookingText) {
-                if (it is CancellationException || it is AccountSwitchedFailure || it is SessionExpiredFailure) throw it
-                ToolReply.failed("get_library.booking", null)
-            }
-            val bookingSummary = bookingResult.getOrNull()?.let(LibraryAgentQuery::bookingSummary)
-            fun message(reason: String) = ScheduleAgentResult("$reservation\n\n$reason")
-
-            var current = reader.getCurrentCampus(interactive = false)
-            if (!isCurrent()) throw StaleSessionOperation()
-
-            val home = homeCampus()
-            home?.pending()?.let { back ->
-                if (!isCurrent()) throw StaleSessionOperation()
-                val restored = current == back || trySwitchCampus(back) == true
-                if (restored && isCurrent()) {
-                    home.remember(null)
-                    current = back
-                }
-            }
-
-            val arg = args.argStr("campus")?.trim()?.takeIf { it.isNotEmpty() }
-            val requested = arg?.let {
-                LibraryAgentQuery.matchCampus(it)
-                    ?: return@withSessionGuard message(ToolReply.notFound("campus", it, LibraryCampus.entries.map { c -> c.displayName }))
-            }
-            val preferred = if (requested != null) null else preferredCampus?.trim()?.takeIf { it.isNotEmpty() }
-                ?.let(LibraryAgentQuery::matchCampus)
-            val original = current ?: return@withSessionGuard message(ToolReply.failed("get_library.campus", DataStrings.current.ktorLibraryCampusUnknown))
-            val target = requested ?: preferred ?: original
-            val away = target != original
-
-            if (away) {
-                if (!isCurrent()) throw StaleSessionOperation()
-                home?.remember(original)
-            }
-            val switchOutcome: Boolean? = if (!away) false else trySwitchCampus(target)
-            val switched = switchOutcome == true
-            if (away && switchOutcome == false && isCurrent()) {
-                home?.remember(null)
-            }
-            if (away && !switched) {
-                return@withSessionGuard message(ToolReply.failed("get_library.campus", DataStrings.current.ktorLibraryCampusSwitchFailed(target.displayName)))
-            }
-
-            try {
-                if (!isCurrent()) throw StaleSessionOperation()
-                val result = libraryQuery(reader).inCampus(target, args.argStr("area"), bookingSummary)
-                if (!isCurrent()) throw StaleSessionOperation()
-                result.copy(text = "$reservation\n\n${result.text}")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (e is SessionExpiredFailure || e is AccountSwitchedFailure) throw e
-                message(ToolReply.failed("get_library.seats", null))
-            } finally {
-                if (switched) {
-                    withContext(NonCancellable + Dispatchers.IO) {
-                        if (isCurrent()) {
-                            val restored = try {
-                                service.switchCampus(original, interactive = false)
-                            } catch (_: Exception) {
-                                false
-                            }
-                            if (restored && isCurrent()) {
-                                home?.remember(null)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     val source = AppLibrarySource(
         service = service,

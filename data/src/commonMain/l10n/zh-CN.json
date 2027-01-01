@@ -178,8 +178,6 @@
   "ktor_cancel": "取消",
   "ktor_confirm": "确认",
   "ktor_back": "返回",
-  "ktor_library_campus_unknown": "无法确定当前校区",
-  "ktor_library_campus_switch_failed": "无法切换到{campus}查询座位",
   "ktor_account_load_failed_title": "读取账号失败",
   "ktor_credential_service_retry": "请确认系统凭据服务可用后重试",
   "ktor_save_failed_retry": "保存失败，请重试",

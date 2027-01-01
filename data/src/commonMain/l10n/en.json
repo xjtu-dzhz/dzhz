@@ -178,8 +178,6 @@
   "ktor_cancel": "Cancel",
   "ktor_confirm": "Confirm",
   "ktor_back": "Back",
-  "ktor_library_campus_unknown": "Unable to determine current campus",
-  "ktor_library_campus_switch_failed": "Unable to switch to {campus} to check seats",
   "ktor_account_load_failed_title": "Failed to load account",
   "ktor_credential_service_retry": "Ensure the system credential service is available and try again.",
   "ktor_save_failed_retry": "Failed to save. Please try again.",
