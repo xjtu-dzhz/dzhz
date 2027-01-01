@@ -26,7 +26,8 @@ class OngoingPageTest {
         val said = mutableListOf<String>()
         val previous = BriefMessages.sink
         BriefMessages.sink = { said += it.text }
-        val scene = ImageComposeScene(10, 10, Density(1f)) { if (running) OngoingPage() }
+        var shown by mutableStateOf(true)
+        val scene = ImageComposeScene(10, 10, Density(1f)) { if (shown) OngoingPage { running } }
         fun frame() {
             Snapshot.sendApplyNotifications()
             scene.render().close()
@@ -39,13 +40,21 @@ class OngoingPageTest {
             assertFalse(opened)
             assertEquals(1, said.size)
 
+            // 跑完了，页还开着
             running = false
-            frame()
             launch.join()
             assertTrue(opened)
-
             awaitOngoingPage()
             assertEquals(1, said.size)
+
+            // 正在跑时直接离开这一页
+            running = true
+            val left = launch { awaitOngoingPage() }
+            assertFalse(left.isCompleted)
+            shown = false
+            frame()
+            left.join()
+            assertEquals(2, said.size)
         } finally {
             scene.close()
             BriefMessages.sink = previous

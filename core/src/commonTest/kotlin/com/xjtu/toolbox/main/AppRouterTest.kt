@@ -154,6 +154,16 @@ class AppRouterTest {
         assertEquals(3, handed.size)
     }
 
+    /** 独立窗口一点通知就被系统关掉，会做到一半的页不能留在里面。 */
+    @Test
+    fun standaloneWindowHandsOngoingPagesBackToTheMainWindow() {
+        val handed = mutableListOf<MainHandoff.Request>()
+        val router = router().apply { offMain = { handed += it } }
+        ongoingRoutes.forEach { assertFalse(router.tryOpen(it, asPage = true)) }
+        assertEquals(ongoingRoutes.map { MainHandoff.Request.Route(it) }, handed.toList<Any>())
+        assertEquals(1, stack.size)
+    }
+
     @Test
     fun tabRemovedFromTheBarOpensAsAPage() {
         router().selectTab(BottomTab.TOOLS)

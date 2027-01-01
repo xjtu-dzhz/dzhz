@@ -108,7 +108,6 @@ internal fun FaceCheckInPage(
     target: FaceCheckInTarget,
     close: () -> Unit,
 ) {
-    com.xjtu.toolbox.main.OngoingPage()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val strings = AppStrings.current
@@ -183,6 +182,7 @@ internal fun FaceCheckInPage(
         ErrorState(error, onRetry.takeUnless { storage == FaceStorage.BLOCKED }, Modifier.fillMaxSize())
         return
     }
+    com.xjtu.toolbox.main.OngoingPage()
     val mode = storage
     LaunchedEffect(currentWebView) {
         val web = currentWebView ?: return@LaunchedEffect

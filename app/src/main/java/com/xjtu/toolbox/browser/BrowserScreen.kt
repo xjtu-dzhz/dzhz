@@ -704,6 +704,16 @@ fun BrowserScreen(
         }
         web.evaluateJavascript(guard) { result -> if (result == "false") leave() else confirmLeave = leave }
     }
+    if (policy != null) com.xjtu.toolbox.main.OngoingPage {
+        // 和离开前的确认问同一句：进了跑步页还没开跑、或已经结束的，不用等。网页一时答不上来就当作还在进行
+        val guard = policy.leaveGuard
+        val web = webViewRef
+        policy.busy(web?.url ?: currentUrl) && (guard == null || web == null || kotlinx.coroutines.withTimeoutOrNull(1000) {
+            kotlinx.coroutines.suspendCancellableCoroutine { answer ->
+                web.evaluateJavascript(guard) { result -> if (answer.isActive) answer.resumeWith(Result.success(result)) }
+            }
+        } != "false")
+    }
     val guardedNavigateBack = rememberUpdatedState<(Int) -> Unit> { steps -> guarded { navigateBack(steps) } }
     val guardedClose = rememberUpdatedState<() -> Unit> { guarded { onBackState.value() } }
     BackHandler { guardedNavigateBack.value(1) }
@@ -721,12 +731,9 @@ fun BrowserScreen(
         if (!granted) com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.browserNeedPreciseLocation)
         answerLocation(granted)
     }
-    var ongoing by remember { mutableStateOf(false) }
-    if (ongoing) com.xjtu.toolbox.main.OngoingPage()
     fun injectPage(view: WebView, url: String) {
         if (policy?.active?.invoke() == false || !isOriginAllowed(url, allowedOrigins, allowSubdomains)) return
         val busy = policy?.busy?.invoke(url) == true
-        ongoing = busy
         if (view is GestureLockedWebView) view.setPageBusy(busy) else view.keepScreenOn = busy
         pageScript.value?.invoke(url)?.let { view.evaluateJavascript(it, null) }
     }
