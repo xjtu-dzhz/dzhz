@@ -143,6 +143,9 @@ import com.xjtu.toolbox.shell.ShellPidaiAccessory
 import com.xjtu.toolbox.shell.ShellPidaiBarBubble
 import com.xjtu.toolbox.shell.ShellPidaiHost
 import com.xjtu.toolbox.shell.ShellPidaiSideBubble
+import com.xjtu.toolbox.agent.AgentSettingsStandalone
+import com.xjtu.toolbox.agent.PidaiAppearancePanel
+import com.xjtu.toolbox.shell.ShellPidaiReminderSection
 import com.xjtu.toolbox.shell.ShellPidaiSettings
 import com.xjtu.toolbox.shell.ShellProactiveLoop
 import com.xjtu.toolbox.shell.ShellProactiveSource
@@ -708,7 +711,9 @@ private fun DesktopPage(
                 DesktopSettingsHost(
                     notifyAppearanceChanged = onAppearanceChanged,
                     notifyNetworkModeChanged = { auth.detectAccessMode() },
-                    agentPage = { close -> com.xjtu.toolbox.agent.AgentSettingsStandalone(agentHost, close, if (demo == null) ({ ShellPidaiSettings() }) else null) },
+                    agentModelPage = { title, close -> AgentSettingsStandalone(agentHost, title, close) },
+                    agentAppearanceSection = if (demo == null) ({ PidaiAppearancePanel() }) else null,
+                    agentReminderSection = if (demo == null) ({ ShellPidaiReminderSection() }) else null,
                 ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,

@@ -955,16 +955,22 @@ private class PageEnv(
                 ) else rememberAppSettingsHost(
                     credentialStore = credentialStore,
                     onNetworkModeChanged = { loginState.onNetworkChanged() },
-                    agentPage = { onAgentBack ->
+                    agentModelPage = { title, onAgentBack ->
                         val agentContext = androidx.compose.ui.platform.LocalContext.current
                         com.xjtu.toolbox.agent.AgentSettingsStandalone(
                             host = remember(agentContext, loginState) {
                                 com.xjtu.toolbox.agent.AndroidAgentHost(agentContext, loginState, demo)
                             },
+                            title = title,
                             onBack = onAgentBack,
-                            appearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel { com.xjtu.toolbox.agent.PidaiPushPreferences(inset = 16.dp) } }) else null,
                         )
                     },
+                    agentAppearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel() }) else null,
+                    agentReminderSection = if (demo == null) ({
+                        io.github.dzhz.ui.lists.SettingsCard {
+                            com.xjtu.toolbox.agent.PidaiPushPreferences(inset = 16.dp)
+                        }
+                    }) else null,
                 ).let { if (demo != null) it.withDemoCapabilities() else it },
                 onBack = back,
             )
