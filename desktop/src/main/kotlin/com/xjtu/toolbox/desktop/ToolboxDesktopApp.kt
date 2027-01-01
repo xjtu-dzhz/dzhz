@@ -805,7 +805,9 @@ private fun DesktopCampusPage(
             onBack = back,
             errorText = { FriendlyError.of(it, strings.actionLoadYellowPage) },
         )
-        is AppRoute.CampusMap -> com.xjtu.toolbox.campusmap.CampusMapScreen(initialPlace = route.place, onBack = back)
+        is AppRoute.CampusMap -> com.xjtu.toolbox.campusmap.CampusMapScreen(
+            initialPlace = route.place, onBack = back, cacheRoot = { desktopCacheRoot().path },
+        )
         AppRoute.CampusBus -> com.xjtu.toolbox.bus.BusScreen(
             source = if (demo != null) DemoBusSource
             else remember { com.xjtu.toolbox.bus.BusApi(yellowPageClient) },
