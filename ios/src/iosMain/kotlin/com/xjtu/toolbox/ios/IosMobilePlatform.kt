@@ -118,7 +118,7 @@ import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.AlbumHandoff
 import com.xjtu.toolbox.platform.BleGatt
-import com.xjtu.toolbox.platform.PermissionResult
+import com.xjtu.toolbox.platform.SystemPermission
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
@@ -380,7 +380,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             val transport = IosBleGatt()
             return object : KtorBleTransportHandle {
                 override val gatt: BleGatt get() = transport
-                override suspend fun requestPermission(): Boolean = transport.requestPermission() == PermissionResult.Granted
+                override val permission: SystemPermission get() = transport
                 override fun close() = transport.close()
             }
         }

@@ -91,7 +91,7 @@ internal class IosBleGatt : BleGatt, SystemPermission {
     override fun openSettings() = openIosSettings()
 
     /** 第一次用时系统会问蓝牙权限；答完、并且读到蓝牙开没开才返回。 */
-    suspend fun requestPermission(): PermissionResult = withContext(Dispatchers.Main) {
+    private suspend fun requestPermission(): PermissionResult = withContext(Dispatchers.Main) {
         val manager = central ?: CBCentralManager(
             delegate = centralEvents,
             queue = null,

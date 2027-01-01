@@ -113,6 +113,7 @@ import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.plugin.VerifiedWebUiScript
 import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
+import com.xjtu.toolbox.qrlogin.RequestedPermission
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
@@ -401,11 +402,12 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
 
     override val game: KtorGameBridge = object : KtorGameBridge {
         override fun setAudioForeground(active: Boolean) = OhosGameAudio.foreground(active)
+        override val bluetoothGrantOnce: Boolean get() = true
         override fun createBleGatt(): KtorBleTransportHandle {
             val transport = OhosBleGatt()
             return object : KtorBleTransportHandle {
                 override val gatt: BleGatt get() = transport
-                override suspend fun requestPermission(): Boolean = transport.requestPermission()
+                override val permission = RequestedPermission { transport.requestPermission() }
                 override fun close() = transport.close()
             }
         }
@@ -413,7 +415,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
             val transport = OhosNearLink()
             return object : KtorBleTransportHandle {
                 override val gatt: BleGatt get() = transport
-                override suspend fun requestPermission(): Boolean = transport.requestPermission()
+                override val permission = RequestedPermission { transport.requestPermission() }
                 override fun close() = transport.close()
             }
         }

@@ -67,6 +67,7 @@ import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.platform.AlbumHandoff
 import com.xjtu.toolbox.platform.BleGatt
+import com.xjtu.toolbox.platform.SystemPermission
 import com.xjtu.toolbox.plugin.MobilePluginHost
 import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.plugin.PluginWebTarget
@@ -213,7 +214,7 @@ internal interface KtorShortcutsBridge {
 
 internal interface KtorBleTransportHandle {
     val gatt: BleGatt
-    suspend fun requestPermission(): Boolean
+    val permission: SystemPermission
     fun close()
 }
 
@@ -225,6 +226,8 @@ internal interface KtorGameSurfaceHandle {
 
 internal interface KtorGameBridge {
     fun setAudioForeground(active: Boolean)
+    /** 见 [com.xjtu.toolbox.game.net.MobileOnlineLobby] 的 `grantOnce`。 */
+    val bluetoothGrantOnce: Boolean get() = false
     fun createBleGatt(): KtorBleTransportHandle
     fun createNearLink(): KtorBleTransportHandle? = null
     suspend fun hopLandmarks(): List<ImageBitmap>
