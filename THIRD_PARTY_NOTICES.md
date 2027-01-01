@@ -3,10 +3,14 @@
 本文件记录 XJTUApp 中并入或参考的第三方代码、素材及其许可证。
 按来源分节，每节写清「用了什么、改了什么、许可证是什么」。
 
+> **源码位置**：下文列在 `shared/designsystem` 的 `ui/glass/coui/`、`ui/effect/`、`ui/overlay/`、`ui/components/`、`ui/theme/ThemeReveal*.kt` 下的控件源码（含 MPL 2.0 部分），
+> 已随控件迁到组件库 [compose-dzhz-ui](https://github.com/xjtu-dzhz/compose-dzhz-ui)，盒子经子模块 `thirdparty/compose-dzhz-ui` 引用。下文是并入时的文件名，
+> 现在的位置见组件库的 [`THIRD_PARTY_NOTICES.md`](https://github.com/xjtu-dzhz/compose-dzhz-ui/blob/main/THIRD_PARTY_NOTICES.md)。
+
 ## 校园天气
 
 天气数据由 [Open-Meteo](https://open-meteo.com/) 提供，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
-客户端直接查询兴庆校区附近单点，将天气代码转换为中文并格式化气温。
+客户端直接查询常用校区附近单点，将天气代码转换为中文并格式化气温。
 
 ## 美术素材
 
@@ -51,7 +55,7 @@
 | 屁岱回答的公式排版 | huarangmeng/latex 1.6.3（latex-renderer、latex-fonts-katex） | MIT |
 | 公式字体 | KaTeX 0.16.11 字体（Khan Academy，经 latex-fonts-katex 打包） | MIT |
 
-玻璃底栏和 C9 校徽素材的说明见文末。
+玻璃底栏和 C9 校徽素材的说明见文末。鸿蒙端独有原生与构建依赖的声明与许可全文见 [harmony/NOTICE/README.txt](harmony/NOTICE/README.txt) 与 [harmony/DEPENDENCIES.md](harmony/DEPENDENCIES.md)，构建时一并打入 HAP 的 `resources/rawfile/NOTICE/`。
 
 ---
 
@@ -107,11 +111,7 @@ SOFTWARE.
 
 ### Rive 运行时
 
-绘制「大肥鱼」和「橘猫」用的运行时，三端各一个：
-
-- **安卓**：[rive-app/rive-android](https://github.com/rive-app/rive-android)，MIT，Copyright (c) 2020-2024 Rive。
-- **网页**：[rive-app/rive-wasm](https://github.com/rive-app/rive-wasm)（npm 包 `@rive-app/canvas-advanced`），MIT，Copyright (c) 2020-2021 Rive。
-- **桌面**：[muazkadan/Rive-CMP](https://github.com/muazkadan/Rive-CMP)（`rive-cmp-jvm` 与 `rive-cmp-runtime-*`），[Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)，作者 Muaz KADAN。其中打包的官方 C++ 运行时 [rive-app/rive-runtime](https://github.com/rive-app/rive-runtime) 为 MIT，Copyright (c) 2020 Rive。
+绘制「大肥鱼」「橘猫」和「早八人」的四端 Rive 运行时与播放器已随 `compose-dzhz-ui:rive` 引入，具体来源与许可声明见子模块 [`thirdparty/compose-dzhz-ui/THIRD_PARTY_NOTICES.md`](thirdparty/compose-dzhz-ui/THIRD_PARTY_NOTICES.md)。
 
 ## 合成西交大
 

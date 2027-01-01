@@ -12,11 +12,13 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import com.xjtu.toolbox.nav.AgentSettingsRequest
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.LocalOpenAgentSettings
+import com.xjtu.toolbox.settings.SettingsStore
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import io.github.dzhz.ui.adaptive.calculateIsWideLayout
 import io.github.dzhz.ui.glass.LocalGlassStyle
@@ -33,7 +35,7 @@ fun rememberMainTabs(defaultTab: () -> String, barIds: () -> List<String>, demo:
         }
     }
     // 启动意图在主界面收集设置之前就要按底栏分流，这里先填一次
-    remember(tabs) { tabs.bar = BarTab.barOf(barIds()) }
+    remember(tabs) { tabs.bar = BarTab.barOf(barIds(), SettingsStore().agentEnabled) }
     return tabs
 }
 
@@ -82,6 +84,16 @@ fun ProvideMobileWindow(router: AppRouter, glassStyle: Boolean, content: @Compos
 }
 
 /**
+ * 要打开小岱时用不用弹浮窗。已经在小岱页（或底栏小岱那一格）的不弹：那一页自己会接走带来的话，再弹就是两个输入框，上面那个还是空的。
+ * 浮窗已经开着的接着用它，不在底下另开一页。其余的，首页去整页，别处就地弹。
+ */
+internal fun opensPidaiPanel(top: AppRoute?, selectedTab: String, panelOpen: Boolean): Boolean = when {
+    top == AppRoute.Agent || top == null && selectedTab == BottomTab.PIDAI.name -> false
+    panelOpen -> true
+    else -> top != null || selectedTab != BottomTab.HOME.name
+}
+
+/**
  * 主窗口里几层东西的上下顺序：导航（连同 [pages] 里画的覆盖层）在最下面；小岱的悬浮球和大半屏（[pidai]）盖在所有页面之上；
  * [abovePidai] 再往上；全 App 的短提示在最上面，主界面露着时让开底栏。
  */
@@ -96,19 +108,26 @@ fun MobileWindowLayers(
     pidai: @Composable () -> Unit,
     abovePidai: @Composable () -> Unit = {},
 ) {
-    // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳
+    val agentEnabled = SettingsStore().agentEnabled
+    LaunchedEffect(agentEnabled) {
+        if (!agentEnabled) {
+            stage.hover = false
+            stage.holdEnd(cancel = true)
+            AgentPendingPrompt.consume()?.abandon?.invoke()
+        }
+    }
+    // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳，见 [opensPidaiPanel]；页面不让弹的仍去整页
     SideEffect {
         router.pidaiOverlay = {
-            val elsewhere = topRoute() != null || tabs.selectedId != BottomTab.HOME.name
-            if (elsewhere) stage.hover = true
-            elsewhere
+            opensPidaiPanel(topRoute(), tabs.selectedId, stage.hover) && stage.popUp()
         }
     }
     ProvidePidaiStage(stage) {
         // 别在这里套 Scaffold 给弹窗当宿主：SubcomposeLayout 会让整棵导航树被丢弃重建。
         // 外面这层 Box 喂手指位置给屁岱的眼睛，全 App 所有页面都算
-        Box(Modifier.fillMaxSize().feedPidaiTouch()) { pages() }
-        pidai()
+        val modifier = Modifier.fillMaxSize()
+        Box(if (agentEnabled) modifier.feedPidaiTouch() else modifier) { pages() }
+        if (agentEnabled) pidai()
         abovePidai()
         BriefMessageHost(dockVisible = topRoute() == null)
     }

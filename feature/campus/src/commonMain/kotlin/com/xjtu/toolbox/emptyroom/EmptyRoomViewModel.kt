@@ -1,10 +1,14 @@
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.profile.UsualCampus
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.error.AuthenticationCancelled
+import com.xjtu.toolbox.error.CampusAuthenticationBlocked
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.platform.keyValueStore
@@ -74,8 +78,11 @@ internal class EmptyRoomViewModel(
         query()
     }
 
+    private fun usualCampus(): String =
+        if (source is com.xjtu.toolbox.demo.DemoEmptyRoomSource) UsualCampus.chosen(DEMO_ACCOUNT_ID).orEmpty() else UsualCampus.of().campus
+
     // 校区按名字记：实时状态只有三个校区，两套列表的下标对不上
-    private var campusName by mutableStateOf(prefs.getString(KEY_CAMPUS) ?: CAMPUS_BUILDINGS.keys.first())
+    private var campusName by mutableStateOf(prefs.getString(KEY_CAMPUS) ?: usualCampus().takeIf { it in CAMPUS_BUILDINGS } ?: CAMPUS_BUILDINGS.keys.first())
     val campusNames get() = if (isLive) LIVE_CAMPUSES.keys.toList() else CAMPUS_BUILDINGS.keys.toList()
     /** 记住的校区不在当前数据源里时先落到第一个，不改记住的选择。 */
     val campus get() = campusName.takeIf { it in campusNames } ?: campusNames.first()
@@ -239,8 +246,10 @@ internal class EmptyRoomViewModel(
                             rows += source.rooms(campus, setOf(b), today, direct = true, force = false) { _, _ -> }
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (_: Exception) {
-                            // 这一栋直查不到就跳过，其余照常
+                        } catch (e: Exception) {
+                            // 取消了验证、密码被拒：后面几栋也登不上，再查会一栋弹一次
+                            if (e is AuthenticationCancelled || e is CampusAuthenticationBlocked) break
+                            // 别的原因：这一栋直查不到就跳过，其余照常
                         }
                     }
                     schedule = rows.associateBy { it.name }

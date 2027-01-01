@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.nav
 
-import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.nav.PageTransition
 import io.github.dzhz.ui.nav.PageEntries
 import io.github.dzhz.ui.nav.PageStack
@@ -60,17 +59,16 @@ import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.appCampusCardStore
 import com.xjtu.toolbox.card.CampusCardScreen
-import com.xjtu.toolbox.card.CouponEntryStat
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.CommunityScreen
 import com.xjtu.toolbox.community.GithubNetwork
 import com.xjtu.toolbox.community.GithubOAuthDeviceAuthRepository
 import com.xjtu.toolbox.community.SecureGithubSession
-import com.xjtu.toolbox.coupon.AppCouponSource
+import com.xjtu.toolbox.coupon.CouponApi
 import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.dzpz.AppTranscriptSaver
-import com.xjtu.toolbox.dzpz.AppTranscriptSource
+import com.xjtu.toolbox.dzpz.TranscriptApi
 import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.emptyroom.AppEmptyRoomSource
 import com.xjtu.toolbox.emptyroom.EmptyRoomCache
@@ -93,7 +91,10 @@ import com.xjtu.toolbox.game.hop.rememberHopLandmarkImages
 import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
 import com.xjtu.toolbox.iclassface.AppIclassfaceSource
 import com.xjtu.toolbox.iclassface.IclassfaceScreen
+import com.xjtu.toolbox.home.HomeStatRoutes
 import com.xjtu.toolbox.home.HomeStats
+import com.xjtu.toolbox.home.couponEntry
+import com.xjtu.toolbox.home.publishCoupons
 import com.xjtu.toolbox.jiaocai.AppJiaocaiScreen
 import com.xjtu.toolbox.jiaocai1.AndroidLocalPdfStore
 import com.xjtu.toolbox.jiaocai1.AndroidTextbookAgentLayout
@@ -106,8 +107,7 @@ import com.xjtu.toolbox.jiaocai1.TextbookPluginBridge
 import com.xjtu.toolbox.plugin.PluginManager
 import com.xjtu.toolbox.plugin.PluginOverlay
 import com.xjtu.toolbox.plugin.PluginReaderAssistant
-import com.xjtu.toolbox.plugin.apiVersionError
-import com.xjtu.toolbox.plugin.hostVersionError
+import com.xjtu.toolbox.plugin.androidCompatibilityError
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.judge.JudgeScreen
 import com.xjtu.toolbox.jwapp.AppJwappScoreSource
@@ -118,7 +118,7 @@ import com.xjtu.toolbox.library.AppLibrarySource
 import com.xjtu.toolbox.library.LibraryScreen
 import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.lms.AppLmsSink
-import com.xjtu.toolbox.lms.AppLmsSource
+import com.xjtu.toolbox.lms.lmsSource
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.main.AndroidAgentRoutePage
@@ -133,6 +133,7 @@ import com.xjtu.toolbox.notification.NotificationScreen
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.settings.rememberAppSettingsHost
@@ -186,7 +187,7 @@ class AppPageDeps(
 fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
     is AppRoute.Main, is AppRoute.PaymentCode, is AppRoute.Schedule, is AppRoute.Agent, is AppRoute.Zyxf -> false
     is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail,
-    is AppRoute.DownloadManager, is AppRoute.CampusMap -> true
+    is AppRoute.DownloadManager, is AppRoute.CampusMap, is AppRoute.OfficialServices -> true
     else -> route in standaloneHostedRoutes
 }
 
@@ -198,7 +199,6 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
-    AppRoute.OfficialServices,
     AppRoute.SchoolLinks,
     AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks,
     AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
@@ -225,7 +225,7 @@ fun AppNavHost(
         pages = { expand -> appPageEntries(deps, deps.router::back, expand) },
         mainContent = mainContent,
     )
-    if (deps.demo == null) ProvideAgentInsights(deps.loginState, deps.router)
+    if (deps.demo == null && SettingsStore().agentEnabled) ProvideAgentInsights(deps.loginState, deps.router)
 }
 
 /**
@@ -249,7 +249,7 @@ private fun ProvideAgentInsights(loginState: AppLoginState, router: AppRouter) {
  * 和关掉一镜到底的独立页（那时独立页的栈顶就是 [from]）走同一条。
  */
 internal fun refreshHomeAfterLeaving(from: AppRoute) {
-    if (from !is AppRoute.Main && com.xjtu.toolbox.home.HomeStatsRefresher.hasCardFor(from)) {
+    if (from !is AppRoute.Main && HomeStatRoutes.has(from)) {
         com.xjtu.toolbox.home.HomeSignals.requestRefresh(force = false, from = from)
     }
 }
@@ -312,19 +312,20 @@ private class PageEnv(
         com.xjtu.toolbox.inbox.InboxScreen(
             source = remember(inboxContext, sessionManager, loginState.accountId) {
                 com.xjtu.toolbox.inbox.AppInboxSource(sessionManager,
-                    com.xjtu.toolbox.inbox.appInboxLibraryBooking(inboxContext, sessionManager))
+                    com.xjtu.toolbox.inbox.appInboxLibraryBooking(inboxContext, sessionManager),
+                    requeryHomework = com.xjtu.toolbox.inbox.appInboxHomework(inboxContext, sessionManager, loginState.accountId))
             },
             onBack = back,
             onOpen = { router.open(it) },
             account = loginState.accountId.ifEmpty { null },
-            onAskPidai = { item ->
+            onAskPidai = if (!SettingsStore().agentEnabled) null else { item ->
                 com.xjtu.toolbox.agent.AgentPendingPrompt.set(
                     "展开说说「${item.title}」", // l10n-ignore
                     snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}", // l10n-ignore
                 )
                 router.open(AppRoute.Agent)
             },
-            onForwardToAgent = { sendToPidai(it, router::open) },
+            onForwardToAgent = router.forwardToPidai(),
             termStart = androidx.compose.runtime.produceState<kotlinx.datetime.LocalDate?>(null, inboxContext) {
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     runCatching {
@@ -371,7 +372,7 @@ private class PageEnv(
                     } else router.open(route)
                 },
                 preferences = demoNoticePreferences,
-                onAskAgent = { sendToPidai(it, router::open) },
+                onAskAgent = router.forwardToPidai(),
                 // 演示账号不联网，照旧交给外面的浏览器
                 article = if (demo == null) ({ link, close -> SchoolWebPage(AppRoute.Browser(link), loginState, null, router, close) }) else null,
             )
@@ -434,10 +435,10 @@ private class PageEnv(
             WithSite("qms") { JudgeScreen(site = it, onBack = back) }
         }
         page<AppRoute.SsActivity> {
-            WithSite(com.xjtu.toolbox.auth.SsSession.SITE_KEY) {
+            WithSite(com.xjtu.toolbox.auth.SsSession.SITE_KEY) { site ->
                 val locationContext = androidx.compose.ui.platform.LocalContext.current
                 com.xjtu.toolbox.ss.SsActivityScreen(
-                    site = it,
+                    source = remember(site) { com.xjtu.toolbox.ss.SsActivityApi(site) },
                     onBack = back,
                     onOpenWeb = { url -> router.open(AppRoute.Browser(url)) },
                     locate = { com.xjtu.toolbox.agent.AgentLocation.current(locationContext) },
@@ -459,21 +460,18 @@ private class PageEnv(
                 var onScannedSeat by remember { mutableStateOf<((com.xjtu.toolbox.library.LibraryFocus.Target) -> Unit)?>(null) }
                 LibraryScreen(
                     onScan = { onSeat -> onScannedSeat = onSeat },
-                    source = remember(site) { AppLibrarySource(site, libraryContext) },
+                    source = remember(site) { AppLibrarySource(site, libraryContext.cacheDir) },
                     onBack = back,
-                    onBookingChanged = { booking, atDesk -> LibraryStatus.publish(libraryContext, booking, bookedAtDesk = atDesk) },
+                    onBookingChanged = { booking, atDesk, at -> LibraryStatus.publish(libraryContext, booking, bookedAtDesk = atDesk, fetchedAtMs = at) },
                     initialTimer = remember(libraryContext) { com.xjtu.toolbox.library.LibrarySeatStore.loadTimer(libraryContext) },
-                    onTimerChanged = { timer ->
+                    onActed = { timer ->
                         val activeAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId
                         com.xjtu.toolbox.library.LibrarySeatStore.saveTimer(libraryContext, timer, fromLocalAction = true)
                         com.xjtu.toolbox.notification.LibraryCountdownNotifier.sync(libraryContext, timer, account = activeAccount)
                         com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                     },
                     reAuthenticate = {
-                        val creds = loginState.sessionManager?.credentials ?: error(AppStrings.current.navCredentialsNotConfigured)
-                        withContext(Dispatchers.IO) {
-                            site.ensureLogin(creds.first, creds.second, force = true, userInitiated = true)
-                        }
+                        site.ensureLogin(force = true, userInitiated = true)
                     },
                     showFirstUseHint = !hintPrefs.getBoolean("library_hint_shown", false),
                     onFirstUseHintRead = { hintPrefs.edit().putBoolean("library_hint_shown", true).apply() },
@@ -527,9 +525,7 @@ private class PageEnv(
                     },
                     couponStat = {
                         withContext(Dispatchers.IO) {
-                            HomeStats.pushed(cardContext, AppRoute.Coupon)?.let { stat ->
-                                CouponEntryStat(stat.value, stat.detail, stat.count ?: 0)
-                            }
+                            HomeStats.store(cardContext).couponEntry()
                         }
                     },
                     savedState = { createSavedStateHandle() },
@@ -544,13 +540,9 @@ private class PageEnv(
             val couponContext = LocalContext.current
             WithSite("coupon") { site ->
                 CouponScreen(
-                    source = remember(site) { AppCouponSource(site) },
+                    source = remember(site) { CouponApi(site) },
                     onBack = back,
-                    onSummary = { value, detail, count ->
-                        // 只查了一类时张数不全，沿用上次算全的那个数（后台刷新会再算准）
-                        val badge = count ?: HomeStats.pushed(couponContext, AppRoute.Coupon)?.count
-                        HomeStats.push(couponContext, AppRoute.Coupon, value, detail, count = badge)
-                    },
+                    onSummary = HomeStats.store(couponContext)::publishCoupons,
                 )
             }
         }
@@ -558,7 +550,7 @@ private class PageEnv(
             val transcriptContext = LocalContext.current
             WithSite("dzpz") { site ->
                 TranscriptScreen(
-                    source = remember(site) { AppTranscriptSource(site) },
+                    source = remember(site) { TranscriptApi(site) },
                     onBack = back,
                     saveSink = remember(transcriptContext) { AppTranscriptSaver(transcriptContext) },
                 )
@@ -597,7 +589,7 @@ private class PageEnv(
 
     /** 思源学堂与教材。 */
     fun PageEntries.lmsPages() {
-        val lmsPage: @Composable (AppRoute.Lms) -> Unit = { route ->
+        page<AppRoute.Lms> { route ->
             val courseId = route.courseId
             val activityId = route.activityId
             val manager = loginState.sessionManager
@@ -619,7 +611,7 @@ private class PageEnv(
                 androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.lms.LocalLmsRoute provides route) { LmsScreen(
                     // 第一次取数时才登录，页面不用等
                     source = remember(manager) {
-                        AppLmsSource.lazy(
+                        lmsSource(
                             { manager.ensureSite(com.xjtu.toolbox.auth.LoginType.LMS, userInitiated = true) },
                             AppLmsSink(lmsContext),
                         )
@@ -645,7 +637,7 @@ private class PageEnv(
                     classroomPlayer = { task, close ->
                         SchoolWebPage(AppRoute.Browser(task.url), loginState, null, router, close, classroom = true)
                     },
-                    onAskAgent = { sendToPidai(it, router::open) },
+                    onAskAgent = router.forwardToPidai(),
                     // 「去提交作业」：只开官方 h5 提交页，提交本身在学堂网页里做。走 App 内置浏览器，
                     // 它会先把 App 的登录态 cookie（含统一认证的 TGC）注进 WebView，UA 也与 OkHttp
                     // 同一串（TGC 绑定 UA），到了 lms-h5 就是 SSO 直通。打开之前先把统一认证的登录态
@@ -668,7 +660,6 @@ private class PageEnv(
                 ) }
             }
         }
-        page<AppRoute.Lms> { route -> lmsPage(route) }
         page<AppRoute.Jiaocai> {
             AppJiaocaiScreen(
                 site = if (demo == null) jiaocaiSite(loginState) else null,
@@ -694,7 +685,7 @@ private class PageEnv(
             LaunchedEffect(plugins) { plugins.refresh() }
             val compatiblePlugins = if (demo == null) plugins.records.filter {
                 it.enabled && it.id !in plugins.brokenIds &&
-                    it.manifest.apiVersionError() == null && it.manifest.hostVersionError() == null
+                    it.manifest.androidCompatibilityError() == null
             } else emptyList()
             val textbookPlugin = compatiblePlugins.firstOrNull { it.id == TextbookPluginBridge.ID }
             val textbookPluginEnabled = textbookPlugin != null
@@ -723,7 +714,7 @@ private class PageEnv(
             val annotationStore = remember(jiaocai1Context, reader.ssno, textbookPluginEnabled, epoch) {
                 if (textbookPluginEnabled) AndroidTextbookAnnotations(jiaocai1Context, reader.ssno) else null
             }
-            AndroidTextbookAgentLayout(readerAssistant, loginState, router) { askAgent ->
+            AndroidTextbookAgentLayout(readerAssistant.takeIf { SettingsStore().agentEnabled }, loginState, router) { askAgent ->
                 if (isLocalPdfSsno(reader.ssno)) {
                     val pageTools: ((String, Int) -> Unit)? = if (textbookPluginEnabled) {
                         { title, index ->
@@ -815,7 +806,7 @@ private class PageEnv(
                 com.xjtu.toolbox.degree.DegreeScreen(
                     source = degreeSource,
                     onBack = back,
-                    onAskAgent = { sendToPidai(it, router::open) },
+                    onAskAgent = router.forwardToPidai(),
                 )
             }
         }
@@ -844,9 +835,7 @@ private class PageEnv(
             val account = loginState.accountId.takeIf { it.isNotEmpty() }
             val sportsEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
             val sportsCalendar = remember(account, sportsEpoch) {
-                val session = com.xjtu.toolbox.schedule.DataScheduleSession(
-                    { loginState.sessionManager }, { loginState.sessionManager?.credentials },
-                )
+                val session = com.xjtu.toolbox.schedule.DataScheduleSession({ loginState.sessionManager })
                 com.xjtu.toolbox.sports.SportsScheduleCalendar(
                     com.xjtu.toolbox.data.DataCache(fitnessContext, account),
                     { session.ensureLogin(userInitiated = false) },
@@ -864,9 +853,10 @@ private class PageEnv(
                     onOpenWeb = { url -> router.open(AppRoute.Browser(url)) },
                     loadTermStart = sportsCalendar::start,
                     onScoreLoaded = { year, score ->
-                        val stat = com.xjtu.toolbox.home.fitnessHomeStat(year.name, score)
-                        HomeStats.push(fitnessContext, AppRoute.Fitness, stat.value, stat.detail, account, stat.lines)
-                        HomeStats.markFetched(fitnessContext, AppRoute.Fitness, account)
+                        HomeStats.store(fitnessContext, account).run {
+                            push(AppRoute.Fitness, com.xjtu.toolbox.home.fitnessHomeStat(year.name, score))
+                            markFetched(AppRoute.Fitness)
+                        }
                         com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                     },
                 )
@@ -922,14 +912,15 @@ private class PageEnv(
         }
         page<AppRoute.Browser> { browser -> SchoolWebPage(browser, loginState, demo, router, back) }
         // 官方服务：学校官方服务入口宫格。点服务走 Browser——内置浏览器注入统一认证的 TGC，
-        // 登录态有效时接入统一认证的服务免密进入；进页时先把统一认证补新（见 OfficialServicesScreen）。
-        page<AppRoute.OfficialServices> {
+        // 登录态有效时接入统一认证的服务免密进入；进页时先把统一认证补新（见 AppOfficialServicesPage）。
+        page<AppRoute.OfficialServices> { route ->
             WithSite(com.xjtu.toolbox.auth.YwtbSession.SITE_KEY) { site ->
-                com.xjtu.toolbox.officialservices.OfficialServicesScreen(
+                com.xjtu.toolbox.officialservices.AppOfficialServicesPage(
                     site = site,
                     manager = loginState.sessionManager,
                     onBack = back,
                     onOpen = { url -> router.open(AppRoute.Browser(url)) },
+                    find = route.find,
                 )
             }
         }
@@ -942,38 +933,7 @@ private class PageEnv(
                 onOpen = { url -> router.open(AppRoute.Browser(url, external = true)) },
             )
         }
-        page<AppRoute.Settings> {
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
-            val guest = rememberGuestSettingsHost(
-                "v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}",
-                dataPrivacySection = { com.xjtu.toolbox.settings.AppDataPrivacySection(allowCredentials = false) },
-            )
-            SettingsScreen(
-                openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
-                onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
-                store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
-                host = if (demo == null && !loginState.hasCredentials) guest.withDeveloperOptions(
-                    options,
-                    forced = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) true else null,
-                    page = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) ({ com.xjtu.toolbox.dev.DeveloperOptionsScreen(it) }) else null,
-                ) else rememberAppSettingsHost(
-                    credentialStore = credentialStore,
-                    onNetworkModeChanged = { loginState.onNetworkChanged() },
-                    agentPage = { onAgentBack ->
-                        val agentContext = androidx.compose.ui.platform.LocalContext.current
-                        com.xjtu.toolbox.agent.AgentSettingsStandalone(
-                            host = remember(agentContext, loginState) {
-                                com.xjtu.toolbox.agent.AndroidAgentHost(agentContext, loginState, demo)
-                            },
-                            onBack = onAgentBack,
-                            appearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel { com.xjtu.toolbox.agent.PidaiPushPreferences(inset = 16.dp) } }) else null,
-                        )
-                    },
-                ).let { if (demo != null) it.withDemoCapabilities() else it },
-                onBack = back,
-            )
-        }
+        page<AppRoute.Settings> { SettingsPage(back) }
         page<AppRoute.Inbox> {
             InboxPage()
         }
@@ -1016,6 +976,51 @@ private class PageEnv(
                 },
             )
         }
+    }
+
+    @Composable
+    private fun SettingsPage(back: () -> Unit) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
+        val guest = rememberGuestSettingsHost(
+            "v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}",
+            dataPrivacySection = { com.xjtu.toolbox.settings.AppDataPrivacySection(allowCredentials = false) },
+        )
+        val developerPage: @Composable (() -> Unit) -> Unit = { com.xjtu.toolbox.dev.DeveloperOptionsScreen(it) }
+        SettingsScreen(
+            openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
+            onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
+            store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
+            host = if (demo == null && !loginState.hasCredentials) guest.withDeveloperOptions(
+                options,
+                forced = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) true else null,
+                page = developerPage.takeIf { com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON },
+            ) else rememberAppSettingsHost(
+                credentialStore = credentialStore,
+                onNetworkModeChanged = { loginState.onNetworkChanged() },
+                fullName = { loginState.cachedNickname.orEmpty().ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() } },
+                agentSections = AgentSettingsSections(
+                    modelPage = { title, onAgentBack ->
+                        val agentContext = androidx.compose.ui.platform.LocalContext.current
+                        com.xjtu.toolbox.agent.AgentSettingsStandalone(
+                            host = remember(agentContext, loginState) {
+                                com.xjtu.toolbox.agent.AndroidAgentHost(agentContext, loginState, demo)
+                            },
+                            title = title,
+                            onBack = onAgentBack,
+                        )
+                    },
+                    appearance = { com.xjtu.toolbox.agent.PidaiAppearancePanel() },
+                    reminders = {
+                        io.github.dzhz.ui.lists.SettingsCard {
+                            com.xjtu.toolbox.agent.PidaiPushPreferences()
+                        }
+                    },
+                    showPreferences = demo == null,
+                ),
+            ).let { if (demo != null) it.withDemoCapabilities() else it },
+            onBack = back,
+        )
     }
 
     /** 社区、反馈、教师检索。 */
@@ -1208,9 +1213,14 @@ private fun siteKeyForHost(host: String): String = when {
  * 把通知、活动、网页转给小岱：开新对话，问题填进输入框、页面内容挂成「附带」标签，
  * 由用户自己改一改再点发送（不替他发）。
  */
-private fun sendToPidai(forward: com.xjtu.toolbox.agent.AgentForward, open: (AppRoute) -> Unit) {
-    com.xjtu.toolbox.agent.AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
-    open(AppRoute.Agent)
+private fun AppRouter.forwardToPidai(): ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? {
+    if (!SettingsStore().agentEnabled) return null
+    return { forward ->
+        if (canOpen(AppRoute.Agent)) {
+            AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
+            open(AppRoute.Agent)
+        }
+    }
 }
 
 /** 内置浏览器打开学校的网页：该带哪份登录态、走不走 WebVPN 都在这里定。 */
@@ -1284,7 +1294,7 @@ private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, 
         classroom = classroom,
         allowedOrigins = if (classroom) listOf("https://xjtu.edu.cn") else emptyList(),
         allowSubdomains = classroom,
-        onAskAgent = { sendToPidai(it, router::open) },
+        onAskAgent = router.forwardToPidai(),
         onBack = back,
     )
 }

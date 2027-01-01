@@ -52,6 +52,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 
 /** 通知公告取数的字段级口径：两条爬虫族（通用学院 / OA）与动态挑战那一路，对着 `:testkit` 的夹具逐字段读。 */
 class NotificationApiJvmTest {
@@ -75,7 +80,7 @@ class NotificationApiJvmTest {
         withFakeNotification { fake ->
             val api = NotificationApi()
 
-            val first = api.getNotificationPage(NotificationSource.JWC, 1)
+            val first = runBlocking { api.getNotificationPage(NotificationSource.JWC, 1) }
 
             assertEquals(listOf(JWC_TITLE_1, JWC_TITLE_2, JWC_TITLE_3), first.items.map { it.title })
             assertEquals(listOf(JWC_DATE_1, JWC_DATE_2, JWC_DATE_3), first.items.map { it.date.toString() })
@@ -87,7 +92,7 @@ class NotificationApiJvmTest {
             assertTrue(first.hasMore, "这一页有 span.p_next ⇒ hasMore 为真")
 
             // 第二页：`span.p_next` 指的是**倒序编号**的 jxtz2/28.htm（不是 jxtz2/2.htm）
-            val second = api.getNotificationPage(NotificationSource.JWC, 2)
+            val second = runBlocking { api.getNotificationPage(NotificationSource.JWC, 2) }
 
             assertEquals(JWC_TITLE_4, second.items.first().title)
             assertEquals(JWC_DATE_4, second.items.first().date.toString())
@@ -100,7 +105,7 @@ class NotificationApiJvmTest {
     @Test
     fun `动态挑战：新版页面自己算答案并附 hash，通过后才读到化工学院的列表`() =
         withFakeNotification { fake ->
-            val page = NotificationApi().getNotificationPage(NotificationSource.CLET, 1)
+            val page = runBlocking { NotificationApi().getNotificationPage(NotificationSource.CLET, 1) }
 
             assertTrue(fake.notification.challengePages.get() >= 1, "第一枪应当被拦到挑战页")
             assertEquals(1, fake.notification.challengePosts.get(), "挑战只该提交一次")
@@ -143,7 +148,7 @@ class NotificationApiJvmTest {
         withFakeNotification { fake ->
             fake.notification.rejectNextChallengePosts.set(1)
 
-            val page = NotificationApi().getNotificationPage(NotificationSource.CLET, 1)
+            val page = runBlocking { NotificationApi().getNotificationPage(NotificationSource.CLET, 1) }
 
             assertEquals(2, fake.notification.challengePosts.get(), "被拒之后应当再解一轮")
             assertEquals(1, fake.notification.challengeRejections.get())
@@ -163,7 +168,7 @@ class NotificationApiJvmTest {
         withFakeNotification { fake ->
             fake.notification.legacyChallenge.set(true)
 
-            val page = NotificationApi().getNotificationPage(NotificationSource.CLET, 1)
+            val page = runBlocking { NotificationApi().getNotificationPage(NotificationSource.CLET, 1) }
 
             assertEquals(1, fake.notification.challengeAccepts.get())
             val posted = fake.notification.lastChallengeBody.get().orEmpty().safeParseJsonObject()
@@ -179,7 +184,7 @@ class NotificationApiJvmTest {
         withFakeNotification { fake ->
             val api = NotificationApi()
 
-            val first = api.getNotificationPage(NotificationSource.OA, 1)
+            val first = runBlocking { api.getNotificationPage(NotificationSource.OA, 1) }
 
             assertEquals(listOf(OA_TITLE_1, OA_TITLE_2, OA_TITLE_3), first.items.map { it.title })
             assertEquals(listOf(OA_DATE_1, OA_DATE_2, OA_DATE_3), first.items.map { it.date.toString() })
@@ -188,13 +193,38 @@ class NotificationApiJvmTest {
             assertTrue(first.items.all { it.source == NotificationSource.OA })
             assertTrue(first.hasMore, "「页次: 1/2 页」⇒ 还有下一页")
 
-            val second = api.getNotificationPage(NotificationSource.OA, 2)
+            val second = runBlocking { api.getNotificationPage(NotificationSource.OA, 2) }
 
             assertEquals(OA_TITLE_4, second.items.first().title)
             assertTrue(!second.hasMore, "「页次: 2/2 页」⇒ 到底了")
             assertTrue(fake.notification.oaListCalls.get() >= 2, "两页都被请求过")
         }
 
+
+    /** OA 见到带 charset 的表单会把中文关键词认成乱码，一条都搜不到，也不报错。 */
+    @Test
+    fun `OA 检索：表单类型不带 charset，关键词按 UTF-8 编码`() {
+        val sent = mutableListOf<Pair<String, String>>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val body = chain.request().body!!
+            sent += body.contentType().toString() to Buffer().also(body::writeTo).readUtf8()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("<p>页次:0/0页</p>".toResponseBody()).build()
+        }.build()
+        val result = runBlocking { NotificationApi(client).search(listOf(NotificationSource.OA), "放假") }
+        assertTrue(result.skipped.isEmpty(), "搜不到东西不是来源失败")
+        assertEquals(listOf("application/x-www-form-urlencoded" to "_ggzt=%E6%94%BE%E5%81%87&_fromdeptname="), sent)
+    }
+
+    /** 一直过不了验证：手上只有验证页，不能当成「这个学院没有通知」；整站都取不到，也不去试别的栏目。 */
+    @Test
+    fun `挑战始终过不去：算这个来源没取到`() = withFakeNotification { fake ->
+        fake.notification.rejectNextChallengePosts.set(100)
+        val merged = runBlocking { NotificationApi().getMergedNotificationsWithSkipped(listOf(NotificationSource.CLET)) }
+        assertTrue(merged.items.isEmpty())
+        assertEquals(setOf(NotificationSource.CLET), merged.skipped)
+        assertEquals(2, fake.notification.challengePosts.get(), "只在列表页上试两轮")
+    }
 
     /** 合并按日期倒序；三个源都取得到 ⇒ 没有谁被静默跳过（`skipped` 为空）。 */
     @Test

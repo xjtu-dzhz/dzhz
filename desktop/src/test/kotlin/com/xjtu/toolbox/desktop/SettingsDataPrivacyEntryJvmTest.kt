@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import androidx.compose.foundation.layout.Column
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -16,22 +17,29 @@ import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.demo.rememberGuestSettingsHost
 import com.xjtu.toolbox.demo.withDemoCapabilities
+import com.xjtu.toolbox.desktop.archive.DesktopArchiveHost
 import com.xjtu.toolbox.platform.dataRootOverride
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.wipeSecureStore
 import com.xjtu.toolbox.settings.ChangelogEntry
+import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.ScheduleSourceOption
+import com.xjtu.toolbox.settings.SettingsDestination
 import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsRow
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.platform.UiStore
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.nio.file.Files
 import javax.swing.SwingUtilities
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -94,7 +102,8 @@ class SettingsDataPrivacyEntryJvmTest {
 
     private fun click(scene: ImageComposeScene, label: String): Boolean {
         val target = scene.semanticsOwners.flatMap { flatten(it.rootSemanticsNode) }.firstOrNull {
-            it.config.getOrNull(SemanticsActions.OnClick) != null && label in it.texts()
+            it.config.getOrNull(SemanticsActions.OnClick) != null &&
+                (label in it.texts() || label in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty())
         } ?: return false
         return target.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() ?: false
     }
@@ -130,6 +139,126 @@ class SettingsDataPrivacyEntryJvmTest {
             }
         } finally {
             onEdt { scene.close() }
+        }
+    }
+
+    @Test
+    fun `桌面端分开本地存档与云端备份且不显示空分组`() = withTempStore {
+        runScene(frames = 2, onFrame = { _, scene ->
+            val rows = listOf("本地数据", "导出数据存档", "导入数据存档", "云端备份", "WebDAV 云端备份")
+            val positions = rows.map { assertNotNull(textTop(scene, it), "缺少 $it") }
+            assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
+            assertFalse(hasText(scene, "单项导入与导出"))
+            assertFalse(hasText(scene, "隐私与诊断"))
+        }) {
+            Column { DesktopDataPrivacySection() }
+        }
+    }
+
+    @Test
+    fun `可选分组独立显示且不需要云端备份`() {
+        runScene(frames = 2, onFrame = { _, scene ->
+            val rows = listOf("本地数据", "缓存", "单项导入与导出", "偏好", "隐私与诊断", "考场")
+            val positions = rows.map { assertNotNull(textTop(scene, it), "缺少 $it") }
+            assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
+            assertFalse(hasText(scene, "云端备份"))
+        }) {
+            Column {
+                DataPrivacySections(
+                    localData = { Text("缓存") },
+                    individual = { Text("偏好") },
+                    privacy = { Text("考场") },
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `关闭小岱后仍可从设置重新启用并进入模型与工具`() = withTempStore { store ->
+        val host = object : SettingsHost by fakeHost() {
+            override val supportsAgentToggle = true
+            override val agentModelPage: @Composable (String, () -> Unit) -> Unit = { title, _ ->
+                Text("$title 详情")
+            }
+        }
+        for (width in listOf(420, 850)) {
+            store.agentEnabled = false
+            runScene(width = width, wide = width > 600, frames = 24, onFrame = { frame, scene ->
+                when (frame) {
+                    2 -> assertTrue(click(scene, "通用"))
+                    6 -> assertFalse(hasText(scene, "启用小岱"))
+                    7 -> if (width == 420) assertTrue(click(scene, "返回"))
+                    11 -> assertTrue(click(scene, "小岱"))
+                    15 -> {
+                        assertTrue(hasText(scene, "随时可以在这里重新启用"))
+                        assertFalse(click(scene, "模型与工具"))
+                        assertTrue(click(scene, "启用小岱"))
+                    }
+                    17 -> {
+                        assertTrue(store.agentEnabled)
+                        assertTrue(click(scene, "模型与工具"))
+                    }
+                    22 -> assertTrue(hasText(scene, "模型与工具 详情"))
+                }
+            }) {
+                SettingsScreen(store = store, host = host, onBack = {})
+            }
+        }
+    }
+
+
+    @Test
+    fun `在设置里改隐藏余额和成绩会通知小组件刷新`() = withTempStore { store ->
+        val before = PrivateThings.hidesAmounts
+        val seen = mutableListOf<Boolean>()
+        try {
+            PrivateThings.hidesAmounts = false
+            PrivateThings.onHidesAmountsChanged = { seen += PrivateThings.hidesAmounts }
+            runScene(frames = 12, onFrame = { frame, scene ->
+                when (frame) {
+                    2 -> assertTrue(click(scene, "通用"))
+                    8, 10 -> assertTrue(click(scene, "隐藏余额和成绩"))
+                }
+            }) { SettingsScreen(store = store, host = fakeHost(), onBack = {}) }
+            assertEquals(listOf(true, false), seen)
+        } finally {
+            PrivateThings.onHidesAmountsChanged = {}
+            PrivateThings.hidesAmounts = before
+        }
+    }
+
+    @Test
+    fun `同步改了本机数据后重读隐藏余额和成绩`() = withTempStore {
+        val before = PrivateThings.hidesAmounts
+        try {
+            PrivateThings.hidesAmounts = false
+            UiStore.open("privacy_veil_prefs").putBoolean("amounts", true)
+            val engine = DesktopArchiveHost.createDesktopSyncEngine(DesktopArchiveHost.createDesktopSyncStore())
+            engine.onOutcome(SyncOutcome.Synced(rev = 1L, uploaded = true, appliedKeys = 1, deletedKeys = 0, appliedFiles = 0))
+            assertTrue(PrivateThings.hidesAmounts)
+        } finally {
+            PrivateThings.hidesAmounts = before
+        }
+    }
+
+    @Test
+    fun `模型密钥入口打开模型设置页`() = withTempStore { store ->
+        val host = object : SettingsHost by fakeHost() {
+            override val supportsAgentToggle = true
+            override val agentModelPage: @Composable (String, () -> Unit) -> Unit = { title, _ ->
+                Text("$title 详情")
+            }
+        }
+        try {
+            runScene(frames = 10, onFrame = { frame, scene ->
+                if (frame == 2) SettingsDestination.pending.value = SettingsDestination.AGENT_MODEL
+                if (frame == 9) {
+                    assertTrue(hasText(scene, "模型与工具 详情"))
+                    assertNull(SettingsDestination.pending.value)
+                }
+            }) { SettingsScreen(store = store, host = host, onBack = {}) }
+        } finally {
+            SettingsDestination.pending.value = null
         }
     }
 

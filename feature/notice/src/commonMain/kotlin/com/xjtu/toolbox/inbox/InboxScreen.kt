@@ -234,13 +234,7 @@ fun InboxScreen(
         refreshing = true
         error = null
         try {
-            var fetchFailure: Exception? = null
-            try { source.refresh(account) }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { fetchFailure = e }
-            // 本端专属的补拉（:app 现查图书馆座位；Web 空实现）
-            source.afterRefresh(data)
-            fetchFailure?.let { throw it }
+            source.refreshWithLocal(account, data)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -363,10 +357,13 @@ fun InboxScreen(
                     if (tabIndex == 0) {
                         if (todos.isEmpty()) {
                             item(key = "empty") {
-                                Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    EmptyState(title = strings.emptyTodos, icon = Icons.Outlined.TaskAlt)
-                                    io.github.dzhz.ui.controls.TextLink(text = strings.addOneTodo, onClick = { showAdd = true })
-                                }
+                                EmptyState(
+                                    title = strings.emptyTodos,
+                                    icon = Icons.Outlined.TaskAlt,
+                                    // 下面还有办完的那一组时不占满一屏，不然要往下翻才看得到
+                                    modifier = if (finished.isEmpty()) Modifier.fillParentMaxSize() else Modifier,
+                                    action = { io.github.dzhz.ui.controls.TextLink(text = strings.addOneTodo, onClick = { showAdd = true }) },
+                                )
                             }
                         }
                         todos.groupBy { todoSection(it, now, strings) }.forEach { (title, list) ->
@@ -418,7 +415,7 @@ fun InboxScreen(
                     } else {
                         if (groups.isEmpty()) {
                             item(key = "empty") {
-                                EmptyState(strings.emptyMessages, icon = Icons.Outlined.NotificationsNone, modifier = Modifier.padding(top = 48.dp))
+                                EmptyState(strings.emptyMessages, icon = Icons.Outlined.NotificationsNone, modifier = Modifier.fillParentMaxSize())
                             }
                         }
                         fun messageEntry(g: InboxGroup): Entry {
@@ -460,7 +457,7 @@ fun InboxScreen(
     // 关掉时不立刻移出组合：留着演完缩回那一行，演完（onDismissFinished）才清。换一条就换一个弹窗
     shownDetail?.let { d ->
         key(d.id) {
-            val ask: (() -> Unit)? = if (d.category != InboxCategories.PIDAI) null else {
+            val ask: (() -> Unit)? = if (d.category != InboxCategories.PIDAI || !com.xjtu.toolbox.settings.SettingsStore().agentEnabled) null else {
                 { onAskPidai?.invoke(d) ?: d.resolvedRouteId()?.let(onOpen) }
             }
             InboxDetailDialog(
@@ -766,7 +763,7 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     val anchor = rememberElementAnchor()
     val preview = rememberPreviewMenu()
     e.menu?.let { menu ->
-        PreviewMenu(preview, containerColor = container, header = menu.header) {
+        PreviewMenu(preview, cornerRadius = MessageRowCorner, containerColor = container, header = menu.header) {
             menu.actions.forEach { action ->
                 option(action.label, icon = action.icon, danger = action.danger) {
                     // 菜单里点开的弹窗也从这一行长出来
@@ -778,13 +775,16 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     }
 
     // 公告正文是 Markdown，列表里只放纯文本摘要
-    val body = remember(item.body, item.category) {
-        (if (item.category == InboxCategories.BULLETIN) markdownSummary(item.body) else item.body).replace('\n', ' ').trim()
+    val shown = item.shownBody()
+    val body = remember(shown, item.category) {
+        (if (item.category == InboxCategories.BULLETIN) markdownSummary(shown) else shown).replace('\n', ' ').trim()
     }
     // 学校不少消息的标题就是系统名，和来源重复，这时直接拿正文当标题
     val titleIsSource = item.title == item.source && body.isNotBlank()
+    val today = todayOnCampus()
+    val title = if (titleIsSource) body else remember(item, today) { item.listTitle(today) }
     MessageRow(
-        title = if (titleIsSource) body else item.title,
+        title = title,
         source = item.source,
         time = e.timeText ?: timeLabel(item, strings),
         icon = categoryIcon(item.category),
@@ -805,13 +805,13 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
         joinBelow = joinBelow,
         done = e.done,
         urgent = urgent,
-        // 拿正文顶替标题的那种，和弹窗标题不是同一句话，不飞
+        // 拿正文顶替标题的那种，和弹窗标题不是同一句话，不飞。短标题照样飞，会展开成全文
         anchor = anchor.takeUnless { titleIsSource },
         onLongClick = if (e.menu == null) null else preview::open,
     )
 }
 
-/** [MessageRow] 自己那层底的圆角，长成弹窗时从它起步。 */
+/** [MessageRow] 自己那层底的圆角，长成弹窗、长按浮起来时从它起步。 */
 private val MessageRowCorner = 21.dp
 
 @Composable
@@ -930,7 +930,7 @@ private fun InboxDetailDialog(
                     GithubMarkdown(item.body, textStyle = DzhzTheme.type.small)
                 } else {
                     Text(
-                        item.body.ifBlank { item.title },
+                        item.shownBody().ifBlank { item.title },
                         style = DzhzTheme.type.small,
                     )
                 }

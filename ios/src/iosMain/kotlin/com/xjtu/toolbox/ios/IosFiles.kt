@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.ios
 
 import androidx.compose.runtime.Stable
-import com.xjtu.toolbox.campus.IosSavedFile
+import com.xjtu.toolbox.lms.LmsSavedAttachment
 import com.xjtu.toolbox.campus.clearIosTextbookPages
 import com.xjtu.toolbox.campus.iosAccountHash
 import com.xjtu.toolbox.lms.LmsDownloadJob
@@ -228,7 +228,7 @@ internal class IosFiles(private val workspace: IosWorkspace) : DownloadedFilesHo
     /** 思源附件：文件存好了但登记不上时如实告诉用户，不当成失败。 */
     suspend fun saveLms(
         job: LmsDownloadJob,
-        fetch: suspend (write: (ByteArray) -> Unit) -> IosSavedFile,
+        fetch: suspend (write: (ByteArray) -> Unit) -> LmsSavedAttachment,
     ): LmsDownloadResult = receive(
         folder = "${folderOf(DownloadedFile.CATEGORY_LMS)}/${job.folder}",
         fetch = { write -> fetch(write).let { IosReceived(job.name, it.mime, it.size) } },

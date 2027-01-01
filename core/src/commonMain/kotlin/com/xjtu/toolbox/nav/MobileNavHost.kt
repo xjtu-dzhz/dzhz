@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.nav
 
+import io.github.dzhz.ui.nav.ExpandOrigins
 import io.github.dzhz.ui.nav.rememberPageScene
 import io.github.dzhz.ui.nav.SinglePage
 import io.github.dzhz.ui.nav.barePage
@@ -24,9 +25,11 @@ import androidx.compose.ui.util.trace
 import com.xjtu.toolbox.cache.SavedPagesHost
 import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.RefreshHomeOnReturn
+import com.xjtu.toolbox.main.HomeReturn
 import com.xjtu.toolbox.main.LocalPidaiStage
 import com.xjtu.toolbox.main.LoginGate
 import com.xjtu.toolbox.main.SiteLoginHost
+import com.xjtu.toolbox.main.StayOnAuthExpiry
 import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.shell.usesSharedPageWallpaper
@@ -96,13 +99,18 @@ fun MobilePageFrame(host: MobilePageHost, type: KClass<out AppRoute>, key: AppRo
         trace("xjtu:compose:route:${type.simpleName}") {
             // 要登录的页面先进、在页面里等登录（底栏上的那几格由壳统一套门禁；思源学堂自己在第一次取数时登）
             val gate = key.mobileRouteGate(host.isDemo, nativeTab = tabRoot, pinnedTab = false)
-            if (gate == null) content() else LoginGate(
+            // 进了页面才失效的，留在原地重登（见 [StayOnAuthExpiry]）
+            val page: @Composable () -> Unit = {
+                if (host.isDemo || key.loginType == null) content()
+                else StayOnAuthExpiry(key, onBack = if (tabRoot) null else back, content = content)
+            }
+            if (gate == null) page() else LoginGate(
                 type = gate.type,
                 title = gate.title,
                 cached = gate.showsContent(host.login.hasCredentials, host::isOnline),
                 loginState = host.login,
                 onBack = back,
-                content = content,
+                content = page,
             )
         }
     }
@@ -143,7 +151,10 @@ fun MobileNavHost(
             pages(expand)
         }
     }
-    RefreshHomeOnReturn({ backStack.lastOrNull() as? AppRoute }, onReturnHome)
+    RefreshHomeOnReturn({ backStack.lastOrNull() as? AppRoute }) { from ->
+        HomeReturn.note(from)
+        onReturnHome(from)
+    }
 }
 
 /**
@@ -162,8 +173,12 @@ private fun MainCover(backStack: PageStack, content: @Composable () -> Unit) {
     val stage = LocalPidaiStage.current
     DisposableEffect(scene, stage) {
         stage.mainDepth = { scene.depth.coerceIn(0f, 1f) }
+        stage.mainPulled = { scene.swiping }
         // 栈深了主界面会退出组合（导航只留栈顶附近的页面）：这时它是被完全盖住的，不是没被盖
-        onDispose { stage.mainDepth = { if (backStack.size > 1) 1f else 0f } }
+        onDispose {
+            stage.mainDepth = { if (backStack.size > 1) 1f else 0f }
+            stage.mainPulled = { false }
+        }
     }
     val cover = remember(scene, backStack) {
         ShellCover(
@@ -196,6 +211,16 @@ suspend fun awaitWindowSettled() {
     withFrameNanos { }
     awaitPagesSettled()
     snapshotFlow { movingTabs.any { it.moving } }.first { !it }
+}
+
+/**
+ * 等到适合更新首页：页面动画播完，从卡片点开的那一页也已经缩回原处、回弹停稳。
+ * 返回途中更新首页，卡片重组和排版会与转场挤在同一帧，返回时就卡一下（#1364）。
+ */
+suspend fun awaitHomeSettled() {
+    awaitWindowSettled()
+    // 同样最长等一秒
+    withTimeoutOrNull(1_000) { snapshotFlow { ExpandOrigins.contentTransition.value }.first { it == null } }
 }
 
 @Composable

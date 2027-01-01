@@ -11,10 +11,11 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.AppIconButton
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.IntOffset
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.page.ownsHorizontalDrag
 import com.xjtu.toolbox.library.l10n.LibraryStrings
 import com.xjtu.toolbox.library.l10n.LibraryStringsTable
 import com.xjtu.toolbox.ui.l10n.CommonStrings
@@ -68,6 +67,7 @@ import com.xjtu.toolbox.util.campusClockText
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
 import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.page.ownsHorizontalDrag
 
 // ══════ 主按钮的规则（纯函数，见 LibraryDockRulesTest） ══════
 
@@ -143,14 +143,10 @@ internal object LibraryDockRules {
 /** 卡里那一行已选座位。 */
 internal class DockSeat(val seatId: String, val detail: String, val available: Boolean, val favorite: Boolean)
 
-/** 卡里「推荐」后面的一个胶囊：点了选中一个座位。 */
-/** 推荐胶囊：[free] 决定颜色——空座主色、有人灰色（胶囊颜色就是状态，不另加圆点）。 */
-internal class DockSuggestion(val label: String, val seatId: String, val free: Boolean = true, val onPick: () -> Unit)
-
 /**
  * 页面底部那一张卡加一颗主按钮，平面图和列表两种模式共用。
  *
- * 卡里从上到下：我的预约（含常驻倒计时 / 上次查到时间）→ 当前楼层与区域 + 「切换区域」→ 已选座位或推荐。
+ * 卡里从上到下：我的预约（含常驻倒计时 / 上次查到时间）→ 当前楼层与区域 + 「切换区域」→ 已选座位或推荐座位。
  * 底部按钮按 [LibraryDockRules.action] 定：没点别的座位时平铺「我的预约」的主动作与取消动作，点了别的座位就是换座 / 预约。
  */
 @Composable
@@ -167,7 +163,8 @@ internal fun LibraryDock(
     selected: DockSeat?,
     onClearSelected: () -> Unit,
     onToggleFavorite: (String) -> Unit,
-    suggestions: List<DockSuggestion>,
+    recommendations: List<SeatRecommendation>,
+    onRecommendPick: (SeatRecommendation) -> Unit,
     action: DockAction,
     busy: Boolean,
     onAction: (DockAction) -> Unit,
@@ -212,23 +209,24 @@ internal fun LibraryDock(
                 }
                 TextLink(strings.switchArea, onSwitchArea)
             }
-            // 已选座位 ⇄ 推荐 ⇄ 都没有：互换时淡入淡出，卡片高度跟着平滑变
+            // 切换座位时淡入淡出，卡片高度跟着平滑变
             androidx.compose.animation.AnimatedContent(
-                targetState = selected to suggestions,
-                contentKey = { (sel, sugs) -> sel?.seatId ?: if (sugs.isEmpty()) "none" else "suggest" },
+                targetState = selected to recommendations,
+                contentKey = { (seat, options) -> seat?.seatId ?: options.isNotEmpty() },
                 transitionSpec = {
                     androidx.compose.animation.fadeIn(DOCK_FADE_IN) togetherWith androidx.compose.animation.fadeOut(DOCK_FADE_OUT) using
                         androidx.compose.animation.SizeTransform(clip = false) { _, _ -> DOCK_SIZE_SPEC }
                 },
                 label = "dockBottomRow",
-            ) { (sel, sugs) ->
-                Column {
-                    if (sel != null) {
+            ) { (seat, options) ->
+                when {
+                    seat != null -> Column {
                         SectionDivider(0.dp, 0.dp)
-                        SelectedSeatRow(sel, onToggleFavorite, onClearSelected)
-                    } else if (sugs.isNotEmpty()) {
+                        SelectedSeatRow(seat, onToggleFavorite, onClearSelected)
+                    }
+                    options.isNotEmpty() -> Column {
                         SectionDivider(0.dp, 0.dp)
-                        SuggestionRow(sugs)
+                        SeatRecommendationsRow(options, onRecommendPick)
                     }
                 }
             }
@@ -259,22 +257,23 @@ private fun dockLabelOf(a: DockAction): String = when (a) {
     DockAction.None -> "none"
 }
 
-/** 「推荐」那一行：胶囊颜色就是状态——空座主色、有人灰色；点哪个都在图上定位到那个座位。 */
 @Composable
-private fun SuggestionRow(suggestions: List<DockSuggestion>) {
+private fun SeatRecommendationsRow(options: List<SeatRecommendation>, onPick: (SeatRecommendation) -> Unit) {
     val strings = LibraryStrings.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(strings.suggestionsLabel, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.width(10.dp))
-        Row(Modifier.ownsHorizontalDrag().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            suggestions.forEach { sug ->
-                PillButton(sug.label, sug.onPick, primary = sug.free, tonal = sug.free, small = true)
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(strings.recommendedSeats, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
+        Row(
+            Modifier.ownsHorizontalDrag().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { option ->
+                PillButton(option.label(strings), { onPick(option) }, small = true, tonal = true)
             }
         }
     }
 }
 
-/** 我的预约：座号 · 区域 · 状态（都是学校给的原文），待签/暂离期间右侧常驻倒计时或「上次查到」。 */
+/** 我的预约：座号 · 区域 · 状态，待签或暂离期间显示倒计时或上次查到的时间。 */
 @Composable
 private fun BookingRow(
     booking: MyBookingInfo,
@@ -364,20 +363,24 @@ private fun BookingActionsRow(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (primary != null) {
             PillButton(
-                text = if (busy) strings.submitting else primary.first,
+                text = primary.first,
                 onClick = { onBookingAction(primary.first, primary.second) },
                 modifier = Modifier.weight(if (cancel != null) 1.6f else 1f),
                 primary = true,
-                enabled = !busy,
+                phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle,
+                busyText = strings.submitting,
             )
         }
         if (cancel != null) {
             PillButton(
-                text = if (busy && primary == null) strings.submitting else cancel.first,
+                text = cancel.first,
                 onClick = { onBookingAction(cancel.first, cancel.second) },
                 modifier = Modifier.weight(1f),
                 danger = true, tonal = true,
-                enabled = !busy,
+                // 有主操作时进行中只显示在主操作上
+                enabled = !busy || primary == null,
+                phase = if (busy && primary == null) ButtonPhase.Busy else ButtonPhase.Idle,
+                busyText = strings.submitting,
             )
         }
     }
@@ -413,11 +416,12 @@ private fun DockButton(
         DockAction.None -> return
     }
     PillButton(
-        text = if (busy) strings.submitting else label,
+        text = label,
         onClick = { onAction(action) },
         modifier = Modifier.fillMaxWidth(),
         primary = action !is DockAction.Foreign,
-        enabled = !busy,
+        phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle,
+        busyText = strings.submitting,
     )
 }
 

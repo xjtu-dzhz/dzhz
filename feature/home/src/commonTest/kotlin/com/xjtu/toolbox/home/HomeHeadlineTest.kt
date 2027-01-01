@@ -3,6 +3,7 @@ package com.xjtu.toolbox.home
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.emptyroom.StudySeat
+import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ExamItem
@@ -42,11 +43,20 @@ class HomeHeadlineTest {
         hint: String? = null,
         tip: Boolean = true,
         seat: StudySeat? = null,
-    ) = HomeHeadlines.of(scheduled, todos, exam, notices, hint, tip, now, seat)
+        ask: HeadItem.AskName? = null,
+        care: CareKind? = null,
+    ) = HomeHeadlines.of(scheduled, todos, exam, notices, hint, tip, now, seat, ask, care)
 
     /** 今天标的教室，[until] 是下一节有课的时刻。 */
     private fun seat(until: Int?, date: String = "2026-10-12", known: Boolean = true) =
         StudySeat("主楼A-101", date, scheduleKnown = known, untilMinute = until)
+
+    @Test
+    fun `关心的话让着要紧的事，排在饭点推荐前面`() {
+        assertEquals(CareKind.DINNER, (of(hint = "午饭去哪", care = CareKind.DINNER).line as? HeadItem.Hint)?.care)
+        assertIs<HeadItem.Todo>(of(todos = listOf(todo("今晚交", LocalDateTime(2026, 10, 12, 23, 59))), care = CareKind.DINNER).line)
+        assertIs<HeadItem.Notice>(of(notices = listOf(notice("停电", BulletinLevel.CRITICAL)), care = CareKind.DINNER).line)
+    }
 
     @Test
     fun `大卡给最先到的那一件`() {
@@ -56,6 +66,35 @@ class HomeHeadlineTest {
         assertEquals("线性代数", byExam.lead?.title)
         assertEquals("主楼B-205 · 座 37", byExam.lead?.detail)
         assertEquals("开考", byExam.lead?.timeCaption)
+    }
+
+    @Test
+    fun `问称呼让着待办、考试和重要公告，排在普通公告和小贴士前面`() {
+        val ask = HeadItem.AskName("建国")
+        assertEquals(ask, of(ask = ask).line)
+        assertEquals(ask, of(ask = ask, notices = listOf(notice("普通"))).line)
+        assertIs<HeadItem.Notice>(of(ask = ask, notices = listOf(notice("重要", BulletinLevel.CRITICAL))).line)
+        assertIs<HeadItem.Todo>(of(ask = ask, todos = listOf(todo("下周交", LocalDateTime(2026, 10, 19, 12, 0)))).line)
+        assertIs<HeadItem.Exam>(of(ask = ask, exam = exam(LocalDateTime(2026, 10, 20, 9, 0))).line)
+    }
+
+    @Test
+    fun `考试上了大卡，开考时的天气写在下面那一行`() {
+        val soon = exam(LocalDateTime(2026, 10, 12, 11, 0)).copy(weather = "开考时有雨，-2°")
+        val head = of(exam = soon, hint = "食堂")
+        assertEquals("主楼B-205 · 座 37", head.lead?.detail)
+        assertEquals(HeadItem.Hint("开考时有雨，-2°"), head.line)
+    }
+
+    @Test
+    fun `没截止的待办只有自己建的才说没设，学校的不提`() {
+        fun note(item: InboxItem, at: LocalDateTime? = null) = HomeHeadlines.todoNote(HeadItem.Todo(item, at), now)
+        val coupon = todo("有 2 张加餐券没领").copy(category = InboxCategories.COUPON, source = "加餐券")
+        assertEquals("加餐券", note(coupon))
+        assertEquals("加餐券 · 明天 23:59 截止", note(coupon, LocalDateTime(2026, 10, 13, 23, 59)))
+        assertEquals("加餐券 · 已逾期", note(coupon, LocalDateTime(2026, 10, 12, 9, 0)))
+        assertNull(note(coupon.copy(source = "")))
+        assertEquals("我的待办 · 没设截止时间", note(coupon.copy(category = InboxCategories.SELF, source = "我的待办")))
     }
 
     @Test

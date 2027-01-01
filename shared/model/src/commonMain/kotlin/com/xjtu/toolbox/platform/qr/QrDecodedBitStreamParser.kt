@@ -215,7 +215,7 @@ internal object QrDecodedBitStreamParser {
 }
 
 /** 码字 → 文本：拆块、纠错、再交给 [QrDecodedBitStreamParser]。 */
-internal class QrDecoder {
+class QrDecoder {
 
     private val rsDecoder = QrReedSolomonDecoder(QrGenericGf.QR_CODE_FIELD_256)
 

@@ -13,6 +13,8 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSRecursiveLock
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
@@ -54,6 +56,9 @@ private class IosFileKeyValueStore(
 ) : KeyValueStore {
     private val lock = NSRecursiveLock()
     private var writable = true
+
+    /** 手账记录里的设备编号和还没并进去的几天（见 `UsageLog`）：从备份恢复到新手机的话，两台会写同一份，或者算两遍。 */
+    private val thisDeviceOnly = path.substringAfterLast('/').let { it.startsWith("usage_device") || it.startsWith("usage_recent") }
     private var map: Map<String, String> = load()
 
     private fun <T> locked(block: () -> T): T {
@@ -101,6 +106,8 @@ private class IosFileKeyValueStore(
             val text = JsonObject(next.mapValues { JsonPrimitive(it.value) }).toString()
             val ok = NSString.create(string = text).writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding, error = null)
             check(ok) { "写入 $path 失败" }
+            // 原子写换了个新文件，每次都要重新标
+            if (thisDeviceOnly) NSURL.fileURLWithPath(path).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
         }
         map = next
     }
@@ -139,4 +146,12 @@ private class IosFileKeyValueStore(
     }
 
     override fun clear() = mutate { it.clear() }
+
+    override fun replaceAllDurably(entries: Map<String, String>) = locked {
+        check(writable) { "偏好存储不可写" }
+        mutate { next ->
+            next.clear()
+            next.putAll(entries)
+        }
+    }
 }

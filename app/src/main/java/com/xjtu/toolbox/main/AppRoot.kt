@@ -43,8 +43,9 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.isSchoolLinkLaunch
 import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.game.board.LeaderboardHost
-import com.xjtu.toolbox.home.HomeStatsRefresher
+import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.auth.handleAuthExpired
+import com.xjtu.toolbox.auth.relogin
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.card.refreshCampusCardCache
 import com.xjtu.toolbox.data.AppearanceSettings
@@ -70,6 +71,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.syncPlatformLanguage
 
 /**
  * 应用的根：导航、启动时的登录恢复、前后台与网络变化、协议与公告。
@@ -157,23 +160,36 @@ private fun AppSessionContent(
     RegisterAppWindow(mainWindow)
     // 栈顶子页（栈底主界面为 null）：子页上放悬浮小岱球，小岱也据此知道没登记快照的页叫什么
     val topRoute by rememberTopSubRoute(backStack)
-    // 小岱大半屏（半屏面板）画在所有页面之上：默认打开的校园链接要像剪贴板消息条那样先把它收起来（#1141），
+    // 小岱大半屏（半屏面板）画在所有页面之上：从通知、链接打开别的页时要先把它收起来（#1141），
     // 所以这里先建好 stage，再交给启动路由的 effect 用。
+    val settings = remember { com.xjtu.toolbox.settings.SettingsStore() }
+    val agentEnabled = settings.agentEnabled
+    LaunchedEffect(agentEnabled) {
+        com.xjtu.toolbox.agent.PidaiJobScheduler.apply(context)
+        syncPidaiAliases(context, agentEnabled)
+        withContext(Dispatchers.IO) {
+            runCatching { com.xjtu.toolbox.shortcuts.LauncherShortcuts.sync(context.applicationContext) }
+        }
+    }
+    LaunchedEffect(agentEnabled, topRoute) {
+        if (!agentEnabled && topRoute == AppRoute.Agent) router.back()
+    }
     val pidaiStage = rememberPidaiStage(
         top = { topRoute },
         tabTitle = tabs::pidaiTabTitle,
     )
-    SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed)
+    SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed, closePidai = pidaiStage::giveWay)
     LaunchRouteEffect(
         initialRoute, launchOwner, schoolLinkHold, restore.gateReady, router, tabs, onInitialRouteConsumed,
         initialLmsRecipient, loginState.accountId.takeIf { demo == null },
-        onSchoolLinkOpened = { pidaiStage.hover = false },
+        closePidai = pidaiStage::giveWay,
     )
     if (demo == null) MainHandoffEffect(restore.gateReady, router)
 
     // 用户协议：同意前不渲染主界面
     var eulaAccepted by remember { mutableStateOf(credentialStore.isEulaAccepted()) }
     if (eulaAccepted && demo == null) {
+        com.xjtu.toolbox.home.NoteLateNight(loginState.accountId.ifEmpty { null })
         io.github.dzhz.ui.page.VisiblePageEffect {
             com.xjtu.toolbox.weather.CampusWeatherStore.refresh()
         }
@@ -225,12 +241,16 @@ private fun AppSessionContent(
     val seamlessOpen = remember(router, loginState) {
         com.xjtu.toolbox.sharedview.seamlessOpener(context, loginState, router::landsOnBar, router::open)
     }
+    val authExpiry = remember(loginState) {
+        object : com.xjtu.toolbox.auth.AuthExpiryHandler {
+            override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) = loginState.handleAuthExpired(route, onBack)
+            override suspend fun relogin(route: AppRoute) = loginState.relogin(route)
+        }
+    }
     CompositionLocalProvider(
         LocalAppLoginState provides loginState,
         com.xjtu.toolbox.nav.LocalSeamlessOpener provides seamlessOpen,
-        com.xjtu.toolbox.auth.LocalAuthExpiry provides com.xjtu.toolbox.auth.AuthExpiryHandler { route, onBack ->
-            loginState.handleAuthExpired(route, onBack)
-        },
+        com.xjtu.toolbox.auth.LocalAuthExpiry provides authExpiry,
     ) {
     ProvideMobileWindow(router, glassStyle = glassBarSupported) {
         // 小游戏排行榜与启动公告挂在导航外层、ProvideMobileWindow 内，确保 MorphSheet 进同窗口浮层宿主。
@@ -259,9 +279,9 @@ private fun AppSessionContent(
             // 放在这里算的话，抽屉关掉那一刻计数已归零、重组还没把新值交进来，会拿旧值误判落点。
             // 传读取函数：复核剪贴板要挂起，返回时必须现读此刻的气泡位，不能用启动这次 effect 时的布尔快照。
             // 读数从 derivedStateOf 取（它本身就是 State 的读取）：读最新值，且在同一快照里读会让快照订阅失效、复核返回后重跑守卫。
-            val bubbleSlotReady = remember(tabs, pidaiStage) {
+            val bubbleSlotReady = remember(tabs, pidaiStage, settings) {
                 androidx.compose.runtime.derivedStateOf {
-                    topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover
+                    settings.agentEnabled && topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover
                 }
             }
             ClipboardLinkWatcher(bubbleSlotReady = { bubbleSlotReady.value })
@@ -287,6 +307,7 @@ private fun AppSessionContent(
                         heroBulletins = notices?.bulletins?.hero.orEmpty(),
                         onHeroBulletinTap = { notices?.bulletins?.onHeroTap(it) },
                         onHeroBulletinDismiss = { notices?.bulletins?.dismissHero(it) },
+                        launchSettled = { notices?.settled != false },
                     )
                 }
                 // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉。只画在主界面打开的那些
@@ -307,6 +328,22 @@ private fun AppSessionContent(
         )
         WindowOverlays(mainWindow, loginState)
     }
+    }
+}
+
+private fun syncPidaiAliases(context: android.content.Context, enabled: Boolean) {
+    val manager = context.packageManager
+    val enabledState = if (enabled) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+    val aliases = listOf(
+        com.xjtu.toolbox.nav.DeepLinkRouter.PIDAI_SHARE_ALIAS,
+        com.xjtu.toolbox.nav.DeepLinkRouter.PIDAI_LINK_ALIAS,
+    )
+    for (alias in aliases) {
+        val component = android.content.ComponentName(context.packageName, alias)
+        if (manager.getComponentEnabledSetting(component) != enabledState) {
+            manager.setComponentEnabledSetting(component, enabledState, android.content.pm.PackageManager.DONT_KILL_APP)
+        }
     }
 }
 
@@ -361,12 +398,13 @@ private fun SessionLaunchEffects(
     gateReady: Boolean,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
+    closePidai: () -> Unit,
 ) {
     val context = LocalContext.current
     // ── 启动意图 ──
     LaunchedEffect(initialTab) {
         initialTab ?: return@LaunchedEffect
-        router.selectTab(initialTab)
+        router.selectTabFromOutside(initialTab, closePidai)
         onInitialTabConsumed()
         if (!demo && initialTab == BottomTab.COURSES) prewarmJwxt(context, loginState)
     }
@@ -394,16 +432,6 @@ private fun SessionLaunchEffects(
     }
 }
 
-/**
- * #1141：系统「默认打开」把校园链接交给盒子、内置浏览器页真的打开（[opened]）时，像剪贴板消息条那样先收起半屏小岱
- * （`pidaiStage.hover = false`）。半屏小岱画在所有页面之上，不先收掉的话浏览器页会被它压在后面；
- * 别处（压栈子页、小岱整页、本来就没开半屏）置 false 无副作用。导航没落地（离线 / 维护 / 被拒绝）时不动它。
- * 纯函数只为能单测「什么时候收」；真正的收起来由调用方传入的 [collapsePidai] 做。
- */
-internal fun collapsePidaiForSchoolLink(route: AppRoute?, opened: Boolean, collapsePidai: () -> Unit) {
-    if (opened && route.isSchoolLinkLaunch()) collapsePidai()
-}
-
 @Composable
 private fun LaunchRouteEffect(
     initialRoute: AppRoute?,
@@ -415,7 +443,7 @@ private fun LaunchRouteEffect(
     onConsumed: (Any?) -> Unit,
     lmsRecipient: String?,
     sessionAccount: String?,
-    onSchoolLinkOpened: () -> Unit,
+    closePidai: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -436,12 +464,10 @@ private fun LaunchRouteEffect(
         val opened = openLaunchRoute(
             initialRoute, lmsRecipient, sessionAccount,
             activeAccount = { com.xjtu.toolbox.account.AccountContext.activeAccountId },
-            tryOpen = { router.tryOpen(it) },
+            tryOpen = { router.tryOpenFromOutside(it, closePidai) },
         ) {
             com.xjtu.toolbox.inbox.InboxStore.acknowledge(category = com.xjtu.toolbox.inbox.InboxCategories.LMS)
         }
-        // #1141：默认打开的校园链接落地后，像剪贴板消息条那样先收起半屏小岱，浏览器页才不会被它压在后面
-        collapsePidaiForSchoolLink(initialRoute, opened, onSchoolLinkOpened)
         // 在真正读之前现查窗口焦点与生命周期状态（不能读进 effect 启动时的快照：挂起期间可能已经失焦）
         val canRead = { windowInfo.isWindowFocused && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
         // 系统「默认打开」的剪贴板抑制：只有导航真的落地（router.tryOpen 返回 true）才记为已提醒并解除抑制；
@@ -626,9 +652,9 @@ private fun rememberSessionRestore(loginState: AppLoginState, demo: DemoSchedule
             onReady()
             return@LaunchedEffect
         }
-        // 升级后旧的小组件实例点击行为滞后，重建一次
-        com.xjtu.toolbox.widget.refreshAllWidgets(context)
         onReady()
+        // 要跨进程问系统，等首帧画完；留在主线程，不会盖掉用户刚选的
+        syncPlatformLanguage(AppLocale.preference)
         restore.run()
     }
     return restore
@@ -739,9 +765,9 @@ internal fun NetworkChangeWatcher(loginState: AppLoginState, window: String) {
                     }
                     // 断网那几秒没拉成的首页数据补一轮（各源仍按 TTL，断网失败不记退避）。
                     // 单独起协程：下一次网络回调会取消本 job，别把跑到一半的刷新也带走
-                    if (!resumeOnly && loginState.isLoggedIn && HomeStatsRefresher.isOnline(context)) {
+                    if (!resumeOnly && loginState.isLoggedIn && HomeStats.isOnline(context)) {
                         scope.launch {
-                            com.xjtu.toolbox.home.HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType)
+                            HomeStats.refreshDue(context, loginState.sessionManager, loginState.accountType)
                             com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                         }
                     }

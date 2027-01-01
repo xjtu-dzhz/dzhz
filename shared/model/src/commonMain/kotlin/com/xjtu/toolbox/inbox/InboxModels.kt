@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.platform.collectionSuffix
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.platform.withFreshSnapshot
@@ -78,6 +79,8 @@ data class InboxData(
      */
     val importance: Map<String, Int> = emptyMap(),
     val schoolFetchedAt: Long = 0L,
+    /** 上次后台静默拉取失败的时刻，后台据此歇一阵再试；用户自己刷新不看它。 */
+    val schoolFailedAt: Long = 0L,
     /** 已经由小岱冒过泡的消息，不重复念。 */
     val bubbled: Set<String> = emptySet(),
     /** 用户滑掉的消息：来源再推同一条也不再显示，过了保留期随消息一起丢。 */
@@ -293,8 +296,9 @@ object InboxRules {
     private fun showTodo(item: InboxItem, data: InboxData, now: Long): Boolean =
         item.availableAt <= now && visible(item, now) && item.id !in data.ignored
 
-    /** 角标：未读的消息组 + 没看过的待办。看过还没办的不再催，列表里照常留着。 */
-    fun badge(data: InboxData, now: Long): Int {
+    /** 首页和角标只要未读消息组数，不必像 [groups] 那样排好每一组、收齐所有消息 ID。 */
+    fun unreadGroupCount(data: InboxData, now: Long): Int {
+        if (data.messages.isEmpty()) return 0
         val latest = mutableMapOf<Pair<String, String>, InboxItem>()
         for (item in data.messages) {
             if (!showMessage(item, data, now)) continue
@@ -303,7 +307,12 @@ object InboxRules {
             // 与 groups 的稳定排序一致，同一时刻保留先出现的消息。
             if (previous == null || previous.time < item.time) latest[key] = item
         }
-        var count = latest.values.count { it.id !in data.readAt }
+        return latest.values.count { it.id !in data.readAt }
+    }
+
+    /** 角标：未读的消息组 + 没看过的待办。看过还没办的不再催，列表里照常留着。 */
+    fun badge(data: InboxData, now: Long): Int {
+        var count = unreadGroupCount(data, now)
         for ((category, items) in data.todos) {
             if (category !in data.off) count += items.count { showTodo(it, data, now) && it.id !in data.seenTodos }
         }
@@ -450,7 +459,7 @@ object InboxStore {
         private set
 
     /** 持久化：`keyValueStore("inbox<账号后缀>")`。 */
-    fun accountStoreName(account: String?) = "inbox${AccountContext.suffixFor(account)}"
+    fun accountStoreName(account: String?) = "inbox${collectionSuffix(account)}"
 
     private fun prefs(account: String?) = keyValueStore(accountStoreName(account))
 
@@ -472,7 +481,7 @@ object InboxStore {
         ?: InboxData()
 
     private fun loadLocked(account: String?): InboxData {
-        val key = AccountContext.suffixFor(account)
+        val key = accountStoreName(account)
         cached?.let { (k, d) -> if (k == key) return d }
         val data = decode(prefs(account).getString("data"))
         cached = key to data
@@ -485,17 +494,19 @@ object InboxStore {
             val data = AppJson.encodeToString(next)
             val store = prefs(account)
             if (durable) store.putStringDurably("data", data) else store.putString("data", data)
-            cached = AccountContext.suffixFor(account) to next
+            cached = accountStoreName(account) to next
             version++
         }
         // 当前账号的待办变了就重画桌面小组件（宿主槽位见 [InboxWidgetHook]）
-        if (AccountContext.suffixFor(account) == AccountContext.safeSuffix()) runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
+        if (accountStoreName(account) == accountStoreName(AccountContext.activeAccountId)) {
+            runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
+        }
     }
 
     /** 删除账号缓存时同时丢掉磁盘和进程内的收纳记录。[account] 为 null 是不分账号的那一份（网页端）。 */
     fun clearAccount(account: String?) = synchronizedBlock(lock) {
         prefs(account).putStringDurably("data", null)
-        if (cached?.first == AccountContext.suffixFor(account)) cached = null
+        if (cached?.first == accountStoreName(account)) cached = null
         version++
     }
 
@@ -535,10 +546,12 @@ object InboxStore {
     fun setTodosDurably(category: String, items: List<InboxItem>, account: String?) =
         update(account, durable = true) { InboxRules.replaceTodos(it, category, items, Clock.System.now().toEpochMilliseconds()) }
 
-    fun markRead(ids: Collection<String>) {
+    fun markRead(ids: Collection<String>) = markRead(ids, AccountContext.activeAccountId)
+
+    fun markRead(ids: Collection<String>, account: String?) {
         if (ids.isEmpty()) return
         val now = Clock.System.now().toEpochMilliseconds()
-        update(AccountContext.activeAccountId) { d -> d.copy(readAt = ids.filter { it !in d.readAt }.associateWith { now } + d.readAt) }
+        update(account) { d -> d.copy(readAt = ids.filter { it !in d.readAt }.associateWith { now } + d.readAt) }
     }
 
     fun markAllRead() = markRead(load().messages.map { it.id })
@@ -591,6 +604,8 @@ object InboxStore {
         update(AccountContext.activeAccountId) { it.copy(pinned = if (pinned) it.pinned + category else it.pinned - category) }
 
     fun setSchoolFetchedAt(at: Long, account: String?) = update(account) { it.copy(schoolFetchedAt = at) }
+
+    fun setSchoolFailedAt(at: Long, account: String?) = update(account) { it.copy(schoolFailedAt = at) }
 
     /** 学校消息里出现过的来源，给开关列表自动加行。 */
     fun schoolCategories(data: InboxData): List<String> =

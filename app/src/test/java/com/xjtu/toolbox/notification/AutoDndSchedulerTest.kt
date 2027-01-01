@@ -17,6 +17,7 @@ import java.time.ZonedDateTime
 import com.xjtu.toolbox.library.MyBookingInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -70,6 +71,23 @@ class AutoDndSchedulerTest {
             testScheduler.runCurrent()
             assertTrue(completed)
         }
+    }
+
+    /** 扫码约座后，首页的查询先到、图书馆页带着「人在座位前」的那份后到：标记照样记下。操作之前发出的、或已换了座位的不补。 */
+    @Test
+    fun deskBookingSurvivesANewerResultFromElsewhere() {
+        val now = System.currentTimeMillis()
+        fun booked(seat: String) = MyBookingInfo(seatId = seat, area = "北楼", statusText = "已预约", actionUrls = emptyMap())
+        fun publishLate(seat: String, at: Long) =
+            LibraryStatus.publish(context, booked(seat), bookedAtDesk = true, fetchedAtMs = at, requestRefresh = { Job().apply { complete() } })
+        LibrarySeatStore.saveTimer(context, null, fromLocalAction = true, actionAtMs = now - 100)
+        LibrarySeatStore.save(context, booked("A101"), fetchedAtMs = now - 10)
+
+        publishLate("A101", at = now - 200)
+        publishLate("A102", at = now - 50)
+        assertFalse(AutoDndScheduler.isLibraryInsideRecorded(context))
+        publishLate("A101", at = now - 50)
+        assertTrue(AutoDndScheduler.isLibraryInsideRecorded(context))
     }
 
     @Test
@@ -373,6 +391,19 @@ class AutoDndSchedulerTest {
         assertNull(LibrarySeatStore.pendingArrival(context, suffix))
         LibrarySeatStore.save(context, booking.copy(seatId = "S2"), now = 102L)
         assertEquals("S2", LibrarySeatStore.pendingArrival(context, suffix)?.seat)
+    }
+
+    @Test
+    fun bookingAskedBeforeAUserActionIsDroppedAsAWhole() {
+        val booking = MyBookingInfo(seatId = "S1", area = "Test", statusText = "已预约", actionUrls = emptyMap())
+        LibrarySeatStore.save(context, booking, now = 100L)
+        LibrarySeatStore.saveTimer(context, null, fromLocalAction = true, actionAtMs = 200L)
+        assertFalse(LibrarySeatStore.save(context, booking.copy(seatId = "S2"), now = 300L, fetchedAtMs = 150L))
+        assertEquals("S1", LibrarySeatStore.load(context)?.seat)
+        // 取消之后，更早发出的查询不能把座位带回来
+        assertTrue(LibrarySeatStore.save(context, null, now = 400L, fetchedAtMs = 350L))
+        assertFalse(LibrarySeatStore.save(context, booking, now = 500L, fetchedAtMs = 300L))
+        assertNull(LibrarySeatStore.load(context))
     }
 
     @Test

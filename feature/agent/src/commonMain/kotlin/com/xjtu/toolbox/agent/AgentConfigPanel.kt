@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.overlay.RoundDialog
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.lists.SettingsCard
@@ -74,14 +76,12 @@ internal fun ConfigPanel(
     var reasoningEffort by remember { mutableStateOf(config.reasoningEffort) }
     var showReasoning by remember { mutableStateOf(config.showReasoning) }
     var mcpEnabled by remember { mutableStateOf(config.mcpEnabled) }
-    var mcpEndpoint by remember { mutableStateOf(config.mcpEndpoint) }
-    var mcpToken by remember { mutableStateOf(config.mcpToken) }
+    var mcpServers by remember { mutableStateOf(config.mcpServers) }
     var apiFormat by remember { mutableStateOf(config.apiFormat) }
     var voiceInputEnabled by remember { mutableStateOf(config.voiceInputEnabled) }
+    var offlineVoice by remember { mutableStateOf(config.offlineVoice) }
     var offlineOcr by remember { mutableStateOf(config.offlineOcr) }
     var tellNow by remember { mutableStateOf(config.tellNow) }
-    var mcpTesting by remember { mutableStateOf(false) }
-    var mcpStatus by remember { mutableStateOf<String?>(null) }
     val uiPrefs = remember { keyValueStore("agent_config_ui") }
     var relayWarningDismissed by remember { mutableStateOf(uiPrefs.getBoolean("relay_warning_dismissed", false)) }
 
@@ -99,11 +99,11 @@ internal fun ConfigPanel(
             reasoningEffort = reasoningEffort,
             showReasoning = showReasoning,
             mcpEnabled = mcpEnabled,
-            mcpEndpoint = mcpEndpoint.trim(),
-            mcpToken = mcpToken.trim(),
+            mcpServers = mcpServers.map { it.copy(name = it.name.trim(), endpoint = it.endpoint.trim(), token = it.token.trim()) },
             apiFormat = apiFormat,
             persona = persona.trim(),
             voiceInputEnabled = voiceInputEnabled,
+            offlineVoice = offlineVoice,
             offlineOcr = offlineOcr,
             tellNow = tellNow,
         ))
@@ -364,7 +364,8 @@ internal fun ConfigPanel(
             val searchOn = searchEngine != AgentConfig.SEARCH_OFF
             val localOcr = host.supportsOfflineOcr && offlineOcr
             val cloudOcrOn = if (host.supportsOfflineOcr) !offlineOcr else searchOn
-            val voiceOn = supportsVoice && voiceInputEnabled
+            val localVoice = host.supportsOfflineSpeech && offlineVoice
+            val cloudVoiceOn = supportsVoice && voiceInputEnabled && !localVoice
             // 聊天不走 DeepSeek 时要单独一把 Key。框一直在：哪怕两样都关了，也得让人能把填过的 Key 清掉
             val ownKey = provider != AgentConfig.PROVIDER_DEEPSEEK
             SmallTitle("联网与识别")
@@ -392,10 +393,19 @@ internal fun ConfigPanel(
                     if (supportsVoice) {
                         io.github.dzhz.ui.lists.SwitchPreference(
                             title = "语音输入",
-                            summary = "按住小岱或点麦克风说话，由 DeepSeek 识别成文字",
+                            summary = if (localVoice) "按住小岱或点麦克风说话，本机离线识别成文字" else "按住小岱或点麦克风说话，由 DeepSeek 识别成文字",
                             checked = voiceInputEnabled,
                             onCheckedChange = { voiceInputEnabled = it; saveNow() },
                         )
+                        if (host.supportsOfflineSpeech && voiceInputEnabled) {
+                            io.github.dzhz.ui.overlay.AppDropdownPreference(
+                                title = "语音识别方式",
+                                summary = if (localVoice) "本机离线识别，无需密钥" else "将录音发送给 DeepSeek 识别，需要 API Key",
+                                items = listOf("本机离线识别", "DeepSeek 云端识别"),
+                                selectedIndex = if (localVoice) 0 else 1,
+                                onSelectedIndexChange = { offlineVoice = it == 0; saveNow() },
+                            )
+                        }
                     }
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // Key 不在这一端（浏览器）时只报状态，跟 API Key 那一行同理
@@ -421,12 +431,12 @@ internal fun ConfigPanel(
                             listOfNotNull(
                                 "联网搜索（每千次 5 元）".takeIf { searchOn },
                                 "扫描件识别（每千页 1.5 元）".takeIf { cloudOcrOn },
-                                "语音识别".takeIf { voiceOn },
+                                "语音识别".takeIf { cloudVoiceOn },
                             ).joinToString("、")
                         } else {
                             listOfNotNull(
                                 "联网搜索（每千次 5 元）与扫描件识别（每千页 1.5 元）".takeIf { searchOn },
-                                "语音识别".takeIf { voiceOn },
+                                "语音识别".takeIf { cloudVoiceOn },
                             ).joinToString("、")
                         }
                         Text(
@@ -462,36 +472,13 @@ internal fun ConfigPanel(
         }
         if (host.supportsMcp) {
             item {
-                SmallTitle("MCP 远程工具")
-                SettingsCard {
-                    Column(Modifier.padding(bottom = 12.dp)) {
-                        io.github.dzhz.ui.lists.SwitchPreference(
-                            title = "启用 MCP", checked = mcpEnabled, summary = "支持 Streamable HTTP，每次调用前需要确认",
-                            onCheckedChange = { mcpEnabled = it; saveNow() },
-                        )
-                        TextField(value = mcpEndpoint, onValueChange = { mcpEndpoint = it; mcpStatus = null; scheduleSave() },
-                            label = "服务地址（https://…/mcp）", singleLine = true, modifier = Modifier.fieldInCard())
-                        TextField(value = mcpToken, onValueChange = { mcpToken = it; mcpStatus = null; scheduleSave() },
-                            label = "Bearer 令牌（可选）", visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true, modifier = Modifier.fieldInCard())
-                        PillButton(
-                            text = if (mcpTesting) "连接中…" else "测试连接",
-                            enabled = !mcpTesting && mcpEndpoint.isNotBlank(),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                            onClick = {
-                            val snapshot = config.copy(mcpEnabled = true, mcpEndpoint = mcpEndpoint.trim(), mcpToken = mcpToken.trim())
-                            mcpTesting = true
-                            scope.launch {
-                                try {
-                                    mcpStatus = host.testMcp(snapshot)
-                                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                                catch (error: Exception) { mcpStatus = error.message ?: "连接失败" }
-                                finally { mcpTesting = false }
-                            }
-                        })
-                        mcpStatus?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = DzhzTheme.type.note) }
-                    }
-                }
+                AgentMcpSettings(
+                    enabled = mcpEnabled,
+                    onEnabled = { mcpEnabled = it; saveNow() },
+                    servers = mcpServers,
+                    onServers = { next, now -> mcpServers = next; if (now) saveNow() else scheduleSave() },
+                    test = host::testMcp,
+                )
             }
         }
         // 形象选择：形状 + 颜色。即时生效、设备级持久化，不参与 AgentConfig 的存取
@@ -524,7 +511,19 @@ internal fun ConfigPanel(
 @Composable
 private fun AgentMemorySection(host: AgentHost) {
     val memory = remember(host) { host.memory() }
-    var memories by remember { mutableStateOf(memory.all()) }
+    var memories by remember { mutableStateOf(memory.used()) }
+    var confirmingClear by remember { mutableStateOf(false) }
+    // 清空后下面整块会消失，弹窗放在外面才收得完
+    RoundDialog(
+        show = confirmingClear, title = "清空全部记忆？", summary = "清空后无法恢复。",
+        onDismissRequest = { confirmingClear = false },
+    ) {
+        DialogButtons("全部清空", {
+            confirmingClear = false
+            memory.clear()
+            memories = memory.used()
+        }, cancel = "取消", onCancel = { confirmingClear = false }, danger = true)
+    }
     if (memories.isNotEmpty()) {
         SmallTitle("记住的偏好")
         SettingsCard {
@@ -538,46 +537,13 @@ private fun AgentMemorySection(host: AgentHost) {
                     ListRow(
                         k, note = v, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE, contentPadding = PaddingValues(vertical = 4.dp),
                         trailing = {
-                            AppIconButton({ memory.forget(k); memories = memory.all() }, danger = true) {
+                            AppIconButton({ memory.forget(k); memories = memory.used() }, danger = true) {
                                 Icon(Icons.Outlined.DeleteOutline, "删除偏好：$k", modifier = Modifier.size(18.dp))
                             }
                         },
                     )
                 }
-                var confirmingClear by remember { mutableStateOf(false) }
-                if (confirmingClear) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "清空全部记忆？",
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.danger,
-                            modifier = Modifier.weight(1f),
-                        )
-                        io.github.dzhz.ui.controls.TextLink(
-                            text = "取消",
-                            onClick = { confirmingClear = false },
-                        )
-                        io.github.dzhz.ui.controls.TextLink(
-                            text = "确认清空",
-                            onClick = {
-                                memory.clear()
-                                memories = memory.all()
-                                confirmingClear = false
-                            },
-                            color = DzhzTheme.colors.danger,
-                        )
-                    }
-                } else {
-                    io.github.dzhz.ui.controls.TextLink(
-                        text = "全部清空",
-                        onClick = { confirmingClear = true },
-                        color = DzhzTheme.colors.danger,
-                    )
-                }
+                PillButton("全部清空", { confirmingClear = true }, danger = true, tonal = true, small = true)
             }
         }
     }

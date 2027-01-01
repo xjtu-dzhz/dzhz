@@ -15,12 +15,6 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.media.PictureStrip
-import io.github.dzhz.ui.media.PictureState
-import io.github.dzhz.ui.media.PictureBox
-import com.xjtu.toolbox.ui.markdown.markdownThumbCacheKey
-import coil3.compose.AsyncImagePainter
-import coil3.memory.MemoryCache
-import coil3.SingletonImageLoader
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.Byline
 import io.github.dzhz.ui.controls.LikeButton
@@ -36,13 +30,8 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.GlassToolbarTextButton
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import io.github.dzhz.ui.feedback.DropRefresh
-import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.ui.layout.ContentScale
-import coil3.compose.AsyncImage
-import coil3.compose.LocalPlatformContext
-import coil3.request.ImageRequest
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -374,7 +363,7 @@ private fun DiscussionCard(
             tags = if (discussion.authorIsAdmin) ({ AdminTag() }) else null,
             trailing = {
                 Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
-                    CommunityTag(discussion.category.name)
+                    CategoryTag(discussion.category)
                 }
             },
             nameModifier = Modifier.sharedContainer(PostShared.author(discussion.id), RectangleShape),
@@ -447,20 +436,7 @@ private fun DiscussionImageStrip(id: String, images: List<String>) = PictureStri
 
 @Composable
 private fun DiscussionThumb(url: String, modifier: Modifier = Modifier) {
-    val context = LocalPlatformContext.current
-    // 详情正文里同一张图拿它当占位，一打开就有图
-    val key = markdownThumbCacheKey(url)
-    // 内存里已经有的一上来就是显示好的：从帖子页返回、列表滚回来都不闪。加载失败也算到位，露出下面的灰底
-    var settled by remember(url) { mutableStateOf(SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(key)) != null) }
-    PictureBox(if (settled) PictureState.Ready else PictureState.Loading, modifier) {
-        AsyncImage(
-            model = remember(context, url) { ImageRequest.Builder(context).data(url).memoryCacheKey(key).build() },
-            contentDescription = null,
-            onState = { if (it is AsyncImagePainter.State.Success || it is AsyncImagePainter.State.Error) settled = true },
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().background(DzhzTheme.colors.fill),
-        )
-    }
+    CommunityImage(url, null, modifier, thumbnail = true)
 }
 
 /** 列表卡片内的投票预览：展示前 2 个选项的比例条与参与人数。 */
@@ -509,8 +485,10 @@ internal fun extractDiscussionImages(markdown: String): List<String> {
     return result.toList()
 }
 
-/** GitHub 的「已解答」绿、「已关闭」紫、置顶橙。 */
+/** 「管理员」标签。 */
 val COMMUNITY_RED = Color(0xFFE5484D)
+
+/** GitHub 的「已解答」绿、「已关闭」紫、置顶橙。 */
 val COMMUNITY_GREEN = Color(0xFF2DA44E)
 val COMMUNITY_PURPLE = Color(0xFF8250DF)
 val COMMUNITY_ORANGE = Color(0xFFBC4C00)

@@ -180,7 +180,7 @@ internal sealed interface LibraryProbeResult {
  * 只认 [owner] 这个账号、只认这一代会话：中途切了账号或进了演示，结果丢掉。
  */
 internal object LibraryBookingProbe {
-    suspend fun fetch(context: Context, owner: String): LibraryProbeResult = withContext(Dispatchers.IO) {
+    suspend fun fetch(context: Context, owner: String): LibraryProbeResult = withContext(Dispatchers.IO + com.xjtu.toolbox.auth.SilentReAuth()) {
         val generation = DemoOptions.generation
         HeadlessSessions.manager() ?: return@withContext LibraryProbeResult.Skipped
         val current = DemoOptions.captureNormalSession()
@@ -195,7 +195,10 @@ internal object LibraryBookingProbe {
             val startedAt = System.currentTimeMillis()
             val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
             DemoOptions.publishIfCurrent(generation) {
-                if (owns()) {
+                if (owns() && !LibrarySeatStore.accepts(context, startedAt, AccountContext.suffixFor(owner))) {
+                    // 查询期间用户又操作过，这份不作数，下一轮再查
+                    result = LibraryProbeResult.Failed
+                } else if (owns()) {
                     if (!LibraryArrivalWatch.waiting(booking)) {
                         LibrarySeatStore.markArrivalChecked(context, AccountContext.suffixFor(owner), startedAt)
                     }

@@ -29,6 +29,9 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.page.PageLevelContent
+import io.github.dzhz.ui.page.rememberPageLevel
+import io.github.dzhz.ui.page.underPageLevel
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -38,6 +41,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
@@ -54,11 +58,11 @@ import kotlinx.coroutines.launch
 import com.xjtu.toolbox.library.l10n.LibraryStrings
 import com.xjtu.toolbox.library.l10n.LibraryStringsTable
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.components.BelowTopBar
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 private const val SCOPE_AVAILABLE = "available"
-private const val SCOPE_FAVORITE = "favorite"
 private const val SCOPE_ALL = "all"
 
 private fun viewModeLabel(mode: String, strings: LibraryStringsTable): String = when (mode) {
@@ -75,8 +79,9 @@ fun LibraryScreen(
     /**
      * 拿到一份新的「我的预约」就往外发（`:app` = `LibraryStatus.publish`：后台提醒 + 首页信号 + 收纳待办）。
      * 第二个参数 = 这张是**在座位前扫码**约上的（人已在馆，只是还没签到），宿主用来判断要不要开自动勿扰。
+     * 第三个参数 = 那次查询什么时候发出的。页面每次重新显示都会再发一遍，期间别处查到更新的，宿主按 [LibraryBookingOrder] 丢掉这份。
      */
-    onBookingChanged: ((MyBookingInfo?, bookedAtDesk: Boolean) -> Unit)? = null,
+    onBookingChanged: ((MyBookingInfo?, bookedAtDesk: Boolean, at: Long) -> Unit)? = null,
     /** 「重新认证」这一枪（`:app` = 读 App 的凭据 + `site.ensureLogin(force = true, userInitiated = true)`）。 */
     reAuthenticate: (suspend () -> Unit)? = null,
     /** 「首次使用提示」还没读过吗。 */
@@ -86,8 +91,11 @@ fun LibraryScreen(
     onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)? = null,
     /** 宿主持久化的倒计时锚点初值（跨进出页面 / 首页 / 通知栏共用）。 */
     initialTimer: LibraryBookingTimer? = null,
-    /** 本 App 操作或刷新导致倒计时锚点变化时回调宿主落盘与同步通知。 */
-    onTimerChanged: ((LibraryBookingTimer?) -> Unit)? = null,
+    /**
+     * 用户在页面里约座、换座、签到、离开成功了，带上新的倒计时锚点。宿主落盘、同步通知，并记下操作时刻。
+     * 单纯刷新不调它：刷新后的锚点由宿主在 [onBookingChanged] 里合并。
+     */
+    onActed: ((LibraryBookingTimer?) -> Unit)? = null,
     demo: Boolean = false,
 ) {
     val strings = LibraryStrings.current
@@ -96,7 +104,7 @@ fun LibraryScreen(
     val seatPlanUi = remember { SeatPlanUiState() }
     // 换会话 = 换 source ⇒ 换 ViewModel。
     val vm: LibraryViewModel = viewModel(key = "library-${source.hashCode()}") {
-        LibraryViewModel(source, demo, initialTimer = initialTimer, onTimerChanged = onTimerChanged)
+        LibraryViewModel(source, demo, initialTimer = initialTimer, onActed = onActed)
     }
     com.xjtu.toolbox.ui.components.ReportToPidai(strings.pidaiTitle, hint = strings.pidaiHint) {
         val pidaiStrings = LibraryStrings.current
@@ -112,8 +120,17 @@ fun LibraryScreen(
             }
         }
     }
+    val seatScope = rememberSaveable { mutableStateOf(SCOPE_AVAILABLE) }
+    val s = remember(vm) { LibraryPageState(vm, source, seatPlanUi, seatScope, scope, showFirstUseHint) }
     LaunchedEffect(vm) {
-        vm.events.collect { appAuthExpiry.onAuthExpired(AppRoute.Library, onBack) }
+        vm.events.collect { appAuthExpiry.onAuthExpired(
+            AppRoute.Library,
+            hasContent = {
+                vm.seats.isNotEmpty() || vm.planLayout != null || vm.myBooking != null ||
+                    (s.favoritesOpen && vm.savedFavorites.keys.isNotEmpty())
+            },
+            onBack,
+        ) }
     }
 
     LaunchedEffect(vm.bookingResult) {
@@ -124,41 +141,61 @@ fun LibraryScreen(
 
     // 预约状态一变就往外发（提醒、首页信号、收纳）：预约 / 换座 / 中途离开 / 签到最后都会刷新 myBooking，盯结果比盯动作少漏。
     // 第三个参数是「这张是在座位前扫码约上的」——宿主据此决定算不算人已在馆（自动勿扰）。
-    LaunchedEffect(vm.myBookingKnown, vm.myBooking?.actionUrls?.keys, vm.myBooking?.seatId, vm.myBooking?.statusText, vm.bookedAtDesk) {
-        if (vm.myBookingKnown) onBookingChanged?.invoke(vm.myBooking, vm.bookedAtDesk)
+    // 每拿到一份都发，内容没变也发：操作成功那一刻起，宿主不再认更早的那份，要靠这一份接上。
+    LaunchedEffect(vm.myBookingAt, vm.bookedAtDesk) {
+        if (vm.myBookingKnown) onBookingChanged?.invoke(vm.myBooking, vm.bookedAtDesk, vm.myBookingAt)
     }
     // 底栏上的图书馆页不重建 ViewModel：首页推荐等别处放进信箱的定位在这里接
     LaunchedEffect(Unit) { vm.takeFocus() }
-    LaunchedEffect(vm.myBookingKnown, vm.myBooking, vm.campus) { vm.refreshLastSeat() }
 
-    val seatScope = rememberSaveable { mutableStateOf(SCOPE_AVAILABLE) }
-    val s = remember(vm) { LibraryPageState(vm, source, seatPlanUi, seatScope, scope, showFirstUseHint) }
     // 换区域：选中清空，朝向回到自动
     LaunchedEffect(vm.selectedAreaCode) {
         seatPlanUi.selected.value = null
         seatPlanUi.manualTurns.value = null
     }
 
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current.value
+    val showRecommendations = pageVisible && !s.favoritesOpen
+    LaunchedEffect(s, vm.campus, vm.campusSwitching, vm.myBookingKnown, vm.myBooking, showRecommendations) {
+        if (showRecommendations) s.lastSeatRecommendation = vm.readLastSeatRecommendation()
+    }
+    val favoritesLevel = rememberPageLevel(s.favoritesOpen)
+    FavoriteCampusDialog(
+        seat = s.favoriteToSwitch.takeIf { pageVisible },
+        vm = vm,
+        onDismiss = { s.favoriteToSwitch = null },
+        onConfirm = { seat ->
+            s.favoriteToSwitch = null
+            s.favoritesOpen = false
+            vm.pickFavorite(seat)
+        },
+    )
     // ══════ UI ══════
     // 顶栏钉在收起态（不传折叠行为）：地图要的是高度，大标题只会把它往下挤
-    PageScaffold(
-        title = strings.screenTitle(s.campus.localizedName(strings)),
-        onBack = onBack,
-        actions = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LibraryToolbarActions(s, onScan)
-            }
-        },
-    ) { page ->
-        LibraryPageContent(
-            s = s,
-            topPadding = page.top,
-            onFirstUseHintRead = onFirstUseHintRead,
-            reAuthenticate = reAuthenticate,
-        )
+    Box(Modifier.fillMaxSize()) {
+        PageScaffold(
+            title = strings.screenTitle(s.campus.localizedName(strings)),
+            modifier = Modifier.underPageLevel(favoritesLevel),
+            onBack = onBack,
+            actions = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LibraryToolbarActions(s, onScan)
+                }
+            },
+        ) { page ->
+            LibraryPageContent(
+                s = s,
+                topPadding = page.top,
+                onFirstUseHintRead = onFirstUseHintRead,
+                reAuthenticate = reAuthenticate,
+            )
+        }
+        PageLevelContent(favoritesLevel, onBack = { s.favoritesOpen = false }) {
+            LibraryFavoritesPage(vm, onBack = { s.favoritesOpen = false }, onPick = s::openFavorite, open = s.favoritesOpen)
+        }
     }
 }
 
@@ -188,6 +225,21 @@ private class LibraryPageState(
     var areaSheetOpen by mutableStateOf(false)
     /** 「我的图书馆」弹窗。 */
     var habitsOpen by mutableStateOf(false)
+    var favoritesOpen by mutableStateOf(false)
+    var lastSeatRecommendation by mutableStateOf<SeatSuggestion?>(null)
+    var favoriteToSwitch by mutableStateOf<FavoriteSeat?>(null)
+
+    fun openFavorite(seat: FavoriteSeat) {
+        if (vm.campusSwitching || vm.isBooking) return
+        val target = LibraryCampus.byId(vm.favoriteLocation(seat)?.campusId)
+        if (target != null && target != campus) {
+            if (source.canBook) favoriteToSwitch = seat
+            else showBriefMessage(LibraryStrings.current.seatInOtherCampus(target.localizedName(LibraryStrings.current)))
+        } else {
+            favoritesOpen = false
+            vm.pickFavorite(seat)
+        }
+    }
     /** 弹窗里看整层图还是看列表：记住上次的选择。 */
     var floorPlanInSheet by mutableStateOf(prefs.getBoolean(KEY_FLOOR_PLAN_IN_SHEET, false))
         private set
@@ -223,7 +275,6 @@ private class LibraryPageState(
     val visibleSeats by derivedStateOf {
         val favorites = vm.favorites
         when (seatScope) {
-            SCOPE_FAVORITE -> vm.seats.filter { it.seatId in favorites }
             SCOPE_ALL -> vm.seats
             else -> vm.seats.filter { it.available }
         }.sortedByDescending { it.seatId in favorites }
@@ -346,19 +397,13 @@ private class LibraryPageState(
         }
     }
 
-    /** 推荐里点的座位：同一区域直接选中（平面图聚焦、列表滚到），别的区域交给 ViewModel 切过去。 */
-    fun suggest(areaCode: String, seatId: String) {
-        if (areaCode == vm.selectedAreaCode) vm.pendingPick = LibraryFocus.Target(campus.id, areaCode, seatId, pick = true)
-        else vm.pickSeat(areaCode, seatId)
-    }
-
     /** 「我的图书馆」里点了常坐的座位：记录里只有区域名，对得上区域码就过去选中它（不预约）。 */
     fun goToSeat(areaName: String, seatId: String) {
         val strings = LibraryStrings.current
         val known = LibraryQrArea.entries.firstOrNull { it.areaLabel == areaName }
         val code = vm.floorAreas.entries.firstOrNull { it.value == areaName }?.key ?: known?.takeIf { it.campus == campus }?.code
         when {
-            code != null -> suggest(code, seatId)
+            code != null -> vm.pickSeat(code, seatId)
             known != null -> showBriefMessage(strings.seatInOtherCampus(known.campus.localizedName(strings)))
             else -> showBriefMessage(strings.areaNotFound(areaName))
         }
@@ -393,6 +438,9 @@ private fun LibraryToolbarActions(
         io.github.dzhz.ui.glass.GlassToolbarActionButton(onClick = { onScan(vm::focusOn) }) {
             Icon(io.github.dzhz.ui.controls.ScanIcon, contentDescription = strings.scanSeatQrDesc)
         }
+    }
+    GlassToolbarActionButton(onClick = { s.favoritesOpen = true }) {
+        Icon(Icons.Default.StarBorder, contentDescription = strings.favoriteSeatsTitle)
     }
     Box {
         io.github.dzhz.ui.glass.GlassIconMenu(
@@ -687,18 +735,15 @@ private fun DockedContent(s: LibraryPageState, aside: Boolean, content: @Composa
 @Composable
 private fun dockInsets(): Modifier = Modifier.tabContentBottomPadding().navigationBarsPadding()
 
-/** 平面图模式的内容区：地图铺满，推荐 / 扫码点过来的座位在这里选中并聚焦。 */
+/** 平面图模式的内容区：地图铺满，从其他入口定位的座位在这里选中并聚焦。 */
 @Composable
 private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
     val vm = s.vm
-    val pick = vm.pendingPick
-    LaunchedEffect(pick, vm.selectedAreaCode, vm.planLayout) {
+    val pick = vm.confirmedPick
+    LaunchedEffect(pick) {
         val seatId = pick?.seatId ?: return@LaunchedEffect
-        if (vm.selectedAreaCode != pick.areaCode) return@LaunchedEffect
-        if (vm.planLayout?.seats?.none { it.seatId == seatId } != false) return@LaunchedEffect
-        // 交给平面图按画出来的位置聚焦（重绘图压过排布，不能拿学校原始坐标）
         s.seatPlanUi.focusRequest.value = seatId
-        vm.pendingPick = null
+        vm.consumePick(pick)
     }
     SeatPlanPanel(
         layout = vm.planLayout,
@@ -722,9 +767,9 @@ private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
     )
 }
 
-/** 列表模式的内容区：下拉刷新 + 座位网格（第一行「可用 / 收藏 / 全部」），点空座选中，底部同一张卡。 */
+/** 列表模式的内容区：下拉刷新 + 座位网格（第一行「可用 / 全部」），点空座选中，底部同一张卡。 */
 @Composable
-private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
+private fun LibraryListArea(s: LibraryPageState, aside: Boolean) = BelowTopBar {
     val strings = LibraryStrings.current
     val common = CommonStrings.current
     val vm = s.vm
@@ -754,7 +799,6 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
                 if (hasScopes) fullSpan("scopes") {
                     val scopes = listOf(
                         Triple(SCOPE_AVAILABLE, strings.scopeAvailable, s.availableCount),
-                        Triple(SCOPE_FAVORITE, strings.scopeFavorite, vm.seats.count { it.seatId in vm.favorites }),
                         Triple(SCOPE_ALL, common.all, s.totalCount),
                     )
                     AppSegmentedTabs(
@@ -771,7 +815,7 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
                     vm.seats.isEmpty() -> fullSpan("empty") {
                         EmptyState(title = strings.emptySeats)
                     }
-                    // 切「可用 / 收藏 / 全部」：留下的座位挪到新位置，新出现的淡入、消失的淡出
+                    // 切「可用 / 全部」：留下的座位挪到新位置，新出现的淡入、消失的淡出
                     else -> items(s.visibleSeats, key = { it.seatId }) { seat ->
                         Box(Modifier.animateItem()) {
                         SeatCell(
@@ -800,7 +844,7 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
     }
 }
 
-/** 推荐 / 扫码点过来的座位：区域加载出来后在列表里选中并滚到，预约仍要用户自己按。 */
+/** 从其他入口定位的座位：区域加载出来后在列表里选中并滚到，预约仍要用户自己按。 */
 @Composable
 private fun LibraryListPickEffect(
     s: LibraryPageState,
@@ -809,21 +853,20 @@ private fun LibraryListPickEffect(
 ) {
     val vm = s.vm
     val seats = vm.seats
-    val pick = vm.pendingPick
-    LaunchedEffect(pick, vm.selectedAreaCode, seats) {
+    val pick = vm.confirmedPick
+    LaunchedEffect(pick, seats) {
         val seatId = pick?.seatId ?: return@LaunchedEffect
-        if (vm.selectedAreaCode != pick.areaCode || seats.none { it.seatId == seatId }) return@LaunchedEffect
         val favorites = vm.favorites
         val list = if (s.visibleSeats.any { it.seatId == seatId }) s.visibleSeats
         else { s.seatScope = SCOPE_ALL; seats.sortedByDescending { it.seatId in favorites } }
         s.selectedSeat = seatId
         gridState.animateScrollToItem(header + list.indexOfFirst { it.seatId == seatId })
-        vm.pendingPick = null
+        vm.consumePick(pick)
     }
 }
 
 /**
- * 页面底部那张卡（见 [LibraryDock]）的数据都在这里取：我的预约、当前位置、选中的座位或推荐、主按钮。
+ * 页面底部那张卡（见 [LibraryDock]）的数据都在这里取：我的预约、当前位置、选中的座位、主按钮。
  * [plan] 是平面图给的上下文（座位、设施、舒适度、选中并聚焦）；列表模式为 null。
  */
 @Composable
@@ -849,8 +892,17 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
             DockSeat(seat.seatId, if (seat.available) strings.listSeatFree else strings.listSeatUnavailable, seat.available, seat.seatId in favorites)
         }
     }
-    val suggestions = rememberDockSuggestions(s, plan)
     val area = s.selectedArea.takeIf { it.isNotBlank() }
+    val recommendations = if (selected == null && !vm.campusSwitching && !vm.isLoading && vm.errorMessage == null) {
+        seatRecommendations(
+            areaCode = vm.selectedAreaCode,
+            plan = plan,
+            list = vm.currentListSeats,
+            mySeatId = s.mySeatId,
+            last = s.lastSeatRecommendation.takeUnless { s.hasActiveBooking },
+            campus = s.campus,
+        )
+    } else emptyList()
     LibraryDock(
         booking = booking,
         bookingActive = s.hasActiveBooking,
@@ -864,7 +916,8 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
         selected = selected,
         onClearSelected = { s.selectedSeat = null },
         onToggleFavorite = vm::toggleFavorite,
-        suggestions = suggestions,
+        recommendations = recommendations,
+        onRecommendPick = { vm.pickSeat(it.areaCode, it.seatId) },
         action = LibraryDockRules.action(
             selectedFree = selected?.takeIf { it.available }?.seatId,
             booking = booking,
@@ -881,56 +934,7 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
     )
 }
 
-/**
- * 「推荐」后面那几个胶囊，每个都落到一个具体的空座：最好坐的、有插座的（只有重绘图知道）、收藏的、上次坐的。
- * 拿不到依据的就不给，不编。
- */
-@Composable
-private fun rememberDockSuggestions(s: LibraryPageState, plan: PlanDockContext?): List<DockSuggestion> {
-    val strings = LibraryStrings.current
-    val vm = s.vm
-    val here = vm.selectedAreaCode
-    val favorites = vm.favorites
-    val pick: (String) -> Unit = { seatId -> plan?.pick?.invoke(seatId) ?: s.suggest(here, seatId) }
-    // 状态还没回来：缓存里的旧状态不拿来推荐
-    if (plan != null && !plan.fresh) return emptyList()
-    val mine = vm.myBooking?.seatId
-    return buildList {
-        if (plan != null) {
-            // 自己已约的那个座不再推荐
-            val free = plan.seats.filter { it.available && it.seatId != mine }
-            val best = SeatComfort.best(free, plan.comfort, 1).firstOrNull()
-            best?.let { seat -> add(DockSuggestion(strings.suggestionBest(seat.seatId), seat.seatId) { pick(seat.seatId) }) }
-            free.filter { plan.hasSocket(it) && it.seatId != best?.seatId }
-                .maxByOrNull { plan.comfort[it.seatId]?.score ?: 0f }
-                ?.let { seat -> add(DockSuggestion(strings.suggestionSocket(seat.seatId), seat.seatId) { pick(seat.seatId) }) }
-        }
-        // 这个区域的收藏全列：空的在前；被占的也列（灰），点了照样定位过去看看
-        val hereSeats = plan?.seats ?: vm.seats.map { PlanSeat(it.seatId, status = if (it.available) PlanSeat.FREE else PlanSeat.INSIDE) }
-        hereSeats.filter { it.seatId in favorites && it.seatId != mine }
-            .sortedBy { if (it.available) 0 else 1 }
-            .forEach { seat -> add(DockSuggestion(strings.suggestionFavorite(seat.seatId), seat.seatId, free = seat.available) { pick(seat.seatId) }) }
-        // 没有有效预约时才推「上次的座」：被占了也照样给（灰），旁边再给一个附近的空座
-        if (!s.hasActiveBooking) when (val hint = vm.lastSeatHint) {
-            is SeatSuggestion.Free -> {
-                // 在本区域时以当前数据为准：查的时候空着、后来被占了，胶囊要跟着变灰
-                val nowFree = hint.seat.areaCode != vm.selectedAreaCode ||
-                    hereSeats.firstOrNull { it.seatId == hint.seat.seatId }?.available != false
-                add(DockSuggestion(strings.suggestionLast(hint.seat.seatId), hint.seat.seatId, free = nowFree) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
-            }
-            is SeatSuggestion.Taken -> {
-                // 在本区域时以当前数据为准：刚被占后又空出来，胶囊要跟着变回空座
-                val nowFree = hint.seat.areaCode == vm.selectedAreaCode &&
-                    hereSeats.firstOrNull { it.seatId == hint.seat.seatId }?.available == true
-                add(DockSuggestion(strings.suggestionLast(hint.seat.seatId), hint.seat.seatId, free = nowFree) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
-                if (!nowFree) hint.nearby.firstOrNull()?.let { near -> add(DockSuggestion(strings.suggestionNearby(near), near) { s.suggest(hint.seat.areaCode, near) }) }
-            }
-            else -> Unit
-        }
-    }.distinctBy { it.seatId }
-}
-
-/** 「切换区域」弹窗的数据：这一校区的楼层、各层开放的区域和空座、整层图（各层预取，弹窗里切楼层不动页面）。 */
+/** 区域选择面板显示各层开放区域和余量，在面板里浏览楼层时不切换预约页。 */
 @Composable
 private fun LibraryAreaSheet(s: LibraryPageState, pageVisible: Boolean) {
     val strings = LibraryStrings.current

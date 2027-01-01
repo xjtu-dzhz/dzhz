@@ -5,7 +5,6 @@ import com.xjtu.toolbox.auth.toXjtuLoginAccountType
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.freshRsaPublicKey
-import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AttendanceSession
 import com.xjtu.toolbox.auth.CampusCardSession
 import com.xjtu.toolbox.auth.CampusProbe
@@ -26,7 +25,6 @@ import com.xjtu.toolbox.auth.QmsSession
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.VenueSession
-import com.xjtu.toolbox.auth.XJTULogin
 import com.xjtu.toolbox.auth.YwtbSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.error.FriendlyError
@@ -62,40 +60,42 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
     val sessionManager: SessionManager = SessionManager().apply {
         // 只注册 serve 模式**能取数**的站点（与 `:desktop` 的 `DesktopAuth` 同一个清单）：
         // 其余站点的类与它们的 `*Login` 还在 `:app`，搬一个注册一个。
-        register(LibrarySession())
-        register(FitnessSession())
-        // 教务：全校课表 / 成绩报表共用的站点。
-        register(JwxtSession())
-        // 研究生评教要的两个站点：gste（问卷）与 gmis（课程详情）。它们**只**服务研究生，
-        // 本科账号登它们会失败 —— 所以登录那一步只是「尽力预热」（失败只记不抛）。
-        register(GsteSession())
-        register(GmisSession())
-        register(CampusCardSession())
-        // 智慧教室平台（`js`）：空闲教室的「实时状态」那一档进门时自己 ensure。
-        // 它**不在** [SESSION_SITE_KEYS] 里（只有那一屏的一档要它，登录时没必要为它多走一趟 CAS）。
-        register(JsSession())
-        register(VenueSession())
-        register(YwtbSession())
-        // 成绩单（dzpz）有自己的独立登录（CAS OAuth2 `client_id=new9940`），登录时只尽力预热。
-        register(DzpzSession())
-        // 加餐券（`coupon`）：`/api/coupon/{list,detail}` 要它。同样是独立登录页
-        // （`CouponLogin`：CAS OAuth2 `client_id=1596` → 开放平台 → 回 egc 换 `auth_token`）。
-        register(CouponSession())
-        // 考勤（`new_attendance`）：`/api/attendance/{terms,records}` 要它。它直连本科生业务站登录
-        // （`AttendanceLogin`：入口 → CAS → 换业务令牌），不借别的站点会话。
-        register(AttendanceSession())
-        // 思源学堂（`lms`）：`/api/lms/{courses,activities,activity}` 要它。identity1 的 PKCE 授权码流程
-        // 经统一认证换学堂会话（见 `LmsLogin`），不借别的站点会话。
-        register(LmsSession())
-        register(JiaocaiSession())
-        // 移动教务（`jwapp`）：`/api/jwapp/scores` 要它；同一族的 `/api/jwapp/precise-scores` 要的是
-        // **教务**（`jwxt`，上面的站点已经注册过）。它的登录链走开放平台 `appId=1370` 那一跳。
-        register(JwappSession())
-        // 人脸识别签到（`iclassface`）：`/api/iclassface/records` 要它。走 CAS OAuth2 `client_id=1543`
-        // → 开放平台 `authorizesw` → 回本站种下 `PHPSESSID`（`mustUseWebVpn = true`，同上）。
-        register(IclassfaceSession())
-        // 学生评教（QMS）：`/api/jwxt/evaluations*` 要它；公网直连，不走 WebVPN。
-        register(QmsSession())
+        registerSites(
+            ::LibrarySession,
+            ::FitnessSession,
+            // 教务：全校课表 / 成绩报表共用的站点。
+            ::JwxtSession,
+            // 研究生评教要的两个站点：gste（问卷）与 gmis（课程详情）。它们**只**服务研究生，
+            // 本科账号登它们会失败 —— 所以登录那一步只是「尽力预热」（失败只记不抛）。
+            ::GsteSession,
+            ::GmisSession,
+            ::CampusCardSession,
+            // 智慧教室平台（`js`）：空闲教室的「实时状态」那一档进门时自己 ensure。
+            // 它**不在** [SESSION_SITE_KEYS] 里（只有那一屏的一档要它，登录时没必要为它多走一趟 CAS）。
+            ::JsSession,
+            ::VenueSession,
+            ::YwtbSession,
+            // 成绩单（dzpz）有自己的独立登录（CAS OAuth2 `client_id=new9940`），登录时只尽力预热。
+            ::DzpzSession,
+            // 加餐券（`coupon`）：`/api/coupon/{list,detail}` 要它。同样是独立登录页
+            // （`CouponLogin`：CAS OAuth2 `client_id=1596` → 开放平台 → 回 egc 换 `auth_token`）。
+            ::CouponSession,
+            // 考勤（`new_attendance`）：`/api/attendance/{terms,records}` 要它。它直连本科生业务站登录
+            // （`AttendanceLogin`：入口 → CAS → 换业务令牌），不借别的站点会话。
+            ::AttendanceSession,
+            // 思源学堂（`lms`）：`/api/lms/{courses,activities,activity}` 要它。identity1 的 PKCE 授权码流程
+            // 经统一认证换学堂会话（见 `LmsLogin`），不借别的站点会话。
+            ::LmsSession,
+            ::JiaocaiSession,
+            // 移动教务（`jwapp`）：`/api/jwapp/scores` 要它；同一族的 `/api/jwapp/precise-scores` 要的是
+            // **教务**（`jwxt`，上面的站点已经注册过）。它的登录链走开放平台 `appId=1370` 那一跳。
+            ::JwappSession,
+            // 人脸识别签到（`iclassface`）：`/api/iclassface/records` 要它。走 CAS OAuth2 `client_id=1543`
+            // → 开放平台 `authorizesw` → 回本站种下 `PHPSESSID`（`mustUseWebVpn = true`，同上）。
+            ::IclassfaceSession,
+            // 学生评教（QMS）：`/api/jwxt/evaluations*` 要它；公网直连，不走 WebVPN。
+            ::QmsSession,
+        )
         CampusProbe.attach(this)
     }
 
@@ -172,14 +172,14 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
             AccountContext.activeAccountId = user
             AccountContext.activeAccountType = accountType.toCoreAccountType()
             sessionManager.reconfigureForAccount(suffix)
-            // 用户亲手提交的：即使和原来一样也解除熔断，去统一认证实际验一次
+            // 用户亲手提交的：即使和原来一样也去统一认证实际验一次；刚验过又被拒的那一组闸门不会放行
             sessionManager.setCredentials(user, password, userConfirmed = true)
             sessionManager.accountType = accountType
             // 缓存过的设备指纹与 RSA 公钥要带进来：前者避免学校把它当成新设备（多一发短信），
             // 后者省掉 `GET https://login.xjtu.edu.cn/cas/jwt/publicKey` 那一枪。
             sessionManager.fpVisitorId = credentials.fpVisitorId
             sessionManager.cachedRsaKey = credentials.rsaPublicKey
-            // 等短信这段时间里，账号管理那头可能已经切到别的账号（见 [adoptAccount]）：之后的收尾都不能再动当前账号
+            // 等短信这段时间里，账号管理那头可能已经切到别的账号（见 [ServeAccountsHost]）：之后的收尾都不能再动当前账号
             val epoch = AccountContext.switchEpoch
             fun replaced() = AccountContext.switchEpoch != epoch || AccountContext.activeAccountId != user
 
@@ -236,7 +236,6 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
             listedStore.putStringSet(KEY_AUTO_LISTED, autoListed() - id)
         }
         sessionManager.clearCredentials()
-        sessionManager.forgetAllSites()
         sessionManager.reconfigureForAnonymous()
         AccountContext.activeAccountId = null
         runCatching { SessionBackend.wipe(suffix) }
@@ -271,31 +270,36 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
     }
 
     /**
-     * 把一条**已保存**的账号认成「当前身份」：命名空间、凭据、指纹、RSA 公钥一起换（与
-     * `:desktop` 的 `DesktopAuth.adoptAccount` 逐条同源）。
+     * 会话已经换到这个**已保存**的账号名下：填上凭据、指纹、公钥。
      *
      * ⚠️ **不联网**：站点会话是懒的（第一次真取数时自己 ensure）—— 切账号这个动作不该等一次 CAS 往返，
      * 密码错会在下一次取数时报 401/502，而不是在这一刻。
-     * ⚠️ **不写** `AccountStore` 的激活指针（`active_account`）：那是桌面端的主键。
      */
-    internal fun adoptAccount(account: Account) {
-        AccountContext.activeAccountId = account.accountId
-        AccountContext.activeAccountType = account.accountType
-        sessionManager.reconfigureForAccount(AccountContext.suffixFor(account.accountId))
+    internal fun loadAccount(account: Account) {
         sessionManager.setCredentials(account.accountId, account.password)
         sessionManager.accountType = account.accountType.toXjtuLoginAccountType()
         // 带进来的指纹与公钥省下两次往返（且指纹换了会被学校当成新设备、多一发短信）
         sessionManager.fpVisitorId = account.fpVisitorId
         sessionManager.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
-        // 落盘那一份也要换：否则重启后冷启动恢复到的是上一个账号
-        credentials.save(account.accountId, account.password)
-        account.fpVisitorId?.let { credentials.fpVisitorId = it }
-        account.rsaPublicKey?.let { credentials.rsaPublicKey = it }
-        credentials.accountType = sessionManager.accountType
         loggedIn = true
         // 校内外重新判：不判的话校外时图书馆这类只在校内可达的站点仍走直连而失败（#1013），与冷启动恢复同一做法
         sessionManager.unsettleAccessMode()
         networkScope.launch { CampusProbe.applyAccessMode(sessionManager) }
+    }
+
+    /** 落盘那一份也要换：否则重启后冷启动恢复到的是上一个账号。 */
+    internal fun rememberAccount(account: Account) {
+        credentials.save(account.accountId, account.password)
+        account.fpVisitorId?.let { credentials.fpVisitorId = it }
+        account.rsaPublicKey?.let { credentials.rsaPublicKey = it }
+        credentials.accountType = account.accountType.toXjtuLoginAccountType()
+    }
+
+    internal fun forgetAccount() = credentials.clear()
+
+    internal fun dropToAnonymous() {
+        sessionManager.reconfigureForAnonymous()
+        loggedIn = false
     }
 
     /**

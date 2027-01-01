@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.demo.DemoEmptyRoomSource
+import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.emptyroom.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -24,8 +26,10 @@ class RoomAgentQueriesTest {
         var liveCalls = 0
         val requests = mutableListOf<Triple<String, Set<String>, String>>()
         var failure: Exception? = null
+        var liveFailure: Exception? = null
         override suspend fun liveSnapshot(campus: String, force: Boolean): LiveSnapshot {
             liveCalls++
+            liveFailure?.let { throw it }
             return LiveSnapshot(campus, listOf("主楼A"), listOf(
                 LiveRoom("主楼A-101", "主楼A", LiveRoomStatus.FREE, seats = 36),
                 LiveRoom("主楼A-102", "主楼A", LiveRoomStatus.IN_CLASS),
@@ -40,6 +44,15 @@ class RoomAgentQueriesTest {
             failure?.let { throw it }
             return roomRows
         }
+    }
+
+    @Test fun expiredLiveSessionStillAnswersFromTimetable() = runTest {
+        val source = Source(supportsLive = true)
+        source.liveFailure = object : Exception("expired"), SessionExpiredFailure {}
+        val result = RoomAgentQueries.query(source, args, now = now)
+        assertContains(result.text, "basis: timetable; live: unavailable")
+        assertContains(result.text, "主楼A-101")
+        assertEquals(1, source.liveCalls)
     }
 
     @Test fun unavailableLiveUsesTimetableAndLabelsIt() = runTest {
@@ -57,9 +70,9 @@ class RoomAgentQueriesTest {
             put("date", "明天")
             put("sections", buildJsonArray { add(1); add(3) })
             put("min_free_sections", 2)
-        }, preferredCampus = "兴庆", now = now)
+        }, usualCampus = UsualCampus.Choice("兴庆校区", UsualCampus.Basis.CHOSEN), now = now)
         assertEquals("2026-11-11", source.requests.single().third)
-        assertContains(result.text, "兴庆校区（preference）")
+        assertContains(result.text, "兴庆校区（setting）")
         assertEquals("主楼A-101", assertIs<RoomWidget>(result.widget).rooms.single().name)
         assertFalse("主楼A-102" in result.text)
         assertEquals(0, source.liveCalls)
@@ -149,8 +162,8 @@ class RoomAgentQueriesTest {
         val widget = assertIs<RoomWidget>(result.widget)
         assertEquals(listOf("主楼A-103", "主楼A-101"), widget.rooms.map { it.name })
         assertContains(result.text, "能坐到11:00")
-        assertContains(result.text, "主楼A-101｜36 座｜空闲节次 1,2,3,4,6,7,8,9,10,11｜按课表能坐到 14:00")
-        assertContains(result.text, "主楼A-103｜50 座｜空闲节次 1,2,3,4,5,6,7,8,9,10,11｜按课表今天后面都空")
+        assertContains(result.text, "主楼A-101｜36 座｜空闲节次 1,2,3,4,6,7,8,9,10,11｜教室 14:00 有课")
+        assertContains(result.text, "主楼A-103｜50 座｜空闲节次 1,2,3,4,5,6,7,8,9,10,11｜教室今天没有课了")
         assertFalse("主楼A-102" in result.text)
         assertFalse("主楼A-104" in result.text)
         assertEquals(0, source.liveCalls)
@@ -193,7 +206,7 @@ class RoomAgentQueriesTest {
     }
 
     @Test fun mySeatLineIsEmittedInHeaderRightAfterOrigin() = runTest {
-        val seat = "my_seat: 主楼A-101（按课表能坐到 14:00）\n"
+        val seat = "my_seat: 主楼A-101（教室 14:00 有课）\n"
         val timetableResult = RoomAgentQueries.query(Source(), args, now = now, mySeatLine = { seat })
         val lines = timetableResult.text.lines()
         assertTrue(lines[0].startsWith("origin:"))
@@ -204,5 +217,28 @@ class RoomAgentQueriesTest {
         assertTrue(liveLines[0].startsWith("origin:"))
         assertEquals(seat.trimEnd(), liveLines[1])
         assertTrue(liveLines[2].startsWith("实时状态（"))
+    }
+
+    @Test fun wholeBuildingQueryMatchesSeparatedWingsWhileWingQueryStaysSpecific() = runTest {
+        val eastSource = Source()
+        RoomAgentQueries.query(eastSource, buildJsonObject {
+            put("campus", "兴庆")
+            put("building", "东一楼")
+        }, now = now)
+        assertEquals(setOf("东1东", "东1西"), eastSource.requests.single().second)
+
+        val westSource = Source()
+        RoomAgentQueries.query(westSource, buildJsonObject {
+            put("campus", "兴庆")
+            put("building", "西二楼")
+        }, now = now)
+        assertEquals(setOf("西2东", "西2西"), westSource.requests.single().second)
+
+        val singleWingSource = Source()
+        RoomAgentQueries.query(singleWingSource, buildJsonObject {
+            put("campus", "兴庆")
+            put("building", "东一楼东翼")
+        }, now = now)
+        assertEquals(setOf("东1东"), singleWingSource.requests.single().second)
     }
 }

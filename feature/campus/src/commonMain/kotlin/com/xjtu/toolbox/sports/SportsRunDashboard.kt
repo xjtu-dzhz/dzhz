@@ -6,16 +6,12 @@ import io.github.dzhz.ui.media.MiniBars
 import io.github.dzhz.ui.media.MiniBar
 import io.github.dzhz.ui.lists.LegendItem
 import io.github.dzhz.ui.lists.Legend
-import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.lists.SectionDivider
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
@@ -15,6 +16,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,7 +36,6 @@ import io.github.dzhz.ui.board.rememberBoardLook
 import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import io.github.dzhz.ui.glass.wallpaperGlassHasDetail
-import io.github.dzhz.ui.nav.RecedingContent
 import com.xjtu.toolbox.platform.showBriefMessage
 
 /**
@@ -71,9 +72,14 @@ fun HomeCardGroupScreen(
     val revision = HomeLayoutRevision.current
     val load = { layoutStore.load(host.audience, host.quickRoutes, host.extraServices, host.openableRouteIds) }
     val stored = remember(revision, host.audience, host.quickRoutes, host.extraServices, host.openableRouteIds, com.xjtu.toolbox.l10n.AppLocale.current) { load() }
-    val shownRoutes = remember(catalog, host.openableRouteIds) {
+    val agentEnabled = host.agentEnabled
+    val shownRoutes = remember(catalog, host.openableRouteIds, agentEnabled) {
         val openable = host.openableRouteIds
-        catalog.mapTo(HashSet()) { it.route.id }.apply { if (openable != null) retainAll(openable) }
+        catalog.asSequence()
+            .filter { agentEnabled || it.route != AppRoute.Agent }
+            .map { it.route.id }
+            .filter { openable == null || it in openable }
+            .toSet()
     }
     // 补位只用在没动过的默认布局上，用户摆过或导入的按原样显示
     val customized = remember(revision) { layoutStore.saved != null }
@@ -94,7 +100,7 @@ fun HomeCardGroupScreen(
         wallpaper = background.isPicture, detail = wallpaperGlassHasDetail(background.blur), refraction = refraction,
         corner = remember(revision) { layoutStore.cardCorner }.dp,
     )
-    val faces by rememberCardFaces(host, catalog, honored)
+    val faces = rememberCardFaces(host, catalog, honored)
     val head = rememberHomeHead(host, scrollState, refraction, page = look)
     val refresh = rememberHomeRefresh(host)
 
@@ -133,7 +139,7 @@ fun HomeCardGroupScreen(
         },
         // 编辑态的顶栏不需要宿主给按钮：没有 topActions 的端也要画，否则进了编辑态就出不来
         bar = {
-            if (collapsible || board.editShown) RecedingContent(Modifier.padding(sideInsets)) {
+            if (collapsible || board.editShown) Box(Modifier.padding(sideInsets)) {
                 HomeBar(
                     host, refresh, head, scrollState, page, contentTopPadding, topActions, topBarSearch, searching,
                     editing = board.editShown, onSaveEdit = board::saveAndQuitEdit,
@@ -162,7 +168,7 @@ fun HomeCardGroupScreen(
 }
 
 @Composable
-private fun rememberCardFaces(host: HomeHost, catalog: List<AppService>, honored: Set<HomeCard>): State<Map<String, CardFace>> {
+internal fun rememberCardFaces(host: HomeHost, catalog: List<AppService>, honored: Set<HomeCard>): Map<String, CardFace> {
     val colorByKey = serviceTints(catalog)
     // 功能状态就地附在组件里，不另设展示区。这一端打不开的入口直接不进 faces，它那些块就自然不画
     // （桌面、Web 各自声明能开哪些）。
@@ -172,12 +178,28 @@ private fun rememberCardFaces(host: HomeHost, catalog: List<AppService>, honored
     // 那几张卡参数不同，其余照旧跳过
     val clicks = rememberTileClicks(host, catalog)
     return remember(host, catalog, colorByKey, honored, clicks, AppLocale.current) {
-        derivedStateOf { buildFaces(host, catalog, colorByKey, honored, clicks) }
+        val all = derivedStateOf { buildFaces(host, catalog, colorByKey, honored, clicks) }
+        HomeFaceMap(catalog, all)
     }
 }
 
+// BoardSection 在组内按入口读取卡面。把订阅留在这里，单项更新就不会使首页和其他组失效。
+// 同一个入口可能出现多次；考勤还依赖刷卡记录，所以先算同一份完整结果，再按卡面值判等。
+private class HomeFaceMap(
+    catalog: List<AppService>,
+    private val all: State<Map<String, CardFace>>,
+) : AbstractMap<String, CardFace>() {
+    private val byKey = catalog.associate { service ->
+        val key = service.route.id
+        key to derivedStateOf(structuralEqualityPolicy()) { all.value[key] }
+    }
+
+    override fun get(key: String): CardFace? = byKey[key]?.value
+    override val entries get() = all.value.entries
+}
+
 /** 每个功能入口的卡面数据（状态、明细、配色、点击）；读宿主的状态与速览，放在 derivedStateOf 里算。 */
-private fun buildFaces(
+internal fun buildFaces(
     host: HomeHost,
     catalog: List<AppService>,
     colorByKey: Map<String, Color>,
@@ -195,16 +217,17 @@ private fun buildFaces(
             val glance = glances?.firstOrNull { it.route?.id == id && it.route != AppRoute.Schedule }
             // 速览格没接的端（或校园卡、校历这类让给速览格的）照样取全量状态，大卡才有东西可放
             val stat = HomeCards.statOf(id, stats) ?: stats[id]?.takeIf { it.value.isNotBlank() }
-            val value = if (withStats) {
-                stat?.value ?: glance?.let { g -> g.number?.let { yuanText(it.toFloat()) } ?: g.value }
-            } else null
-            val shown = value?.let { HomeStat(it, stat?.detail ?: glance?.caption) }
-            id to serviceRow(service, colorByKey[id], clicks.getValue(id)).copy(
+            val shown = if (!withStats) null
+                else stat?.let { it.copy(detail = it.detail ?: glance?.caption) } ?: glance?.toStat()
+            val click = clicks.getValue(id)
+            id to serviceRow(service, colorByKey[id], click).copy(
                 stat = shown?.value,
                 statDetail = shown?.detail,
+                sensitive = shown?.sensitive == true,
+                detailSensitive = shown?.detailSensitive == true,
                 onLink = host::onOpenLink,
                 tone = glance?.tone ?: HomeTone.NORMAL,
                 lines = if (withStats) HomeCards.linesOf(id, stats) else emptyList(),
-            ).toFace()
+            ).toFace(click.openCard)
         }
 }

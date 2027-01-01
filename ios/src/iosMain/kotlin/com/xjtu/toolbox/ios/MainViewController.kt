@@ -1,11 +1,18 @@
 package com.xjtu.toolbox.ios
 
 import androidx.compose.ui.window.ComposeUIViewController
+import com.xjtu.toolbox.mobile.KtorMobileApp
 import platform.UIKit.UIViewController
 import platform.WebKit.WKWebView
 
 /** Swift 侧入口：`MainViewControllerKt.MainViewController()`（见 iosApp/iosApp/iOSApp.swift）。 */
-fun MainViewController(): UIViewController = ComposeUIViewController { IosRoot() }
+fun MainViewController(): UIViewController = ComposeUIViewController {
+    KtorMobileApp(
+        platform = IosMobilePlatform,
+        systemPaletteSeed = { null },
+        bindBack = {},
+    )
+}
 
 /** 由 Swift 持有 WebKit 的 KVO 令牌，页面隐藏时立即解除。 */
 interface IosBrowserObservation {

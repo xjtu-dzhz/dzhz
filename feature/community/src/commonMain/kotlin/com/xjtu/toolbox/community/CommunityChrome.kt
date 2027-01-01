@@ -7,6 +7,7 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.Avatar
 import androidx.compose.foundation.layout.offset
 import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.TagStyle
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.input.platformInputProfile
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,13 +46,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
-import coil3.compose.LocalPlatformContext
-import coil3.request.ImageRequest
-import coil3.request.crossfade
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import io.github.dzhz.ui.glass.PageScaffold
@@ -278,30 +274,27 @@ fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier =
     login ?: "?", modifier, size,
     image = url?.let {
         {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalPlatformContext.current)
-                    .data(it)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = login,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            CommunityImage(it, login, Modifier.fillMaxSize())
         }
     },
 )
 
-/** 小标签。分类不给颜色；身份（管理员、楼主）和已采纳、已锁定这类状态给 [color]。 */
+/** 帖子和楼层的状态：已采纳、已锁定、置顶……一颗彩色圆点加灰字。 */
 @Composable
-fun CommunityTag(text: String, color: Color = Color.Unspecified) = Tag(text, color = color)
+fun CommunityTag(text: String, color: Color) = Tag(text, color = color)
+
+/** 分类：圆点按所在分区上色，字是灰的，和身份的淡底胶囊区分开。列表和详情用同一个，转场时原样飞过去。 */
+@Composable
+internal fun CategoryTag(category: GithubDiscussionCategory) =
+    Tag(category.name, color = sectionOf(category.id).color)
 
 /** 仓库主人和协作者发的内容带这个标签。 */
 @Composable
-fun AdminTag() = CommunityTag(CommunityStrings.current.adminTag, COMMUNITY_RED)
+fun AdminTag() = Tag(CommunityStrings.current.adminTag, color = COMMUNITY_RED, style = TagStyle.Tint)
 
 /** 发这篇帖子的人。 */
 @Composable
-fun AuthorTag() = CommunityTag(CommunityStrings.current.opTag, DzhzTheme.colors.accent)
+fun AuthorTag() = Tag(CommunityStrings.current.opTag, color = DzhzTheme.colors.accent, style = TagStyle.Tint)
 
 /** 标题右侧尾随的灰色编号，方便引用。 */
 @Composable

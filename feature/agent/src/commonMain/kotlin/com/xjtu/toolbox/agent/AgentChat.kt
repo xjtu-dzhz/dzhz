@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.nav.RecedingBody
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -334,6 +335,8 @@ internal fun ChatPanel(
                 .then(if (glass) couiChatBackdrop?.recordInto(Modifier) ?: Modifier else Modifier)
                 .background(pageBackgroundColor)
         ) {
+            // 打开下一页时只有对话往后退，输入栏留在原处
+            RecedingBody {
             Box(Modifier.fillMaxSize().clipToBounds()) {
             // 切会话（含首屏「接着聊」）：旧会话淡出、新会话略微上浮淡入
             AnimatedContent(
@@ -364,6 +367,7 @@ internal fun ChatPanel(
             // 不走底栏气泡（会压住输入框），也不打断对话。
             if (!home) {
                 pokeWhisper(Modifier.align(Alignment.BottomCenter).padding(remember { AboveComposer(composerHeight, bottom = 10.dp) { density } }))
+            }
             }
             }
         }
@@ -440,8 +444,8 @@ internal fun ChatPanel(
                 },
             )
         }
-        // 识别走 DeepSeek，没有 Key 就不给麦克风
-        val voice = voiceInput?.takeIf { AgentCapability.VOICE_INPUT in host.honored && config.voiceKey.isNotBlank() }
+        // 识别走 DeepSeek 或端侧离线语音，都没有（或开关关闭）就不给麦克风
+        val voice = voiceInput?.takeIf { AgentCapability.VOICE_INPUT in host.honored && host.voiceAvailable(config) }
         // 推送记录只收小岱推来的消息，不在这里对话：换成一行说明和开新对话的入口
         if (!atHome && vm.currentSessionId == AgentPushFocus.SESSION_ID) {
             PushLogFooter(bottomReserve = bottomReserve, onNewChat = { vm.newSession() })

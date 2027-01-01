@@ -40,21 +40,21 @@ class DesktopBrowserJvmTest {
     @Test
     fun `四处都用同一个判据 —— 没有哪一处又写回 r_url_isNotBlank`() {
         val sites = Regex("""is AppRoute\.Browser ->[^\n]*""")
-            .findAll(desktopAppSource())
+            .findAll(desktopPortsSource())
             .map { it.value.trim() }
             .toList()
 
         assertEquals(
             4,
             sites.size,
-            "`ToolboxDesktopApp.kt` 里 `is AppRoute.Browser ->` 应当是四处" +
-                "（日程 / 消息收纳 / 通知公告那三处 onNavigate + 顶层那条挂 `DesktopBrowserScreen` 的分支），" +
+            "`DesktopRoutePorts.kt` 里 `is AppRoute.Browser ->` 应当是四处" +
+                "（日程 / 消息收纳 / 通知公告那三处 onNavigate + `renderHostRoute` 里那条 `DesktopBrowserScreen`），" +
                 "现在是 ${sites.size} 处：$sites",
         )
         val offenders = sites.filterNot { it.contains("desktopBrowserTarget(") || it.contains("DesktopBrowserScreen(") }
         assertTrue(
             offenders.isEmpty(),
-            "这些 `is AppRoute.Browser ->` 分支没有走 `desktopBrowserTarget(...)`（或 `DesktopBrowserScreen(...)`），" +
+            "这些 `is AppRoute.Browser ->` 分支没有走 `desktopBrowserTarget(...)`（或 `DesktopBrowserScreen(...)`）：" +
                 "也就是把路由带的 `then` 丢掉了：$offenders",
         )
     }
@@ -69,9 +69,9 @@ class DesktopBrowserJvmTest {
         error("找不到仓库根目录（settings.gradle.kts）：工作目录是 ${File(".").absolutePath}")
     }
 
-    /** 外壳的源码 —— `is AppRoute.Browser ->` 那四处的判据从它读（与渲染无关，纯文本断言）。 */
-    private fun desktopAppSource(): String = File(
+    /** 桌面路由宿主的源码 —— `is AppRoute.Browser ->` 与 `browser(...)` 的判据从它读。 */
+    private fun desktopPortsSource(): String = File(
         repoRoot(),
-        "desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt",
+        "desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopRoutePorts.kt",
     ).readText()
 }

@@ -52,16 +52,13 @@ internal class AppScheduleHost(
         override val hasCredentials: Boolean get() = loginState.hasCredentials
     }
 
-    override val session: ScheduleSession = DataScheduleSession(
-        manager = { loginState.sessionManager },
-        credentials = { loginState.savedUsername.takeIf { it.isNotEmpty() }?.let { it to loginState.savedPassword } },
-    )
+    override val session: ScheduleSession = DataScheduleSession(manager = { loginState.sessionManager })
 
     override val holidays: HolidaySource = DataHolidaySource()
 
     override val courseLinks: CourseLinkAccess = DataCourseLinkAccess(
-        manager = loginState.sessionManager,
-        accountType = loginState.accountType,
+        manager = { loginState.sessionManager },
+        accountType = { loginState.accountType },
     )
 
     override suspend fun dueHomeworks(accountId: String): List<LmsDue> = LmsDueStore.load(accountId)
@@ -76,8 +73,10 @@ internal class AppScheduleHost(
 
     override fun onSystemCalendarChanged() = com.xjtu.toolbox.calendar.SystemCalendar.refreshSurfaces(app)
 
-    override suspend fun roomSeatCount(location: String): Int? =
-        com.xjtu.toolbox.emptyroom.EmptyRoomApi().getRoomSeatCount(location)
+    /** 留着一份：当天的全校课表只活在实例里，每次新建就要重下一遍。 */
+    private val rooms = com.xjtu.toolbox.emptyroom.publicRoomSource()
+
+    override suspend fun roomSeatCount(location: String): Int? = rooms.seatCount(location)
 
     override val attendanceBadgeEnabled: Boolean get() = CredentialStore(app).scheduleAttendanceBadge
     override val openWeekViewByDefault: Boolean get() = CredentialStore(app).scheduleOpenWeekView
@@ -93,6 +92,7 @@ internal class AppScheduleHost(
         HomeSignals.scheduleVersion++
         ScheduleWidgetUpdater.requestUpdate(app)
         com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(app)
+        com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(app)
     }
 
     override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {

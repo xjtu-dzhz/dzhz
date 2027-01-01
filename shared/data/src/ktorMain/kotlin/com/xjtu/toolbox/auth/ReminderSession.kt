@@ -7,6 +7,7 @@ import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -39,7 +40,7 @@ internal class ReminderAccess(private val active: () -> Boolean) {
 
 /** 调度进程中禁止前台恢复、发布全局会话、挂载 MFA 宿主或写回凭据。 */
 internal class ReminderSessions(
-    private val vpn: WebVpnCodec?,
+    private val vpn: WebVpnCodec? = CampusWebVpnCodec(::webVpnAesCfb128),
     private val store: AccountStore = AccountStore(),
     private val networkMode: () -> String = { SettingsStore().networkMode },
     private val allSites: () -> Boolean = { SettingsStore().allSitesViaWebVpn },
@@ -105,8 +106,8 @@ internal class ReminderSessions(
         return try {
             CampusSession(
                 account, MfaCoordinator(), client,
-                classroomClientFactory = { viaVpn ->
-                    CasClient.create(isolatedOrigins = ClassroomOrigins(if (viaVpn) checkNotNull(vpn) else null))
+                classroomClientFactory = { viaVpn, jar ->
+                    CasClient.create(jar, isolatedOrigins = ClassroomOrigins(if (viaVpn) checkNotNull(vpn) else null))
                         .guardedBy(access)
                 },
                 gatewayCodec = vpn,
@@ -119,3 +120,9 @@ internal class ReminderSessions(
         }
     }
 }
+
+internal suspend fun <T> withReminderSession(
+    owner: String,
+    enabled: () -> Boolean,
+    block: suspend (CampusSession) -> T,
+): T? = ReminderSessions().read(owner, enabled, block)

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.profile.CallNames
 import androidx.compose.ui.graphics.ImageBitmap
 import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.AgentCapability
@@ -15,6 +16,7 @@ import com.xjtu.toolbox.agent.AgentTransport
 import com.xjtu.toolbox.agent.CompositeAgentTools
 import com.xjtu.toolbox.agent.DecodedPlanImage
 import com.xjtu.toolbox.agent.McpAgentTools
+import com.xjtu.toolbox.agent.McpServer
 import com.xjtu.toolbox.agent.PidaiAppearanceHost
 import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.agent.WelcomeFacts
@@ -40,6 +42,7 @@ import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.plugin.JsPluginAgentTools
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.TermAgenda
 import com.xjtu.toolbox.venue.VenueAgentTools
@@ -63,7 +66,7 @@ import com.xjtu.toolbox.ios.l10n.IosStrings
 internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     override val accountId: String = workspace.accountId
     override val loginKey: String get() = accountId
-    override val greetingName: String get() = workspace.nickname.orEmpty()
+    override val greetingName: String get() = CallNames.of(workspace.accountId, workspace.fullName)
 
     override val io: CoroutineDispatcher = Dispatchers.IO
 
@@ -154,17 +157,17 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
 
     private val campus: IosAgentCampus? by lazy { workspace.session?.let(::IosAgentCampus) }
 
-    private val settings = AgentAppSettings(
+    override val appSettings = AgentAppSettings(
         iosSettings,
         workspace.accountType,
-        // 工具在后台线程跑，外观要回主线程刷新
-        appearanceChanged = { workspace.scope.launch { workspace.refreshAppearance() } },
+        appearanceChanged = workspace.refreshAppearance,
         networkChanged = { applyNetworkMode(workspace.accounts) },
+        extras = iosAgentReminderSettings() + com.xjtu.toolbox.agent.agentLocalSettingsPages() +
+            com.xjtu.toolbox.agent.AgentSetting.Page("notification_permission", com.xjtu.toolbox.agent.l10n.AgentStrings.current.settingNotificationPermission) {
+                openIosSettings()
+                true
+            },
     )
-
-    override val appSettingKeys: List<String> get() = AgentAppSettings.keys
-    override fun readAppSettings(): String = settings.read()
-    override fun writeAppSetting(key: String, value: String): String = settings.write(key, value)
 
     override fun tools(config: AgentConfig): AgentTools = buildTools(config, interactive = false)
 
@@ -176,23 +179,42 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
         val session = workspace.session ?: return AgentTools.None
         val source = campus ?: return AgentTools.None
         return CompositeAgentTools(
-            primary = IosAgentTools(workspace, session, source, memory, settings, interactive),
+            primary = IosAgentTools(workspace, session, source, memory, appSettings, interactive),
             extras = listOfNotNull(
                 com.xjtu.toolbox.agent.WeatherAgentTools(refresh = interactive),
-                IosTodoAgentTools,
+                com.xjtu.toolbox.inbox.SelfTodoAgentTools,
                 DegreeAgentTools(session.degreeProgress(workspace.cache, interactive = false), workspace::isCurrent),
                 CampusMapAgentTools(),
                 BusAgentTools(iosBus),
                 venueTools(source),
-                config.webSearchKey.takeIf { it.isNotEmpty() }?.let(::IosAgentWebTools),
+                config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key -> IosAgentWebTools(key) {
+                        com.xjtu.toolbox.agent.OwnIdentity.of(workspace.accountId, workspace.fullName, session.cachedProfile()?.sno)
+                    } },
+                jsPluginTools(),
             ),
         )
     }
 
+    private fun jsPluginTools(): AgentTools = JsPluginAgentTools(
+        records = { ensureIosPluginHost(workspace).recordsSnapshot() },
+        hostVersion = ensureIosPluginHost(workspace).hostVersion,
+        supportedApi = 2,
+        supportedCapabilities = { ensureIosPluginHost(workspace).supportedCapabilityIds() },
+        runtime = { ensureIosPluginHost(workspace).jsRuntime },
+        ensureLoaded = { record ->
+            try {
+                ensureIosPluginHost(workspace).ensureJsLoaded(record)
+                true
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Throwable) {
+                false
+            }
+        },
+    )
+
     private fun demoTools(demo: DemoScheduleHost, interactive: Boolean): AgentTools = CompositeAgentTools(
-        primary = IosDemoAgentTools(
-            demoAgentQueries(demo, memory), memory, demo.student.profileLines().joinToString("\n"), interactive,
-        ),
+        primary = IosDemoAgentTools(demo, memory, interactive),
         extras = listOf(BusAgentTools(DemoBusSource), DegreeAgentTools(demo.degree)),
     )
 
@@ -209,9 +231,9 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
 
     override val supportsMcp: Boolean get() = workspace.demo == null
     override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
-        McpAgentTools(config, confirm, active = workspace::isCurrent)
-    override suspend fun testMcp(config: AgentConfig): String =
-        McpAgentTools(config, confirm = { _, _, _ -> false }, active = workspace::isCurrent).testConnection()
+        McpAgentTools(config.activeMcpServers, confirm, active = workspace::isCurrent)
+    override suspend fun testMcp(server: McpServer): String =
+        McpAgentTools.test(server, active = workspace::isCurrent)
 
     // ── 首屏与图片 ──
 

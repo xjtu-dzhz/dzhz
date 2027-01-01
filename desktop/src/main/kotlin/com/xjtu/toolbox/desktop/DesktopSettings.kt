@@ -2,15 +2,13 @@ package com.xjtu.toolbox.desktop
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxWidth
+import io.github.dzhz.ui.lists.SettingsCard
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,8 +37,10 @@ import com.xjtu.toolbox.notification.ReminderRules
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.schedule.ScheduleSource
+import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.bundledChangelog
+import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.ScheduleSourceOption
 import com.xjtu.toolbox.settings.LmsReminderFilterPreference
 import com.xjtu.toolbox.settings.SettingsColors
@@ -67,8 +67,10 @@ internal class DesktopSettingsHost(
     private val notifyAppearanceChanged: () -> Unit,
     /** 连接模式改完：按新模式重新判校内外（强制直连 / 强制 WebVPN 覆盖自动探测）。 */
     private val notifyNetworkModeChanged: () -> Unit = {},
-    override val agentPage: (@Composable (() -> Unit) -> Unit)? = null,
+    override val agentSections: AgentSettingsSections? = null,
+    private val readFullName: () -> String = { "" },
 ) : SettingsHost {
+    override val fullName: String get() = readFullName()
 
     /** 版本号显示。 */
     override val versionText: String = "v${DesktopBuildConfig.VERSION_NAME} (desktop)"
@@ -88,6 +90,9 @@ internal class DesktopSettingsHost(
         SettingsRow.NETWORK_MODE,
         SettingsRow.SCHEDULE_SOURCE,
         SettingsRow.HOME_TIPS,
+        SettingsRow.CALL_NAME,
+        SettingsRow.USUAL_CAMPUS,
+        SettingsRow.YEAR_RECORDS,
     )
 
     /** 触感与内置浏览器深色这两类桌面没有载体，设置页里没有对应的行。 */
@@ -240,10 +245,41 @@ private fun macNotificationHint(strings: com.xjtu.toolbox.desktop.l10n.DesktopSt
         ""
     }
 
-/** 「更新」组：装好的 Windows 版下载校验后直接升级，其余打开发布页。 */
+/** 「更新」组：macOS 安装包走 Sparkle，Windows 装好的版本下载校验后直接升级，其余打开发布页。 */
 @Composable
 private fun DesktopUpdateSection() {
     val strings = DesktopStrings.current
+    if (SparkleBridge.isActive) {
+        var autoCheck by remember { mutableStateOf(true) }
+        // 读取完成前先禁用开关，且读取期间用户若已切换则不覆盖其选择
+        var autoCheckLoaded by remember { mutableStateOf(false) }
+        var autoCheckTouched by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            val current = withContext(Dispatchers.IO) { SparkleBridge.automaticallyChecksForUpdates() }
+            if (!autoCheckTouched) autoCheck = current
+            autoCheckLoaded = true
+        }
+        SmallTitle(strings.settingsUpdateTitle)
+        SettingsCard {
+            ArrowPreference(
+                title = strings.settingsCheckUpdates,
+                summary = strings.settingsCurrentVersion(DesktopBuildConfig.VERSION_NAME),
+                onClick = { SparkleBridge.checkForUpdates() },
+            )
+            SwitchPreference(
+                title = strings.settingsSparkleAutoCheck,
+                summary = strings.settingsSparkleAutoCheckSummary,
+                checked = autoCheck,
+                enabled = autoCheckLoaded,
+                onCheckedChange = {
+                    autoCheckTouched = true
+                    autoCheck = it
+                    SparkleBridge.setAutomaticallyChecksForUpdates(it)
+                },
+            )
+        }
+        return
+    }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<DesktopUpdate.CheckResult?>(null) }
@@ -353,46 +389,49 @@ internal fun DesktopDataPrivacySection(
         importNote = null
     }
 
-    SmallTitle(strings.settingsDataPrivacyTitle)
-    SettingsCard {
-        ArrowPreference(
-            title = strings.settingsExportArchiveTitle,
-            summary = strings.settingsExportArchiveSummary,
-            startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
-            onClick = {
-                if (busy) return@ArrowPreference
-                busy = true
-                status = strings.settingsExporting
-                scope.launch {
-                    status = withContext(Dispatchers.IO) {
-                        runCatching { DesktopArchiveHost.exportToDataRoot() }.fold(
-                            onSuccess = {
-                                val tooBig = ArchiveIo.tooBigToImport(it.entries, it.contentBytes)
-                                strings.exportedToPath(it.zip.absolutePath) + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
-                            },
-                            onFailure = { strings.settingsExportFailed(it.message ?: it::class.simpleName.orEmpty()) },
-                        )
+    DataPrivacySections(
+        localData = {
+            ArrowPreference(
+                title = strings.settingsExportArchiveTitle,
+                summary = strings.settingsExportArchiveSummary,
+                startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
+                onClick = {
+                    if (busy) return@ArrowPreference
+                    busy = true
+                    status = strings.settingsExporting
+                    scope.launch {
+                        status = withContext(Dispatchers.IO) {
+                            runCatching { DesktopArchiveHost.exportToDataRoot() }.fold(
+                                onSuccess = {
+                                    val tooBig = ArchiveIo.tooBigToImport(it.entries, it.contentBytes)
+                                    strings.exportedToPath(it.zip.absolutePath) + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
+                                },
+                                onFailure = { strings.settingsExportFailed(it.message ?: it::class.simpleName.orEmpty()) },
+                            )
+                        }
+                        busy = false
                     }
-                    busy = false
-                }
-            },
-        )
-        ArrowPreference(
-            title = strings.settingsImportArchiveTitle,
-            summary = strings.settingsImportArchiveSummary,
-            startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
-            onClick = startImport,
-        )
-        com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope, onRestored = onRestored)
-        status?.let {
-            Text(
-                it,
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                },
             )
-        }
-    }
+            ArrowPreference(
+                title = strings.settingsImportArchiveTitle,
+                summary = strings.settingsImportArchiveSummary,
+                startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
+                onClick = startImport,
+            )
+            status?.let {
+                Text(
+                    it,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        },
+        cloudBackup = {
+            com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope, onRestored = onRestored)
+        },
+    )
 
     if (importDialog) {
         val merge = (pendingMerge?.plan as? DesktopArchivePlanOutcome.Planned)
@@ -457,13 +496,13 @@ internal fun planOutcomeText(path: File, plan: DesktopArchivePlanOutcome): Strin
         is DesktopArchivePlanOutcome.Failed -> strings.archiveFailedLine(prefix, plan.reason)
     }
 }
-
-/** 设置页分组卡片的外壳（与共享屏的私有 `SettingsCard` 一致）。 */
-@Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    SolidCard(modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Column(content = content)
-    }
+internal fun desktopAgentReminderSettings(): List<com.xjtu.toolbox.agent.AgentSetting.Edit> {
+    val state = ReminderState()
+    return com.xjtu.toolbox.agent.agentReminderSettings(
+        listOf(
+            ReminderKind.SCHEDULE, ReminderKind.LMS, ReminderKind.LMS_MESSAGE, ReminderKind.GRADE,
+            ReminderKind.CAMPUS_CARD, ReminderKind.COMMUNITY_REPLY, ReminderKind.COMMUNITY_MENTION,
+        ),
+        state::isEnabled,
+    ) { kind, enabled -> state.setEnabled(kind, enabled) }
 }

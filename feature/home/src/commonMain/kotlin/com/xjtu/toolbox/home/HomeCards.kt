@@ -44,9 +44,11 @@ object HomeCards {
         stats: Map<String, HomeStat>,
         onlyRouteIds: Set<String>? = null,
         extra: List<AppService> = emptyList(),
+        agentEnabled: Boolean = true,
     ): List<HomeCardGroup> {
         val services = (AppServices.homeFor(accountType) + extra)
             .filter { onlyRouteIds == null || it.route.id in onlyRouteIds }
+            .filter { agentEnabled || it.route != AppRoute.Agent }
         return ServiceCategory.entries.mapNotNull { category ->
             val items = services.filter { it.category == category }
             if (items.isEmpty()) {
@@ -98,7 +100,7 @@ object HomeCards {
         val todos = InboxRules.todos(data, now)
         return HomeInboxSummary(
             todoCount = todos.size,
-            unreadCount = InboxRules.groups(data, now).count { it.unread },
+            unreadCount = InboxRules.unreadGroupCount(data, now),
             nextTodo = todos.firstOrNull()?.title?.takeIf { t -> t.isNotBlank() },
             todos = todos.filter { it.title.isNotBlank() },
         )

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.attendance.AttendanceLogin
 import com.xjtu.toolbox.auth.schoolBrowserCookies
 import com.xjtu.toolbox.auth.venueBrowserCookies
 
@@ -17,7 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** 单次导航对应唯一精确目标地址；Cookie 选择与账号核对由数据源自身负责。 */
-internal class BrowserSessionHandoff(
+class BrowserSessionHandoff(
     private val destination: String,
     private val current: () -> Boolean,
     private val read: suspend () -> List<BrowserCookieInstall>,
@@ -39,7 +40,7 @@ internal class BrowserSessionHandoff(
 }
 
 // 不生成 toString：目标地址与 Cookie 值均可能包含会话凭据。
-internal class BrowserCookieInstall private constructor(val url: String, val line: String) {
+class BrowserCookieInstall private constructor(val url: String, val line: String) {
     companion object {
         fun forIssuer(url: String, line: String): BrowserCookieInstall? {
             val issuer = casUrlOrNull(url)?.takeIf { it.isCasOrigin() } ?: return null
@@ -182,16 +183,18 @@ internal class BrowserCookieInstall private constructor(val url: String, val lin
     }
 }
 
-internal enum class BrowserLoginScope(val forceGateway: Boolean = false) {
-    TARGET_ONLY, SCHOOL_LINK, DIRECTORY_TAP, VENUE_ORDER(forceGateway = true)
+enum class BrowserLoginScope(val forceGateway: Boolean = false) {
+    TARGET_ONLY, SCHOOL_LINK, DIRECTORY_TAP, VENUE_ORDER(forceGateway = true), FACE_CHECK_IN
 }
 
-internal suspend fun CampusSession.browserCookieInstalls(
+suspend fun CampusSession.browserCookieInstalls(
     destination: String,
     scope: BrowserLoginScope,
 ): List<BrowserCookieInstall> {
     val target = validatedBrowserTarget(destination) ?: return emptyList()
     return when {
+        scope == BrowserLoginScope.FACE_CHECK_IN ->
+            if (target.host == AttendanceLogin.UNDERGRAD_HOST) faceCheckInCookieInstalls() else emptyList()
         scope == BrowserLoginScope.SCHOOL_LINK && target.host == WebVpnUrl.INSTITUTION ->
             schoolCookieInstalls(destination)
         scope == BrowserLoginScope.VENUE_ORDER ->
@@ -202,6 +205,19 @@ internal suspend fun CampusSession.browserCookieInstalls(
             standardCookieInstalls(destination, target, scope)
     }
 }
+
+/** 人脸签到 WebView 仅接收认证站自身的 host-only TGC，绝不导出业务站 Cookie 或 PC 业务令牌。 */
+internal suspend fun CampusSession.faceCheckInCookieInstalls(): List<BrowserCookieInstall> =
+    listOf(XJTULogin.CAS_HOST, "cas.xjtu.edu.cn").flatMap { host ->
+        val page = "https://$host/cas/login"
+        officialBrowserCookies(page).mapNotNull { line ->
+            if (!line.startsWith("TGC=") || line.split(';').drop(1).any {
+                    it.trim().substringBefore('=').trim().equals("domain", ignoreCase = true)
+                }
+            ) null
+            else BrowserCookieInstall.forIssuer(page, line)
+        }
+    }
 
 private fun validatedBrowserTarget(destination: String): Url? {
     if (!destination.startsWith("https://")) return null

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.officialservices
 
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -100,6 +102,8 @@ fun OfficialServicesDirectoryScreen(
     vm: OfficialServicesDirectoryViewModel,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
+    /** 进页就要找的服务，见 [AppRoute.OfficialServices.find]。 */
+    find: String = "",
     offCampus: Boolean? = null,
     toVpnUrl: (String) -> String,
     cleartextAllowed: (String) -> Boolean,
@@ -110,12 +114,13 @@ fun OfficialServicesDirectoryScreen(
     onWarmUpFailure: (Exception) -> Unit = {},
     parseUrl: (String) -> OfficialServiceUrl? = ::parseOfficialServiceUrl,
     resolveOffCampus: (suspend () -> Boolean?)? = null,
-    topBarActions: (@Composable () -> Unit)? = null,
+    /** 顶栏右侧的按钮。用 `open` 打开目录之外的地址，它同样先等统一认证补新。 */
+    topBarActions: (@Composable (open: (String) -> Unit) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     val strings = CampusStrings.current
     val common = CommonStrings.current
-    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices, onBack) } }
+    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices(find), onBack) } }
     LaunchedEffect(vm.toast) {
         vm.toast?.let {
             showMessage(it)
@@ -144,18 +149,26 @@ fun OfficialServicesDirectoryScreen(
     // 补新途中点了服务：等它跑完再开，注进浏览器的才是新的 TGC；连点只开一次
     val loaded = vm.categories
     val clickScope = androidx.compose.runtime.key(scope, session, loaded) { rememberCoroutineScope() }
-    var pendingOpen by remember(clickScope) { mutableStateOf<Job?>(null) }
-    val openUrl: (OfficialServiceEntry, String) -> Unit = { service, url ->
-        if (visible.value && pendingOpen?.isActive != true) pendingOpen = clickScope.launch {
+    // 等的时候目录可能刚好刷新完：入口还在就照样打开，不能让这一下点击没了
+    val openScope = androidx.compose.runtime.key(scope, session) { rememberCoroutineScope() }
+    var pendingOpen by remember(openScope) { mutableStateOf<Job?>(null) }
+    fun openAfterWarmUp(url: String, stillValid: () -> Boolean) {
+        if (visible.value && pendingOpen?.isActive != true) pendingOpen = openScope.launch {
             warmUp?.join()
-            if (visible.value && vm.canOpen(loaded, service)) onOpen(url)
+            if (visible.value && stillValid()) onOpen(url)
         }
     }
+    val openUrl: (OfficialServiceEntry, String) -> Unit = { service, url ->
+        openAfterWarmUp(url) { vm.current(service)?.let { vm.canOpen(vm.categories, it) } == true }
+    }
 
-    var query by rememberSaveable(vm, session) { mutableStateOf("") }
+    var query by rememberSaveable(vm, session) { mutableStateOf(find) }
     var selected by rememberSaveable(vm, session) { mutableStateOf(ALL) }
-    var zone by remember(clickScope) { mutableStateOf<OfficialServiceEntry?>(null) }
-    var detail by remember(clickScope) { mutableStateOf<OfficialServiceEntry?>(null) }
+    // 目录刷新后，开着的专区和详情换成新目录里的同一项；新目录里没有了就关掉
+    var zonePick by remember(scope, session) { mutableStateOf<OfficialServiceEntry?>(null) }
+    var detailPick by remember(scope, session) { mutableStateOf<OfficialServiceEntry?>(null) }
+    val zone = remember(zonePick, loaded) { zonePick?.let(vm::current) }
+    val detail = remember(detailPick, loaded) { detailPick?.let(vm::current) }
     // Keep only the redacted preview across list replacement, never a previous live URL.
     var preview by remember(scope, session) { mutableStateOf<OfficialServiceEntry?>(null) }
     var previewAsZone by remember(scope, session) { mutableStateOf(false) }
@@ -202,7 +215,8 @@ fun OfficialServicesDirectoryScreen(
             }
             return
         }
-        if (!vm.canOpen(loaded, s)) return
+        // 等校内外判断的时候目录可能刚刷新完，按此刻的目录核对
+        if (!vm.canOpen(vm.categories, s)) return
         val url = try {
             if (viaVpn) toVpnUrl(s.url) else s.url
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -225,19 +239,19 @@ fun OfficialServicesDirectoryScreen(
                     previewAsZone = true
                     preview = s
                 }
-                else -> zone = s
+                else -> zonePick = s
             }
         }
     }
-    var checking by remember(clickScope) { mutableStateOf<Job?>(null) }
+    var checking by remember(openScope) { mutableStateOf<Job?>(null) }
     val showDetail: (OfficialServiceEntry) -> Unit = { s ->
         checking?.cancel()
         openRequest = null
-        zone = null
+        zonePick = null
         previewAsZone = false
         preview = null
         if (visible.value && vm.canUse(loaded, s)) {
-            if (s.isOfflineEntry && vm.offlineIndex != null) preview = s else detail = s
+            if (s.isOfflineEntry && vm.offlineIndex != null) preview = s else detailPick = s
         }
     }
     val open: (OfficialServiceEntry) -> Unit = { s ->
@@ -245,17 +259,43 @@ fun OfficialServicesDirectoryScreen(
             !visible.value || checking?.isActive == true || pendingOpen?.isActive == true -> Unit
             openIssue(s) != null -> showDetail(s)
             s.isZone || !s.campusOnly || offCampus != null || resolveOffCampus == null -> openDirect(s)
-            else -> checking = clickScope.launch {
+            else -> checking = openScope.launch {
                 // Only automatic entry consults the network. The two detail actions are explicit choices.
                 val viaVpn = resolveOffCampus()
-                if (!visible.value || !vm.canOpen(loaded, s)) return@launch
+                // 判断期间目录刷新过：换成新目录里的同一项，不能让这一下点击没了
+                val now = vm.current(s)
+                if (!visible.value || now == null || !vm.canOpen(vm.categories, now)) return@launch
                 if (viaVpn == null) {
-                    zone = null
-                    detail = s
-                } else openTarget(s, viaVpn)
+                    zonePick = null
+                    detailPick = now
+                } else openTarget(now, viaVpn)
             }
         }
     }
+
+    // 从首页搜索点进来的直接打开那一项，只开一次；重名的、目录里没有的留在搜索结果里自己挑
+    var finding by rememberSaveable(find) { mutableStateOf(find.isNotBlank()) }
+    var opening by remember(openScope) { mutableStateOf(false) }
+    val settling = io.github.dzhz.ui.page.LocalPageSettling.current.value
+    LaunchedEffect(finding, loaded, visible.value, settling) {
+        if (!finding || loaded == null || !visible.value || settling) return@LaunchedEffect
+        finding = false
+        everything.filter { it.name == find }.singleOrNull()?.let {
+            opening = true
+            open(it)
+        }
+    }
+    // 还在等登录补新时用户改了词、点了别的：听用户的
+    val stopOpening = {
+        finding = false
+        if (opening) {
+            opening = false
+            checking?.cancel()
+            pendingOpen?.cancel()
+        }
+    }
+    val pick: (OfficialServiceEntry) -> Unit = { stopOpening(); open(it) }
+    val pickDetail: (OfficialServiceEntry) -> Unit = { stopOpening(); showDetail(it) }
 
     LaunchedEffect(clickScope, preview, previewAsZone) {
         val selectedPreview = preview ?: return@LaunchedEffect
@@ -277,9 +317,9 @@ fun OfficialServicesDirectoryScreen(
         preview = null
         when {
             fresh == null || !vm.canUse(loaded, fresh) -> showMessage(strings.officialChangedNotice)
-            previewAsZone -> zone = fresh
+            previewAsZone -> zonePick = fresh
             requested -> open(fresh)
-            else -> detail = fresh
+            else -> detailPick = fresh
         }
     }
 
@@ -291,7 +331,7 @@ fun OfficialServicesDirectoryScreen(
             title = strings.officialTitle,
             onBack = onBack,
             scrollBehavior = scrollBehavior,
-            actions = topBarActions?.let { block -> { block() } },
+            actions = topBarActions?.let { block -> { block { url -> stopOpening(); openAfterWarmUp(url) { true } } } },
         ) { page ->
             val glassTop = page.top
             // 两个 Overlay 都放在这一层 Box 里
@@ -321,10 +361,10 @@ fun OfficialServicesDirectoryScreen(
                                 favorites = favoriteServices,
                                 strings = strings,
                                 allLabel = common.all,
-                                onQueryChange = { query = it },
+                                onQueryChange = { stopOpening(); query = it },
                                 onSelect = { selected = it },
-                                onOpen = open,
-                                onDetail = showDetail,
+                                onOpen = pick,
+                                onDetail = pickDetail,
                             )
                         }
                     }
@@ -333,9 +373,9 @@ fun OfficialServicesDirectoryScreen(
                 val shownZone = zone ?: preview?.takeIf { previewAsZone && loaded != null }
                 val shownDetail = detail ?: preview?.takeIf { !previewAsZone && loaded != null }
                 ZoneServicesSheet(shownZone, onDismiss = {
-                    zone = null
+                    zonePick = null
                     if (previewAsZone) preview = null
-                }, onOpen = open, onDetail = showDetail)
+                }, onOpen = pick, onDetail = pickDetail)
                 ServiceInfoSheet(
                     shownDetail,
                     issue = openIssue,
@@ -345,10 +385,10 @@ fun OfficialServicesDirectoryScreen(
                             showMessage(strings.officialFavoriteSaveFailed)
                     },
                     autoVpn = { it.campusOnly && offCampus == true },
-                    onDismiss = { detail = null; preview = null; openRequest = null },
+                    onDismiss = { detailPick = null; preview = null; openRequest = null },
                     // 详情里的「打开」是用户看过提示后的决定：直接开，不再绕回详情
-                    onOpen = openDirect,
-                    onOpenAlt = { s -> openTarget(s, !(s.campusOnly && offCampus == true)) },
+                    onOpen = { s -> stopOpening(); openDirect(s) },
+                    onOpenAlt = { s -> stopOpening(); openTarget(s, !(s.campusOnly && offCampus == true)) },
                 )
             }
         }
@@ -470,11 +510,11 @@ private fun SectionCard(title: String, count: Int, modifier: Modifier = Modifier
     }
 }
 
-/** 等宽宫格：手机 4 列，宽屏按约 84dp 一格加列；最后一行不足的留空，不拉伸。 */
+/** 等宽宫格：手机 3 列（避免中文标签断词），宽屏按约 104dp 一格加列；最后一行不足的留空，不拉伸。 */
 @Composable
 private fun ServiceGrid(services: List<OfficialServiceEntry>, onClick: (OfficialServiceEntry) -> Unit, onLongClick: (OfficialServiceEntry) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = (maxWidth / 84.dp).toInt().coerceIn(4, 8)
+        val columns = (maxWidth / 104.dp).toInt().coerceIn(3, 8)
         Column {
             services.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth()) {
@@ -524,7 +564,6 @@ private fun ServiceIcon(s: OfficialServiceEntry, size: Dp) {
 }
 
 /** Keep the original order when upgrading older on-device favorites. */
-/** 安卓那边同一个包里已有 `ServiceFavorites`，重名会打不出正式包。 */
 private class DirectoryFavorites(private val index: OfficialServiceIndex?) {
     private val store = com.xjtu.toolbox.platform.keyValueStore("official_service_favorites", retainCorruptCopy = index == null)
     var keys by mutableStateOf(emptyList<String>())
@@ -583,21 +622,6 @@ private val ICON_DARK_FILTER = androidx.compose.ui.graphics.ColorFilter.colorMat
 )
 private val ICON_FALLBACK_DARK = Color(0xFF8DB4FF)
 
-/** 使用次数：一万以下照写，一万起写「x.x万」、百万起写整万、一亿起写「x.x亿」（#955）。 */
-fun formatOfficialServiceUses(n: Int): String {
-    fun oneDecimal(v: Double): String {
-        val r = kotlin.math.round(v * 10) / 10
-        return if (r % 1.0 == 0.0) r.toLong().toString() else r.toString()
-    }
-    val strings = CampusStrings.current
-    return when {
-        n < 10_000 -> n.toString()
-        n < 1_000_000 -> strings.officialUsesTenThousand(oneDecimal(n / 10_000.0))
-        n < 100_000_000 -> strings.officialUsesTenThousand(n / 10_000)
-        else -> strings.officialUsesHundredMillion(oneDecimal(n / 100_000_000.0))
-    }
-}
-
 @Composable
 private fun ServiceDetail(
     s: OfficialServiceEntry,
@@ -634,7 +658,7 @@ private fun ServiceDetail(
             }
             issue?.let { issue ->
                 Spacer(Modifier.height(14.dp))
-                Text(issue, style = DzhzTheme.type.small, color = DzhzTheme.colors.danger)
+                NoticeBar(issue, tone = NoticeTone.Danger)
             }
             if (s.description.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))

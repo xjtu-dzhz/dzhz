@@ -21,10 +21,12 @@ import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.cache.SavedPages
+import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.venue.VenueOrderCache
 import com.xjtu.toolbox.venue.bookings
 import com.xjtu.toolbox.venue.toCalendarEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -43,6 +45,7 @@ import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.atStartOfDayIn
@@ -146,11 +149,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     private var unscheduledJob: Job? = null
 
     /** 还要用户处理的未排课：没点忽略，也没照课名填过自定义日程。 */
-    val pendingUnscheduled: List<UnscheduledCourse>
-        get() = unscheduledAll.filter { u ->
-            u.id !in unscheduledDismissed &&
-                customCourses.none { it.termCode == selectedTermCode && it.courseName.trim() == u.name }
-        }
+    val pendingUnscheduled: List<UnscheduledCourse> get() = unfilledUnscheduled.filter { it.id !in unscheduledDismissed }
+
+    /** 点过忽略的，学期页可以恢复。 */
+    val ignoredUnscheduled: List<UnscheduledCourse> get() = unfilledUnscheduled.filter { it.id in unscheduledDismissed }
+
+    private val unfilledUnscheduled: List<UnscheduledCourse>
+        get() = unscheduledAll.filter { u -> customCourses.none { it.termCode == selectedTermCode && it.courseName.trim() == u.name } }
 
     /** 本学期课程号 → 学分（课表接口不给，按课程号去全校课程查；学分不变，查到的长期缓存）。 */
     var credits by mutableStateOf<Map<String, Double>>(emptyMap()); private set
@@ -218,8 +223,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         creditsJobValid = current
         creditsInFlight = creditsInFlight + wanted
         val chainedJob = if (sameScope) previous else null
-        lateinit var launchedJob: Job
-        launchedJob = viewModelScope.launch {
+        val launchedJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val self = coroutineContext[Job]
             try {
                 if (chainedJob != null) {
                     try {
@@ -231,7 +236,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 }
                 fetchCreditsForTerm(source, sessionCache, term, wanted, current)
             } finally {
-                if (creditsJob === launchedJob) {
+                if (creditsJob === self) {
                     creditsJob = null
                     creditsJobValid = null
                     creditsInFlight = emptySet()
@@ -239,6 +244,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             }
         }
         creditsJob = launchedJob
+        launchedJob.start()
     }
 
     /** 先上缓存，再从教务拉一次；拉不到保留缓存。 */
@@ -267,9 +273,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         }
     }
 
-    fun dismissUnscheduled(id: String) {
+    fun ignoreUnscheduled(id: String) = saveIgnored(unscheduledDismissed + id)
+
+    fun restoreUnscheduled(id: String) = saveIgnored(unscheduledDismissed - id)
+
+    private fun saveIgnored(ids: Set<String>) {
         val term = selectedTermCode.takeIf { it.isNotEmpty() } ?: return
-        unscheduledDismissed = unscheduledDismissed + id
+        unscheduledDismissed = ids
         unscheduledStore().putStringSet(dismissedKey(term), unscheduledDismissed)
     }
 
@@ -535,9 +545,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
     /** 日程页在前台时调用：监听系统日历库变化，防抖后重读；调用方取消（退到后台）即注销监听。 */
     suspend fun watchSystemCalendar() = systemCalendar.watch(
-        // 场馆订单变了也重读：它和系统日历一起进时间轴
-        merge(host.systemCalendarChanges(), VenueOrderCache.revision.drop(1).map { }), host::onSystemCalendarChanged,
+        // 场馆订单、要坐的校车变了也重读：它们和系统日历一起进时间轴
+        merge(host.systemCalendarChanges(), VenueOrderCache.revision.drop(1).map { }, BusTrips.revision.drop(1).map { }),
+        host::onSystemCalendarChanged,
     )
+
+    /** 把要坐的校车移出日程，提醒一起撤掉；每周重复的只去掉这一天。 */
+    fun leaveBus(event: SystemCalendarEvent) = BusTrips.cancel(accountId, event.originId, event.begin.toLocalDateTime(CampusTimeZone).date)
 
     /** 把系统日历的一条填进新建日程的草稿；全天的、不在本学期的填不了，返回 false。 */
     fun draftFromCalendar(event: SystemCalendarEvent): Boolean {
@@ -816,8 +830,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 if (!current()) return@launch
-                if (e is SessionExpiredFailure) eventChannel.send(ScheduleEvent.AuthExpired)
-                else errorMessage = FriendlyError.of(e, ScheduleStrings.current.actionLoadSchedule)
+                onLoadFailed(e, ScheduleStrings.current.actionLoadSchedule)
             } finally {
                 if (gen == loadGen) {
                     initialLoadPending = false
@@ -835,6 +848,12 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.msgSwitchedToExpectedTerm(termLabel(target)), long = true))
             }
         }
+    }
+
+    /** 整个学期没取到。登录失效时页面留在原处：有缓存就照常显示，没有缓存要说明原因，不能显示成没有课。 */
+    private suspend fun onLoadFailed(e: Exception, action: String) {
+        if (e !is SessionExpiredFailure || !scheduleShown) errorMessage = FriendlyError.of(e, action)
+        if (e is SessionExpiredFailure) eventChannel.send(ScheduleEvent.AuthExpired)
     }
 
     /**
@@ -1287,8 +1306,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 if (!current()) return@launch
-                if (e is SessionExpiredFailure) eventChannel.send(ScheduleEvent.AuthExpired)
-                else errorMessage = FriendlyError.of(e, ScheduleStrings.current.actionSwitchTerm)
+                onLoadFailed(e, ScheduleStrings.current.actionSwitchTerm)
             } finally {
                 if (gen == loadGen) {
                     isSwitching = false
@@ -1518,18 +1536,20 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     }
 }
 
-/** 课表之外的日程：系统日历，加上场馆订好的场地。场馆的读本机存着的订单，读不到不影响系统日历。 */
+/** 课表之外的日程：系统日历，加上场馆订好的场地和要坐的校车。后两种读本机存着的，读不到不影响系统日历。 */
 internal suspend fun ScheduleHost.outsideEvents(from: Instant, to: Instant): List<SystemCalendarEvent> {
     val account = login.accountId.ifEmpty { null } ?: return systemCalendarEvents(from, to)
     val venues = try {
         VenueOrderCache.readForReminder(SavedPages(cache(account)), account)?.value.orEmpty()
-            .bookings().filter { it.end > from && it.begin < to }.map { it.toCalendarEvent() }
+            .bookings().map { it.toCalendarEvent() }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
         emptyList()
     }
-    return if (venues.isEmpty()) systemCalendarEvents(from, to) else (systemCalendarEvents(from, to) + venues).sortedBy { it.begin }
+    val buses = BusTrips.between(account, from.toLocalDateTime(CampusTimeZone).date, to.toLocalDateTime(CampusTimeZone).date)
+    val own = (venues + buses.mapNotNull { it.toCalendarEvent() }).filter { it.end > from && it.begin < to }
+    return if (own.isEmpty()) systemCalendarEvents(from, to) else (systemCalendarEvents(from, to) + own).sortedBy { it.begin }
 }
 
 /** 判断「同一条日程」：不看主键和创建时刻。 */

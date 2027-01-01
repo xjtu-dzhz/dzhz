@@ -21,6 +21,7 @@ import com.xjtu.toolbox.agent.AgentNowFacts
 import com.xjtu.toolbox.agent.ChatterFacts
 import com.xjtu.toolbox.agent.ChatterFactsLoader
 import com.xjtu.toolbox.agent.PidaiAppearancePanel
+import com.xjtu.toolbox.agent.PidaiHome
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveLevel
@@ -94,7 +95,7 @@ class ShellProactiveSource(private val host: ScheduleHost, private val accountId
 @Composable
 fun ShellProactiveLoop(stage: PidaiStage, nav: ShellNavState, source: ProactiveSource, account: Any?) {
     LaunchedEffect(Unit) { ChatterFactsLoader.recordOpen() }
-    val onBar = nav.pidaiOnBar()
+    val onBar = nav.pidaiAt == PidaiHome.Bar
     val sheets = LocalOverlayHost.current?.sheets
     LaunchedEffect(stage, onBar, sheets) {
         snapshotFlow { !onBar || stage.hover || sheets?.anyOpen == true }.collect { ProactiveBubbleHost.autoSuppressed = it }
@@ -106,7 +107,7 @@ fun ShellProactiveLoop(stage: PidaiStage, nav: ShellNavState, source: ProactiveS
 @Composable
 fun ShellPidaiBarBubble(stage: PidaiStage, nav: ShellNavState, handles: ShellHandles, open: (AppRoute) -> Unit) {
     val message = ProactiveBubbleHost.message ?: return
-    if (!nav.pidaiOnBar()) return
+    if (nav.pidaiAt != PidaiHome.Bar) return
     val room = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } - 32.dp
     BarBubbleSlot(anchorX = stage.barAnchor.boundsInWindow?.center?.x) { pivot ->
         ShellProactiveBubble(handles, message, room.coerceIn(200.dp, 360.dp), pivot, open, openAgent = { stage.hover = true })
@@ -116,7 +117,7 @@ fun ShellPidaiBarBubble(stage: PidaiStage, nav: ShellNavState, handles: ShellHan
 /** 竖向胶囊旁边的气泡，交给 [AppShell] 的 `sideOverlay`。 */
 @Composable
 fun ShellPidaiSideBubble(stage: PidaiStage, nav: ShellNavState, handles: ShellHandles, open: (AppRoute) -> Unit) {
-    if (!nav.pidaiOnBar()) return
+    if (nav.pidaiAt != PidaiHome.Bar) return
     var origin by remember { mutableStateOf(Offset.Zero) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
         SideBubble(anchor = { stage.barAnchor.boundsInWindow }, overlayOrigin = { origin }) { message, maxWidth, pivot ->
@@ -128,17 +129,29 @@ fun ShellPidaiSideBubble(stage: PidaiStage, nav: ShellNavState, handles: ShellHa
 /** 桌面和网页的小岱设置：形象，加上主动提醒的三档。[persona] 见 [PidaiAppearancePanel]。 */
 @Composable
 fun ShellPidaiSettings(persona: Boolean = true) {
-    val strings = CoreStrings.current
     PidaiAppearancePanel(persona = persona) {
-        ProactiveLevelPicker(
-            summary = {
-                when (it) {
-                    ProactiveLevel.OFF -> strings.proactiveOffSummary
-                    ProactiveLevel.LOW -> strings.proactiveLowSummary
-                    ProactiveLevel.STANDARD -> strings.proactiveStandardSummary
-                }
-            },
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        )
+        ShellPidaiReminderPicker(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp))
     }
+}
+
+@Composable
+fun ShellPidaiReminderSection() {
+    io.github.dzhz.ui.lists.SettingsCard {
+        ShellPidaiReminderPicker(Modifier.padding(16.dp))
+    }
+}
+
+@Composable
+private fun ShellPidaiReminderPicker(modifier: Modifier) {
+    val strings = CoreStrings.current
+    ProactiveLevelPicker(
+        summary = {
+            when (it) {
+                ProactiveLevel.OFF -> strings.proactiveOffSummary
+                ProactiveLevel.LOW -> strings.proactiveLowSummary
+                ProactiveLevel.STANDARD -> strings.proactiveStandardSummary
+            }
+        },
+        modifier = modifier,
+    )
 }

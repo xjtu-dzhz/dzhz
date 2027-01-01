@@ -4,6 +4,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.UsageLog
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
 
@@ -42,10 +43,10 @@ object LibraryLog {
     const val ENDED = "结束"
 
     /** 最多保留多少天。 */
-    const val KEEP_DAYS = 400
+    const val KEEP_DAYS = UsageLog.KEEP_DAYS
     private const val KEEP_MS = KEEP_DAYS * 24L * 3600 * 1000
-    private const val MAX_CARDS = 800
-    private const val MAX_MARKS = 4000
+    private const val MAX_CARDS = 1600
+    private const val MAX_MARKS = 8000
     private val lock = Any()
 
     /** 各账号上一次写进去的预约卡，内容一样就不再读写盘。 */

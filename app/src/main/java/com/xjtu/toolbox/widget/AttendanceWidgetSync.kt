@@ -76,7 +76,7 @@ private fun syncPrefs(context: Context) = context.getSharedPreferences(PREFS, Co
  * 学校没有推送，只能靠问，而问就是一次次登录/请求；而**卡片上说「没刷上」这件事必须新鲜** ——
  * 用户可能早就刷上了、只是学校还没结算，一句过期的断言就没法接受。
  *
- * 于是把「什么时候该问」从「不自动问」细化成两条（§6.3）：
+ * 于是把「什么时候该问」从「不自动问」细化成两条：
  * - **Q1 上课时刻**：问一次刷卡流水。这是唯一能消除「明明刷了却显示待考勤」的时刻；
  * - **Q2 打卡窗口关**（`XjtuTime` 的 `attendanceEnd`）：再问一次。这时还没有，才说「未查到刷卡」。
  *
@@ -257,7 +257,7 @@ internal class AttendanceCheck(private val context: Context, private val request
     private val retry = Outcome(androidx.work.ListenableWorker.Result.retry())
 
     suspend fun run(generation: Long, requestedAccount: String?): Outcome =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO + com.xjtu.toolbox.auth.SilentReAuth()) {
             val owner = com.xjtu.toolbox.account.AccountStore().activeAccount() ?: return@withContext done
             if (requestedAccount != null && requestedAccount != owner.accountId) return@withContext done
             HeadlessSessions.manager() ?: return@withContext if (generation != DemoOptions.generation) retry else done

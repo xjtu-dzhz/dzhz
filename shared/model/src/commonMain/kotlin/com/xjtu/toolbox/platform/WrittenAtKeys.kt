@@ -9,6 +9,7 @@ private val WRITTEN_AT_EXCLUDED_STORES = setOf(
     "data_cache_meta",
     "serve",
     "serve_schedule",
+    "cas_gate",
     "agent_config_fallback",
     "archive_written_at",
     "xjtu_credentials",
@@ -21,6 +22,12 @@ private val WRITTEN_AT_EXCLUDED_PREFIXES = listOf(
     "agent_config_secure",
     "cookies_",
     "sites_",
+    "plugin_sec_",
+    "plugin_kv_",
+    "plugin_widget_",
+    "home_care",
+    "usage_recent",
+    "usage_device",
 )
 
 internal fun isWrittenAtExcludedStore(name: String): Boolean =

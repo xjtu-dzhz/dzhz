@@ -2,13 +2,9 @@ package com.xjtu.toolbox.web
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,16 +23,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.agent.PidaiAppearancePanel
+import com.xjtu.toolbox.shell.ShellPidaiReminderSection
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.remote.WebDavBackupPreference
 import io.ktor.client.HttpClient
+import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.ChangelogEntry
+import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.ScheduleSourceOption
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsRow
-import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.ArrowPreference
 import com.xjtu.toolbox.web.l10n.WebStrings
 
@@ -47,11 +46,19 @@ internal class WebSettingsHost(
     /** serve 形态下日程有考勤角标（取数在 serve），那一行才有意义。 */
     private val serveMode: Boolean = false,
     private val apiClient: HttpClient? = null,
+    private val demo: Boolean = false,
 ) : SettingsHost {
 
     override val versionText: String get() = WebStrings.current.archiveAppVersion
 
     /** Web 端支持的设置项。 */
+    override val supportsAgentToggle: Boolean get() = serveMode
+    override val agentSections = AgentSettingsSections(
+        appearance = { PidaiAppearancePanel(persona = false) },
+        reminders = { ShellPidaiReminderSection() },
+        showPreferences = serveMode && !demo,
+    )
+
     override val honoredRows: Set<SettingsRow> = buildSet {
         add(SettingsRow.DARK_MODE)
         add(SettingsRow.DYNAMIC_COLOR)
@@ -131,52 +138,45 @@ internal fun WebDataPrivacySection(
     } else {
         null
     }
-    SmallTitle(strings.settingsDataPrivacyTitle)
-    WebSettingsCard {
-        ArrowPreference(
-            title = strings.settingsExportTitle,
-            summary = strings.settingsExportSummary,
-            startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
-            onClick = { archive.export() },
-        )
-        ArrowPreference(
-            title = strings.settingsImportTitle,
-            summary = strings.settingsImportSummary,
-            startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
-            onClick = {
-                archive.mode = ArchiveImportMode.MERGE
-                archive.choose(allowCredentials = allowCredentials)
-            },
-        )
-        WebDavBackupPreference(remoteHost, scope)
-        visibleRefreshError?.let {
-            Text(
-                it,
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.danger,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    DataPrivacySections(
+        localData = {
+            ArrowPreference(
+                title = strings.settingsExportTitle,
+                summary = strings.settingsExportSummary,
+                startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
+                onClick = { archive.export() },
             )
-        }
-        archive.status?.let {
-            Text(
-                it,
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            ArrowPreference(
+                title = strings.settingsImportTitle,
+                summary = strings.settingsImportSummary,
+                startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
+                onClick = {
+                    archive.mode = ArchiveImportMode.MERGE
+                    archive.choose(allowCredentials = allowCredentials)
+                },
             )
-        }
-    }
+            archive.status?.let {
+                Text(
+                    it,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        },
+        cloudBackup = {
+            WebDavBackupPreference(remoteHost, scope)
+            visibleRefreshError?.let {
+                Text(
+                    it,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.danger,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        },
+    )
 
     // 有待确认的导入 ⇒ 弹窗选档（默认档恒为 MERGE）；确认调 confirm()、取消调 cancel()。
     if (archive.pending) WebArchiveImportDialog(archive)
-}
-
-/** 设置页分组卡片的外壳（与共享屏的私有 `SettingsCard` 一致）。 */
-@Composable
-private fun WebSettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    SolidCard(modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Column(content = content)
-    }
 }

@@ -3,6 +3,8 @@ package com.xjtu.toolbox.lms
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.platform.CollectionRows
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import com.xjtu.toolbox.util.AppJson
@@ -19,7 +21,7 @@ import java.time.Instant
  */
 class LmsDueStoreJvmTest {
 
-    private val now = Instant.parse("2027-01-10T00:00:00Z")
+    private val now = kotlin.time.Instant.parse("2027-01-10T00:00:00Z")
 
     private fun due(
         courseId: Int = 1,
@@ -174,6 +176,61 @@ class LmsDueStoreJvmTest {
         assertTrue(target.delete())
         LmsDueStore.confirmSubmitted(account, 1, 1)
         assertTrue(InboxStore.load(account).todos[InboxCategories.LMS].isNullOrEmpty())
+    }
+
+    @Test
+    fun 有没交的作业才重查_新布置或改了截止才算有变化() = withSubmissionStore { _, account ->
+        LmsDueCollector.resetRefreshClock()
+        var asked = 0
+        // 这次查询期间，学校那边的变化已经写进本机
+        var found: () -> Unit = {}
+        suspend fun requery() = LmsDueCollector.requeryPending(
+            account,
+            todos = {
+                asked++
+                found()
+                error("学堂登不上")
+            },
+            ttl = kotlin.time.Duration.ZERO,
+            isCurrent = { true },
+        )
+        runTest {
+            val later = Instant.now().plusSeconds(3600).toString()
+            val extended = Instant.now().plusSeconds(7200).toString()
+            val earlier = Instant.now().minusSeconds(3600).toString()
+            LmsDueStore.save(listOf(due(activityId = 2, deadline = later, submitted = true), due(activityId = 3, deadline = earlier)), account)
+            assertEquals(false, requery())
+            assertEquals(0, asked, "都交了或已截止就不打扰学堂")
+
+            LmsDueStore.save(listOf(due(activityId = 1, deadline = later), due(activityId = 4, deadline = later)), account)
+            found = { LmsDueStore.confirmSubmitted(account, 1, 1) }
+            assertEquals(false, requery(), "在别处交掉一份，首页那张卡不用重取")
+            found = { LmsDueStore.save(listOf(due(activityId = 4, deadline = extended)), account) }
+            assertEquals(true, requery(), "截止改了")
+            found = { LmsDueStore.save(listOf(due(activityId = 5, deadline = later)), account) }
+            assertEquals(true, requery(), "新布置了一份")
+            assertEquals(3, asked)
+        }
+        LmsDueCollector.resetRefreshClock()
+    }
+
+    @Test fun corruptRowsDoNotBlockSavingOrDiscardValidUnknownFields() = withSubmissionStore { _, _ ->
+        val backing = keyValueStore("due-cache")
+        val store = object : KeyValueStore by backing, CollectionRows.Store {
+            override fun supportsRows(key: String) = key == "lms_due_items_v2"
+            override fun <T> editRows(key: String, block: CollectionRows.Editor.() -> T): T = error("Unexpected edit")
+        }
+        val key = "lms_due_items_v2"
+        val fresh = due(activityId = 7)
+        for (bad in listOf("[", "{}")) {
+            backing.putString(key, bad)
+            assertEquals(listOf(fresh), LmsDueStore.saveTo(store, listOf(fresh), now))
+        }
+        val valid = AppJson.encodeToString(due(activityId = 8)).dropLast(1) + ""","future":42}"""
+        backing.putString(key, """[null,{"courseId":[]},$valid]""")
+        val saved = LmsDueStore.saveTo(store, listOf(fresh), now)
+        assertEquals(setOf(7, 8), saved.map { it.activityId }.toSet())
+        assertTrue("future" in backing.getString(key).orEmpty())
     }
 
     private fun withSubmissionStore(test: (java.io.File, String) -> Unit) {

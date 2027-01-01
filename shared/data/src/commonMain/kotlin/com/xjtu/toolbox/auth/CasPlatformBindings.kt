@@ -41,7 +41,7 @@ internal expect fun casUrlEncoded(value: String): String
 internal expect fun casService(url: String): String
 
 /** 安全解析 URL 字符串，格式非法时返回 null。 */
-internal expect fun casUrlOrNull(url: String): CasUrl?
+expect fun casUrlOrNull(url: String): CasUrl?
 
 /** 经 WebVPN 代理时还原原始 URL，直连时原样返回。 */
 internal expect fun casPlainUrl(url: CasUrl): CasUrl
@@ -77,7 +77,7 @@ internal expect val CasResponse.casUrl: CasUrl
 internal expect fun CasResponse.casResponseUrl(): CasUrl
 
 /** 读取响应体文本。 */
-internal expect fun CasResponse.casText(): String
+expect fun CasResponse.casText(): String
 
 /** 读取指定响应头的首个值。 */
 internal expect fun CasResponse.casHeader(name: String): String?
@@ -87,6 +87,18 @@ internal expect fun CasResponse.casHeaders(name: String): List<String>
 
 /** 读取响应体原始字节。 */
 internal expect fun CasResponse.casBytes(): ByteArray
+
+/** 按 GB18030 解码，学校老系统用。 */
+internal expect fun decodeCampusGbk(bytes: ByteArray): String
+
+/**
+ * 正文可能是 UTF-8 也可能是 GBK：老系统回 GBK，经 WebVPN 网关时会被转成 UTF-8。
+ * 先按 UTF-8 宽松解，出现替换字符说明不是，再按 GB18030 解一遍。
+ */
+fun decodeCampusText(bytes: ByteArray): String {
+    val utf8 = bytes.decodeToString()
+    return if ('\uFFFD' in utf8) decodeCampusGbk(bytes) else utf8
+}
 
 /** 释放响应关联的底层资源（已完整缓冲到内存的平台可为空操作）。 */
 internal expect fun CasResponse.casClose()
@@ -146,9 +158,3 @@ internal expect fun CasResponse.casRoute(): List<CasUrl>
 
 /** 在认证初始化异常时输出脱敏后的完整跳转链诊断日志。 */
 internal expect fun CasResponse.logErrorChain(tag: String, loginUrl: String)
-
-/** 快速考勤流水站点会话抽象（JVM/Android 为 SiteSession，Ktor/iOS 为独立封装）。 */
-expect abstract class IclassfaceSite
-
-/** 在快速考勤会话内执行一次流水查询请求。 */
-internal expect suspend fun IclassfaceSite.checkinCall(request: CasRequest): CasResponse

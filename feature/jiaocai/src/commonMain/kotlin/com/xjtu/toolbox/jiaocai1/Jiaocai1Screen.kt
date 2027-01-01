@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +81,7 @@ import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStringsTable
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.ui.components.BelowTopBar
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.page.AppTabPager
 import kotlin.time.Clock
@@ -113,14 +115,8 @@ fun Jiaocai1LibraryScreen(
     onImportPdf: (() -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
-    // 与 `:feature:jiaocai` 的 TextbookScreen 同一条口径：两个 ViewModel 的会话过期都交给导航层
-    // （`:shared:navigation` 的 [LocalAuthExpiry]，见那个端口的 KDoc）。
-    if (vm.authExpired) {
-        LaunchedEffect(vm) {
-            vm.authExpired = false
-            authExpiry.onAuthExpired(AppRoute.Jiaocai1, onBack)
-        }
-    }
+    // 与 TextbookScreen 同一条口径：登录失效时留在这一页，书架照常可用
+    SideEffect { vm.relogin = { authExpiry.relogin(AppRoute.Jiaocai1) } }
     Jiaocai1UsageNotice(onDecline = onBack)
 
     val strings = JiaocaiStrings.current
@@ -154,7 +150,7 @@ fun Jiaocai1LibraryScreen(
                 Box(Modifier.fillMaxSize().padding(top = page.top)) {
                     when (tabIndex) {
                         0 -> Jiaocai1ShelfContent(vm, images, onOpenBook, onImportPdf)
-                        else -> Jiaocai1BrowseContent(vm, images, onOpenBook)
+                        else -> Jiaocai1BrowseContent(vm, images, active = selectedTab == tabIndex, onOpenBook = onOpenBook)
                     }
                 }
             }
@@ -196,6 +192,8 @@ fun Jiaocai1ShelfContent(
 fun Jiaocai1BrowseContent(
     vm: Jiaocai1ViewModel,
     images: Jiaocai1PageImages,
+    /** 这一栏正被选中。翻页器会提前组合相邻的栏，没切过来之前不发请求。 */
+    active: Boolean,
     onOpenBook: (ssno: String, title: String) -> Unit,
 ) {
     // 检索框一直在顶上，下面才在「分类树」和「检索结果」之间切换。
@@ -204,12 +202,13 @@ fun Jiaocai1BrowseContent(
     // 分类树什么时候出现：没限定分类，并且关键词为空或者还没按下检索。
     val showBrowse = vm.cls.isBlank() && (vm.keyword.isBlank() || vm.result == null) &&
         !vm.loading && vm.error == null
-    run {
+    BelowTopBar {
         SearchTab(
             showBrowse = showBrowse,
             browse = {
                 CategoryTab(
                     vm = vm,
+                    active = active,
                     onPick = { vm.pickCategory(it) },
                 )
             },
@@ -645,22 +644,24 @@ private fun coverInitial(title: String, fallback: String): String {
 @Composable
 private fun CategoryTab(
     vm: Jiaocai1ViewModel,
+    active: Boolean,
     onPick: (Jiaocai1Category) -> Unit,
 ) {
     val strings = JiaocaiStrings.current
-    LaunchedEffect(Unit) { vm.loadCategories() }
+    // 上次失败的留给用户点重试：每次切过来都自动重来，会反复登录学校
+    LaunchedEffect(vm, active) { if (active && vm.categoryErrorText == null) vm.loadCategories() }
     BackHandler(enabled = vm.categoryPath.isNotEmpty()) {
         vm.categoryPath = vm.categoryPath.dropLast(1)
     }
 
     Column(Modifier.fillMaxSize()) {
         when {
-            vm.categoryLoading -> LoadingState(strings.loadingCategories, modifier = Modifier.weight(1f).fillMaxSize())
             vm.categoryError != null -> ErrorState(
                 vm.categoryError!!,
                 onRetry = { vm.reloadCategories() },
                 modifier = Modifier.weight(1f).fillMaxSize(),
             )
+            vm.categoryRoots.isEmpty() -> LoadingState(strings.loadingCategories, modifier = Modifier.weight(1f).fillMaxSize())
             else -> {
                 // 路径胶囊钉在上面不跟着滑；下面每一层是一页，点进去标准推入、退回反过来
                 if (vm.categoryPath.isNotEmpty()) io.github.dzhz.ui.surface.PathCapsule(

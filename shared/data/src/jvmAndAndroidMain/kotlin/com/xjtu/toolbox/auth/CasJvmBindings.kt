@@ -36,7 +36,7 @@ internal actual fun casUrlEncoded(value: String): String = java.net.URLEncoder.e
 internal actual fun casService(url: String): String = java.net.URLDecoder.decode(
     java.net.URI(url).query?.split("&")?.find { it.startsWith("service=") }?.substringAfter("service=") ?: "", "UTF-8"
 )
-internal actual fun casUrlOrNull(url: String): CasUrl? = url.toHttpUrlOrNull()
+actual fun casUrlOrNull(url: String): CasUrl? = url.toHttpUrlOrNull()
 internal actual fun casPlainUrl(url: CasUrl): CasUrl =
     com.xjtu.toolbox.webvpn.WebVpnUtil.getOriginalUrl(url.toString())?.toHttpUrlOrNull() ?: url
 internal actual fun casAtSite(url: String, host: String): Boolean =
@@ -44,11 +44,14 @@ internal actual fun casAtSite(url: String, host: String): Boolean =
 internal actual val CasUrl.isHttps: Boolean get() = scheme == "https"
 internal actual val CasResponse.casUrl: CasUrl get() = request.url
 internal actual fun CasResponse.casResponseUrl(): CasUrl = casUrl
-internal actual fun CasResponse.casText(): String = body.string()
+actual fun CasResponse.casText(): String = body.string()
 internal actual fun CasResponse.casHeader(name: String): String? = header(name)
 internal actual fun CasResponse.casHeaders(name: String): List<String> = headers.values(name)
 internal actual fun CasResponse.casBytes(): ByteArray = body.bytes()
 internal actual fun CasResponse.casClose() = close()
+
+private val GB18030 = java.nio.charset.Charset.forName("GB18030")
+internal actual fun decodeCampusGbk(bytes: ByteArray): String = String(bytes, GB18030)
 
 internal actual fun CasClient.casCookieValue(url: String, name: String): String? =
     (cookieJar as? com.xjtu.toolbox.network.PersistentCookieJar)?.findCookieByName(name)?.value
@@ -63,23 +66,9 @@ internal actual fun CasClient.casCall(request: CasAuthRequest): CasResponse = ne
 @Suppress("UNUSED_PARAMETER")
 internal actual fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest = request.toOkHttpRequest()
 
-/**
- * 已知查询保留原有续登。提交只执行一次，禁用连接重试、自动跳转和鉴权重放。
- *
- * [replayOnExpired]：提交被登录拦下（学校没有执行）时，重登后补发一次。只给重复一次结果也一样的，如取消、签到。
- * 途中切了账号就不补发：提交总是记着发起时的账号。
- */
-internal suspend fun SiteSession.executeBusinessRequest(
-    request: CasRequest,
-    readOnly: Boolean,
-    accountEpoch: Long? = null,
-    replayOnExpired: Boolean = readOnly,
-): CasResponse = executeWithReAuth(
-    request.toOkHttpRequest(oneShot = !readOnly),
-    followRedirects = readOnly,
-    replayOnAuthFailure = replayOnExpired,
-    accountEpoch = accountEpoch ?: com.xjtu.toolbox.account.AccountContext.switchEpoch.takeIf { !readOnly },
-)
+/** 查询：发 POST 也只是读数据（学校的查询接口大多如此），重登后可以再发一次。 */
+suspend fun SiteSession.executeQuery(request: Request, followRedirects: Boolean = true): Response =
+    executeWithReAuth(request, followRedirects, replayOnAuthFailure = true)
 
 /** 写请求不跟随跳转，仍须从 Location 识别登录失效。 */
 internal fun CasResponse.redirectsToLogin(siteLogin: (CasUrl) -> Boolean = { false }): Boolean {
@@ -183,19 +172,6 @@ internal actual fun casClient(
             }
             .build()
     }
-}
-
-actual typealias IclassfaceSite = SiteSession
-
-internal actual suspend fun IclassfaceSite.checkinCall(request: CasRequest): CasResponse =
-    executeWithReAuth(request.toOkHttpRequest())
-
-typealias SsProfileSite = SiteSession
-
-internal suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse {
-    val transport = if (request.form == null) client else
-        client.newBuilder().followRedirects(false).followSslRedirects(false).build()
-    return transport.casCall(request)
 }
 
 internal actual fun CasResponse.casLandingUrls(): Sequence<CasUrl> =

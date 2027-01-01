@@ -33,6 +33,7 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.auth.ProcessLoginState
 import com.xjtu.toolbox.auth.handleAuthExpired
+import com.xjtu.toolbox.auth.relogin
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.game.board.LeaderboardHost
@@ -42,6 +43,7 @@ import com.xjtu.toolbox.main.AppWindowActivity
 import com.xjtu.toolbox.main.ApplySystemWallpaperAfterTransition
 import com.xjtu.toolbox.main.BarTab
 import com.xjtu.toolbox.main.BottomTab
+import com.xjtu.toolbox.main.HomeReturn
 import com.xjtu.toolbox.main.MainHandoff
 import com.xjtu.toolbox.main.MainTabState
 import com.xjtu.toolbox.main.RegisterAppWindow
@@ -195,20 +197,27 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
 
     val screenCornerPx = com.xjtu.toolbox.nav.rememberScreenCornerPx()
 
+    val authExpiry = remember(loginState, backStack, windowId) {
+        object : AuthExpiryHandler {
+            override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) {
+                when {
+                    // 过期的不是眼前这一页（刚退出去的页面在途请求才回来）：只让站点重登，不退别的页、不关窗
+                    backStack.lastOrNull() != route -> route.loginType?.let(loginState::clearLogin)
+                    // 栈里还有别的页：退回去、在这个窗口里重开（和主界面同一套）
+                    backStack.size > 1 -> loginState.handleAuthExpired(route, onBack, windowId)
+                    // 只剩这一页：退回就是关掉窗口，交给主界面重开，不留一个请求在已经关掉的窗口上
+                    else -> loginState.handleAuthExpired(route, onBack, AppWindow.MAIN)
+                }
+            }
+
+            override suspend fun relogin(route: AppRoute) = loginState.relogin(route)
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalAppLoginState provides loginState,
         // 页面注册处和登录门禁读这一层的「返回」：只剩一页时是关掉这个窗口
         com.xjtu.toolbox.nav.LocalAppNavBack provides back,
-        LocalAuthExpiry provides AuthExpiryHandler { route, onBack ->
-            when {
-                // 过期的不是眼前这一页（刚退出去的页面在途请求才回来）：只让站点重登，不退别的页、不关窗
-                backStack.lastOrNull() != route -> route.loginType?.let(loginState::clearLogin)
-                // 栈里还有别的页：退回去、在这个窗口里重开（和主界面同一套）
-                backStack.size > 1 -> loginState.handleAuthExpired(route, onBack, windowId)
-                // 只剩这一页：退回就是关掉窗口，交给主界面重开，不留一个请求在已经关掉的窗口上
-                else -> loginState.handleAuthExpired(route, onBack, AppWindow.MAIN)
-            }
-        },
+        LocalAuthExpiry provides authExpiry,
     ) {
     com.xjtu.toolbox.main.ProvideMobileWindow(router, glassStyle = glassBarSupported) {
         // 全应用唯一的 MFA 弹窗 / 排行榜弹窗，在独立窗口里也要有（页面里补登录会用到）。
@@ -220,13 +229,8 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         }
         // 子页上的悬浮小岱球和大半屏，与主界面同一套：页面登记的面板（通知盘点、排今天…）在这里也点得开
         val pidaiStage = com.xjtu.toolbox.main.rememberPidaiStage(top = { topRoute }, tabTitle = { null })
-        // 问小岱（各页的小岱卡片、「问小岱」「转给小岱」、小岱给的建议）：这里没有底栏，一律就地弹大半屏
-        SideEffect {
-            router.pidaiOverlay = {
-                pidaiStage.hover = true
-                true
-            }
-        }
+        // 问小岱（各页的小岱卡片、「问小岱」「转给小岱」、小岱给的建议）：这里没有底栏，一律就地弹大半屏，页面不让弹的去整页
+        SideEffect { router.pidaiOverlay = pidaiStage::popUp }
         com.xjtu.toolbox.main.ProvidePidaiStage(pidaiStage) {
             Box(Modifier.fillMaxSize().feedPidaiTouch()) {
                 PageHost(backStack, back, screenCornerPx = screenCornerPx, canSwipeBack = backStack::allowsSwipeBack) { expand ->
@@ -235,7 +239,9 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
                 // 在这个窗口里打开的插件页（教材 PDF 的插件工具等）画在这里
                 com.xjtu.toolbox.plugin.PluginPageOverlayHost(windowId)
             }
-            com.xjtu.toolbox.main.PidaiStageHost(pidaiStage, topRoute, loginState, router::open)
+            if (com.xjtu.toolbox.settings.SettingsStore().agentEnabled) {
+                com.xjtu.toolbox.main.PidaiStageHost(pidaiStage, topRoute, loginState, router::open)
+            }
         }
 
         com.xjtu.toolbox.main.BriefMessageHost(dockVisible = false)
@@ -276,6 +282,7 @@ private fun WindowLifetime(window: AppWindow, loginState: com.xjtu.toolbox.auth.
             // 只在真的关窗时收：转屏、改字号重建时窗口 id 沿用，待重开的页面和插件页留给重建后的自己
             if (activity?.isFinishing == true) {
                 releaseWindowState(window.id, loginState)
+                HomeReturn.note(currentTop())
                 refreshHomeAfterLeaving(currentTop())
             }
         }

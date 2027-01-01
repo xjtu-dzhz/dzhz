@@ -11,6 +11,7 @@ on:
       - '.github/*.md'
       - '**/README.md'
       - 'docs/**'
+      - 'guard/**'
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/DISCUSSION_TEMPLATE/**'
       - '.github/scripts/**'
@@ -49,6 +50,8 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       released: ${{ steps.gh_release.outcome }}
+      version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.version_code }}
     env:
       # 在 dev 上通过 workflow_dispatch（含 beta-sync 定时触发）指定 track=beta 时发布测试版（R2 + GitHub Pre-release）。
       PUBLISH_PREVIEW: ${{ github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta' && (github.event.inputs.publish_preview == true || github.event.inputs.publish_preview == 'true') }}
@@ -99,7 +102,7 @@ jobs:
         # versionCode 是安装器判升降级的唯一依据（客户端判更新也先比它，同码再比 versionName，#1021），所以必须
         # 不低于线上任何已发布包；正式版之间还要真正往前推。拦两类真实事故：
         #   1) dev 上把 versionCode 改小 → 新预览包比已装的旧预览低，安装器直接拒绝降级；
-        #   2) 忘了递增 → 正式版 code 不高于上一个正式版，用户收不到更新（CONTRIBUTING.md §1.7）。
+        #   2) 忘了递增 → 正式版 code 不高于上一个正式版，用户收不到更新（docs/release.md「更新顺序」）。
         # 规则（正式版可以与同核心版本的 beta 同号）：
         #   - 重发已发布过的 versionName（tag 已存在）：code 不得低于当时发布的号；
         #   - 新版本（tag 不存在）：code 必须严格大于上一个正式版 —— 正式版之间要真正往前推，
@@ -144,7 +147,9 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           # 未配签名时产物名是 app-release-unsigned.apk
-          test -f app/build/outputs/apk/release/app-release.apk             || { echo "::error::app-release.apk 不存在——签名配置未生效，请检查 keystore secrets"; ls -la app/build/outputs/apk/release/ || true; exit 1; }
+          test -f app/build/outputs/apk/release/app-release.apk \
+            || { echo "::error::app-release.apk 不存在——签名配置未生效，请检查 keystore secrets"; ls -la app/build/outputs/apk/release/ || true; exit 1; }
+          bash .github/scripts/verify_apk_signature.sh app/build/outputs/apk/release/app-release.apk
 
       - name: Upload artifact
         if: github.ref == 'refs/heads/main'
@@ -236,6 +241,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           name: ${{ steps.version.outputs.tag }}
           files: |
             app/build/outputs/apk/release/app-release.apk
@@ -308,6 +314,7 @@ jobs:
         run: |
           APK=app/build/outputs/apk/$VARIANT/app-$VARIANT.apk
           test -f "$APK" || { echo "::error::app-$VARIANT.apk 不存在"; ls -la app/build/outputs/apk/$VARIANT/ || true; exit 1; }
+          bash .github/scripts/verify_apk_signature.sh "$APK"
           # 必须是正式签名（未签名时文件名会带 -unsigned，上面已拦）
           BT=$ANDROID_HOME/build-tools/37.0.0
           $BT/aapt dump badging "$APK" | grep -E "package:|application-debuggable" || true
@@ -446,6 +453,7 @@ jobs:
             || { echo "::error::过渡版必须沿用旧包名 com.xjtu.toolbox"; exit 1; }
           $BT/aapt dump badging "$APK" | grep -q "versionName='$VERSION'" \
             || { echo "::error::APK 内 versionName 与预期 $VERSION 不一致"; exit 1; }
+          bash .github/scripts/verify_apk_signature.sh "$APK"
           cp "$APK" "xjtu-toolbox-$VERSION.apk"
 
       - name: Create legacy dev transition release
@@ -484,6 +492,7 @@ jobs:
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -f "$APK" || { echo "::error::app-debug.apk 不存在"; ls -la app/build/outputs/apk/debug/ || true; exit 1; }
+          bash .github/scripts/verify_apk_signature.sh "$APK"
           BT=$ANDROID_HOME/build-tools/37.0.0
           $BT/aapt dump badging "$APK" | grep -q "package: name='com.xjtu.toolbox.dev' " \
             || { echo "::error::开发版应是独立应用 com.xjtu.toolbox.dev"; exit 1; }
@@ -555,6 +564,148 @@ jobs:
           echo "::error::R2 publish failed; the default update channel still serves the previous version. Re-run the workflow to fix R2."
           exit 1
 
+  # Only a published stable upstream release feeds the two HarmonyOS delivery paths.
+  harmony-packages:
+    needs: build
+    if: >-
+      always() && !cancelled() && github.repository == 'xjtu-dzhz/dzhz' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.build.outputs.released == 'success' &&
+      !contains(needs.build.outputs.version, '-') &&
+      !contains(needs.build.outputs.version, 'alpha') && !contains(needs.build.outputs.version, 'beta')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/harmonyos.yml
+    with:
+      app_version: ${{ needs.build.outputs.version }}
+      app_version_code: ${{ needs.build.outputs.version_code }}
+
+  harmony-release:
+    needs: [build, harmony-packages]
+    if: >-
+      always() && !cancelled() && needs.harmony-packages.result == 'success' &&
+      github.repository == 'xjtu-dzhz/dzhz' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dzhz-harmony-arm64-v8a-unsigned-${{ github.sha }}
+          path: hap
+      - name: Attach only the unsigned phone HAP and its checksum to the Android release
+        working-directory: hap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+          CODE: ${{ needs.build.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$TAG" == "v$VERSION" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease |
+            jq -e '(.isDraft or .isPrerelease) | not'
+          sha256sum --check --strict SHA256SUMS.sha256
+          grep -Fxq "source=$GITHUB_REPOSITORY@$GITHUB_SHA" source.txt
+          grep -Fxq 'signing=unsigned' source.txt
+          grep -Fxq "versionName=$VERSION" source.txt
+          grep -Fxq "versionCode=$CODE" source.txt
+          file="dzhz-$VERSION-arm64-v8a-unsigned.hap"
+          cp dzhz-arm64-v8a-unsigned.hap "$file"
+          sha256sum "$file" > "$file.sha256"
+          for asset in "$file" "$file.sha256"; do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
+              mkdir -p existing
+              gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$asset" -D existing
+              cmp "$asset" "existing/$asset"
+            else
+              gh release upload "$TAG" "$asset" -R "$GITHUB_REPOSITORY"
+            fi
+          done
+
+  harmony-appgallery:
+    needs: [build, harmony-release]
+    if: >-
+      always() && !cancelled() && needs.harmony-release.result == 'success' &&
+      github.repository == 'xjtu-dzhz/dzhz' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: harmony-appgallery
+    concurrency:
+      group: harmony-appgallery-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      VERSION: ${{ needs.build.outputs.version }}
+      CODE: ${{ needs.build.outputs.version_code }}
+    steps:
+      # 环境密钥只有进了任务才读得到，所以在这里判断
+      - name: Skip until the Huawei account is configured
+        id: account
+        env:
+          HUAWEI_READY: ${{ secrets.HUAWEI_SERVICE_B64 != '' }}
+        run: |
+          echo "ready=$HUAWEI_READY" >> "$GITHUB_OUTPUT"
+          if [[ "$HUAWEI_READY" != true ]]; then
+            echo "::notice::HUAWEI_SERVICE_B64 is not set in harmony-appgallery. AppGallery submission skipped."
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.account.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            harmony/tools
+            shared/model/src/commonMain/resources/content
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.account.outputs.ready == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.account.outputs.ready == 'true'
+        with:
+          name: dzhz-appgallery-unsigned-${{ github.sha }}
+          path: app-pack
+      - name: Check release inputs and obtain the pinned SDK
+        if: steps.account.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$RELEASE_TAG" == "v$VERSION" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" == "$GITHUB_SHA" ]]
+          (cd app-pack && sha256sum --check --strict SHA256SUMS.sha256)
+          /usr/bin/python3 -c 'import cryptography'
+          source harmony/tools/sdk.sh
+          echo "SIGN_TOOL=$OHOS_SDK_HOME/toolchains/lib/hap-sign-tool.jar" >> "$GITHUB_ENV"
+      - name: Sign and verify privately
+        if: steps.account.outputs.ready == 'true'
+        env:
+          HARMONY_P12_B64: ${{ secrets.HARMONY_P12_B64 }}
+          HARMONY_P7B_B64: ${{ secrets.HARMONY_P7B_B64 }}
+          HARMONY_CER_B64: ${{ secrets.HARMONY_CER_B64 }}
+          HARMONY_KEY_PASSWORD: ${{ secrets.HARMONY_KEY_PASSWORD }}
+        run: |
+          umask 077
+          /usr/bin/python3 -B harmony/tools/sign_appgallery.py app-pack/dzhz-unsigned.app \
+            "$RUNNER_TEMP/dzhz-release.app" "$SIGN_TOOL" "$VERSION" "$CODE"
+      - name: Upload to Huawei, verify processing and submit for review
+        if: steps.account.outputs.ready == 'true'
+        env:
+          HUAWEI_SERVICE_B64: ${{ secrets.HUAWEI_SERVICE_B64 }}
+        run: |
+          /usr/bin/python3 -B harmony/tools/appgallery.py --signed "$RUNNER_TEMP/dzhz-release.app" \
+            --version "$VERSION" --code "$CODE"
+      - name: Remove local signed copy
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/dzhz-release.app"
+
   # ── 正式版的桌面三端：安卓 Release 发出后再出包，挂到同一个 Release ──
   # 用 always() 是为了 R2 失败（build 最后一步判红）时 Release 已在，桌面包照样补上。
   desktop-linux:
@@ -586,3 +737,71 @@ jobs:
     with:
       release_tag: ${{ needs.build.outputs.tag }}
     secrets: inherit
+
+  # ── 正式版发布收尾：生成全平台资产的 SHA256SUMS.txt 与 GitHub Artifact Attestations ──
+  release-provenance:
+    needs: [build, desktop-linux, desktop-windows, desktop-macos, harmony-release]
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && needs.build.outputs.released == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      # 桌面端没重建成功时，Release 里留着的可能是上一次提交的安装包，不能给它出校验和与溯源证明
+      - name: Verify desktop release jobs succeeded
+        env:
+          LINUX: ${{ needs.desktop-linux.result }}
+          WINDOWS: ${{ needs.desktop-windows.result }}
+          MACOS: ${{ needs.desktop-macos.result }}
+        run: |
+          if [ "$LINUX" != "success" ] || [ "$WINDOWS" != "success" ] || [ "$MACOS" != "success" ]; then
+            echo "::error::One or more desktop release jobs did not succeed (linux=$LINUX, windows=$WINDOWS, macos=$MACOS); failing release-provenance so Re-run failed jobs regenerates SHA256SUMS.txt and attestations once desktop jobs recover."
+            exit 1
+          fi
+
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+          HARMONY: ${{ needs.harmony-release.result }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
+          rm -f release-assets/SHA256SUMS.txt
+          if [[ "$HARMONY" == success ]]; then
+            file="dzhz-$VERSION-arm64-v8a-unsigned.hap"
+            (cd release-assets && test -s "$file" && sha256sum --strict --check "$file.sha256")
+          else
+            # 鸿蒙包没打成不影响其他端。Release 里若有上次提交留下的，不给它出校验和与溯源证明；重跑失败的任务会补上
+            rm -f release-assets/*.hap release-assets/*.hap.sha256
+            echo "::warning::HarmonyOS package is not included in SHA256SUMS.txt (harmony-release: ${HARMONY:-unknown})"
+          fi
+          shopt -s nullglob
+          files=(release-assets/*)
+          (( ${#files[@]} > 0 )) || { echo "::error::No release assets found for $TAG"; exit 1; }
+
+      - name: Generate and verify SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          (cd release-assets && LC_ALL=C sha256sum -- *) > SHA256SUMS.txt
+          (cd release-assets && sha256sum -c ../SHA256SUMS.txt)
+          cat SHA256SUMS.txt
+
+      - name: Upload SHA256SUMS.txt to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Generate build provenance attestations
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            release-assets/*
+            SHA256SUMS.txt

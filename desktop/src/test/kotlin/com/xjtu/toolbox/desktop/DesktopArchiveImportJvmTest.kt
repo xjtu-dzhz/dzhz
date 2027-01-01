@@ -15,12 +15,16 @@ import com.xjtu.toolbox.desktop.archive.DesktopArchiveImportTarget
 import com.xjtu.toolbox.desktop.archive.DesktopArchiveIo
 import com.xjtu.toolbox.desktop.archive.DesktopImportOutcome
 import com.xjtu.toolbox.platform.dataRootOverride
+import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.wipeSecureStore
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.ui.PrivateThings
+import com.xjtu.toolbox.ui.connectUiStore
+import io.github.dzhz.ui.platform.UiStore
 import java.io.File
 import java.nio.file.Files
 import java.util.Properties
@@ -387,6 +391,25 @@ class DesktopArchiveImportJvmTest {
         assertTrue(text.startsWith("存档 ${DesktopArchiveHost.ARCHIVE_DIR}"), text)
         assertTrue(text.contains("已经导入过"), text)
         wipeSecureStore(SettingsStore.APP_SETTINGS_FILE)
+    }
+
+    @Test
+    fun `启动时导入的存档改了隐藏余额，当场生效`() = withRoot { root ->
+        val openStore = UiStore.open
+        connectUiStore()
+        try {
+            PrivateThings.hidesAmounts = false
+            keyValueStore("privacy_veil_prefs").clear()
+            dropArchiveDir(root, archiveOf(listOf(StoreSnapshot("privacy_veil_prefs", mapOf("amounts" to StoreValue.B(true))))))
+
+            DesktopArchiveHost.maybeImportPendingArchive()
+
+            assertTrue(PrivateThings.hidesAmounts)
+        } finally {
+            keyValueStore("privacy_veil_prefs").clear()
+            UiStore.open = openStore
+            PrivateThings.reload()
+        }
     }
 
     // ── 夹具 ────────────────────────────────────────────────────────────────

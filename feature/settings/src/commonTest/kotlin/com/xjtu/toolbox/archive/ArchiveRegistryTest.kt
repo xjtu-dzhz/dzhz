@@ -37,7 +37,19 @@ class ArchiveRegistryTest {
         assertTrue(ArchiveRegistry.isCredential("serve_schedule"))
         assertTrue(ArchiveRegistry.isExcluded("serve_schedule"))
         assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("serve_schedule", "web_schedule_secret"))
+        assertTrue(ArchiveRegistry.isExcluded("cas_gate"))
         assertTrue(ArchiveRegistry.isExcluded("agent_config_fallback"))
+        assertTrue(ArchiveRegistry.isExcluded("home_care"))
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("home_care", "late_night"))
+        // 账号删了但留着缓存时，拆不出账号后缀，只剩整个文件名
+        assertTrue(ArchiveRegistry.isExcluded("home_care_2203112345"))
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("home_care_2203112345", "late_night"))
+        assertTrue(ArchiveRegistry.isExcluded("plugin_kv_top.dzhz.demo"))
+        assertTrue(ArchiveRegistry.isExcluded("plugin_widget_top.dzhz.demo"))
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("plugin_kv_top.dzhz.demo", "k"))
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("plugin_widget_top.dzhz.demo", "k"))
+        assertFalse(ArchiveRegistry.isCredential("plugin_kv_top.dzhz.demo"))
+        assertFalse(ArchiveRegistry.isCredential("plugin_widget_top.dzhz.demo"))
         assertFalse(ArchiveRegistry.isExcluded("app_settings"))
     }
 
@@ -65,6 +77,13 @@ class ArchiveRegistryTest {
             assertEquals(ArchiveRegistry.SyncClass.DEVICE_LOCAL, ArchiveRegistry.syncClassForKey(name, "counts"), name)
         }
         assertTrue(ArchiveRegistry.isExcluded("daily_counters_moved"))
+    }
+
+    @Test
+    fun `手账记录自动同步，设备编号和还没并进去的留在本机`() {
+        assertEquals(ArchiveRegistry.SyncClass.CORE_SYNC, ArchiveRegistry.syncClassForKey("usage_log", "day|1a2b3c4d|2027-01"))
+        assertTrue(ArchiveRegistry.isExcluded("usage_device"))
+        assertTrue(ArchiveRegistry.isExcluded("usage_recent"))
     }
 
     @Test

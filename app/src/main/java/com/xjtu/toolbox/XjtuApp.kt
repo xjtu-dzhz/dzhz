@@ -113,13 +113,18 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
                 }
             }
         }
-        AppLocale.reloadFromStore()
+        AppLocale.reloadFromStore(syncPlatform = false)
         com.xjtu.toolbox.cache.SavedPagesHost.open = { com.xjtu.toolbox.data.DataCache(this, it) }
+        com.xjtu.toolbox.profile.UsualCampus.profileCampus = { account -> account?.let { com.xjtu.toolbox.hello.HelloProfileStore.cached(this, it) }?.campusName }
         // 第一方匿名遥测：只建本机状态机，此时不会发送任何网络请求，需用户单独同意后才启用。
         com.xjtu.toolbox.telemetry.TelemetryRecorder.install(this, applicationScope)
         // 同一件事的 :data 版：会话内核要的密文存储（cookie / 站点快照）按名字从
         // `:data` 的平台缝取，Android 那份 actual 同样需要进程级 Context。
         com.xjtu.toolbox.platform.initDataPlatform(this)
+        // 被拒的密码、待短信验证和登录退避要跨进程记住：后台任务每次都可能是新进程
+        com.xjtu.toolbox.auth.CasGate.persistIn {
+            com.xjtu.toolbox.platform.secureKeyValueStore(com.xjtu.toolbox.auth.CasGate.STORE_NAME)
+        }
         // 反馈后端的凭据：`:data` 的 FeedbackApi 不读 BuildConfig（`:data` 是 JVM/Android
         // 共用的模块）⇒ 宿主在这里注入一次。必须在下面那发 CrashReporter 上传之前。
         com.xjtu.toolbox.feedback.AppFeedback.install(this)
@@ -149,6 +154,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             // 否则桌面上会挂着一条已经交掉的作业
             runCatching { com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(this) }
         }
+        com.xjtu.toolbox.widget.followHiddenAmounts(this)
         // 自建待办的截止提醒：存储在 :shared:model（各端共用），排期要 WorkManager（只在 :app）⇒ 同样挂回调。
         com.xjtu.toolbox.inbox.SelfTodoHooks.onChanged = { account, before, after ->
             com.xjtu.toolbox.inbox.SelfTodoReminders.sync(this, account, before, after)
@@ -162,6 +168,11 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         com.xjtu.toolbox.notification.TimedReminders.apply {
             supported = true
             onChanged = { com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(this@XjtuApp) }
+        }
+        // 每周重复的校车：避开的节假日从课表缓存里读；有没有重复的变了，就排上或撤掉每天的核对
+        com.xjtu.toolbox.bus.BusTrips.apply {
+            holidays = { account -> com.xjtu.toolbox.schedule.HolidayApi.peekCached(com.xjtu.toolbox.data.DataCache(this@XjtuApp, account)).keys }
+            onRepeatingChanged = { com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(this@XjtuApp) }
         }
         // 小游戏全服榜的服务端地址（构建期可覆盖，见 app/build.gradle.kts；空串 = 不出现排行榜）
         com.xjtu.toolbox.game.board.LeaderboardApi.install(BuildConfig.LEADERBOARD_BASE_URL)
@@ -179,7 +190,9 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             options.publishIfCurrent(options.generation) {
                 if (options.isActive()) com.xjtu.toolbox.notification.ReminderNotifier.clearForDemo(app)
             }
+            // 换包或被强行停止后，小组件的内容和刷新闹钟都可能没了，每次启动补一次
             options.refreshWidgets(app, redrawOnly = true)
+            if (!options.isActive()) com.xjtu.toolbox.widget.NoticeWidgetUpdater.requestUpdate(app)
         }
         // 后台调度要读账号（AccountStore → 加密存储首次打开要走 keystore），不占主线程。
         // 顺带预热了 SecurePrefs 的缓存，首帧里界面再取账号时直接命中。

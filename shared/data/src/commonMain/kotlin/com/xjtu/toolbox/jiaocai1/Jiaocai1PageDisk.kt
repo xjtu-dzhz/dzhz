@@ -13,7 +13,7 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /** 派生页面图片沿用既有磁盘布局与按书籍粒度的裁剪策略。 */
-internal class Jiaocai1PageDisk(
+class Jiaocai1PageDisk(
     private val root: suspend () -> Path,
     private val lastModified: (Path) -> Long,
 ) {

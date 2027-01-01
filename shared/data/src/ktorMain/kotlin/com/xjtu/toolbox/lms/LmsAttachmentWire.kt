@@ -100,8 +100,6 @@ private fun attachmentMime(name: String, expectedMime: String, headers: Headers,
     return requested ?: received ?: "application/octet-stream"
 }
 
-internal data class LmsSavedAttachment(val size: Long, val mime: String)
-
 /** 直连附件与匿名媒体跳转共用的流式写入器。 */
 internal class LmsDownloadBody(
     private val name: String,

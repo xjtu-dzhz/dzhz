@@ -45,9 +45,32 @@ interface KeyValueStore {
     /** 只清本 store 命名空间下的键，不是清空整个平台的偏好。 */
     fun clear()
 
+    /**
+     * 以单次持久提交把本 store 整体替换为 [entries]（包括空表）。
+     * 不支持原子替换的后端应在改动任何值之前抛出 [UnsupportedOperationException]。
+     */
+    fun replaceAllDurably(entries: Map<String, String>) {
+        throw AtomicReplaceUnavailable()
+    }
+
     /** 用户明确丢弃整个私有分区时调用。文件后端不应依赖可解码的旧内容。 */
     fun erasePartition() = clear()
 }
+
+private class AtomicReplaceUnavailable : UnsupportedOperationException()
+
+/** 仅用于未发布的备用槽。逐键写失败时调用方必须保留当前槽，下次重新构建备用槽。 */
+internal fun KeyValueStore.stageSnapshotDurably(entries: Map<String, String>) {
+    try {
+        replaceAllDurably(entries)
+    } catch (_: AtomicReplaceUnavailable) {
+        clear()
+        if (entries.isEmpty()) putStringDurably(BULK_REPLACE_FLUSH_KEY, null)
+        for ((key, value) in entries) putStringDurably(key, value)
+    }
+}
+
+private const val BULK_REPLACE_FLUSH_KEY: String = "__replace_flush$WRITTEN_AT_SUFFIX"
 
 /** 建一个具名存储。同一 [name] 应始终使用相同的损坏文件处理策略。 */
 expect fun keyValueStore(name: String, retainCorruptCopy: Boolean = true): KeyValueStore

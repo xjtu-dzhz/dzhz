@@ -143,6 +143,12 @@ class DesktopPidaiJvmTest {
             return scene.semanticsOwners.any { it.rootSemanticsNode.has() }
         }
 
+        /** 画在窗口里的小岱此刻在哪；藏在卡片后面时不摆出来，为 null。 */
+        fun figure(): Rect? {
+            fun SemanticsNode.find(): Rect? = if (layoutInfo.isPlaced && config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it == "小岱助手" }) boundsInWindow else children.firstNotNullOfOrNull { it.find() }
+            return scene.semanticsOwners.firstNotNullOfOrNull { it.rootSemanticsNode.find() }
+        }
+
         fun says(text: String): Boolean {
             fun SemanticsNode.has(): Boolean = config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text } || children.any { it.has() }
             return scene.semanticsOwners.any { it.rootSemanticsNode.has() }
@@ -323,6 +329,86 @@ class DesktopPidaiJvmTest {
         run(800)
         assertFalse(shows("小岱助手"), "栏上那只还在")
         assertTrue(stage.panel.agent.closings > spoken, "还在识别的那句没作废，识别完会在这一页上弹开")
+    }
+
+    @Test
+    fun `从通知打开别的页面时收起输入框，没发出去的话留着`() = inWindow(420, 860) {
+        val talk = AgentViewModel(AgentHost.None)
+        chat = { AgentScreen(AgentHost.None, session = talk) }
+        target = ShellTarget.App(AppRoute.Library)
+        run(1500)
+        click(edge(stage).center - Offset(20f, 0f))
+        run(1200)
+        talk.draft = "帮我看看这周"
+        run(200)
+        assertEquals(null, talk.draft, "输入框没取走")
+
+        stage.giveWay()
+        run(1500)
+        assertFalse(stage.hoverShown, "输入框没收起")
+        assertEquals("帮我看看这周", talk.draft)
+    }
+
+    /** 一帧一帧地走：卡片还没长出来、或者已经淡掉时，小岱不能单独留在外面。 */
+    private fun Window.runBehindCard(millis: Long) = repeat((millis / 16).toInt()) {
+        run(16)
+        if (stage.panel.sheet.open.value < 0.4f) assertEquals(null, figure(), "卡片开了 ${stage.panel.sheet.open.value}，小岱单独留在角落")
+    }
+
+    private fun Window.assertStandsOnCard() {
+        val at = checkNotNull(figure()) { "小岱没出来" }
+        assertTrue(kotlin.math.abs(at.bottom - stage.panel.sheet.top) < 24f, "没站在卡片上沿：$at，上沿 ${stage.panel.sheet.top}")
+    }
+
+    @Test
+    fun `不放小岱的页上打开再收起，小岱从卡片后面出来、落回后面`() = inWindow(420, 860) {
+        target = ShellTarget.App(AppRoute.Settings)
+        run(800)
+        assertTrue(stage.popUp())
+        runBehindCard(1200)
+        assertStandsOnCard()
+        stage.hover = false
+        runBehindCard(1200)
+        assertFalse(stage.hoverShown, "没收完")
+
+        // 刚打开就收起
+        stage.hover = true
+        runBehindCard(64)
+        stage.hover = false
+        runBehindCard(1200)
+        assertFalse(stage.hoverShown, "没收完")
+
+        // 收到一半又打开
+        stage.hover = true
+        runBehindCard(1200)
+        stage.hover = false
+        runBehindCard(96)
+        stage.hover = true
+        runBehindCard(1200)
+        assertStandsOnCard()
+    }
+
+    @Test
+    fun `还没跳到底下就收起，马上回到边上`() = inWindow(420, 860) {
+        target = ShellTarget.App(AppRoute.Library)
+        run(1500)
+        val before = edge(stage)
+        stage.hover = true
+        run(64)
+        stage.hover = false
+        run(64)
+        assertFalse(stage.hoverShown, "卡片已经没了，边上那只还藏着")
+        assertEquals(before, edge(stage))
+    }
+
+    @Test
+    fun `页面说不要小岱时弹不出输入框`() = inWindow(420, 860) {
+        target = ShellTarget.App(AppRoute.Library)
+        hide = true
+        run(800)
+        assertFalse(stage.popUp())
+        run(200)
+        assertFalse(stage.hoverShown)
     }
 
     @Test

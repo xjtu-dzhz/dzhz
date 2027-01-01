@@ -2,6 +2,13 @@
 
 package com.xjtu.toolbox.auth
 
+import platform.Foundation.create
+import platform.Foundation.NSString
+import platform.Foundation.NSData
+import platform.CoreFoundation.kCFStringEncodingGB_18030_2000
+import platform.CoreFoundation.CFStringConvertEncodingToNSStringEncoding
+import kotlinx.io.IOException
+import kotlinx.cinterop.BetaInteropApi
 import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.platform.derBody
 import com.xjtu.toolbox.platform.publicSecKey
@@ -55,7 +62,7 @@ private fun rsaBodyOf(spki: ByteArray): ByteArray {
     return spki.copyOfRange(bits.first + 1, bits.last + 1)
 }
 
-internal actual fun casSha256(message: ByteArray): ByteArray = digest(message, 32) { data, size, out ->
+actual fun casSha256(message: ByteArray): ByteArray = digest(message, 32) { data, size, out ->
     CC_SHA256(data, size.convert(), out)
 }
 
@@ -83,7 +90,7 @@ internal actual fun casAesCbc128(key: ByteArray, iv: ByteArray, input: ByteArray
 }
 
 /** 与其他端一致：逐块用 AES/ECB 生成密钥流，IV 等于密钥。 */
-internal actual fun webVpnAesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray {
+actual fun webVpnAesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray {
     require(key.size == AES_BLOCK)
     val result = ByteArray(input.size)
     var feedback = key.copyOf()
@@ -123,4 +130,11 @@ private fun aes(key: ByteArray, iv: ByteArray?, input: ByteArray, decrypt: Boole
     }
     check(status == kCCSuccess) { SharedDataStrings.current.commonAesFailed(status) }
     out.copyOf(moved.value.toInt())
+}
+
+@OptIn(BetaInteropApi::class)
+internal actual fun decodeCampusGbk(bytes: ByteArray): String {
+    val encoding = CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingGB_18030_2000.convert())
+    val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.convert()) }
+    return NSString.create(data = data, encoding = encoding)?.toString() ?: throw IOException(SharedDataStrings.current.commonCannotDecodeResponse)
 }

@@ -49,6 +49,15 @@ enum class SettingsRow {
     /** 触感反馈。 */
     HAPTICS,
 
+    /** 怎么称呼你：首页和小岱用。 */
+    CALL_NAME,
+
+    /** 常用校区：天气、小岱和空闲教室的默认校区。 */
+    USUAL_CAMPUS,
+
+    /** 年度手账要用的使用记录，在「数据与隐私」里。 */
+    YEAR_RECORDS,
+
     /** 连接模式（自动检测 / 强制直连 / 强制 WebVPN）。 */
     NETWORK_MODE,
 
@@ -68,8 +77,22 @@ data class ChangelogEntry(val version: String, val items: List<String>)
 /** 「当前学期课表来源」的一个候选（`:app` 从 `ScheduleSource.entries` 映射过来）。 */
 data class ScheduleSourceOption(val key: String, val label: String)
 
+/** 各端共用的小岱设置。演示账号可看模型页，但不能修改本机形象或真实账号的提醒。 */
+data class AgentSettingsSections(
+    val modelPage: (@Composable (title: String, onBack: () -> Unit) -> Unit)? = null,
+    val appearance: (@Composable () -> Unit)? = null,
+    val reminders: (@Composable () -> Unit)? = null,
+    val showPreferences: Boolean = true,
+)
+
 /** 设置页的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface SettingsHost {
+
+    /** 称呼和常用校区记在哪个账号下；没登录是 null。 */
+    val account: String? get() = com.xjtu.toolbox.account.AccountContext.activeAccountId
+
+    /** 学校登记的姓名；没有是空串。 */
+    val fullName: String get() = ""
 
     val accountType: AccountType get() = com.xjtu.toolbox.account.AccountContext.activeAccountType
 
@@ -124,8 +147,15 @@ interface SettingsHost {
     /** 外观里转场相关的一行（Android 的「一镜到底」开关与本机检测结果）；没有的端为 null。 */
     val transitionPreference: (@Composable () -> Unit)? get() = null
 
-    /** 「小岱」整页设置；没接小岱的端（桌面 / Web）为 null，整条不出现。 */
-    val agentPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = null
+    /** 网页端也可以从对话里配置小岱，无需提供独立设置页。 */
+    val agentSections: AgentSettingsSections? get() = null
+    val supportsAgentToggle: Boolean get() = agentModelPage != null
+
+    /** 「模型与工具」详情页；网页的服务端配置沿用对话内的入口。 */
+    val agentModelPage: (@Composable (title: String, onBack: () -> Unit) -> Unit)? get() = agentSections?.modelPage
+
+    val agentAppearanceSection: (@Composable () -> Unit)? get() = agentSections?.takeIf { it.showPreferences }?.appearance
+    val agentReminderSection: (@Composable () -> Unit)? get() = agentSections?.takeIf { it.showPreferences }?.reminders
 
     /** 「插件」整页管理；只有能加载 dex 的端（Android）接，桌面 / Web 为 null，整条不出现。 */
     val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = null

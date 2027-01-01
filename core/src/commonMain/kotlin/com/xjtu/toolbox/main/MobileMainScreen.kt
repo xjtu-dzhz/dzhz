@@ -45,6 +45,7 @@ import com.xjtu.toolbox.agent.ProactiveMessage
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.BottomBarTabs
+import com.xjtu.toolbox.home.HomeHost
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ButtonZoom
@@ -74,7 +75,7 @@ class HomeTabFrame(
     /** 搜索是不是打开着。 */
     val searching: Boolean,
     val searchBar: @Composable () -> Unit,
-    val searchResults: @Composable (topPadding: Dp) -> Unit,
+    val searchResults: @Composable (topPadding: Dp, home: HomeHost) -> Unit,
     val topActions: @Composable () -> Unit,
 )
 
@@ -125,6 +126,7 @@ fun MobileMainScreen(
     /** 壳级弹层（反馈邀请、密码失效提示）。 */
     sheets: @Composable () -> Unit,
 ) {
+    val agentEnabled = com.xjtu.toolbox.settings.SettingsStore().agentEnabled
     val demo = host.isDemo
     val density = LocalDensity.current
     val language = AppLocale.current
@@ -145,7 +147,7 @@ fun MobileMainScreen(
         MainHomeSearchBar(search.state, search.style, search.query, { search.query = it },
             search.expanded, { search.keyboard?.hide() }, search::cancel)
     }
-    val homeSearchBody: @Composable (Dp) -> Unit = { top -> HomeSearchResults(top, search, router, searchHost) }
+    val homeSearchBody: @Composable (Dp, HomeHost) -> Unit = { top, home -> HomeSearchResults(top, search, router, searchHost, home) }
     // 只在首页自己在最上面时拦返回：搜索页留在下面时，返回归上面那一页
     BackHandler(enabled = search.expanded && LocalPageVisible.current.value) { search.cancel() }
     LaunchedEffect(bar) {
@@ -245,6 +247,7 @@ fun MobileMainScreen(
         tabArt = tabArt,
         // 小岱：站在底栏上沿靠右（#557），宽屏从竖向胶囊后面探出来
         barAccessory = { form ->
+            if (!agentEnabled) return@AppShell
             // 搜索打开时收起
             val shown = animateFloatAsState(if (search.expanded) 0f else 1f, label = "orbShown")
             PidaiOrb(
@@ -264,7 +267,7 @@ fun MobileMainScreen(
                 onBoundsChange = { pidaiAnchor = it },
             )
         },
-        barAnchor = pidaiStage.dockAnchor,
+        barAnchor = pidaiStage.dockAnchor.takeIf { agentEnabled },
         topBar = { shellTab, handles ->
             // 每页一份，按这一页自己的格子画，不看当前选中项
             val barTab = shellTab?.id?.let(BottomTab::of)
@@ -289,6 +292,7 @@ fun MobileMainScreen(
             )
         },
         barBubble = { handles ->
+            if (!agentEnabled) return@AppShell
             val msg = if (!demo) ProactiveBubbleHost.message else null
             if (msg != null && selectedTab() != BottomTab.PIDAI) {
                 val screenWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
@@ -300,6 +304,7 @@ fun MobileMainScreen(
         },
         // 竖向胶囊旁边的气泡
         sideOverlay = { handles ->
+            if (!agentEnabled) return@AppShell
             if (!demo && selectedTab() != BottomTab.PIDAI) SideBubble(
                 anchor = { pidaiStage.barAnchor.boundsInWindow ?: pidaiAnchor },
                 overlayOrigin = { overlayOrigin },

@@ -55,6 +55,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
@@ -94,7 +95,7 @@ import kotlinx.datetime.plus
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.util.campusTimeHint
-import com.xjtu.toolbox.venue.isVenueBooking
+import com.xjtu.toolbox.inbox.SelfTodoStore
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.LocalMorphSourceTracker
 import io.github.dzhz.ui.overlay.ElementSheet
@@ -130,6 +131,9 @@ fun ScheduleScreen(
     wallpaperEditor: (@Composable (courses: List<CourseItem>, week: Int, onDismiss: () -> Unit) -> Unit)? = null,
     /** 系统日历开关与 ICS 导入面板（只有能读系统日历的端传）：选中的 ICS 正文交给 [onIcs]。 */
     systemCalendarPanel: (@Composable (onIcs: (String) -> Unit, onExport: (() -> Unit)?, onDismiss: () -> Unit) -> Unit)? = null,
+    /** 外部（例如插件 `cap.custom_schedule_draft`）送来的待确认日程草稿；收到后会打开编辑弹窗并回调 [onConsumeCustomDraft]。 */
+    pendingCustomDraft: CustomCourseDraft? = null,
+    onConsumeCustomDraft: (() -> Unit)? = null,
 ) {
     // 常驻右栏与否按课表实际拿到的宽度定（见下面 AdaptivePanes），这里只拿窗口的结论当第一帧的初值
     val windowWide = io.github.dzhz.ui.adaptive.isWideLayout()
@@ -167,30 +171,8 @@ fun ScheduleScreen(
     val s = remember(vm, host) {
         ScheduleScreenState(vm, host, scope, selectedTabState).also { it.twoPane = windowWide }
     }
-    val request by ScheduleChangeFocus.requests.collectAsState()
-    LaunchedEffect(request, vm.accountId, vm.selectedTermCode, vm.isLoading, vm.isSwitching, vm.initialLoadPending) {
-        val focus = request ?: return@LaunchedEffect
-        if (vm.isLoading || vm.isSwitching || vm.selectedTermCode.isBlank()) return@LaunchedEffect
-        val owner = vm.accountId
-        val target = if (host.trackScheduleSource) withContext(host.io) {
-            ScheduleDiff.history(scheduleDiffStore(owner.ifEmpty { null })).firstOrNull { it.matches(focus.key) }
-        } else null
-        // 缓存先上屏时，当前学期仍可能被教务查询结果修正。
-        if (target == null && vm.initialLoadPending) return@LaunchedEffect
-        if (owner != vm.accountId || !ScheduleChangeFocus.consume(focus)) return@LaunchedEffect
-        s.unifiedSelectedCourse = null
-        s.unifiedSheets.close { true }
-        if (target != null) {
-            s.historyFocus = target.time
-            s.showChangeHistory = true
-        } else {
-            // 旧消息或超出本地保留期限时，仍能查看教务提供的本学期记录。
-            val term = vm.currentTermCode.ifBlank { vm.selectedTermCode }
-            s.selectedTab = 2
-            s.changeFocus = term
-            if (term != vm.selectedTermCode) vm.switchTerm(term)
-        }
-    }
+    SchedulePendingDraftEffect(pendingCustomDraft, vm, s, onConsumeCustomDraft)
+    ScheduleChangeFocusEffect(host, vm, s)
     // 系统日历：页面在前台时监听日历库（日历 App 里增删改、账户同步完），变了就重读；退到后台即注销
     LaunchedEffect(vm, lifecycleOwner, s.calendarWatch) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { vm.watchSystemCalendar() }
@@ -274,7 +256,69 @@ fun ScheduleScreen(
     // 下钻能力不能因为从哪一级点进来而不同。
     // 宽屏不走这一支：右栏已经在展示同一份选中，再弹一次就是两份。
     // 一张在收起（缩回自己的元素）时又点了另一门课：两张各自对着自己的元素，旧的收完再移出（见 DetailSheets）
-    if (!s.twoPane) s.unifiedSheets.entries.forEach { entry ->
+    if (!s.twoPane) {
+        ScheduleUnifiedDetailSheets(host, vm, s, d, onNavigate)
+    }
+}
+
+@Composable
+private fun SchedulePendingDraftEffect(
+    pendingCustomDraft: CustomCourseDraft?,
+    vm: ScheduleViewModel,
+    s: ScheduleScreenState,
+    onConsumeCustomDraft: (() -> Unit)?,
+) {
+    LaunchedEffect(pendingCustomDraft, vm.selectedTermCode, vm.isLoading, vm.isSwitching) {
+        val draft = pendingCustomDraft ?: return@LaunchedEffect
+        if (vm.isLoading || vm.isSwitching) return@LaunchedEffect
+        if (!vm.ensureTermForAdd()) return@LaunchedEffect
+        vm.addScheduleDraft = draft
+        s.showAddCourseDialog = true
+        onConsumeCustomDraft?.invoke()
+    }
+}
+
+@Composable
+private fun ScheduleChangeFocusEffect(
+    host: ScheduleHost,
+    vm: ScheduleViewModel,
+    s: ScheduleScreenState,
+) {
+    val request by ScheduleChangeFocus.requests.collectAsState()
+    LaunchedEffect(request, vm.accountId, vm.selectedTermCode, vm.isLoading, vm.isSwitching, vm.initialLoadPending) {
+        val focus = request ?: return@LaunchedEffect
+        if (vm.isLoading || vm.isSwitching || vm.selectedTermCode.isBlank()) return@LaunchedEffect
+        val owner = vm.accountId
+        val target = if (host.trackScheduleSource) withContext(host.io) {
+            ScheduleDiff.history(scheduleDiffStore(owner.ifEmpty { null })).firstOrNull { it.matches(focus.key) }
+        } else null
+        // 缓存先上屏时，当前学期仍可能被教务查询结果修正。
+        if (target == null && vm.initialLoadPending) return@LaunchedEffect
+        if (owner != vm.accountId || !ScheduleChangeFocus.consume(focus)) return@LaunchedEffect
+        s.unifiedSelectedCourse = null
+        s.unifiedSheets.close { true }
+        if (target != null) {
+            s.historyFocus = target.time
+            s.showChangeHistory = true
+        } else {
+            // 旧消息或超出本地保留期限时，仍能查看教务提供的本学期记录。
+            val term = vm.currentTermCode.ifBlank { vm.selectedTermCode }
+            s.selectedTab = 2
+            s.changeFocus = term
+            if (term != vm.selectedTermCode) vm.switchTerm(term)
+        }
+    }
+}
+
+@Composable
+private fun ScheduleUnifiedDetailSheets(
+    host: ScheduleHost,
+    vm: ScheduleViewModel,
+    s: ScheduleScreenState,
+    d: ScheduleData,
+    onNavigate: (AppRoute) -> Unit,
+) {
+    s.unifiedSheets.entries.forEach { entry ->
         key(entry) {
             CourseDetailDialog(
                 host = host,
@@ -399,8 +443,9 @@ private fun rememberScheduleData(s: ScheduleScreenState, campusNow: kotlinx.date
     val calendarEvents = remember(vm.systemCalendarEvents, vm.customCourses, vm.startOfTerm) {
         vm.systemCalendarEvents.withoutSaved(vm.customCourses, vm.startOfTerm)
     }
-    val upcomingItems = remember(vm.exams, vm.homeworkDue, calendarEvents, campusNow.date, campusNow.hour, campusNow.minute) {
-        buildUpcoming(vm.exams, vm.homeworkDue, campusNow, calendarEvents)
+    val todoRevision = SelfTodoStore.revision
+    val upcomingItems = remember(vm.exams, vm.homeworkDue, calendarEvents, todoRevision, campusNow.date, campusNow.hour, campusNow.minute) {
+        buildUpcoming(vm.exams, vm.homeworkDue, campusNow, calendarEvents, SelfTodoStore.open())
     }
     // 作业截止这一档没接的端，「接下来」里永远没有作业；把宿主的那一句带到时间轴底下。
     val dueHomeworkGap = remember(host) {
@@ -495,15 +540,18 @@ private fun ScheduleDialogs(
                 onDismissRequest = { s.showChangeHistory = false },
             ) {
                 val entries = records
-                if (entries.isNullOrEmpty()) {
-                    Text(
-                        if (entries == null) strings.diffHistoryLoading else strings.diffHistoryEmpty,
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
-                        style = DzhzTheme.type.body,
-                        color = DzhzTheme.colors.muted,
+                when {
+                    entries == null -> io.github.dzhz.ui.feedback.LoadingState(
+                        message = strings.diffHistoryLoading,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
                     )
-                } else {
-                    PageList(
+                    entries.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState(
+                        title = strings.diffHistoryEmpty,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    )
+                    else -> PageList(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -513,14 +561,44 @@ private fun ScheduleDialogs(
                                 val time = kotlin.time.Instant.fromEpochMilliseconds(record.time)
                                     .toLocalDateTime(com.xjtu.toolbox.util.CampusTimeZone)
                                 val minute = time.minute.toString().padStart(2, '0')
-                                Text(
-                                    strings.diffHistoryRecord(time.date.toString(), "${time.hour}:$minute", record.term, record.changes.size),
-                                    style = DzhzTheme.type.note,
-                                    color = DzhzTheme.colors.muted,
-                                )
-                            }
-                            items(record.changes.size) { index ->
-                                Text(record.changes[index].line(strings), style = DzhzTheme.type.body)
+                                SolidCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    padding = PaddingValues(14.dp),
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                "${time.date} ${time.hour}:$minute · ${record.term}",
+                                                modifier = Modifier.weight(1f),
+                                                style = DzhzTheme.type.note,
+                                                color = DzhzTheme.colors.muted,
+                                            )
+                                            Tag(
+                                                record.changes.size.toString(),
+                                                color = DzhzTheme.colors.accent,
+                                            )
+                                        }
+                                        io.github.dzhz.ui.lists.SectionDivider(0.dp, 0.dp)
+                                        record.changes.forEach { change ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Dot(DzhzTheme.colors.accent, size = 6.dp)
+                                                Text(
+                                                    change.line(strings),
+                                                    modifier = Modifier.weight(1f),
+                                                    style = DzhzTheme.type.body,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -537,15 +615,24 @@ private fun ScheduleDialogs(
             SystemCalendarEventSheet(
                 entry = entry,
                 onOpen = {
-                    if (event.isVenueBooking) onNavigate(AppRoute.Venue)
-                    else if (!host.openSystemCalendar(event)) showBriefMessage(ScheduleStrings.current.calendarOpenFailed)
+                    when (event.origin) {
+                        CalendarEventOrigin.SYSTEM ->
+                            if (!host.openSystemCalendar(event)) showBriefMessage(ScheduleStrings.current.calendarOpenFailed)
+                        CalendarEventOrigin.VENUE -> onNavigate(AppRoute.Venue)
+                        CalendarEventOrigin.BUS -> onNavigate(AppRoute.CampusBus)
+                    }
                 },
                 // 存成自建日程要接着弹编辑框：弹层不演收起，当场移出（元素同时放回来）
                 onSave = {
                     s.calendarSheets.remove(entry)
                     if (vm.draftFromCalendar(event)) s.showAddCourseDialog = true
                     else showBriefMessage(ScheduleStrings.current.calendarSaveUnsupported)
-                }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay && !event.isVenueBooking },
+                }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay && event.origin == CalendarEventOrigin.SYSTEM },
+                // 移出后时间轴上那张卡就没了，弹层照常收起
+                onRemove = {
+                    vm.leaveBus(event)
+                    entry.show.value = false
+                }.takeIf { event.origin == CalendarEventOrigin.BUS },
                 onDismiss = { s.calendarSheets.remove(entry) },
             )
         }
@@ -1129,7 +1216,10 @@ private fun SchedulePageHeader(
         unscheduled?.let { pending ->
             UnscheduledBanner(
                 pending,
-                onDismiss = { vm.dismissUnscheduled(it.id) },
+                onIgnore = {
+                    vm.ignoreUnscheduled(it.id)
+                    showBriefMessage(ScheduleStrings.current.unscheduledIgnoredToast)
+                },
                 onFill = if (ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored) {
                     { vm.draftFromUnscheduled(it); s.showAddCourseDialog = true }
                 } else null,
@@ -1281,6 +1371,8 @@ private fun SemesterPage(
             courses = d.courses,
             term = term,
             changes = changes,
+            ignored = vm.ignoredUnscheduled,
+            onRestore = { vm.restoreUnscheduled(it.id) },
             focus = s.changeFocus == term && s.currentContent == "semester",
             onFocused = { s.changeFocus = null },
             textbooks = vm.textbooks,
@@ -2184,18 +2276,18 @@ internal fun unscheduledCreditLabel(course: UnscheduledCourse, credits: Map<Stri
     return ScheduleStrings.current.creditLabel(formatCreditValue(parsed))
 }
 
-/** 没排时间地点的课（#360），常驻页面顶部：每门课可忽略，或填时间地点存成自定义日程。 */
+/** 没排时间地点的课（#360），常驻页面顶部：填时间地点存成自定义日程，或忽略；忽略的在学期页恢复。 */
 @Composable
 private fun UnscheduledBanner(
     courses: List<UnscheduledCourse>,
-    onDismiss: (UnscheduledCourse) -> Unit,
+    onIgnore: (UnscheduledCourse) -> Unit,
     onFill: ((UnscheduledCourse) -> Unit)?,
     credits: Map<String, Double> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val strings = ScheduleStrings.current
     WallpaperPanel(modifier) {
-        Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp)) {
+        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 6.dp)) {
             Text(
                 strings.unscheduledBannerTitle(courses.size),
                 style = DzhzTheme.type.small,
@@ -2215,12 +2307,8 @@ private fun UnscheduledBanner(
                             Text(detail, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, maxLines = 1)
                         }
                     }
-                    io.github.dzhz.ui.controls.TextLink(
-                        text = strings.unscheduledIgnore,
-                        onClick = { onDismiss(u) },
-                        color = DzhzTheme.colors.muted,
-                    )
                     if (onFill != null) PillButton(strings.unscheduledFillTime, { onFill(u) }, small = true)
+                    AppIconButton({ onIgnore(u) }) { Icon(Icons.Default.Close, strings.unscheduledIgnore, Modifier.size(16.dp)) }
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.agent.l10n.AgentStrings
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -73,16 +74,18 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     private suspend fun confirmExternalTool(endpoint: String, tool: String, arguments: String, title: String? = null): Boolean =
         ask(ExternalToolRequest(endpoint, tool, arguments, title))
 
-    /** 出网、持久写入的调用（见 [ToolApproval]）：同一个确认弹窗，写清要做什么。 */
+    /** 要先点头的调用（见 [ToolApproval]）：同一个确认弹窗，写清要做什么。 */
     private suspend fun confirmApproval(approval: ToolApproval): Boolean = ask(
         ExternalToolRequest(
-            endpoint = "", tool = "", arguments = approval.detail,
+            // 带了什么已经写在内容里，不用再提醒一遍
+            endpoint = "", tool = "", arguments = approval.detail.takeIf { approval.kind != ToolApproval.Kind.OUTBOUND }.orEmpty(),
             title = approval.title,
             body = approval.detail,
             summary = when (approval.kind) {
-                ToolApproval.Kind.OUTBOUND -> "这个网址不在对话里，是小岱自己写的，可能带有对话中的内容。"
+                ToolApproval.Kind.OUTBOUND -> "打开后，网址里的内容会发给这个网站。"
                 ToolApproval.Kind.PERSISTENT -> "确认后会一直生效（之后的对话和后台任务都会用到），可以在设置里改回。"
                 ToolApproval.Kind.LOCAL -> "只记在这台设备上，随时能取消。"
+                ToolApproval.Kind.SETTING -> AgentStrings.current.settingLocalSummary
             },
         ),
     )
@@ -112,8 +115,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         /** 只发图没打字时，发给模型的那一句。 */
         private const val IMAGE_ONLY_TEXT = "（见图）"
 
-        /** 所有对话页共用一条写盘队列：同一批文件，一个接一个写。 */
-        private val diskScope = kotlinx.coroutines.CoroutineScope(
+        /** 所有对话页共用一条写盘队列：同一批文件，一个接一个写。测试换主线程调度器之前要等它做完。 */
+        internal val diskScope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default.limitedParallelism(1),
         )
 
@@ -166,11 +169,11 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     // 保持历史稳定以利用 provider 端 prefix cache：system prompt 只在首轮写入一次。
     private var llmHistory: MutableList<JsonElement> = mutableListOf()
 
-    // AgentToolRegistry 保持在 ViewModel 级别，使 loginFailedAt 冷却状态跨消息保留
+    // 工具层保持在 ViewModel 级别，读过的文档缓存跨消息保留
     private var tools: AgentTools? = null
     /** 搜索 Key 变了（含开关搜索）就重建：web_search / web_fetch 是否进工具表看它。 */
     private var toolsSearchKey: String? = null
-    private var toolsMcpConfig: Triple<Boolean, String, String>? = null
+    private var toolsMcpServers: List<McpServer>? = null
     /** 工具注册表里的 DataCache 构造时绑定账号，换账号必须重建，否则工具读写的是旧账号缓存。 */
     private var toolsAccountId: String? = null
 
@@ -602,12 +605,12 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     }
 
     private fun toolsFor(config: AgentConfig): AgentTools {
-        // 首次调用时初始化，此后复用（loginFailedAt 冷却状态得以保留）
+        // 首次调用时初始化，此后复用
         val accountNow = com.xjtu.toolbox.account.AccountContext.activeAccountId
-        val mcpConfig = Triple(config.mcpEnabled, config.mcpEndpoint, config.mcpToken)
-        if (toolsSearchKey != config.webSearchKey || toolsAccountId != accountNow || toolsMcpConfig != mcpConfig) {
+        val mcpServers = config.activeMcpServers
+        if (toolsSearchKey != config.webSearchKey || toolsAccountId != accountNow || toolsMcpServers != mcpServers) {
             tools = null
-            toolsMcpConfig = mcpConfig
+            toolsMcpServers = mcpServers
             toolsSearchKey = config.webSearchKey
             toolsAccountId = accountNow
         }
@@ -616,7 +619,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         // 那几档就不会画给模型（见 `AgentCapability`）。
         return tools ?: CompositeAgentTools(host.interactiveTools(config),
             buildList {
-                if (config.mcpEnabled && host.supportsMcp) add(host.mcpTools(config, ::confirmExternalTool))
+                if (mcpServers.isNotEmpty() && host.supportsMcp) add(host.mcpTools(config, ::confirmExternalTool))
                 add(host.studentInfoTools(config, ::confirmStudentFields))
             }
         ).also { tools = it }

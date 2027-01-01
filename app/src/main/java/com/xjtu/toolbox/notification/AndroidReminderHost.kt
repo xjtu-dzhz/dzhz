@@ -8,6 +8,7 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.home.HomeSignals
+import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.widget.SmartWidgetUpdater
 
@@ -28,6 +29,8 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
         get() = AccountContext.activeAccountId
             ?: runCatching { com.xjtu.toolbox.account.AccountStore().activeAccountId() }.getOrNull()
 
+    override val supportsYearReport: Boolean = true
+
     override suspend fun site(type: LoginType): SiteSession? = if (isCurrent()) HeadlessSessions.site(type)?.takeIf { isCurrent() } else null
 
     override suspend fun manager(): SessionManager? = if (isCurrent()) HeadlessSessions.manager()?.takeIf { isCurrent() } else null
@@ -36,10 +39,6 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
 
     override fun deliver(message: ReminderMessage): Boolean = when (message.tag) {
         ReminderMessage.SCHEDULE -> ReminderNotifier.postScheduleChange(context, message) { account }
-        // 这几天的考试每场一行：都会记成已提醒，正文得全写出来
-        ReminderMessage.EXAM -> ReminderNotifier.notifyExam(
-            context, message.title, message.lines.ifEmpty { listOf(message.text) }.joinToString("\n"),
-        )
         ReminderMessage.EXAM_CHANGE -> ReminderNotifier.notifyExamChange(context, message.lines)
         ReminderMessage.LMS -> ReminderNotifier.notifyLmsDeadlines(context, message.lines)
         ReminderMessage.LMS_MESSAGE -> ReminderNotifier.notifyLmsMessages(
@@ -60,4 +59,12 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
     }
 
     override fun examsChanged() = HomeSignals.bumpStatsVersion()
+
+    override fun planExams(account: String?, term: String, exams: List<ExamItem>, confirmed: Boolean): Boolean {
+        if (!account.isNullOrBlank()) {
+            ExamReminders(account).observe(term, exams, confirmed, System.currentTimeMillis())
+            TimedReminderAlarms.requestSync(context)
+        }
+        return true
+    }
 }

@@ -9,9 +9,13 @@ import kotlinx.datetime.LocalDateTime
 
 /** 屁岱（Agent 域）的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface AgentHost {
-
+    val supportsOfflineSpeech: Boolean get() = false
     /** 是否支持端侧离线 OCR；默认 false，保持未接入端行为不变。 */
     val supportsOfflineOcr: Boolean get() = false
+    /** 是否在可见对话路径下注入角色提示词（见 [personaPrompt]）；默认 false 保持隐私边界不变。 */
+    val supportsPersona: Boolean get() = false
+    fun voiceAvailable(config: AgentConfig): Boolean = config.voiceInputEnabled &&
+        ((supportsOfflineSpeech && config.offlineVoice) || config.voiceKey.isNotBlank())
 
     /** Capture ownership before launching work, not after the coroutine resumes. */
     fun memory(): AgentMemory = AgentMemory()
@@ -69,7 +73,7 @@ interface AgentHost {
 
     val supportsMcp: Boolean get() = false
     fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools = AgentTools.None
-    suspend fun testMcp(config: AgentConfig): String = "此端暂不支持 MCP"
+    suspend fun testMcp(server: McpServer): String = "此端暂不支持 MCP"
 
     /**
      * 「我的」学生资料工具（#721）：公开字段直接读，个人级每次调用要 [confirm]（弹窗写清字段），
@@ -79,6 +83,11 @@ interface AgentHost {
 
     /** 这一端的「发一次请求」：`:app` 与桌面都交 `:data` 的 `SseAgentTransport`。 */
     fun transport(): AgentTransport = AgentTransport.None
+
+    /** Only user-initiated turns may use this transport. Background insights use transport(). */
+    val visibleChatTransport: AgentTransport? get() = null
+    /** Read-only sources for visible conversations. Results require per-request review. */
+    val academicQueries: AcademicQueries? get() = null
 
     // ── 1b. 登录态那几件 ──────────────────────────────────
 
@@ -100,16 +109,8 @@ interface AgentHost {
     fun setAlarm(hour: Int?, minute: Int?, message: String?, days: String?): String =
         ToolReply.notFound("tool", AgentCapability.ALARM.tool ?: "")
 
-    /** `app_setting` 认哪几项（工具表里的枚举）。 */
-    val appSettingKeys: List<String> get() = AGENT_ALL_SETTING_KEYS
-
-    /** `app_setting` 不给 value：列出全部设置项的当前值与可选值。 */
-    fun readAppSettings(): String =
-        ToolReply.notFound("tool", AgentCapability.APP_SETTINGS.tool ?: "")
-
-    /** `app_setting` 给了 key 和 value：改这一项（只认白名单，其余回 `bad_value`）。 */
-    fun writeAppSetting(key: String, value: String): String =
-        ToolReply.notFound("tool", AgentCapability.APP_SETTINGS.tool ?: "")
+    /** 当前设备上可交给对话修改的设置。后台任务不公布这些项。 */
+    val appSettings: AgentAppSettings? get() = null
 
     // ── 3. 落盘 / 取数 / 端上资源 ────────────────────────────────────────────
 
@@ -150,6 +151,7 @@ interface AgentHost {
     fun deleteImageFiles(paths: List<String>): Unit = Unit
 
     fun sharedMaterials(): AgentShareStore? = null
+    val acceptsSharedImages: Boolean get() = true
     fun copySharedImages(paths: List<String>): List<String> = emptyList()
 
     /** 读工具落下的平面图缓存（图书馆座位卡的底图，`:app` = `cacheDir/library_plan/<name>`）。 */
@@ -160,6 +162,9 @@ interface AgentHost {
 
     /** 生成开始 / 结束（`:app` 借此挂前台服务，切出 App 后进程不被冻结、流式不断）。 */
     fun generating(active: Boolean) {}
+
+    /** 可见对话通道的额外工具（例如 Ktor 联网搜索、公众号搜索、定时任务），默认空。 */
+    fun visibleExtraTools(config: AgentConfig, ownsTurn: () -> Boolean): List<AgentTools> = emptyList()
 
     companion object {
 
@@ -235,6 +240,14 @@ object AgentNavigator {
 
     /** 聊天页没在收（不在前台）返回 false，免得工具报「已打开」实际没动。 */
     fun open(route: com.xjtu.toolbox.nav.AppRoute): Boolean = requests.subscriptionCount.value > 0 && requests.tryEmit(route)
+
+    fun openSettings(destination: com.xjtu.toolbox.settings.SettingsDestination): Boolean {
+        val pending = com.xjtu.toolbox.settings.SettingsDestination.pending
+        pending.value = destination
+        if (open(com.xjtu.toolbox.nav.AppRoute.Settings)) return true
+        pending.compareAndSet(destination, null)
+        return false
+    }
 
     suspend fun collect(onRoute: (com.xjtu.toolbox.nav.AppRoute) -> Unit): Nothing = requests.collect { onRoute(it) }
 }

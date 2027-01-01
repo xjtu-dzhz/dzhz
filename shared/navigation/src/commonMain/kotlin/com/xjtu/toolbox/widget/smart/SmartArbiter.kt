@@ -2,6 +2,7 @@ package com.xjtu.toolbox.widget.smart
 
 import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 import com.xjtu.toolbox.attendance.WaterType
+import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.library.LibrarySeatFact
@@ -14,8 +15,8 @@ import com.xjtu.toolbox.widget.WidgetCourse
  * 这一屏到底画什么：**纯函数**，输入是已经读好的事实，输出是 1–2 个块 + 底部一条提示。
  *
  * 两件事在这里定：
- * 1. **哪些事够格上屏、谁在前** —— 就是下面 [candidates] 那张有序清单，逐条按
- *    `docs/smart-widget.md` §3.1 的仲裁表取块，靠前的是「更重要」。
+ * 1. **哪些事够格上屏、谁在前** —— 就是下面 [candidates] 那张有序清单，
+ *    靠前的是「更重要」。
  * 2. **一屏放一个还是两个块** —— 只有前两件事**都算要紧**（都不是 P2 的背景信息）时才放两个，
  *    各占一半；其余情况一个块占满，把细节也给它（见 [SmartCard]）。
  *
@@ -73,8 +74,7 @@ object SmartArbiter {
     /**
      * 判出这一屏。
      *
-     * `docs/smart-widget.md` 的仲裁表在这里落成一张**候选清单**（[candidates]，顺序即优先级），
-     * 然后按「前两件事都算要紧吗」决定一个块还是两个块。
+     * 先排出一张**候选清单**（[candidates]，顺序即优先级），再按「前两件事都算要紧吗」决定一个块还是两个块。
      */
     fun card(facts: SmartFacts): SmartCard {
         val cands = candidates(facts)
@@ -89,9 +89,9 @@ object SmartArbiter {
     }
 
     /**
-     * 按仲裁表排出所有「够格上屏」的块，靠前的更重要。
+     * 排出所有「够格上屏」的块，靠前的更重要。
      *
-     * 顺序就是 `docs/smart-widget.md` §3.1：打卡窗口关了却没刷上 → 两小时内截止的待办 →
+     * 顺序：打卡窗口关了却没刷上 → 两小时内截止的待办 →
      * 待入馆签到 → 当前课 → 六小时内的待办 → 中途返回 → 该出发了 → 下一节 → 饭点 →
      * 课表变动 → 空档期的座位 → 三天内考试 → 放假/没课 → 余额兜底。
      *
@@ -213,7 +213,7 @@ object SmartArbiter {
     /**
      * M1 这一堂课 + 考勤。
      *
-     * 细节**随情境变**（§2.4 规则②）：课前要地点（得赶过去），上课中不要（人已经在里面了），
+     * 细节**随情境变**：课前要地点（得赶过去），上课中不要（人已经在里面了），
      * 换成「还剩多久」。
      */
     private fun classBlock(facts: SmartFacts, course: WidgetCourse, outcome: AttendanceOutcome): SmartBlock {
@@ -405,7 +405,7 @@ object SmartArbiter {
 
     private fun addTodoHint(out: MutableList<SmartHint>, facts: SmartFacts, used: Set<SmartModule>) {
         if (SmartModule.TODO in used) return
-        earliestTodo(facts)?.let { out += SmartHint(SmartModule.TODO, deadlineText(facts, it)) }
+        earliestTodo(facts)?.let { out += SmartHint(SmartModule.TODO, deadlineText(facts, it) ?: it.title) }
     }
 
     private fun addLibraryHint(out: MutableList<SmartHint>, facts: SmartFacts, used: Set<SmartModule>) {
@@ -650,9 +650,10 @@ object SmartArbiter {
      * 待办的截止距离，写成一句能被立刻看懂的话。
      *
      * 一小时以内给分钟（「还有 20 分钟」比「21:00 截止」更催人），当天给时刻，跨天给日期；过了截止报逾期多久，和收纳列表同一套措辞。
+     * 没有截止时间的，自建待办照实说没设；学校和各系统的待办改不了截止，返回 null 不写。
      */
-    fun deadlineText(facts: SmartFacts, todo: InboxItem): String {
-        if (todo.expiresAt <= 0L) return NavigationStrings.current.smartDeadlineNone
+    fun deadlineText(facts: SmartFacts, todo: InboxItem): String? {
+        if (todo.expiresAt <= 0L) return NavigationStrings.current.smartDeadlineNone.takeIf { todo.category == InboxCategories.SELF }
         val left = minutesLeft(facts, todo)
         return when {
             left <= 0 -> InboxRules.overdueText(-left * 60_000L)

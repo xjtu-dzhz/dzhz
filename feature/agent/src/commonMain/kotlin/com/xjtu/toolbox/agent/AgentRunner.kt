@@ -73,6 +73,8 @@ class AgentRunner(
             "read_zyxf_file", "get_lms_activity" -> 20_000
             // 方案总览是一整行 JSON（整棵课组树 + 没归位的课），4000 字会把中间砍掉
             "get_degree_progress" -> 16_000
+            // 清单自己分页，一页最多 11000 字（McpAgentTools.LIST_PAGE_CHARS），加上末尾的页码
+            "mcp_list_tools" -> 12_000
             "web_search", "search_school_courses" -> SEARCH_TOOL_RESULT_CHARS
             else -> DEFAULT_TOOL_RESULT_CHARS
         }
@@ -152,72 +154,38 @@ class AgentRunner(
 
         /**
          * 外部来源的结果统一由循环加定界（见 [AgentTools.isExternalSource]），不靠各工具自己记得加尾注。
-         * 定界里的内容只是数据；对话里出现过它，之后打开模型自己拼的网址就要用户点头。
+         * 定界里的内容只是数据；对话里出现过它，之后改偏好、日程这类就要用户点头。
          */
         fun wrapExternal(toolName: String, body: String): String =
             "$EXTERNAL_OPEN\"$toolName\">\n$body\n$EXTERNAL_CLOSE\n${ToolReply.EXTERNAL_DATA}"
 
-        /** 模型写在调用参数里的网址。参数是 JSON，`/` 可能写成 `\/`，要看解码以后的字符串；转调别的工具时里面还会再套一层。 */
-        private fun urlsWrittenIn(arguments: String): Set<String> {
-            val urls = ToolCallContext.urlsIn(arguments).toHashSet()
-            fun collect(element: JsonElement) {
-                when (element) {
-                    is JsonObject -> element.values.forEach(::collect)
-                    is JsonArray -> element.forEach(::collect)
-                    is JsonPrimitive -> if (element.isString) {
-                        urls += ToolCallContext.urlsIn(element.content)
-                        if (element.content.trimStart().startsWith('{')) parsed(element.content)?.let(::collect)
-                    }
-                }
-            }
-            parsed(arguments)?.let(::collect)
-            return urls
-        }
-
-        private fun parsed(json: String): JsonElement? = runCatching { AppJson.parseToJsonElement(json) }.getOrNull()
-
-        /**
-         * 这段对话此刻的出网口径：工具结果里出现过外部定界、或用户消息里带着外部快照（[AgentForward]），就算沾了外部内容；
-         * 对话里原样出现过的地址单独收起来，打开它们不用再问。
-         */
-        fun callContext(history: List<JsonElement>): ToolCallContext {
-            var tainted = false
-            val known = HashSet<String>()
-            // 模型自己写进调用参数里的地址：工具把它原样复述一遍，不等于对话里本来就有
-            val composed = HashSet<String>()
-            for (el in history) {
-                val m = el as? JsonObject ?: continue
-                val role = m["role"]?.stringValue
+        /** 这段对话有没有沾过外部内容：工具结果里出现过外部定界、用户消息里带着外部快照（[AgentForward]），或者模型在服务端搜过。 */
+        fun callContext(history: List<JsonElement>): ToolCallContext = ToolCallContext(
+            tainted = history.any { el ->
+                val m = el as? JsonObject ?: return@any false
                 val text = when (val c = m["content"]) {
                     is JsonPrimitive -> c.content
                     is JsonArray -> c.joinToString("\n") { (it as? JsonObject)?.get("text")?.stringValue.orEmpty() }
                     else -> ""
                 }
-                when {
-                    role == "tool" -> {
-                        if (EXTERNAL_OPEN in text) tainted = true
-                        known += ToolCallContext.urlsIn(text).filterNot { ToolCallContext.echoes(it, composed) }
-                    }
-                    role == "user" -> {
-                        if (ToolReply.EXTERNAL_DATA in text || ToolReply.EXTERNAL_DATA_BELOW in text) tainted = true
-                        known += ToolCallContext.urlsIn(text)
-                    }
+                when (m["role"]?.stringValue) {
+                    "tool" -> EXTERNAL_OPEN in text
+                    "user" -> ToolReply.EXTERNAL_DATA in text || ToolReply.EXTERNAL_DATA_BELOW in text
                     // 模型在服务端搜的结果不走工具消息
-                    role == "assistant" -> {
-                        AgentAnthropicFormat.searchedUrls(m)?.let {
-                            tainted = true
-                            known += it
-                        }
-                        (m["tool_calls"] as? JsonArray)?.forEach { call ->
-                            val arguments = ((call as? JsonObject)?.get("function") as? JsonObject)?.get("arguments")?.stringValue.orEmpty()
-                            composed += urlsWrittenIn(arguments) - known
-                        }
-                    }
+                    "assistant" -> AgentAnthropicFormat.searchedOnline(m)
+                    else -> false
                 }
-            }
-            return ToolCallContext(tainted, known)
-        }
+            },
+        )
     }
+
+    /** 有的要读本机缓存才知道该不该问，不在界面线程上读。 */
+    private suspend fun approvalOf(name: String, args: String, context: ToolCallContext): ToolApproval? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { tools.approvalFor(name, args, context) }
+
+    /** 查空教室是只读的，带上 `seat` 就要改座位，得按顺序来。 */
+    private fun changesSeat(call: ResolvedCall): Boolean =
+        call.name == "get_empty_rooms" && !AgentSchemaCheck.parseObject(call.arguments)?.argStr("seat").isNullOrBlank()
 
     /** 预先并行跑的一次调用：结果和它自己的产出格子（见 [AgentCallSink]）。 */
     private class Prefetched(
@@ -254,9 +222,9 @@ class AgentRunner(
             val call = resolveCall(tc, deck, surfaced, attached, native)
             // 不执行的（参数错、未放出）和展示类不改数据，不挡后面的
             if (call.early != null || call.name in LOCAL_TOOLS) continue
-            if (!tools.runsInParallel(call.name)) break
+            if (!tools.runsInParallel(call.name) || changesSeat(call)) break
             // 要用户点头的调用由循环按顺序处理，它和它后面的都不预取
-            if (tools.approvalFor(call.name, call.arguments, context) != null) break
+            if (approvalOf(call.name, call.arguments, context) != null) break
             eligible += Triple(index, call.name, call.arguments)
         }
         val groups = eligible.groupBy { (index, name, _) -> tools.rateLimitKeyOf(name) ?: "#$index" }
@@ -566,12 +534,12 @@ class AgentRunner(
                     lastCallAt[site] = Clock.System.now().toEpochMilliseconds()
                 }
                 com.xjtu.toolbox.auth.checkSessionGuard()
-                // 出网 / 持久写入先问用户（见 AgentTools.approvalFor）；不同意或没人能问就不执行
+                // 要点头的先问用户（见 AgentTools.approvalFor）；不同意或没人能问就不执行
                 val gate = if (call.early == null && pre == null && name !in LOCAL_TOOLS)
-                    tools.approvalFor(name, args, callContext(messages + assistantMsg + toolResults)) else null
+                    approvalOf(name, args, callContext(messages + assistantMsg + toolResults)) else null
                 val refused = gate?.let { approval ->
                     when {
-                        approve == null -> "status: not_executed; reason: needs_user_approval; 这里没有用户能确认，这件事做不了，告诉用户到对话里再提"
+                        approve == null -> "status: not_executed; reason: needs_user_approval; 这里没有人能确认，这件事没有做，告诉用户可以新开一段对话再提"
                         !approve(approval) -> "status: declined_by_user; 用户没有同意，不要换个办法再做，直接告诉用户没做"
                         else -> null
                     }
@@ -582,6 +550,7 @@ class AgentRunner(
                 // 顺序执行的这次也有自己的产出格子：被停止的上一个调用在后台收尾时，卡片和图落在它自己的格子里，
                 // 不会混进这一次（以及下一轮）的结果
                 val sink = pre?.sink ?: AgentCallSink()
+                if (gate != null && refused == null) sink.userApproved = true
                 if (pre == null) {
                     tools.drainWidgets()
                     tools.drainImages()
@@ -694,6 +663,23 @@ class AgentRunner(
                     put("content", if (keepWhole) result else capToolResult(result, name))
                     if (released.isNotEmpty()) put(AgentToolDeck.DISCOVERY_KEY, released)
                 })
+                sink.finishTurn?.let { message ->
+                    // 结束本轮，不再联网或执行同一批中排在停用之后的调用。
+                    for (pending in sr.toolCalls.drop(callIndex + 1)) {
+                        toolResults.add(buildJsonObject {
+                            put("role", "tool")
+                            put("tool_call_id", pending.id)
+                            put("content", "status: not_started; reason: assistant_disabled")
+                        })
+                    }
+                    messages.add(assistantMsg)
+                    messages.addAll(toolResults)
+                    messages.add(buildJsonObject {
+                        put("role", "assistant")
+                        put("content", message)
+                    })
+                    return message
+                }
             }
             } catch (stopped: Throwable) {
                 // 停止、切会话、某个调用登录失效：这一批已经做完的（可能有写操作）照样进历史，没做的记成没开始。

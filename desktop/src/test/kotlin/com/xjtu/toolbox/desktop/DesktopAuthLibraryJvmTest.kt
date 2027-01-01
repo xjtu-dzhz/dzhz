@@ -33,15 +33,14 @@ import com.xjtu.toolbox.auth.CampusCardLogin
 import com.xjtu.toolbox.jwxt.JwxtFakeUpstream
 import com.xjtu.toolbox.auth.VenueLogin
 import com.xjtu.toolbox.auth.ensureSite
-import com.xjtu.toolbox.desktop.venue.DesktopSlideCaptchaHost
 import com.xjtu.toolbox.desktop.venue.encodeDesktopSlideResult
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.venue.CaptchaData
 import com.xjtu.toolbox.venue.TrackPoint
 import com.xjtu.toolbox.venue.VenueCaptchaFixture
-import com.xjtu.toolbox.dzpz.AppTranscriptSource
+import com.xjtu.toolbox.dzpz.TranscriptApi
 import com.xjtu.toolbox.dzpz.DzpzDocuments
-import com.xjtu.toolbox.coupon.AppCouponSource
+import com.xjtu.toolbox.coupon.CouponApi
 import com.xjtu.toolbox.coupon.CouponFilter
 import com.xjtu.toolbox.coupon.CouponFakeUpstream
 import com.xjtu.toolbox.dzpz.DzpzFakeUpstream
@@ -370,7 +369,7 @@ class DesktopAuthLibraryJvmTest {
     }
 
 
-    /** 三档取数的字段级断言在 `:shared:data` 的 `EmptyRoomApiJvmTest`；这里只验桌面的装配：登录页不碰智慧教室，进屏后实时状态那一档自己把会话登起来。 */
+    /** 三档取数的字段级断言在 `:shared:data` 的 `EmptyRoomSourceJvmTest`；这里只验桌面的装配：登录页不碰智慧教室，进屏后实时状态那一档自己把会话登起来。 */
     @Test
     fun `真登录之后：空闲教室自己把智慧教室会话登起来（登录页不预热它）`() = withFakeCampus {
         val (auth, _) = newAuth()
@@ -665,6 +664,20 @@ class DesktopAuthLibraryJvmTest {
     }
 
     @Test
+    fun `重新认证：会话还新鲜也重新登录一遍`() = withFakeCampus {
+        val (auth, _) = newAuth()
+        assertTrue(login(auth))
+        val site = auth.librarySite
+        val epochBefore = site.loginEpoch
+        assertTrue(site.recentlyValidated, "刚登录完，会话应当在新鲜窗口内")
+
+        runBlocking { auth.reAuthenticate(DesktopAuth.LIBRARY_SITE_KEY) }
+
+        assertEquals(epochBefore + 1, site.loginEpoch, "应当真的重新登录一次")
+        assertTrue(site.hasLogin)
+    }
+
+    @Test
     fun `一直回登录页：抛共享基类的会话失效异常，由共享屏捕获去重登`() = withFakeCampus {
         val (auth, _) = newAuth()
         assertTrue(login(auth))
@@ -686,7 +699,7 @@ class DesktopAuthLibraryJvmTest {
         val suffix = AccountContext.suffixFor(LibraryFakeUpstream.USERNAME)
         assertNotNull(AccountStore().get(LibraryFakeUpstream.USERNAME))
 
-        auth.logout()
+        runBlocking { auth.logout() }
 
         assertTrue(!auth.loggedIn, "退出后应回到登录页")
         assertTrue(AccountStore().list().isEmpty(), "退出登录要把这条账号的记录一并删掉")
@@ -758,7 +771,7 @@ class DesktopAuthLibraryJvmTest {
             "auth_token 来自 SSO 换令牌那一枪（CouponSession.onLoginSuccess 那两行）",
         )
 
-        val source = AppCouponSource(site)
+        val source = CouponApi(site)
         val pages = runBlocking {
             listOf(
                 source.queryCoupons(CouponFilter.USABLE),

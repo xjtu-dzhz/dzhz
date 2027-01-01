@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.schedule.ensureScheduleCache
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.campus.courseLinks
@@ -8,16 +9,14 @@ import com.xjtu.toolbox.campus.scheduleChanges
 import com.xjtu.toolbox.campus.iosHolidays
 import com.xjtu.toolbox.campus.iosRoomTable
 import com.xjtu.toolbox.campus.openTeaching
-import com.xjtu.toolbox.campus.refreshLmsDue
+import com.xjtu.toolbox.campus.lmsTodos
 import com.xjtu.toolbox.campus.reopenTeaching
 import com.xjtu.toolbox.campus.timetable
-import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
-import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.lms.LmsDue
-import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.platform.elapsedRealtimeMs
+import com.xjtu.toolbox.lms.LmsDueCollector
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.CourseLinkAccess
@@ -35,14 +34,11 @@ import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarWriter
 import kotlin.concurrent.Volatile
 import kotlin.time.Instant
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import com.xjtu.toolbox.ios.l10n.IosStrings
 
 /**
@@ -53,8 +49,11 @@ internal const val IOS_CUSTOM_COURSE_STORE = "custom_courses"
 
 internal val iosCustomCourses: CustomCourseStore by lazy { KeyValueCustomCourseStore(keyValueStore(IOS_CUSTOM_COURSE_STORE)) }
 
-/** 静默查作业截止的最短间隔，与桌面一致。 */
-private const val DUE_REFRESH_MS = 15 * 60 * 1000L
+/** 作业截止落盘时用：账号还是这个才写，写完让提醒和小组件跟着更新。 */
+internal fun IosCampusSession.publishHomework(write: () -> Unit) = publishIfCurrent {
+    write()
+    IosSignals.scheduleChanged()
+}
 
 /** 真实账号的日程宿主。演示账号用 `DemoScheduleHost`，不会走到这里。 */
 internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHost {
@@ -121,7 +120,7 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
         ): ServedSchedule = campus.fetchSchedule(source, termCode, userInitiated)
     }
 
-    override val holidays: HolidaySource by lazy { iosHolidays() }
+    override val holidays: HolidaySource get() = iosHolidays
 
     override val courseLinks: CourseLinkAccess by lazy { campus.courseLinks() }
 
@@ -129,37 +128,20 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
 
     override suspend fun roomSeatCount(location: String): Int? = rooms.seatCount(location)
 
-    private val dueLock = Mutex()
-    private var dueRefreshedAt: Long? = null
-
     /** 先静默查一轮学堂再读本机记录；登不上（含要短信验证）只记日志，照旧读上次的。 */
     override suspend fun dueHomeworks(accountId: String): List<LmsDue> {
         if (accountId != campus.accountId) return emptyList()
-        dueLock.withLock {
-            val now = elapsedRealtimeMs()
-            val last = dueRefreshedAt
-            if (last != null && now - last < DUE_REFRESH_MS) return@withLock
-            if (!isOnline() || !campus.canRefreshSilently()) return@withLock
-            // 失败也算一次，免得每次进页面都卡在登录学堂上
-            dueRefreshedAt = now
-            try {
-                campus.refreshLmsDue { saved ->
-                    InboxStore.setTodos(InboxCategories.LMS, OwnInbox.lmsTodos(saved), accountId)
-                    IosSignals.scheduleChanged()
-                }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (e: Exception) {
-                Log.w("LmsDue", "作业截止没有更新", e) // l10n-ignore
-            }
-        }
-        return LmsDeadlineCache.load(accountId)
+        LmsDueCollector.refreshIfStale(
+            accountId, campus::lmsTodos, allowed = { isOnline() && campus.canRefreshSilently() },
+            publish = campus::publishHomework, isCurrent = campus::isCurrent,
+        )
+        return LmsDueStore.load(accountId)
     }
 
     override val attendanceBadgeEnabled: Boolean get() = iosSettings.scheduleAttendanceBadge
     override val openWeekViewByDefault: Boolean get() = iosSettings.scheduleOpenWeekView
 
-    override fun isOnline(): Boolean = IosNetwork.online.value != false
+    override fun isOnline(): Boolean = IosNetwork.isOnline()
 
     override fun onScheduleSynced() = IosSignals.scheduleChanged()
 
@@ -193,3 +175,19 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
     /** 首页的下一项和小组件也显示系统日历，跟着重读。 */
     override fun onSystemCalendarChanged() = IosSignals.scheduleChanged()
 }
+
+/** 缺哪学期（[term] 为空是本学期）的课表就补哪学期；[studentId] 给了才补教材。小岱、手账和首页共用。 */
+internal suspend fun ensureIosSchedule(
+    workspace: IosWorkspace,
+    session: IosCampusSession,
+    cache: ScheduleCacheStore = workspace.cache,
+    timetable: JwxtScheduleSource = session.timetable(interactive = false),
+    term: String? = null,
+    studentId: String? = session.accountId,
+    isCurrent: () -> Boolean = workspace::isCurrent,
+) = ensureScheduleCache(
+    cache, timetable, term, studentId, isCurrent,
+    fetchCourses = { session.fetchSchedule(timetable, it, userInitiated = false).courses },
+    holidays = { workspace.schedule.holidays.peekCached(cache) },
+)
+

@@ -1,15 +1,22 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.AnonymousId
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.secureRandomInt
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.AskPacing
+import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.time.Clock
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -98,7 +105,7 @@ open class FeedbackStore(private val preferencesName: String) {
         return buildMap {
             obj.keys.forEach { k ->
                 val o = obj[k] as? JsonObject ?: return@forEach
-                put(k, FeedbackReply(o.text("text"), o.text("time"), o.text("by")))
+                put(k, FeedbackReply(o.text("text"), o.text("time"), o.text("by"), feedbackHistoryOf(o["history"])))
             }
         }
     }
@@ -106,7 +113,12 @@ open class FeedbackStore(private val preferencesName: String) {
     fun cacheReplies(replies: Map<String, FeedbackReply>) {
         val obj = buildJsonObject {
             replies.forEach { (k, v) ->
-                put(k, buildJsonObject { put("text", v.text); put("time", v.time); put("by", v.by) })
+                put(k, buildJsonObject {
+                    put("text", v.text)
+                    put("time", v.time)
+                    put("by", v.by)
+                    put("history", AppJson.encodeToJsonElement(v.history))
+                })
             }
         }
         store.putString(K_REPLY_CACHE, obj.toString())
@@ -135,27 +147,40 @@ open class FeedbackStore(private val preferencesName: String) {
 
     // ---- 定点弹问卷的节流 ----
 
-    /** 是否该弹一次轻量评价。 */
-    fun shouldPrompt(versionCode: Int, usageCount: Int, isConfigured: Boolean): Boolean {
-        if (!isConfigured) return false
-        // 新版本装上满几天再问：刚升级时用户还没用过，也免得和更新日志叠着弹
+    /** 第一次见到这个版本是哪天；换了版本就重新记。 */
+    fun versionSeen(versionCode: Int): LocalDate {
         val seen = store.getString(K_VERSION_SEEN)?.split(':')
-        if (seen?.firstOrNull()?.toIntOrNull() != versionCode) {
-            store.putString(K_VERSION_SEEN, "$versionCode:${now()}")
-            return false
+        if (seen?.firstOrNull()?.toIntOrNull() == versionCode) {
+            seen.getOrNull(1)?.toLongOrNull()?.let { return campusDateTimeOf(it).date }
         }
-        if (now() - (seen.getOrNull(1)?.toLongOrNull() ?: 0L) < MIN_VERSION_AGE_MS) return false
-        if (usageCount < MIN_USAGE) return false
-        if (store.getString(K_PROMPT_DONE)?.toIntOrNull() == versionCode) return false
-        val last = store.getString(K_PROMPT_AT)?.toLongOrNull() ?: 0L
-        return now() - last >= MIN_GAP_MS
+        if (store.getString(K_FIRST_SEEN) == null) store.putString(K_FIRST_SEEN, seen?.getOrNull(1) ?: now().toString())
+        store.putString(K_VERSION_SEEN, "$versionCode:${now()}")
+        return todayOnCampus()
     }
 
-    /** 弹过就记账，无论用户是填了还是划走——划走也是一种回答。 */
-    fun markPrompted(versionCode: Int) {
+    /** 第一次见到盒子是哪天，换版本不重新算；早先没单独记的，是见到当前版本那天。 */
+    private fun firstSeen(versionSeen: LocalDate): LocalDate =
+        store.getString(K_FIRST_SEEN)?.toLongOrNull()?.let { minOf(campusDateTimeOf(it).date, versionSeen) } ?: versionSeen
+
+    /** 该不该问一次用得怎么样：每个版本最多一次，用得够了才问，见 [FeedbackPromptRules]。要算使用记录，放后台。 */
+    fun shouldPrompt(versionCode: Int, isConfigured: Boolean): Boolean {
+        if (!isConfigured || store.getString(K_PROMPT_DONE)?.toIntOrNull() == versionCode) return false
+        val versionSeen = versionSeen(versionCode)
+        val askedOn = store.getString(K_PROMPT_AT)?.toLongOrNull()?.let { campusDateTimeOf(it).date }
+        val today = todayOnCampus()
+        val use = AccountContext.activeAccountId?.takeIf { SettingsStore().yearRecords }
+            ?.let { FeedbackPromptRules.useOf(it, askedOn, versionSeen, today) }
+        return FeedbackPromptRules.isDue(use, pacing.isDue(today), versionSeen, askedOn ?: firstSeen(versionSeen), today)
+    }
+
+    /** 问过了。划走也算问过，这个版本不再问；[answered] 为 false 时下次隔久一点。 */
+    fun markPrompted(versionCode: Int, answered: Boolean) {
         store.putString(K_PROMPT_AT, now().toString())
         store.putString(K_PROMPT_DONE, versionCode.toString())
+        if (answered) pacing.accepted() else pacing.declined()
     }
+
+    private val pacing by lazy { AskPacing(store, K_PROMPT_DECLINED, listOf(FeedbackPromptRules.GAP_DAYS), repeatsLast = true) }
 
 
     data class Ticket(
@@ -207,10 +232,9 @@ open class FeedbackStore(private val preferencesName: String) {
         private const val K_PUBLIC_QA = "public_qa"
         private const val K_DRAFT = "draft"
         private const val K_SCOPE_CLOSED = "scope_notice_closed"
-        private const val MIN_USAGE = 8
-        private const val MIN_GAP_MS = 14L * 24 * 60 * 60 * 1000
-        private const val MIN_VERSION_AGE_MS = 3L * 24 * 60 * 60 * 1000
+        private const val K_PROMPT_DECLINED = "prompt_declined"
         private const val K_VERSION_SEEN = "prompt_version_seen"
+        private const val K_FIRST_SEEN = "prompt_first_seen"
         private const val HEX = "0123456789abcdef"
     }
 }

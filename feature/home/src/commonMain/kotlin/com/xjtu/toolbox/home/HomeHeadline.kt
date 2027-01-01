@@ -4,6 +4,7 @@ import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.emptyroom.StudySeat
 import com.xjtu.toolbox.emptyroom.StudySeatRules
 import com.xjtu.toolbox.home.l10n.HomeStrings
+import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ExamCountdown
@@ -23,8 +24,11 @@ sealed interface HeadItem {
     data class Exam(val exam: HomeExam) : HeadItem
     data class Notice(val bulletin: Bulletin, val urgent: Boolean) : HeadItem
 
-    /** 饭点、空堂这类顺带一提的建议，不算一件事。 */
-    data class Hint(val text: String) : HeadItem
+    /** 饭点、空堂这类顺带一提的建议，不算一件事。[care] 是关心的那几句里的哪一种。 */
+    data class Hint(val text: String, val care: CareKind? = null) : HeadItem
+
+    /** 问一次怎么称呼用户；[suggestion] 是建议的叫法，没有为 null。 */
+    data class AskName(val suggestion: String?) : HeadItem
 
     /** 小贴士的内容由界面自己取，这里只说「该它出场了」。 */
     data object Tip : HeadItem
@@ -42,6 +46,8 @@ data class HomeExam(
     val label: String,
     /** 考场与座号。 */
     val place: String? = null,
+    /** 开考时的天气，前一晚才有。 */
+    val weather: String? = null,
 )
 
 /**
@@ -59,7 +65,7 @@ data class HomeHeadline(
 /**
  * 头部的取舍（纯规则，不碰界面）：
  * - 大卡给最先到的那一件：课和日程、待办截止、考试、自习的教室有课按时间比；登录、同步这类提示不让。
- * - 小行只露一条，按重要公告 → 今天截止或明天以内的考试 → 顺带提示 → 其余待办和考试 → 普通公告 → 小贴士挑。
+ * - 小行只露一条，按重要公告 → 今天截止或明天以内的考试 → 关心的话 → 顺带提示 → 其余待办和考试 → 问称呼 → 普通公告 → 小贴士挑。
  */
 object HomeHeadlines {
 
@@ -73,6 +79,8 @@ object HomeHeadlines {
         now: LocalDateTime,
         /** 「我坐这儿」标的教室。 */
         seat: StudySeat? = null,
+        askName: HeadItem.AskName? = null,
+        care: CareKind? = null,
     ): HomeHeadline {
         val exams = listOfNotNull(exam)
         val timedTodos = todos.map { HeadItem.Todo(it, it.deadline()) }
@@ -93,7 +101,12 @@ object HomeHeadlines {
 
         val line = rest.firstOrNull { it is HeadItem.Notice && it.urgent }
             ?: dated.firstOrNull { it.isPressing(now) }
+            // 大卡里考场那一行已经很挤，开考时的天气写在它下面
+            ?: leadExam?.weather?.let { HeadItem.Hint(it) }
+            ?: care?.let { HeadItem.Hint(it.text(), it) }
             ?: hint?.takeIf { it.isNotBlank() }?.let { HeadItem.Hint(it) }
+            ?: dated.firstOrNull()
+            ?: askName
             ?: rest.firstOrNull()
             ?: HeadItem.Tip.takeIf { hasTip }
             ?: HeadItem.Empty.takeIf { lead == null && scheduled != null }
@@ -170,9 +183,21 @@ object HomeHeadlines {
         }
     }
 
-    private fun InboxItem.deadline(): LocalDateTime? =
-        expiresAt.takeIf { it > 0 }?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(CampusTimeZone) }
+    /**
+     * 待办自己当主角时标题下面那句：来源和截止。null = 没什么可写。
+     * 「没设截止时间」只对用户自己建的说；学校和各系统的待办改不了截止，没给就不写。
+     */
+    fun todoNote(todo: HeadItem.Todo, now: LocalDateTime): String? {
+        val strings = HomeStrings.current
+        val time = whenText(todo.at, now)?.let { if (todo.at != null && todo.at <= now) it else strings.headDueAt(it) }
+            ?: strings.headNoDeadline.takeIf { todo.item.category == InboxCategories.SELF }
+        return listOfNotNull(todo.item.source.takeIf { it.isNotBlank() }, time).joinToString(" · ").ifEmpty { null }
+    }
+
 }
+
+internal fun InboxItem.deadline(): LocalDateTime? =
+    expiresAt.takeIf { it > 0 }?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(CampusTimeZone) }
 
 /** 「距 1970 的分钟数」（commonMain 的 `LocalDateTime` 没有不带时区的 `toEpochSeconds`）。 */
 internal fun LocalDateTime.minutesFromEpoch(): Long = date.toEpochDays() * 24L * 60L + hour * 60L + minute

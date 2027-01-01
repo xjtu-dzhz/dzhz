@@ -5,10 +5,12 @@ import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import android.content.Context
 import android.util.Log
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.cache.UpgradeCaches
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 private const val TAG = "DataCache"
 
@@ -36,6 +38,42 @@ class DataCache private constructor(private val cacheDir: File) : ScheduleCacheS
     ) : this(File(context.applicationContext.cacheDir, "data_cache${AccountContext.suffixFor(accountId)}"))
 
     private val lock = directoryLock(cacheDir)
+
+    /**
+     * 供后台预载和首屏同步读取共用的文件快照。磁盘写回后用 [publish] 更新内存。
+     * [decode] 在并发首次读取时可能执行两次，只做纯解码，不执行写入等副作用。
+     */
+    internal class Snapshot<T>(private val key: String, private val ttlMs: Long, private val decode: (String?) -> T) {
+        private class Entry<T>(val account: String?, val decoded: Lazy<T>)
+
+        private val held = AtomicReference<Entry<T>?>()
+
+        fun read(context: Context, account: String?): T {
+            val observed = held.get()
+            val entry = observed?.takeIf { it.account == account } ?: run {
+                val cache = DataCache(context, account)
+                synchronized(cache.lock) {
+                    // 等目录锁时预载可能已读完。原文随读取一起发布，防止首屏再读一遍。
+                    held.get()?.takeIf { it.account == account } ?: run {
+                        val raw = cache.get(key, ttlMs)
+                        // 写盘失败也会发布内存值。旧读取不能盖掉它或另一个账号的新快照。
+                        Entry(account, lazy(LazyThreadSafetyMode.PUBLICATION) { decode(raw) }).also {
+                            held.compareAndSet(observed, it)
+                        }
+                    }
+                }
+            }
+            // 解码不占目录锁，也不等另一线程解码。期间若同一账号已刷新，首屏直接用新值。
+            val value = entry.decoded.value
+            val updated = held.get()?.takeIf { it !== entry && it.account == account }
+            return if (updated == null) value else updated.decoded.value
+        }
+
+        fun publish(account: String?, value: T) {
+            held.set(Entry(account, lazyOf(value)))
+        }
+    }
+
     /** ── [ScheduleCacheStore] 的五个一行转发 ── */
     override fun readJson(key: String, ttlMs: Long): String? = get(key, ttlMs)
 
@@ -60,24 +98,18 @@ class DataCache private constructor(private val cacheDir: File) : ScheduleCacheS
         internal fun deleteDirectory(dir: File): Boolean =
             synchronized(directoryLock(dir)) { dir.deleteRecursively() }
 
-        private const val META_PREFS = "data_cache_meta"
-        private const val KEY_INSTALL_STAMP = "install_stamp"
         private val UNSAFE_FILE_CHARS = Regex("[^a-zA-Z0-9_-]")
 
         /**
-         * 安装包变了（升级、同版本号重新发包后覆盖安装）就把全部账号的 `data_cache*` 目录清空，
+         * 安装包变了（升级、同版本号重新发包后覆盖安装）就把全部账号的 `data_cache*` 目录清空，规则见 [UpgradeCaches]。
          * 必须在任何读缓存之前调用，放在 [com.xjtu.toolbox.XjtuApp.attachBaseContext]：
          * 它早于所有 ContentProvider（含 WorkManager 的自动初始化）执行，升级后重新调度的
          * Worker 不可能抢在清理之前跑起来；放 onCreate 则有这个窗口。
          *
-         * 缓存本来就能重新拉，换包时整体丢掉最省心：旧版（Gson）写的缓存字段名被 R8 混淆过，
-         * 新版读不懂；以后模型改了结构也不用考虑缓存兼容。
-         *
          * 判据用 versionCode + lastUpdateTime 而不是只看 versionCode：同一个版本号重新打包
          * 发布（4.9.4、4.9.5 都发生过）时 mapping 也可能变，只有安装时间能区分。
          *
-         * 只动 cacheDir 里的 DataCache，SharedPreferences 与 filesDir 里的持久状态
-         * （账号、会话、考勤、校园卡、课表变更快照）已 keep，不受影响。
+         * [migrate] 从旧缓存里算出一份独立的数据留到新版，见 [com.xjtu.toolbox.notification.DndUpgradeSchedule]。
          */
         fun clearIfPackageChanged(
             context: Context,
@@ -85,18 +117,26 @@ class DataCache private constructor(private val cacheDir: File) : ScheduleCacheS
         ) {
             // attachBaseContext 阶段 applicationContext 还是 null，直接用传进来的 base context
             val app = context.applicationContext ?: context
-            val prefs = app.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
             val installedAt = runCatching {
                 app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
             }.getOrDefault(0L)
-            val stamp = "${com.xjtu.toolbox.BuildConfig.VERSION_CODE}@$installedAt"
-            if (prefs.getString(KEY_INSTALL_STAMP, null) == stamp) return
+            // 这时平台的键值存储还没初始化，直接用 SharedPreferences
+            val meta = app.getSharedPreferences(UpgradeCaches.META_STORE, Context.MODE_PRIVATE)
+            UpgradeCaches.sweep(
+                build = "${com.xjtu.toolbox.BuildConfig.VERSION_CODE}@$installedAt",
+                saved = meta.getString(UpgradeCaches.KEY_BUILD, null),
+                record = { meta.edit().putString(UpgradeCaches.KEY_BUILD, it).apply() },
+            ) { clearAllAccounts(app, migrate) }
+        }
+
+        /** 全部清干净才返回 true。 */
+        private fun clearAllAccounts(app: Context, migrate: ((ScheduleCacheStore) -> Pair<String, String>?)?): Boolean {
             // 包已经换了，下载的安装包没用了（一个 35MB，以前一直留着）
             runCatching { File(app.cacheDir, "updates").deleteRecursively() }
             // listFiles 返回 null 表示 cacheDir 本身读不了（I/O 错误），不能当"没有目录"处理
-            val dirs = app.cacheDir.listFiles { f -> f.isDirectory && f.name.startsWith("data_cache") }
+            val dirs = app.cacheDir.listFiles { f -> f.isDirectory && f.name.startsWith("data_cache") } ?: return false
             // deleteRecursively 失败只返回 false、不一定抛异常，必须看返回值
-            val allCleared = dirs != null && dirs.all { dir ->
+            return dirs.all { dir ->
                 runCatching {
                     synchronized(directoryLock(dir)) {
                         // 只允许用当前模型重新生成独立的数据，绝不把原缓存文件带入新版。
@@ -110,13 +150,6 @@ class DataCache private constructor(private val cacheDir: File) : ScheduleCacheS
                     .onFailure { Log.w(TAG, "clear ${dir.name} failed", it) }
                     .getOrDefault(false)
             }
-            if (!allCleared) {
-                // 不写标记：旧格式缓存还在，下次启动再清一次，而不是就此放过
-                Log.w(TAG, "package changed -> $stamp, data_cache NOT fully cleared, will retry next launch")
-                return
-            }
-            Log.i(TAG, "package changed -> $stamp, data_cache cleared")
-            prefs.edit().putString(KEY_INSTALL_STAMP, stamp).apply()
         }
     }
 

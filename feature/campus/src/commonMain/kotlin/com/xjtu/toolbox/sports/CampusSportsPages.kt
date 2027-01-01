@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.sports
 
-import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.lists.PageList
@@ -71,6 +71,7 @@ private data class SportsNavigationFrame(
  *
  * [writeStore] 记着提交了还没核对结果的办理，各端按账号存；[enrollYear] 是入学那年，不知道就给 null。
  * [liveRun] 是「实时乐跑」那一页，跑步时的定位和保活要靠系统，做不了的端传 null，首页就没有这个入口。
+ * [liveRunOptions] 跟在开跑按钮后面，放这一端特有的跑步设置。
  */
 @Composable
 fun CampusSportsPages(
@@ -84,6 +85,7 @@ fun CampusSportsPages(
     loadTermStart: suspend (SportsTerm) -> kotlinx.datetime.LocalDate? = { null },
     enrollYear: () -> Int? = { null },
     liveRun: (@Composable (onClose: (ran: Boolean) -> Unit) -> Unit)? = null,
+    liveRunOptions: (@Composable () -> Unit)? = null,
 ) {
     val vm: CampusSportsViewModel = viewModel(key = "campus_sports_$accountKey") {
         CampusSportsViewModel(
@@ -98,7 +100,7 @@ fun CampusSportsPages(
     LaunchedEffect(vm.authExpired) {
         if (vm.authExpired) {
             vm.consumeAuthExpiry()
-            authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
+            authExpiry.onAuthExpired(AppRoute.Fitness, hasContent = { vm.state.data != null }, onBack)
         }
     }
     var running by rememberSaveable(accountKey) { mutableStateOf(false) }
@@ -127,7 +129,8 @@ fun CampusSportsPages(
                 FitnessScreen(fitnessSource, { vm.back(onBack) }, onScoreLoaded,
                     onItemClick = { year, item -> vm.open(SportsDestination.FitnessItem(year.yearNum, item)) })
             } else {
-                SportsPageScaffold(vm, shown.destination, onBack, onOpenWeb, onStartRun = if (liveRun == null) null else ({ running = true }))
+                SportsPageScaffold(vm, shown.destination, onBack, onOpenWeb, onStartRun = if (liveRun == null) null else ({ running = true }),
+                    liveRunOptions = liveRunOptions)
             }
         }
     }
@@ -135,7 +138,7 @@ fun CampusSportsPages(
 
 @Composable
 fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onBack: () -> Unit, onOpenWeb: (String) -> Unit = {},
-    onStartRun: (() -> Unit)? = {}) {
+    onStartRun: (() -> Unit)? = {}, liveRunOptions: (@Composable () -> Unit)? = null) {
     // Lazy items may remain composed during navigation. Keep their data and destination paired.
     val state = vm.stateFor(target)
     val runTerm = (state.data as? SportsPage.Run)?.term ?: (target as? SportsDestination.Run)?.term.orEmpty()
@@ -216,6 +219,7 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
                 }
                 if (target == SportsDestination.Home) {
                     if (onStartRun != null) item("live-run") { SportsStartRunButton(onStartRun) { vm.busy } }
+                    if (liveRunOptions != null) item("live-run-options") { liveRunOptions() }
                     sportsServiceDirectory(sportsHomeGroups(vm), !vm.busy)
                 }
                 if (target == SportsDestination.Standards) {
@@ -253,8 +257,8 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
                 Text(if (vm.unknownWrite) CampusStrings.current.sportsReleaseUnknownBody
                     else CampusStrings.current.sportsReleaseKnownBody)
                 Text(CampusStrings.current.sportsReleaseRiskNote)
-                ChoiceTile(CampusStrings.current.sportsReleaseCheck1, schoolRecordsChecked, multiple = true, onClick = { schoolRecordsChecked = !schoolRecordsChecked })
-                ChoiceTile(CampusStrings.current.sportsReleaseCheck2, releaseRiskAccepted, multiple = true, onClick = { releaseRiskAccepted = !releaseRiskAccepted })
+                AppCheckbox(schoolRecordsChecked, { schoolRecordsChecked = it }, CampusStrings.current.sportsReleaseCheck1)
+                AppCheckbox(releaseRiskAccepted, { releaseRiskAccepted = it }, CampusStrings.current.sportsReleaseCheck2)
                 DialogButtons(
                     CampusStrings.current.sportsReleaseConfirm,
                     {

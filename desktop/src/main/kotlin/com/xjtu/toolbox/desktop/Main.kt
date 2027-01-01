@@ -15,11 +15,13 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.xjtu.toolbox.auth.CasGate
 import com.xjtu.toolbox.desktop.archive.DesktopAutoSyncService
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.desktop.media.openWithSystemProgram
 import com.xjtu.toolbox.desktop.notify.DesktopReminderService
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import java.awt.Dimension
@@ -80,7 +82,15 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     val lock = InstanceLock.acquire("desktop")
     if (!lock.isOwner) StoreWriteGate.goReadOnly(lock.readOnlyReason.orEmpty())
     val readOnlyReason = lock.readOnlyReason
+    // 换了版本先清旧缓存：要在读任何缓存、导入存档之前。只读实例写不了盘，留给写者清
+    if (lock.isOwner) {
+        com.xjtu.toolbox.cache.UpgradeCaches.sweepStores(DesktopBuildConfig.VERSION_NAME) { secureKeyValueStore(it) }
+    }
     com.xjtu.toolbox.cache.SavedPagesHost.open = ::desktopAccountCache
+    // 每周重复的校车要避开节假日。只读实例也显示日程，所以不放在提醒排程里
+    com.xjtu.toolbox.bus.BusTrips.holidays = { account -> com.xjtu.toolbox.schedule.HolidayApi.peekCached(desktopAccountCache(account)).keys }
+    // 被拒的密码、待短信验证和登录退避，重启后接着算
+    CasGate.persistIn { secureKeyValueStore(CasGate.STORE_NAME) }
 
     // 会话管家 + 凭据存储 + 登录状态：必须活得比任何一屏长（登录、取数、提醒排程共用）。
     val auth = DesktopAuth()
@@ -132,6 +142,13 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     // 启动导入完成后再开启自动同步，避免竞态访问存储或 AccountContext.activeAccountId；
     // 导入被推迟（还没登录）时同样要等延后导入跑完，由导入的所有者在完成时再 start。
     if (initialArchiveImport.attempted) autoSync?.start()
+    // 仅实例所有者启动 Sparkle；startUpdater 失败时 isActive 保持 false，设置页自动回退通用更新检查
+    if (lock.isOwner && SparkleBridge.start()) {
+        // Sparkle 更新时由 AppKit 终止进程（不经过窗口 onCloseRequest），在 JVM 退出钩子里有界补刷一次同步。
+        Runtime.getRuntime().addShutdownHook(Thread {
+            kotlinx.coroutines.runBlocking { autoSync?.flushOnShutdown() }
+        })
+    }
     DesktopFeedback.install()
     // 小游戏全服榜：桌面没有 BuildConfig，直接用正式环境（公开地址，不是密钥）
     com.xjtu.toolbox.game.board.LeaderboardApi.install(com.xjtu.toolbox.game.board.LeaderboardApi.DEFAULT_BASE_URL)

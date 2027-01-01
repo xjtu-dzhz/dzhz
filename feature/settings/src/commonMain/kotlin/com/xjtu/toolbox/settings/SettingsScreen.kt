@@ -86,6 +86,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -254,27 +255,13 @@ fun SettingsScreen(
                 selectedIndex = AppSkins.all.indexOfFirst { it.id == AppSkins.current?.id } + 1,
                 startAction = { SettingsIcon(Icons.Default.Style, cPurple) },
                 onSelectedIndexChange = change@{ idx ->
-                    val before = AppSkins.current
                     val skin = AppSkins.all.getOrNull(idx - 1)
-                    // 点的就是正在用的那一项：什么都不动
-                    if (skin?.id == before?.id) return@change
-                    // 整套换上：之前自选的主题色先收起来，想换主色再从下面挑；不用主题了就换回原来的
-                    if (before == null) store.colorsBeforeSkin = when {
-                        customColorEnabled -> "custom"
-                        colorFromHomeWallpaper -> "wallpaper"
-                        dynamicColor -> "system"
-                        else -> ""
-                    }
-                    val colors = if (skin == null) store.colorsBeforeSkin else ""
+                    if (skin?.id == AppSkins.current?.id) return@change
                     ThemeReveal.change {
-                        AppSkins.select(skin)
-                        customColorEnabled = colors == "custom"
-                        colorFromHomeWallpaper = colors == "wallpaper"
-                        dynamicColor = colors == "system" || colors == "wallpaper"
-                        store.customColorEnabled = customColorEnabled
-                        store.colorFromHomeWallpaper = colorFromHomeWallpaper
-                        store.dynamicColor = dynamicColor
-                        HomeLayoutRevision.bump()
+                        AppSkins.applyPreference(skin, store)
+                        customColorEnabled = store.customColorEnabled
+                        colorFromHomeWallpaper = store.colorFromHomeWallpaper
+                        dynamicColor = store.dynamicColor
                         host.onAppearanceChanged()
                     }
                 },
@@ -484,6 +471,10 @@ fun SettingsScreen(
     val generalGroup: @Composable () -> Unit = {
         SmallTitle(strings.groupGeneral)
         SettingsCard {
+            host.account?.let { account ->
+                if (SettingsRow.CALL_NAME in host.honoredRows) CallNamePreference(account, host.fullName)
+                if (SettingsRow.USUAL_CAMPUS in host.honoredRows) UsualCampusPreference(account)
+            }
             // 触感和下面两个隐藏的开关自带偏好存储，不经 SettingsStore
             if (showHaptics) HapticsSettingItem()
             SwitchPreference(
@@ -496,9 +487,9 @@ fun SettingsScreen(
             SwitchPreference(
                 title = strings.hideAmountsTitle,
                 summary = strings.hideAmountsSummary,
-                checked = PrivacyVeilPrefs.hides(PrivateThings.Amounts),
+                checked = PrivateThings.hidesAmounts,
                 startAction = { SettingsIcon(Icons.Default.AccountBalanceWallet, cOrange) },
-                onCheckedChange = { PrivacyVeilPrefs.setHides(PrivateThings.Amounts, it) }
+                onCheckedChange = { PrivateThings.hidesAmounts = it }
             )
             if (showNetworkMode) {
                 AppDropdownPreference(
@@ -568,7 +559,7 @@ fun SettingsScreen(
 
     val aboutGroup: @Composable () -> Unit = {
         val copy = rememberCopyText()
-        SmallTitle(strings.groupAbout)
+        if (!LocalSettingsSubPage.current) SmallTitle(strings.groupAbout)
         SettingsCard {
             // 五击版本号解锁开发者选项（#843），与系统进入开发者选项的节奏一致：
             // 2 秒内点满 5 次触发；没有开发者选项的端（host.onDevOptionsUnlocked == null）不计数
@@ -602,6 +593,12 @@ fun SettingsScreen(
                     onClick = { page = CHANGELOG_PAGE }
                 )
             }
+            ArrowPreference(
+                title = strings.projectWebsiteTitle,
+                summary = "dzhz.top",
+                startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
+                onClick = { host.onOpenUrl("https://dzhz.top") }
+            )
             ArrowPreference(
                 title = strings.projectHomeTitle,
                 summary = "GitHub · xjtu-dzhz/dzhz",
@@ -637,6 +634,9 @@ fun SettingsScreen(
         host.updateSection?.invoke()
     }
 
+    val overlayHost = remember { SettingsOverlayHost() }
+    var selectedGroupKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val requestedDestination by SettingsDestination.pending.collectAsState()
     // 组的顺序与标题（窄屏首页、宽屏左栏都是这一列）。宿主没有那一组时整条不出现。
     val groups = buildList {
         if (showDarkMode || showDynamicColor || showNavStyle || showWideNavigation || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab || showChannelBanner) {
@@ -647,24 +647,28 @@ fun SettingsScreen(
         host.noticeSection?.let {
             add(SettingsGroup(GROUP_NOTICE, strings.groupNotice, Icons.Default.Notifications, cOrange, it))
         }
-        host.agentPage?.let {
-            add(SettingsGroup(GROUP_AGENT, strings.groupAgent, Icons.Default.SmartToy, cPurple, fullPage = true))
+        if (host.supportsAgentToggle) {
+            add(SettingsGroup(GROUP_AGENT, strings.groupAgent, Icons.Default.SmartToy, cPurple, {
+                PidaiSettingsGroup(store, host, overlayHost)
+            }))
         }
         host.dataPrivacySection?.let {
-            add(SettingsGroup(GROUP_DATA_PRIVACY, strings.groupDataPrivacy, Icons.Default.CloudSync, cTeal, it))
+            add(SettingsGroup(GROUP_DATA_PRIVACY, strings.groupDataPrivacy, Icons.Default.CloudSync, cTeal, {
+                it()
+                host.account?.takeIf { SettingsRow.YEAR_RECORDS in host.honoredRows }?.let { account -> YearRecordsSection(account, store) }
+            }))
         }
         if (host.sponsorSource != null) {
-            add(SettingsGroup(GROUP_SPONSOR, strings.groupSponsor, Icons.Default.Favorite, cOrange, fullPage = true, fullPageTarget = SPONSOR_SHEET))
+            add(SettingsGroup(GROUP_SPONSOR, strings.groupSponsor, Icons.Default.Favorite, cOrange, fullPageTarget = SPONSOR_SHEET))
         }
         add(SettingsGroup(GROUP_ABOUT, strings.groupAbout, Icons.Default.Info, cBlue, aboutGroup))
         // 开发者选项（#843）放列表**末尾**；选中态和二级页都按稳定键保存，动态增删分类不会错位。
         // 主开关关着（或异常退出保持旧值）时整条不出现
         if (host.developerPage != null && host.developerOptionsEnabled) {
-            add(SettingsGroup(GROUP_DEVELOPER, strings.groupDeveloper, Icons.Default.Code, cTeal, fullPage = true, fullPageTarget = DEVELOPER_PAGE))
+            add(SettingsGroup(GROUP_DEVELOPER, strings.groupDeveloper, Icons.Default.Code, cTeal, fullPageTarget = DEVELOPER_PAGE))
         }
     }
 
-    val overlayHost = remember { SettingsOverlayHost() }
     LaunchedEffect(host.dataPrivacySection == null) {
         if (host.dataPrivacySection == null) overlayHost.close()
     }
@@ -679,6 +683,22 @@ fun SettingsScreen(
         minMainWidth = 360.dp,
         modifier = Modifier.fillMaxSize(),
     ) { twoPane ->
+    LaunchedEffect(requestedDestination, twoPane) {
+        val destination = requestedDestination ?: return@LaunchedEffect
+        val key = when (destination) {
+            SettingsDestination.AGENT_MODEL -> GROUP_AGENT
+            SettingsDestination.DATA_PRIVACY -> GROUP_DATA_PRIVACY
+        }
+        SettingsDestination.pending.compareAndSet(destination, null)
+        if (groups.none { it.key == key }) return@LaunchedEffect
+        page = NO_PAGE
+        if (twoPane) selectedGroupKey = key else openGroupKey = key
+        if (destination == SettingsDestination.AGENT_MODEL && store.agentEnabled) {
+            host.agentModelPage?.let { model ->
+                overlayHost.open("agent-model") { back -> model(strings.agentModelTitle, back) }
+            }
+        }
+    }
     val backToAbout = !twoPane
     val aboutChild = page in ABOUT_CHILD_PAGES
     val customChild = overlayHost.activeContent != null
@@ -706,7 +726,6 @@ fun SettingsScreen(
     val groupLevel = rememberPageLevel(groupPageKey != null)
     val aboutLevel = rememberPageLevel(aboutChild)
     val customLevel = rememberPageLevel(customChild)
-    val agentLevel = rememberPageLevel(page == AGENT_PAGE)
     val pluginsLevel = rememberPageLevel(page == PLUGINS_PAGE)
     val developerLevel = rememberPageLevel(page == DEVELOPER_PAGE)
     val toHome = { page = NO_PAGE }
@@ -714,17 +733,21 @@ fun SettingsScreen(
         SettingsHome(
             groups, onBack,
             twoPane = twoPane,
+            selectedGroupKey = selectedGroupKey,
+            onSelectGroup = { selectedGroupKey = it },
             onOpenAccounts = onOpenAccounts,
             onOpenGroup = { key -> openGroupKey = key; page = NO_PAGE },
             onOpenFullPage = { target ->
                 if (target == SPONSOR_SHEET) showSponsor = true else { openGroupKey = null; page = target }
             },
-            modifier = Modifier.underPageLevel(groupLevel, aboutLevel, customLevel, agentLevel, pluginsLevel, developerLevel),
+            modifier = Modifier.underPageLevel(groupLevel, aboutLevel, customLevel, pluginsLevel, developerLevel),
         )
         PageLevelContent(groupLevel, onBack = { openGroupKey = null }) {
             Box(Modifier.fillMaxSize().underPageLevel(aboutLevel, customLevel)) {
                 groups.firstOrNull { it.key == shownGroupKey && !it.fullPage }?.let { group ->
-                    SettingsSubPage(title = group.title, onBack = { openGroupKey = null }) { group.body() }
+                    SettingsSubPage(title = group.title, onBack = { openGroupKey = null }) {
+                        CompositionLocalProvider(LocalSettingsSubPage provides true) { group.body() }
+                    }
                 }
             }
         }
@@ -745,8 +768,6 @@ fun SettingsScreen(
             }
         }
         PageLevelContent(customLevel, onBack = { overlayHost.close() }) { shownCustomChild?.invoke { overlayHost.close() } }
-        // 小岱设置整页：面板本身是 LazyColumn，塞不进二级页那层 verticalScroll，只能整页盖上来
-        PageLevelContent(agentLevel, onBack = toHome) { host.agentPage?.invoke(toHome) }
         // 插件管理整页：只有能加载 dex 的端接了这个槽位
         PageLevelContent(pluginsLevel, onBack = toHome) { host.pluginsPage?.invoke(toHome) }
         // 开发者选项整页（#843）：Android 才有；页内退出语义（关主开关重置子开关）由页自己提交
@@ -790,6 +811,8 @@ private fun SettingsHome(
     groups: List<SettingsGroup>,
     onBack: () -> Unit,
     twoPane: Boolean,
+    selectedGroupKey: String?,
+    onSelectGroup: (String) -> Unit,
     onOpenGroup: (String) -> Unit,
     onOpenFullPage: (Int) -> Unit,
     onOpenAccounts: (() -> Unit)?,
@@ -812,13 +835,12 @@ private fun SettingsHome(
 
         // 宽屏：左栏组名列表 + 右栏选中组。选中项按稳定键 rememberSaveable，跨旋转与分组增删不丢。
         val selectableGroups = groups.filterNot { it.fullPage }
-        var selectedGroupKey by rememberSaveable { mutableStateOf<String?>(null) }
         val selectedGroup = selectableGroups.firstOrNull { it.key == selectedGroupKey }
             ?: selectableGroups.firstOrNull()
         val selectedKeyPresent = selectedGroupKey != null && selectableGroups.any { it.key == selectedGroupKey }
         LaunchedEffect(selectedGroupKey, selectedKeyPresent) {
             if (selectedGroupKey != null && !selectedKeyPresent) {
-                selectedGroupKey = selectableGroups.firstOrNull()?.key
+                selectableGroups.firstOrNull()?.key?.let(onSelectGroup)
             }
         }
         if (twoPane) {
@@ -844,7 +866,7 @@ private fun SettingsHome(
                                     title = group.title,
                                     icon = { SettingsIcon(group.icon, group.color) },
                                     selected = !group.fullPage && selectedGroup?.key == group.key,
-                                    onClick = { if (group.fullPage) onOpenFullPage(group.fullPageTarget) else selectedGroupKey = group.key },
+                                    onClick = { group.fullPageTarget?.let(onOpenFullPage) ?: onSelectGroup(group.key) },
                                 )
                             }
                         }
@@ -883,7 +905,7 @@ private fun SettingsHome(
                         ArrowPreference(
                             title = group.title,
                             startAction = { SettingsIcon(group.icon, group.color) },
-                            onClick = { if (group.fullPage) onOpenFullPage(group.fullPageTarget) else onOpenGroup(group.key) },
+                            onClick = { group.fullPageTarget?.let(onOpenFullPage) ?: onOpenGroup(group.key) },
                         )
                     }
                 }
@@ -918,11 +940,12 @@ fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable Colu
     }
 }
 
+private val LocalSettingsSubPage = staticCompositionLocalOf { false }
+
 private const val NO_PAGE = -1
 private const val CREDITS_PAGE = -2
 private const val CHANGELOG_PAGE = -3
 private const val EULA_PAGE = -4
-private const val AGENT_PAGE = -5
 private const val STORY_PAGE = -6
 private const val PLUGINS_PAGE = -7
 /** 开发者选项整页（#843）：host.developerPage 接了才有。 */
@@ -943,17 +966,17 @@ private const val GROUP_DEVELOPER = "developer"
 private val ABOUT_CHILD_PAGES = setOf(CREDITS_PAGE, CHANGELOG_PAGE, EULA_PAGE, STORY_PAGE)
 
 /** 一组设置：组名列表拿 [title]/[icon]/[color]，组内容拿 [body]。
- *  [fullPage] 的组不在二级页里展开，点开是整页（内容自带顶栏，见 [SettingsHost.agentPage]）。 */
+ *  [SettingsGroup.fullPageTarget] 对应独立页面或面板。 */
 private class SettingsGroup(
     val key: String,
     val title: String,
     val icon: ImageVector,
     val color: Color,
     val body: @Composable () -> Unit = {},
-    val fullPage: Boolean = false,
-    /** [fullPage] 时点开哪一页；默认是小岱设置。 */
-    val fullPageTarget: Int = AGENT_PAGE,
-)
+    val fullPageTarget: Int? = null,
+) {
+    val fullPage: Boolean get() = fullPageTarget != null
+}
 
 /** 更新日志页的正文：每个版本一张卡，版本号作卡头。 */
 @Composable

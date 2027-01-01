@@ -3,7 +3,6 @@ package com.xjtu.toolbox.schedule
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -18,13 +17,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.ui.l10n.CommonStrings
-import io.github.dzhz.ui.controls.AppColorPicker
+import io.github.dzhz.ui.fields.ColorField
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.hsvComponents
 import io.github.dzhz.ui.overlay.RoundDialog
 import com.xjtu.toolbox.util.singletonState
-import io.github.dzhz.ui.fields.TextField
 
 /**
  * 课程自定义颜色：按课程名存、按账号分开。课表和思源学堂共用，同名课程改一处两处生效。
@@ -42,7 +41,18 @@ object CourseColors {
 
     val revision: Int get() = version
 
-    private fun store() = keyValueStore("course_colors" + AccountContext.safeSuffix())
+    private fun store(account: String? = AccountContext.activeAccountId) =
+        keyValueStore("course_colors" + AccountContext.scheduleSuffix(account))
+
+    fun forWidget(account: String?, names: Collection<String>): Map<String, Color> {
+        val prefs = store(account)
+        return prefs.withFreshSnapshot {
+            courseColorMap(names) { name ->
+                val key = name.trim()
+                if (prefs.contains(key)) Color(prefs.getInt(key, 0)) else null
+            }
+        }
+    }
 
     fun of(courseName: String): Color? {
         if (version < 0) return null
@@ -137,27 +147,9 @@ fun CourseColorPickerDialog(
 ) {
     val strings = CommonStrings.current
     var color by remember { mutableStateOf(initial) }
-    var hex by remember { mutableStateOf(CourseColors.toHex(initial)) }
     RoundDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
         Column {
-            AppColorPicker(
-                color = color,
-                onColorChanged = {
-                    color = it.copy(alpha = 1f)
-                    hex = CourseColors.toHex(color)
-                },
-            )
-            Spacer(Modifier.height(12.dp))
-            TextField(
-                value = hex,
-                onValueChange = { text ->
-                    hex = text
-                    CourseColors.parseHex(text)?.let { color = it }
-                },
-                label = strings.hexColorLabel,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            ColorField(color, { color = it }, swatches = emptyList(), label = strings.hexColorLabel)
             Spacer(Modifier.height(16.dp))
             Row {
                 PillButton(
@@ -169,7 +161,6 @@ fun CourseColorPickerDialog(
                 PillButton(
                     text = strings.ok,
                     onClick = { onConfirm(color) },
-                    enabled = CourseColors.parseHex(hex) != null,
                     modifier = Modifier.weight(1f),
                     primary = true,
                 )

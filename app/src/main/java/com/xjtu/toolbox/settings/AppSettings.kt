@@ -110,14 +110,17 @@ import com.xjtu.toolbox.ui.l10n.CommonStrings
 fun rememberAppSettingsHost(
     credentialStore: CredentialStore,
     onNetworkModeChanged: suspend () -> Unit,
-    /** 「设置 → 小岱」那一整页；`AppSettings` 在 `:app`，小岱面板在 `:feature:agent`，从外面递进来。 */
-    agentPage: (@Composable (onBack: () -> Unit) -> Unit)? = null,
+    fullName: () -> String = { "" },
+    agentSections: AgentSettingsSections? = null,
 ): SettingsHost {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
-    return remember(credentialStore, context, scope, uriHandler, agentPage) {
-        AppSettingsHost(context, credentialStore, scope, onNetworkModeChanged, agentPage) { uriHandler.openUri(it) }
+    return remember(credentialStore, context, scope, uriHandler, fullName, agentSections) {
+        AppSettingsHost(
+            context, credentialStore, scope, onNetworkModeChanged, fullName,
+            agentSections,
+        ) { uriHandler.openUri(it) }
     }
 }
 
@@ -126,11 +129,11 @@ private class AppSettingsHost(
     private val credentialStore: CredentialStore,
     private val scope: CoroutineScope,
     private val notifyNetworkModeChanged: suspend () -> Unit,
-    private val agentPageImpl: (@Composable (onBack: () -> Unit) -> Unit)?,
+    private val readFullName: () -> String,
+    override val agentSections: AgentSettingsSections?,
     private val openUri: (String) -> Unit,
 ) : SettingsHost {
-
-    override val agentPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = agentPageImpl
+    override val fullName: String get() = readFullName()
 
     /** 插件管理整页；只有 Android 端能加载 dex。 */
     override val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit) = { onBack ->
@@ -228,39 +231,18 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     var pendingReminder by remember { mutableStateOf<ReminderKind?>(null) }
 
     fun commitReminder(kind: ReminderKind, enabled: Boolean) {
-        ReminderStore.setEnabled(kind, enabled)
+        setAndroidReminder(context, kind, enabled)
         when (kind) {
-            ReminderKind.LIBRARY -> {
-                reminderLibrary = enabled
-                // 关掉就把已排的一次性任务撤了；开着时等图书馆页下次拿到预约状态再排。
-                if (!enabled) LibraryReminderScheduler.sync(context, null)
-            }
-            ReminderKind.SCHEDULE -> {
-                reminderSchedule = enabled
-                ScheduleWatchScheduler.apply(context)
-            }
-            ReminderKind.LMS, ReminderKind.LMS_MESSAGE -> {
-                if (kind == ReminderKind.LMS) reminderLms = enabled else reminderLmsMessage = enabled
-                LmsDeadlineScheduler.apply(context)
-            }
-            ReminderKind.GRADE -> {
-                reminderGrade = enabled
-                GradeWatchScheduler.apply(context)
-            }
-            ReminderKind.CAMPUS_CARD -> {
-                reminderCampusCard = enabled
-                CampusCardWatchScheduler.apply(context)
-            }
-            ReminderKind.SWIPE -> {
-                reminderSwipe = enabled
-                com.xjtu.toolbox.notification.SwipeReminders.requestSync(context)
-            }
-            ReminderKind.COMMUNITY_REPLY, ReminderKind.COMMUNITY_MENTION -> {
-                if (kind == ReminderKind.COMMUNITY_REPLY) reminderReply = enabled else reminderMention = enabled
-                CommunityWatchScheduler.apply(context)
-            }
-            // 自建待办没有开关（本地扫一遍零代价，设置页也不列它），枚举里存在只为复用去重游标
-            ReminderKind.SELF_TODO -> {}
+            ReminderKind.LIBRARY -> reminderLibrary = enabled
+            ReminderKind.SCHEDULE -> reminderSchedule = enabled
+            ReminderKind.LMS -> reminderLms = enabled
+            ReminderKind.LMS_MESSAGE -> reminderLmsMessage = enabled
+            ReminderKind.GRADE -> reminderGrade = enabled
+            ReminderKind.CAMPUS_CARD -> reminderCampusCard = enabled
+            ReminderKind.SWIPE -> reminderSwipe = enabled
+            ReminderKind.COMMUNITY_REPLY -> reminderReply = enabled
+            ReminderKind.COMMUNITY_MENTION -> reminderMention = enabled
+            ReminderKind.SELF_TODO -> Unit
         }
     }
 
@@ -326,7 +308,8 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
         )
     }
     DynamicSchedulePreference()
-    SystemCalendarPreference()
+    val calendarContext = LocalContext.current
+    com.xjtu.toolbox.schedule.SystemCalendarSection(remember(calendarContext) { com.xjtu.toolbox.calendar.SystemCalendar.access(calendarContext) })
     SmallTitle(AppStrings.current.settingsGroupBgRemind)
     SettingsCard {
         SwitchPreference(
@@ -504,72 +487,76 @@ private fun DataPrivacySection(
         }
     }
 
-
-    SmallTitle(AppStrings.current.settingsGroupPrivacy)
-    SettingsCard {
-        ArrowPreference(
-            title = AppStrings.current.settingsClearCache,
-            summary = cacheSizeText,
-            startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.BlueGray) },
-            onClick = { showClearCacheDialog = true }
-        )
-        if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
+    DataPrivacySections(
+        localData = {
+            ArrowPreference(
+                title = AppStrings.current.settingsClearCache,
+                summary = cacheSizeText,
+                startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.BlueGray) },
+                onClick = { showClearCacheDialog = true }
+            )
+            ArrowPreference(
+                title = AppStrings.current.settingsExportArchiveTitle,
+                summary = AppStrings.current.settingsExportArchiveDesc,
+                startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
+                onClick = {
+                    scope.launch {
+                        val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchiveBinary(context) }.getOrNull() }
+                        if (archive == null) {
+                            com.xjtu.toolbox.platform.showFailure(AppStrings.current.settingsExportFailed)
+                        } else {
+                            // 内存里先握一份完整档案：用户选完目录就把同一份数据写成 zip + 目录副本
+                            pendingExportArchive = archive
+                            exportLauncher.launch("xjtu-toolbox-archive.zip")
+                        }
+                    }
+                },
+            )
+            ArrowPreference(
+                title = AppStrings.current.settingsImportArchiveTitle,
+                summary = AppStrings.current.settingsImportArchiveDesc,
+                startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
+                onClick = { importLauncher.launch(arrayOf("*/*")) },
+            )
+        },
+        cloudBackup = {
+            com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope)
+        },
+        privacy = {
+            if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
+                SwitchPreference(
+                    title = AppStrings.current.settingsTelemetryTitle,
+                    summary = if (telemetryEnabled) AppStrings.current.settingsTelemetryOnDesc else AppStrings.current.settingsTelemetryOffDesc,
+                    checked = telemetryEnabled,
+                    startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
+                    onCheckedChange = {
+                        telemetryEnabled = it
+                        com.xjtu.toolbox.telemetry.TelemetryRecorder.setEnabled(it)
+                    }
+                )
+            }
             SwitchPreference(
-                title = AppStrings.current.settingsTelemetryTitle,
-                summary = if (telemetryEnabled) AppStrings.current.settingsTelemetryOnDesc else AppStrings.current.settingsTelemetryOffDesc,
-                checked = telemetryEnabled,
-                startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
+                title = AppStrings.current.settingsCrashReportTitle,
+                summary = AppStrings.current.settingsCrashReportDesc,
+                checked = crashReportEnabled,
+                startAction = { SettingsIcon(Icons.Default.BugReport, SettingsColors.Pink) },
                 onCheckedChange = {
-                    telemetryEnabled = it
-                    com.xjtu.toolbox.telemetry.TelemetryRecorder.setEnabled(it)
+                    crashReportEnabled = it
+                    com.xjtu.toolbox.error.CrashReporter.setEnabled(context, it)
                 }
             )
-        }
-        SwitchPreference(
-            title = AppStrings.current.settingsCrashReportTitle,
-            summary = AppStrings.current.settingsCrashReportDesc,
-            checked = crashReportEnabled,
-            startAction = { SettingsIcon(Icons.Default.BugReport, SettingsColors.Pink) },
-            onCheckedChange = {
-                crashReportEnabled = it
-                com.xjtu.toolbox.error.CrashReporter.setEnabled(context, it)
-            }
-        )
-        SwitchPreference(
-            title = AppStrings.current.settingsWidgetSensitiveTitle,
-            summary = AppStrings.current.settingsWidgetSensitiveDesc,
-            checked = widgetExamPlace,
-            startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
-            onCheckedChange = {
-                widgetExamPlace = it
-                com.xjtu.toolbox.widget.ScheduleWidgetUpdater.setShowExamPlace(context, it)
-            }
-        )
-        ArrowPreference(
-            title = AppStrings.current.settingsExportArchiveTitle,
-            summary = AppStrings.current.settingsExportArchiveDesc,
-            startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
-            onClick = {
-                scope.launch {
-                    val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchiveBinary(context) }.getOrNull() }
-                    if (archive == null) {
-                        com.xjtu.toolbox.platform.showFailure(AppStrings.current.settingsExportFailed)
-                    } else {
-                        // 内存里先握一份完整档案：用户选完目录就把同一份数据写成 zip + 目录副本
-                        pendingExportArchive = archive
-                        exportLauncher.launch("xjtu-toolbox-archive.zip")
-                    }
+            SwitchPreference(
+                title = AppStrings.current.settingsWidgetSensitiveTitle,
+                summary = AppStrings.current.settingsWidgetSensitiveDesc,
+                checked = widgetExamPlace,
+                startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
+                onCheckedChange = {
+                    widgetExamPlace = it
+                    com.xjtu.toolbox.widget.ScheduleWidgetUpdater.setShowExamPlace(context, it)
                 }
-            },
-        )
-        ArrowPreference(
-            title = AppStrings.current.settingsImportArchiveTitle,
-            summary = AppStrings.current.settingsImportArchiveDesc,
-            startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
-            onClick = { importLauncher.launch(arrayOf("*/*")) },
-        )
-        com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope)
-    }
+            )
+        },
+    )
 
     val importFile = pendingImportFile
     if (importFile != null) {
@@ -991,3 +978,21 @@ private fun clearableCacheFiles(context: Context): List<java.io.File> =
 
 private fun clearableCacheBytes(context: Context): Long =
     clearableCacheFiles(context).sumOf { root -> root.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+
+/** 设置页和小岱共用的提醒开关提交，改完同步本机后台任务。 */
+internal fun setAndroidReminder(context: Context, kind: ReminderKind, enabled: Boolean) {
+    ReminderStore.setEnabled(kind, enabled)
+    when (kind) {
+        ReminderKind.LIBRARY -> if (!enabled) LibraryReminderScheduler.sync(context, null)
+        ReminderKind.SCHEDULE -> {
+            ScheduleWatchScheduler.apply(context)
+            com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(context)
+        }
+        ReminderKind.LMS, ReminderKind.LMS_MESSAGE -> LmsDeadlineScheduler.apply(context)
+        ReminderKind.GRADE -> GradeWatchScheduler.apply(context)
+        ReminderKind.CAMPUS_CARD -> CampusCardWatchScheduler.apply(context)
+        ReminderKind.SWIPE -> com.xjtu.toolbox.notification.SwipeReminders.requestSync(context)
+        ReminderKind.COMMUNITY_REPLY, ReminderKind.COMMUNITY_MENTION -> CommunityWatchScheduler.apply(context)
+        ReminderKind.SELF_TODO -> Unit
+    }
+}
