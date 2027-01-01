@@ -213,6 +213,27 @@ class ThreeWayMergerTest {
         }
     }
 
+    /** 手账清空只留日期、把各月清成空表：不算删键，另一台不会停下来要用户确认，它没同步的那一份里旧内容由日期挡住。 */
+    @Test
+    fun `另一台清空了手账记录，这边直接合并，清空日期传过来`() {
+        val store = "usage_log${accountA.suffix}"
+        fun log(vararg keys: Pair<String, String>, at: Long) =
+            SyncBundle(
+                accounts = listOf(accountA),
+                stores = listOf(StoreSnapshot(store, keys.associate { it.first to StoreValue.S(it.second) }, keys.associate { it.first to at })),
+            )
+        val months = (1..12).map { "day|phone|2027-${it.toString().padStart(2, '0')}" }
+        val before = log(*months.map { it to "旧" }.toTypedArray(), "day|pad|2027-12" to "旧", at = 100L)
+        val base = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(null, before, before, defaultConfig)).nextBaseline
+        val pad = log(*months.map { it to "旧" }.toTypedArray(), "day|pad|2027-12" to "旧和新", at = 100L)
+        val cleared = log(*months.map { it to "{}" }.toTypedArray(), "day|pad|2027-12" to "{}", "cleared" to "2027-12-20", at = 90L)
+        val ok = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, pad, cleared, defaultConfig))
+        val merged = ok.mergedSharedStores.single().keys
+        assertEquals(StoreValue.S("2027-12-20"), merged["cleared"])
+        assertEquals(StoreValue.S("旧和新"), merged["day|pad|2027-12"])
+        assertTrue(months.all { merged[it] == StoreValue.S("{}") })
+    }
+
     @Test
     fun `Profile 槽位与共享快照隔离，不混入 sharedStores`() {
         val local = SyncBundle(

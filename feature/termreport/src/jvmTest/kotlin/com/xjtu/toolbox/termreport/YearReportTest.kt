@@ -1,9 +1,13 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.platform.keyValueStoreRootOverride
+import com.xjtu.toolbox.settings.SettingsStore
+import java.nio.file.Files
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -21,6 +25,21 @@ class YearReportTest {
     fun countsUntilTodayThisYearAndWholeYearAfterwards() {
         assertEquals(LocalDate(2026, 12, 26), YearReportSchedule.until(2026, LocalDate(2026, 12, 26)))
         assertEquals(LocalDate(2026, 12, 31), YearReportSchedule.until(2026, LocalDate(2027, 1, 3)))
+    }
+
+    @Test
+    fun `关了使用记录就看不了年度手账，也不提醒`() {
+        val previous = keyValueStoreRootOverride
+        keyValueStoreRootOverride = Files.createTempDirectory("year-reminder-").toFile()
+        try {
+            val unlocked = LocalDate(2026, 12, 26)
+            SettingsStore().yearRecords = false
+            assertNull(YearReportReminder.notificationIfDue("a", unlocked))
+            SettingsStore().yearRecords = true
+            assertNotNull(YearReportReminder.notificationIfDue("a", unlocked))
+        } finally {
+            keyValueStoreRootOverride = previous
+        }
     }
 
     @Test

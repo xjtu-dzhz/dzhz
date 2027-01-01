@@ -51,6 +51,18 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
             yearRecordsRevision++
         }
 
+    /** 记不记每晚几点放下手机（见 `PhoneRest`）。只管这台手机，要用户单独打开。 */
+    var phoneRest: Boolean
+        get() = phoneRestRevision.let { store.getBoolean("phone_rest", false) }
+        set(value) {
+            store.putBoolean("phone_rest", value)
+            phoneRestRevision++
+        }
+
+    var phoneRestTakenAt: Long
+        get() = store.getLong("phone_rest_taken_at", 0)
+        set(value) = store.putLong("phone_rest_taken_at", value)
+
     /** A voice request can only complete while the opt-out preference is unchanged. */
     val agentAvailabilityRevision: Int get() = agentEnabledRevision
 
@@ -337,6 +349,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         private var agentEnabledRevision by singletonState { mutableIntStateOf(0) }
         private var homeCareRevision by singletonState { mutableIntStateOf(0) }
         private var yearRecordsRevision by singletonState { mutableIntStateOf(0) }
+        private var phoneRestRevision by singletonState { mutableIntStateOf(0) }
 
         private val HERO_BACKGROUNDS = setOf("liquid", "solid", "forest", "pixel", "custom", "none")
         private val HERO_PALETTES = setOf("auto", "midnight", "orchid", "blossom", "lagoon", "honey", "custom")

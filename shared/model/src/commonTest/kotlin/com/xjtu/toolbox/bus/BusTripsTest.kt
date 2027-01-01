@@ -77,10 +77,11 @@ class BusTripsTest {
     }
 
     @Test
-    fun `各账号分开存，太久以前的不留`() {
-        BusTrips.put("bus_trip_a", BusTrip(todayOnCampus().minus(DatePeriod(days = 761)), run("08:00")))
+    fun `各账号分开存，年底手账要数的留着，再早的不留`() {
+        BusTrips.put("bus_trip_a", BusTrip(todayOnCampus().minus(DatePeriod(days = 761)), run("07:00")))
+        BusTrips.put("bus_trip_a", BusTrip(todayOnCampus().minus(DatePeriod(days = 400)), run("08:00")))
         BusTrips.put("bus_trip_a", BusTrip(tomorrow, run("09:00")))
-        assertEquals(listOf("09:00"), BusTrips.all("bus_trip_a").map { it.run.time })
+        assertEquals(setOf("08:00", "09:00"), BusTrips.all("bus_trip_a").map { it.run.time }.toSet())
         assertEquals(emptyList(), BusTrips.all("bus_trip_b"))
     }
 

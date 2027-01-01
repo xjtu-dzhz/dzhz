@@ -9,6 +9,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -120,11 +121,60 @@ class UsageLogTest {
     }
 
     @Test
-    fun `清空后新旧计数都没有了`() {
+    fun `冷启动还没认出账号时打开的，认出来以后照样记上`() {
+        AccountContext.activeAccountId = null
+        val session = AppSession.start(at(5, 8, 0))
+        AccountContext.activeAccountId = account
+        session.record()
+        val day = LocalDate(2026, 12, 5)
+        assertEquals(8 * 60, AppSession.days(day, day, account).single().firstMinute)
+    }
+
+    @Test
+    fun `没认出账号时另放的，下一次记的时候就并给当前账号`() {
+        val playtime = DailyCounters("game_playtime", perAccount = true)
+        playtime.add("2048", 3, longAgo, account = null)
+        playtime.add("2048", 2, longAgo, account)
+        AccountContext.activeAccountId = "b"
+        assertEquals(emptyList(), playtime.between(longAgo, longAgo))
+        AccountContext.activeAccountId = account
+        assertEquals(5L, playtime.between(longAgo, longAgo).single().third)
+    }
+
+    @Test
+    fun `清空后新旧计数都没有了，当天也不再记`() {
+        val playtime = DailyCounters("game_playtime", perAccount = true)
         keyValueStore("game_playtime_a").putString("counts", """{"$longAgo|2048":5}""")
         UsageLog.add("game_playtime", "2048", 1, longAgo, account)
-        UsageLog.add("game_playtime", "2048", 1, account = account)
+        playtime.add("2048", 1)
+        keyValueStore("game_playtimedefault").putString("counts", """{"$longAgo|2048":7}""")
         UsageLog.clear(account)
-        assertEquals(emptyList(), DailyCounters("game_playtime", perAccount = true).between(longAgo, todayOnCampus()))
+        playtime.add("2048", 1)
+        assertEquals(emptyList(), playtime.between(longAgo, todayOnCampus()))
+        assertEquals(0, UsageLog.recordedDays(longAgo, todayOnCampus(), account))
+        // 月份的键还在，里面空了
+        assertEquals("{}", synced.getString(synced.keys().single { it.startsWith("game_playtime|") && '#' !in it }))
+    }
+
+    @Test
+    fun `别的设备清空过，这边当时没同步的也不算，之后的照记`() {
+        val cleared = todayOnCampus().minus(20, DateTimeUnit.DAY)
+        val before = cleared.minus(5, DateTimeUnit.DAY)
+        val after = cleared.plus(5, DateTimeUnit.DAY)
+        keyValueStore("agent_usage_a").putString("counts", """{"$before|msg":5,"$after|msg":2}""")
+        UsageLog.add("games", "2048", 1, before, account)
+        UsageLog.add("games", "2048", 2, after, account)
+        // 清空的日期从那台同步过来
+        synced.putString("cleared", cleared.toString())
+        val agent = DailyCounters("agent_usage", perAccount = true, mixedBefore = false)
+        assertEquals(listOf(Triple(after, "msg", 2L)), agent.between(before, after))
+        assertEquals(2L, total("games", before, after))
+
+        // 下次并入时，清空前的内容从盘上删掉
+        recent.putString("games", """{"${todayOnCampus().minus(3, DateTimeUnit.DAY)}":{"2048":4}}""")
+        UsageLog.add("games", "2048", 1, account = account)
+        val monthBefore = synced.getString(synced.keys().single { it.endsWith(before.toString().take(7)) && it.startsWith("games|") })
+        assertTrue("\"${before.toString().drop(8)}\"" !in monthBefore.orEmpty())
+        assertEquals("""{"$after|msg":2}""", keyValueStore("agent_usage_a").getString("counts"))
     }
 }

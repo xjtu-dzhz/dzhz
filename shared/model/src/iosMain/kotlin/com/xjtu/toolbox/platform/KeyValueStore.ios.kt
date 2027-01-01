@@ -13,6 +13,8 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSRecursiveLock
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
@@ -54,6 +56,9 @@ private class IosFileKeyValueStore(
 ) : KeyValueStore {
     private val lock = NSRecursiveLock()
     private var writable = true
+
+    /** 手账记录里的设备编号（见 `UsageLog`）：从备份恢复到新手机的话，两台会写同一份。 */
+    private val thisDeviceOnly = path.endsWith("/usage_device.json")
     private var map: Map<String, String> = load()
 
     private fun <T> locked(block: () -> T): T {
@@ -101,6 +106,8 @@ private class IosFileKeyValueStore(
             val text = JsonObject(next.mapValues { JsonPrimitive(it.value) }).toString()
             val ok = NSString.create(string = text).writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding, error = null)
             check(ok) { "写入 $path 失败" }
+            // 原子写换了个新文件，每次都要重新标
+            if (thisDeviceOnly) NSURL.fileURLWithPath(path).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
         }
         map = next
     }

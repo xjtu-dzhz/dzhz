@@ -124,6 +124,7 @@ private fun IosAccountRoot(
     // 演示账号不碰真实账号，两边的数据、页面都分开
     val demo = remember(options.demo) { if (options.demo) DemoScheduleHost() else null }
     val session = if (demo == null) remember(state) { accounts.session(state) } else null
+    com.xjtu.toolbox.termreport.TrackAppUse(signedIn = session != null)
 
     when {
         demo != null || session != null -> AccountPageScope(demo ?: session, demo != null) {

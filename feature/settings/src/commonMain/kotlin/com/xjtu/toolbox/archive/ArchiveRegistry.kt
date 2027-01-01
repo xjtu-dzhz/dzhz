@@ -100,6 +100,8 @@ object ArchiveRegistry {
         "empty_room_cdn_tip",
         "site_usage",
         "recent_site_keys",
+        "phone_rest",
+        "phone_rest_taken_at",
     )
 
     /**

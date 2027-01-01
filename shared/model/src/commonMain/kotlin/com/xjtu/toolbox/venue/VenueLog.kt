@@ -28,13 +28,14 @@ object VenueLog {
     fun record(account: String?, orders: List<OrderInfo>) {
         if (account.isNullOrBlank() || account == DEMO_ACCOUNT_ID || !SettingsStore().yearRecords) return
         val oldest = todayOnCampus().minus(UsageLog.KEEP_DAYS, DateTimeUnit.DAY).toString()
+        val cleared = UsageLog.clearedThrough(account)?.toString().orEmpty()
         synchronizedBlock(lock) {
             val store = store(account)
             for (order in orders) {
                 val saved = store.getString(order.orderId)
                 when (order.status) {
                     1 -> {
-                        val visits = order.details.filter { it.date >= oldest }.map { VenueVisit(it.date, it.timeSlot, it.serviceName, it.areaName) }
+                        val visits = order.details.filter { it.date >= oldest && it.date > cleared }.map { VenueVisit(it.date, it.timeSlot, it.serviceName, it.areaName) }
                         val text = AppJson.encodeToString(visits)
                         if (visits.isNotEmpty() && text != saved) store.putString(order.orderId, text)
                     }
@@ -42,6 +43,12 @@ object VenueLog {
                 }
             }
         }
+    }
+
+    /** 随手账记录一起清空。留下空的条目而不删键，理由见 [UsageLog]；清空过的日子，之后再看到那些订单也不会记回来。 */
+    internal fun clear(account: String) = synchronizedBlock(lock) {
+        val store = store(account)
+        store.keys().forEach { store.putString(it, "[]") }
     }
 
     fun all(account: String): List<VenueVisit> = synchronizedBlock(lock) {
