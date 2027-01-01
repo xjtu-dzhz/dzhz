@@ -310,20 +310,35 @@ class ThreeWayMergerTest {
         "", com.xjtu.toolbox.archive.ArchiveRowFamilies.JIAOCAI_SHELF_REL, ids.joinToString(",", "[", "]") { """{"ssno":"$it","title":"书$it"}""" },
     )
 
+    private fun chats(ids: IntRange): List<ArchiveFile> = ids.map {
+        ArchiveFile(accountA.suffix, "agent_sessions/convo_$it.json", """{"messages":[{"role":"user","content":"$it"}],"llmHistory":"[]"}""")
+    } + ArchiveFile(accountA.suffix, "agent_sessions/index.json", ids.joinToString(",", "[", "]") { """{"id":"$it","title":"$it","updatedAt":$it}""" })
+
     @Test
     fun `对话和书架被大量删除也要先确认，各类分开算`() {
-        val chats = (1..10).map { ArchiveFile(accountA.suffix, "schedule/page_$it.json", "{}") }
-        // 设置很多而且没有变动，不能把别的类里的删除摊薄
+        // 设置和课表缓存很多而且没有变动，不能把别的类里的删除摊薄
         val settings = StoreSnapshot("app_settings", (1..100).associate { "custom_color_k$it" to StoreValue.S("v$it") })
-        fun bundle(files: List<ArchiveFile>) = SyncBundle(accounts = listOf(accountA), stores = listOf(settings), files = files)
-        val full = bundle(chats + shelf(1..10))
+        val caches = (1..30).map { ArchiveFile(accountA.suffix, "schedule/page_$it.json", "{}") }
+        fun bundle(chats: IntRange, shelf: IntRange) =
+            SyncBundle(accounts = listOf(accountA), stores = listOf(settings), files = caches + chats(chats) + shelf(shelf))
+        val full = bundle(1..10, 1..10)
         val base = baselineOf(full)
+        fun merge(remote: SyncBundle) = ThreeWayMerger.merge(base, full, remote, defaultConfig)
 
-        val rows = assertIs<MergeOutcome.NeedsConfirmation>(ThreeWayMerger.merge(base, full, bundle(chats + shelf(1..6)), defaultConfig))
-        assertEquals(4, rows.deletedKeysCount)
-        val files = assertIs<MergeOutcome.NeedsConfirmation>(ThreeWayMerger.merge(base, full, bundle(chats.take(6) + shelf(1..10)), defaultConfig))
-        assertEquals(4, files.deletedKeysCount)
-        assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, full, bundle(chats.take(7) + shelf(1..7)), defaultConfig))
+        assertEquals(4, assertIs<MergeOutcome.NeedsConfirmation>(merge(bundle(1..10, 1..6))).deletedKeysCount)
+        assertEquals(4, assertIs<MergeOutcome.NeedsConfirmation>(merge(bundle(1..6, 1..10))).deletedKeysCount)
+        assertIs<MergeOutcome.Ok>(merge(bundle(1..7, 1..7)))
+    }
+
+    @Test
+    fun `确认过以后又多删了东西，再问一次`() {
+        val full = SyncBundle(accounts = listOf(accountA), files = listOf(shelf(1..10)))
+        val base = baselineOf(full)
+        fun remote(ids: IntRange) = SyncBundle(accounts = listOf(accountA), files = listOf(shelf(ids)))
+        val seen = assertIs<MergeOutcome.NeedsConfirmation>(ThreeWayMerger.merge(base, full, remote(1..6), defaultConfig)).reason
+        val confirmed = defaultConfig.copy(force = true, confirmedReason = seen)
+        assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, full, remote(1..6), confirmed))
+        assertIs<MergeOutcome.NeedsConfirmation>(ThreeWayMerger.merge(base, full, remote(1..1), confirmed))
     }
 
     @Test
@@ -333,7 +348,7 @@ class ThreeWayMergerTest {
         val strings = com.xjtu.toolbox.settings.l10n.SettingsStrings.current
         val asked = assertIs<MergeOutcome.NeedsConfirmation>(ThreeWayMerger.merge(baselineOf(full), full, remote, defaultConfig))
         assertTrue(strings.syncConfirmAccountsMismatch in asked.reason)
-        assertTrue(strings.syncConfirmDeletesRows(8, 10) in asked.reason)
+        assertTrue(strings.syncConfirmDeletesShelf(8, 10) in asked.reason)
     }
 
     @Test

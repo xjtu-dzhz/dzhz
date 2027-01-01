@@ -60,10 +60,12 @@ class KeyValueCustomCourseStoreTest {
         prefs.putString(KeyValueCustomCourseStore.KEY, broken)
 
         assertEquals(listOf("高数（假）"), store.getByTerm("a", "t").map { it.courseName })
+        assertEquals(null, KeyValueCustomCourseStore.discardedRows(prefs), "还没写过，坏的那行仍在")
         store.insert(course("线代（假）"))
 
         assertEquals(listOf("高数（假）", "线代（假）"), store.getByTerm("a", "t").map { it.courseName })
         assertEquals(broken, prefs.getString(KeyValueCustomCourseStore.BROKEN_KEY), "读不全的原文要留一份")
+        assertEquals(broken, KeyValueCustomCourseStore.discardedRows(prefs))
     }
 
     @Test

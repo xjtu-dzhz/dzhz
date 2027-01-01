@@ -296,5 +296,8 @@ class KeyValueCustomCourseStore(
 
         /** 读不全时原文的备份。 */
         const val BROKEN_KEY = "custom_courses.unreadable"
+
+        /** 读不出的行已经被后来的写入丢掉时，返回当初的原文。还没写过的话那些行仍在 [KEY] 里，不算丢。 */
+        fun discardedRows(store: KeyValueStore): String? = store.getString(BROKEN_KEY)?.takeIf { it != store.getString(KEY) }
     }
 }

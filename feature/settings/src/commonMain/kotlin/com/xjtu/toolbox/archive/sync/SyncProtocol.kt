@@ -206,6 +206,8 @@ interface SyncZipCodec {
 }
 
 interface SyncBaselineStorage {
+    /** 存着基线的全部地址，换过地址的旧基线也在内。 */
+    fun destinations(): Set<String>
     fun load(destinationKey: String): SyncBaseline?
     fun save(destinationKey: String, baseline: SyncBaseline)
     fun clear(destinationKey: String)
@@ -241,7 +243,7 @@ interface SyncSnapshotProvider {
     fun readBinaryFiles(): List<ArchiveBinaryFile>
     fun importTarget(): ArchiveImportTarget
 
-    /** 自建日程读不全时另存的原文，没有是 null。那些行不在快照里，但不是用户删的。 */
+    /** 自建日程读不全、又被后来的写入盖掉时，另存的原文；没有是 null。少掉的那些行不是用户删的。 */
     val unreadableCourses: String? get() = null
 
     /** 这个账号是不是本机的。没有账号表的端自己认。 */

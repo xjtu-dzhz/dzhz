@@ -18,6 +18,8 @@ class FileSyncBaselineStorage(
 ) : SyncBaselineStorage {
     private val lock = Any()
 
+    override fun destinations(): Set<String> = synchronized(lock) { readAll().keys }
+
     override fun load(destinationKey: String): SyncBaseline? = synchronized(lock) { readAll()[destinationKey] }
 
     override fun save(destinationKey: String, baseline: SyncBaseline) = synchronized(lock) {

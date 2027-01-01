@@ -64,12 +64,16 @@ class UnifiedSyncEngine(
     private var consecutiveFailures = 0
     private var nextRetryAtMs = 0L
 
-    suspend fun syncNow(trigger: SyncTrigger, force: Boolean = false): SyncOutcome = mutex.withLock {
+    /**
+     * [force] 是用户确认过了。[confirmedReason] 是确认时看到的原因，合并后原因变了（又多删了东西）就再问一次；
+     * 不知道看到的是什么时为 null。
+     */
+    suspend fun syncNow(trigger: SyncTrigger, force: Boolean = false, confirmedReason: String? = null): SyncOutcome = mutex.withLock {
         val config = loadConfig()
         if (config.serverUrl.isBlank()) return@withLock emit(SyncOutcome.Skipped(SettingsStrings.current.syncErrNotConfigured))
         val options = loadOptions()
         checkAutoGate(trigger, options)?.let { return@withLock emit(it) }
-        val outcome = runSyncLoop(config, options, destinationKey(config), force)
+        val outcome = runSyncLoop(config, options, destinationKey(config), force, confirmedReason?.takeIf { it.isNotBlank() })
         if (outcome is SyncOutcome.Synced || outcome is SyncOutcome.UpToDate) {
             consecutiveFailures = 0
             nextRetryAtMs = 0L
@@ -104,16 +108,18 @@ class UnifiedSyncEngine(
 
     suspend fun undoLastAutoSync(): Result<String> = mutex.withLock {
         val target = provider.importTarget()
-        rollbackStore.peekLatest()?.let { entry ->
-            // 先改基线再还原：只做完前一步，两边内容还一样，没有影响；反过来就会把云端的删掉
-            for (destination in entry.destinations.ifEmpty { listOf(destinationKey(loadConfig())) }) {
-                baselineStorage.load(destination)?.let { baselineStorage.save(destination, it.forgetting(entry, target)) }
+        rollbackStore.popLatest(target) { entry ->
+            // 先改基线再还原：只做完前一步，两边内容还一样，没有影响；反过来就会把云端的删掉。
+            // 同步过的每个地址各有一份基线，同步时写下的内容可能都记着，要一起改
+            if (!entry.localOnly) for (destination in baselineStorage.destinations()) {
+                baselineStorage.load(destination)?.let { baselineStorage.save(destination, it.undoing(entry, target)) }
             }
         }
-        rollbackStore.popLatest(target)
     }
 
-    private suspend fun runSyncLoop(config: WebDavConfig, options: SyncOptions, destKey: String, force: Boolean): SyncOutcome {
+    private suspend fun runSyncLoop(
+        config: WebDavConfig, options: SyncOptions, destKey: String, force: Boolean, confirmedReason: String?,
+    ): SyncOutcome {
         var reconcileBaseline: SyncBaseline? = null
         repeat(MAX_LOCK_RETRIES + 1) { attempt ->
             val fetched = when (val res = SyncRemoteOps.fetchRemoteHead(transport, config, ::failWithBackoff)) {
@@ -179,7 +185,8 @@ class UnifiedSyncEngine(
                 .getOrElse { return failWithBackoff(it.message ?: SettingsStrings.current.syncErrMergeFailed, it) }
             val merge = runCatching {
                 ThreeWayMerger.merge(
-                    base = if (fetched.migratedLegacy) null else baseline,
+                    // 云端是空的（目录被清空、换了新目录）不等于都删了，两边都保留
+                    base = if (fetched.migratedLegacy || fetched.state == null) null else baseline,
                     local = local,
                     remote = remote,
                     config = MergeConfig(
@@ -188,6 +195,7 @@ class UnifiedSyncEngine(
                         syncMedia = options.syncMedia,
                         syncProfile = options.syncProfile,
                         force = force,
+                        confirmedReason = confirmedReason,
                         supportsBinaryFiles = provider.supportsBinaryFiles,
                         supportsSessions = provider.supportsSessions,
                         supportsRowFamily = supportsRowFamily,
@@ -239,7 +247,7 @@ class UnifiedSyncEngine(
             // 先持久化待应用日志，再发布远端 manifest；发布失败/冲突则撤销本次新建的日志。
             val hadPendingBefore = rollbackStore.hasPending()
             var journaled = false
-            SyncLocalApply.recordJournal(rollbackStore, provider, ok, nextRev, ts, destKey)
+            SyncLocalApply.recordJournal(rollbackStore, provider, ok, nextRev, ts)
                 .onSuccess { journaled = it }
                 .onFailure { err ->
                     if (err is CancellationException) throw err
@@ -344,7 +352,7 @@ class UnifiedSyncEngine(
         ts: Long,
         journaled: Boolean = false,
     ): SyncOutcome.Failed? {
-        SyncLocalApply.applyLocalChanges(rollbackStore, provider, ok, rev, ts, destKey, journaled).onFailure { err ->
+        SyncLocalApply.applyLocalChanges(rollbackStore, provider, ok, rev, ts, journaled).onFailure { err ->
             if (err is CancellationException) throw err
             return failWithBackoff(err.message ?: SettingsStrings.current.syncErrApplyLocalFailed, err).copy(changedLocal = true)
         }

@@ -119,12 +119,23 @@ internal object SyncRowMerger {
         return hashes
     }
 
-    /** 两份内容里一样的行，返回基线里的键；有一份读不出来就当作都不一样。 */
-    fun sameRows(relPath: String, a: String?, b: String?): Set<String> = runCatching {
-        fun rowsOf(text: String?) = hashLocalRows(listOfNotNull(text?.let { ArchiveFile("", relPath, it) }))
-        val other = rowsOf(b)
-        rowsOf(a).filter { (key, hash) -> other[key] == hash }.keys
-    }.getOrDefault(emptySet())
+    /**
+     * 把 [relPath] 从 [now] 还原成 [restored] 之后，基线 [base] 该是什么样：两边都有但内容不同的记成还原后的那份，
+     * 只有一边有的去掉，其余（没动过的、本来就都没有的）不变。有一份读不出来就整个文件都去掉。
+     */
+    fun hashesAfterUndo(base: Map<String, String>, relPath: String, now: String?, restored: String?): Map<String, String> {
+        fun isHere(key: String) = SyncValueCodec.splitEntryKey(key)?.first == relPath
+        return runCatching {
+            fun rowsOf(text: String?) = hashLocalRows(listOfNotNull(text?.let { ArchiveFile("", relPath, it) }))
+            val before = rowsOf(now)
+            val after = rowsOf(restored)
+            // 只认节次的旧键对不上行，也去掉
+            val outdated = listOfNotNull(now, restored).flatMapTo(mutableSetOf<String>()) { sectionKeys(listOf(ArchiveFile("", relPath, it))) } -
+                before.keys - after.keys
+            val changed = base.keys.filter { isHere(it) && (before[it] != after[it] || it in outdated) }
+            base - changed.toSet() + changed.mapNotNull { key -> after[key]?.takeIf { key in before }?.let { key to it } }
+        }.getOrElse { base.filterKeys { !isHere(it) } }
+    }
 
     /** 旧基线只记到节次，同一行在那里是另一个键。 */
     fun sectionKeys(files: List<ArchiveFile>): Set<String> {

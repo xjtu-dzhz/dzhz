@@ -454,9 +454,9 @@ internal fun assertArchiveCurrent(epoch: Long, accountIds: Set<String>) = mobile
 private fun courseStoreName(owner: String): String =
     if (owner.isEmpty()) "mobile_schedule_guest" else "mobile_schedule_account_" + base64UrlEncode(owner.encodeToByteArray())
 
-/** 各账号自建日程读不全时另存的原文，都没有是 null。 */
+/** 见 [KeyValueCustomCourseStore.discardedRows]，几个账号的合在一起。 */
 internal fun unreadableCourses(accounts: List<ArchiveAccount>): String? = (listOf("") + accounts.map { it.accountId })
-    .mapNotNull { keyValueStore(courseStoreName(it)).getString(KeyValueCustomCourseStore.BROKEN_KEY) }
+    .mapNotNull { KeyValueCustomCourseStore.discardedRows(keyValueStore(courseStoreName(it))) }
     .joinToString("\n").ifEmpty { null }
 
 internal fun readCustomCourses(

@@ -26,7 +26,7 @@ import kotlinx.serialization.json.JsonPrimitive
 class SyncOtherAccountsTest {
     private val a = ArchiveAccount("2210000001", "_2210000001", "UNDERGRADUATE", 1_000L)
     private val b = ArchiveAccount("2210000002", "_2210000002", "POSTGRADUATE", 2_000L)
-    private val config = WebDavConfig("https://dav.example.com", "dzhz-sync", "alice", "dummy-pw")
+    private var config = WebDavConfig("https://dav.example.com", "dzhz-sync", "alice", "dummy-pw")
     private val destination = "https://dav.example.com|dzhz-sync|alice"
     private val zip = JsonZipCodec()
     private val transport = FakeSyncTransport()
@@ -515,6 +515,48 @@ class SyncOtherAccountsTest {
         assertTrue(phone.device.rows.isEmpty())
 
         phone.engine.undoLastAutoSync().getOrThrow()
+        phone.sync()
+        phone.device.assertHas(a)
+        assertCloudHas(a)
+    }
+
+    @Test
+    fun `换过同步地址再撤销，新地址上的内容也不删`() = runTest {
+        client("home", AccountDevice(listOf(a)).apply { fill(a) }).sync()
+        val phone = client("phone", AccountDevice(listOf(a)))
+        phone.sync()
+        // 同一个云盘换了域名，基线按地址各记一份
+        config = config.copy(serverUrl = "https://new.example.com")
+        phone.sync()
+
+        phone.engine.undoLastAutoSync().getOrThrow()
+        phone.sync()
+        phone.device.assertHas(a)
+        assertCloudHas(a)
+    }
+
+    @Test
+    fun `撤销同步带来的修改，云端的新内容不被旧的盖掉`() = runTest {
+        val home = client("home", AccountDevice(listOf(a)).apply { fill(a) })
+        home.sync()
+        val phone = client("phone", AccountDevice(listOf(a)))
+        phone.sync()
+        home.device.rows = listOf(course(a.accountId, "主楼"))
+        home.sync()
+        phone.sync()
+
+        phone.engine.undoLastAutoSync().getOrThrow()
+        assertEquals(listOf(course(a.accountId)), phone.device.rows.of(a.accountId))
+        phone.sync()
+        assertEquals(listOf(course(a.accountId, "主楼")), cloudRows().of(a.accountId))
+        assertEquals(listOf(course(a.accountId, "主楼")), phone.device.rows.of(a.accountId))
+    }
+
+    @Test
+    fun `云端目录被清空后同步，本机的不删，重新传上去`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
+        phone.sync()
+        transport.objects.clear()
         phone.sync()
         phone.device.assertHas(a)
         assertCloudHas(a)

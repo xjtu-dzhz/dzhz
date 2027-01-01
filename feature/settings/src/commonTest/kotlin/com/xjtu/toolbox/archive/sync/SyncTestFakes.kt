@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 internal class MemoryBaselineStorage : SyncBaselineStorage {
     private val data = mutableMapOf<String, SyncBaseline>()
+    override fun destinations(): Set<String> = data.keys.toSet()
     override fun load(destinationKey: String): SyncBaseline? = data[destinationKey]
     override fun save(destinationKey: String, baseline: SyncBaseline) { data[destinationKey] = baseline }
     override fun clear(destinationKey: String) { data.remove(destinationKey) }

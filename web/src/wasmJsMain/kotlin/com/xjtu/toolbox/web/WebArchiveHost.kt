@@ -223,7 +223,7 @@ internal object WebArchiveHost {
         }
         override fun readBinaryFiles() = emptyList<com.xjtu.toolbox.archive.ArchiveBinaryFile>()
         override val unreadableCourses: String?
-            get() = keyValueStore(WebScheduleHost.CUSTOM_COURSE_STORE).getString(KeyValueCustomCourseStore.BROKEN_KEY)
+            get() = KeyValueCustomCourseStore.discardedRows(WebCourseRowsStore(keyValueStore(WebScheduleHost.CUSTOM_COURSE_STORE)))
         override fun importTarget(): ArchiveImportTarget = WebArchiveImportTarget()
     }
 
@@ -233,6 +233,7 @@ internal object WebArchiveHost {
     }
 
     private class InMemoryBaselineStorage(private val store: KeyValueStore) : SyncBaselineStorage {
+        override fun destinations(): Set<String> = store.keys()
         override fun load(destinationKey: String): SyncBaseline? =
             store.getString(destinationKey)?.let { runCatching { AppJson.decodeFromString<SyncBaseline>(it) }.getOrNull() }
         override fun save(destinationKey: String, baseline: SyncBaseline) {

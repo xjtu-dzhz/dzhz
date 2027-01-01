@@ -158,7 +158,7 @@ class DefaultServeSyncHost(
         if (!StoreWriteGate.allowsWrites) SyncOutcome.Skipped(ServerStrings.current.syncReadOnly)
         else if (guardStoredDestination() != null) SyncOutcome.Skipped(ServeWebDavDestinationGuard.MSG_PRIVATE)
         else if (trigger.name.startsWith("AUTO_") && !syncStore.isCurrentDestinationTested()) SyncOutcome.Skipped(ServerStrings.current.syncSkippedUntested)
-        else engine.syncNow(trigger, force)
+        else engine.syncNow(trigger, force, syncStore.loadAutoSyncState().pendingConfirmReason)
 
     override suspend fun undoLastAutoSync(): Result<String> =
         if (!StoreWriteGate.allowsWrites) Result.failure(readOnlyError())
@@ -196,6 +196,7 @@ private class JvmBaselineStorage(private val file: File) : SyncBaselineStorage {
     private fun loadAll(): MutableMap<String, SyncBaseline> =
         if (!file.isFile) linkedMapOf()
         else runCatching { AppJson.decodeFromString<Map<String, SyncBaseline>>(file.readText()).toMutableMap() }.getOrDefault(linkedMapOf())
+    override fun destinations(): Set<String> = loadAll().keys
     override fun load(destinationKey: String): SyncBaseline? = loadAll()[destinationKey]
     override fun save(destinationKey: String, baseline: SyncBaseline) {
         if (!StoreWriteGate.allowsWrites) return
@@ -281,7 +282,7 @@ internal class ServeSnapshotProvider(
     }
     override fun readBinaryFiles(): List<ArchiveBinaryFile> = emptyList()
     override val unreadableCourses: String?
-        get() = secureKeyValueStore(ArchiveRowFamilies.Family.CUSTOM_COURSES.key).getString(KeyValueCustomCourseStore.BROKEN_KEY)
+        get() = KeyValueCustomCourseStore.discardedRows(secureKeyValueStore(ArchiveRowFamilies.Family.CUSTOM_COURSES.key))
     override fun importTarget(): ArchiveImportTarget = ServeArchiveImportTarget(dataRoot)
 }
 

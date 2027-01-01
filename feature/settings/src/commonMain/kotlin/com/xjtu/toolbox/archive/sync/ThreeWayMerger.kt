@@ -4,6 +4,7 @@ import com.xjtu.toolbox.archive.ArchiveNames
 import com.xjtu.toolbox.archive.ArchiveRedLines
 import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
+import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
@@ -44,24 +45,25 @@ object ThreeWayMerger {
             config.supportsBinaryFiles,
         )
         val fileMutations = plains.mutations + sessions.localMutations
-        if (!config.force) {
-            val strings = SettingsStrings.current
-            val files = Deletion(
-                fileMutations.count { it.content == null } + bins.mutations.count { it.bytes == null },
-                local.files.count { !SyncRowMerger.isAnyRowFamily(it.relPath) } + local.binaryFiles.size,
-            )
-            val courses = Deletion(
-                rows.localMutations.sumOf { it.removeBusinessKeys.size }, SyncRowMerger.hashLocalRows(local.files, config.supportsRowFamily).size,
-            )
-            askBefore(
-                local, remote,
-                listOfNotNull(
-                    Deletion(deletedKeys, localTotal).takeIf { it.isMany }?.let { it to strings.syncConfirmDeletesSettings(it.deleted, it.total) },
-                    files.takeIf { it.isMany }?.let { it to strings.syncConfirmDeletesFiles(it.deleted, it.total) },
-                    courses.takeIf { it.isMany }?.let { it to strings.syncConfirmDeletesRows(it.deleted, it.total) },
-                ),
-            )?.let { return it }
-        }
+        val strings = SettingsStrings.current
+        fun rowsOf(relPath: String) = Deletion(
+            rows.localMutations.filter { it.relPath == relPath }.sumOf { it.removeBusinessKeys.size },
+            SyncRowMerger.hashLocalRows(local.files.filter { it.relPath == relPath }, config.supportsRowFamily).size,
+        )
+        val chats = Deletion(
+            sessions.localMutations.count { it.content == null }, local.files.count { SyncSessionMerger.isSessionConvo(it.relPath) },
+        )
+        val question = questionBefore(
+            local, remote,
+            listOf(
+                Deletion(deletedKeys, localTotal) to strings::syncConfirmDeletesSettings,
+                chats to strings::syncConfirmDeletesChats,
+                rowsOf(ArchiveRowFamilies.CUSTOM_COURSES_REL) to strings::syncConfirmDeletesCourses,
+                rowsOf(ArchiveRowFamilies.JIAOCAI_SHELF_REL) to strings::syncConfirmDeletesShelf,
+            ).filter { it.first.isMany }.map { (deletion, text) -> deletion to text(deletion.deleted, deletion.total) },
+        )
+        val answered = config.force && (config.confirmedReason == null || config.confirmedReason == question?.reason)
+        if (question != null && !answered) return question
 
         val mergedBlobs = linkedMapOf<String, SyncBlobRef>().apply {
             putAll(kv.blobRefs)
@@ -122,7 +124,7 @@ object ThreeWayMerger {
     }
 
     /** 要先问用户的事一次说全：确认一次就照做，不能确认了账号，顺带放过没提到的大量删除。 */
-    private fun askBefore(local: SyncBundle, remote: SyncBundle, deletions: List<Pair<Deletion, String>>): MergeOutcome.NeedsConfirmation? {
+    private fun questionBefore(local: SyncBundle, remote: SyncBundle, deletions: List<Pair<Deletion, String>>): MergeOutcome.NeedsConfirmation? {
         val strings = SettingsStrings.current
         val here = local.accountIds.toSet()
         val there = remote.accountIds.toSet()

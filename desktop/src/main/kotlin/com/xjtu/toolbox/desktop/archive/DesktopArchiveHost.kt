@@ -347,7 +347,7 @@ object DesktopArchiveHost {
         override fun readBinaryFiles(): List<ArchiveBinaryFile> = emptyList()
 
         override val unreadableCourses: String?
-            get() = secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE).getString(KeyValueCustomCourseStore.BROKEN_KEY)
+            get() = KeyValueCustomCourseStore.discardedRows(secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE))
 
         override fun importTarget(): ArchiveImportTarget {
             // 钉住只对刚取过快照的这一轮同步有效；撤销 / 单独预览等没有快照的调用按当下账号绑定。

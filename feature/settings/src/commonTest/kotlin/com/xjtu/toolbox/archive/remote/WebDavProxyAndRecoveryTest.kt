@@ -184,6 +184,7 @@ private object NoopZipCodec : SyncZipCodec {
 }
 
 private object NoopBaselineStorage : SyncBaselineStorage {
+    override fun destinations(): Set<String> = emptySet()
     override fun load(destinationKey: String): SyncBaseline? = null
     override fun save(destinationKey: String, baseline: SyncBaseline) {}
     override fun clear(destinationKey: String) {}

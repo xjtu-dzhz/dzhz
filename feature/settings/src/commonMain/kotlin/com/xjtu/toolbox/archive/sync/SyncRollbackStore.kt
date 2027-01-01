@@ -3,10 +3,13 @@ package com.xjtu.toolbox.archive.sync
 import com.xjtu.toolbox.profile.reloadPersonalSettings
 import com.xjtu.toolbox.archive.ArchiveImportTarget
 import com.xjtu.toolbox.archive.ArchiveRedLines
+import com.xjtu.toolbox.archive.ArchiveRegistry
+import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
 import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.archive.ArchiveScoreReport
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.Sha256
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -52,32 +55,52 @@ data class RollbackEntry(
     val pending: Boolean = false,
     /** 记录行族时目标所在的账号分区；撤销时与目标当前分区不一致就拒绝（null = 旧记录 / 端不分区，不校验）。 */
     val rowAccountId: String? = null,
-    /** 和哪份云端同步时写下的，对应基线的键；空的是旧记录，按现在这份算。 */
-    val destinations: List<String> = emptyList(),
+    /** 用户自己在本机做的（复制布局），不是同步写回的。撤销它等于又改了一次本机，照常同步出去。 */
+    val localOnly: Boolean = false,
 )
 
 /**
- * 撤销 [entry] 之前调：它写过的内容当作从没同步过。
+ * 撤销 [entry] 之前，把基线改成撤销以后该有的样子。
  *
- * 撤销只管本机。基线还记着的话，撤掉的新增会被当成用户删的，下次同步就从云端删掉，其他设备也跟着删。
- * 忘掉之后，撤掉的新增下次重新取回，恢复的删除留在本机并补回云端，改过的以较新的为准。
+ * 撤销只管本机。基线不跟着改的话，撤掉的新增会被当成用户删的，下次同步就从云端删掉，其他设备也跟着删。
+ * 撤掉的新增、恢复的删除从基线里去掉：前者下次重新取回，后者留在本机并补回云端。
+ * 还原的旧内容记成上次同步的样子，下次以云端的为准。基线里本来就没有的不添，免得把本机独有的当成云端删了。
  */
-internal fun SyncBaseline.forgetting(entry: RollbackEntry, target: ArchiveImportTarget): SyncBaseline {
-    val fileKeys = entry.files.mapTo(mutableSetOf()) {
-        // 本机的成绩缓存可能换了文件名，基线记的是统一的那个
-        SyncValueCodec.fileKey(it.suffix, if (ArchiveScoreReport.isFamily(it.relPath)) ArchiveScoreReport.CANONICAL_REL else it.relPath)
+internal fun SyncBaseline.undoing(entry: RollbackEntry, target: ArchiveImportTarget): SyncBaseline {
+    val keys = keys.toMutableMap()
+    val profileKeys = profileKeys.toMutableMap()
+    val files = files.toMutableMap()
+    val binaries = binaryHashes.toMutableMap()
+    fun <V : Any> MutableMap<String, V>.reset(key: String, restored: V?) {
+        if (key !in this) return
+        if (restored == null) remove(key) else put(key, restored)
     }
-    val rowFiles = entry.rows.mapTo(mutableSetOf()) { it.relPath }
-    val sameRows = entry.rows.flatMapTo(mutableSetOf()) { SyncRowMerger.sameRows(it.relPath, target.readFile("", it.relPath), it.beforeJson) }
+    for (item in entry.keys) {
+        val layout = item.rawName == "app_settings" && ArchiveRegistry.syncClassForKey(item.rawName, item.key) == SyncClass.PROFILE_SLOT
+        // 图片在基线里记的是另存的那份，和这里的原文对不上，只去掉
+        val comparable = ArchiveRegistry.syncClassForKey(item.rawName, item.key) != SyncClass.OPTIONAL_HEAVY
+        val restored = item.encodedValue?.let(SyncValueCodec::decodeValueJson)?.first
+            ?.takeIf { comparable && target.readStore(item.rawName)?.keys?.containsKey(item.key) == true }
+            ?.let { BaselineKeyEntry(SyncValueCodec.hashValue(it), item.at) }
+        if (layout) profileKeys.reset(item.key, restored) else keys.reset(SyncValueCodec.entryKey(item.rawName, item.key), restored)
+    }
+    for (item in entry.files) {
+        // 本机的成绩缓存可能换了文件名，基线记的是统一的那个
+        val relPath = if (ArchiveScoreReport.isFamily(item.relPath)) ArchiveScoreReport.CANONICAL_REL else item.relPath
+        val restored = item.content?.takeIf { target.readFile(item.suffix, item.relPath) != null }
+        files.reset(SyncValueCodec.fileKey(item.suffix, relPath), restored?.let(SyncValueCodec::hashString))
+    }
+    for (item in entry.binaries) {
+        val restored = item.base64?.takeIf { target.readBinaryFile(item.suffix, item.relPath) != null }?.let(SyncValueCodec::decodeBase64)
+        binaries.reset(SyncValueCodec.fileKey(item.suffix, item.relPath), restored?.let { Sha256.hex(it) })
+    }
+    val rows = entry.rows.fold(rowHashes) { hashes, item ->
+        SyncRowMerger.hashesAfterUndo(hashes, item.relPath, now = target.readFile("", item.relPath), restored = item.beforeJson)
+    }
     return copy(
-        keys = keys - entry.keys.mapTo(mutableSetOf()) { SyncValueCodec.entryKey(it.rawName, it.key) },
-        profileKeys = profileKeys - entry.keys.filter { it.rawName == "app_settings" }.mapTo(mutableSetOf()) { it.key },
-        files = files - fileKeys,
-        binaryHashes = binaryHashes - entry.binaries.mapTo(mutableSetOf()) { SyncValueCodec.fileKey(it.suffix, it.relPath) },
-        rowHashes = rowHashes.filterKeys { key -> SyncValueCodec.splitEntryKey(key)?.first !in rowFiles || key in sameRows },
+        keys = keys, profileKeys = profileKeys, files = files, binaryHashes = binaries, rowHashes = rows,
         // 和云端对不上了，下次要完整合并一遍，不能走没有变化的捷径
-        sharedSha256 = "",
-        profileSha256 = "",
+        sharedSha256 = "", profileSha256 = "",
     )
 }
 
@@ -131,11 +154,12 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
 
     fun peekLatest(): RollbackEntry? = loadEntries().firstOrNull()
 
-    fun popLatest(target: ArchiveImportTarget): Result<String> {
+    /** [beforeRestore] 在确定能还原之后、动手之前调。 */
+    fun popLatest(target: ArchiveImportTarget, beforeRestore: (RollbackEntry) -> Unit = {}): Result<String> {
         val entries = loadEntries()
         val latest = entries.firstOrNull()
             ?: return Result.failure(IllegalStateException(SettingsStrings.current.rollbackErrEmpty))
-        val restored = restore(latest, target)
+        val restored = restore(latest, target, beforeRestore)
         // 中途失败时前面几项可能已经写回去了
         reloadPersonalSettings()
         if (restored.isSuccess) {
@@ -154,7 +178,7 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         binaryMutations: List<BinaryMutation>,
         rowMutations: List<RowMutation>,
         pending: Boolean = false,
-        destination: String = "",
+        localOnly: Boolean = false,
     ): RollbackEntry {
         val keys = keyMutations.map { m ->
             val snap = target.readStore(m.rawName)
@@ -181,7 +205,7 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         return RollbackEntry(
             id, createdAtMs, rev, keys, files, binaries, rows, pending = pending,
             rowAccountId = if (rows.isEmpty()) null else target.rowAccountPartition(),
-            destinations = listOf(destination).filter { it.isNotEmpty() },
+            localOnly = localOnly,
         )
     }
 
@@ -192,7 +216,6 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         binaries = mergeUnique(original.binaries, next.binaries) { it.suffix to it.relPath },
         rows = mergeUnique(original.rows, next.rows) { it.relPath },
         rowAccountId = original.rowAccountId ?: next.rowAccountId,
-        destinations = (original.destinations + next.destinations).distinct(),
         pending = true,
     )
 
@@ -216,7 +239,7 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         }
     }
 
-    private fun restore(entry: RollbackEntry, target: ArchiveImportTarget): Result<String> = runCatching {
+    private fun restore(entry: RollbackEntry, target: ArchiveImportTarget, beforeRestore: (RollbackEntry) -> Unit): Result<String> = runCatching {
         val strings = SettingsStrings.current
         // 先验账号分区再动手：行族不能还原进另一个账号的库（任何写入之前就拒绝，不留半截）
         val journaledAccount = entry.rowAccountId
@@ -226,6 +249,7 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
                 error(strings.rollbackErrWrongAccount)
             }
         }
+        beforeRestore(entry)
         entry.keys.forEach { k ->
             if (SyncValueCodec.isForbiddenStore(k.rawName, k.rawName)) return@forEach
             if (!k.existed) {
