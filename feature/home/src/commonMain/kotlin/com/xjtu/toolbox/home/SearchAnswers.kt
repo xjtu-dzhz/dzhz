@@ -14,12 +14,19 @@ internal data class SearchAnswer(
     val amount: Boolean = false,
 )
 
+/** 哪天几点；学校只给了日期的就只写日期。 */
+private fun HomeExam.at(now: LocalDateTime): String = listOfNotNull(
+    HomeHero.dateLabel(startAt.date, now.date),
+    HomeHero.clock(startAt.hour * 60 + startAt.minute).takeIf { hasClock },
+).joinToString(" ")
+
 /** [query] 问的是首页已经有的数据就直接答，不取数；没有数据的不出。 */
 internal fun searchAnswers(query: String, home: HomeHost, now: LocalDateTime): List<SearchAnswer> {
     val strings = HomeStrings.current
     return SearchWords.answersFor(query).mapNotNull { kind ->
         when (kind) {
-            SearchWords.Answer.balance -> home.stats[AppRoute.CampusCard.id]?.value?.takeIf { it.isNotBlank() }?.let {
+            // 没取到过余额时这里可能是「待验证」这类状态
+            SearchWords.Answer.balance -> home.stats[AppRoute.CampusCard.id]?.value?.takeIf { it.startsWith("¥") }?.let {
                 SearchAnswer(AppRoute.CampusCard, strings.summaryCardBalance, it, amount = true)
             }
             SearchWords.Answer.week -> home.weekNumber.takeIf { it > 0 }?.let {
@@ -35,7 +42,7 @@ internal fun searchAnswers(query: String, home: HomeHost, now: LocalDateTime): L
             SearchWords.Answer.exam -> home.exam?.let {
                 SearchAnswer(
                     AppRoute.Schedule, it.title,
-                    overline = strings.summaryNextExam, note = listOfNotNull(it.whenText(now), it.place).joinToString(" · "),
+                    overline = strings.summaryNextExam, note = listOfNotNull(it.at(now), it.place).joinToString(" · "),
                 )
             }
         }

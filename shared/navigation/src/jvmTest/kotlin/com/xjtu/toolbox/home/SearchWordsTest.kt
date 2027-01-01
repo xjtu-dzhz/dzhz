@@ -17,6 +17,10 @@ class SearchWordsTest {
         assertEquals(expected, Json.parseToJsonElement(SEARCH_WORDS_JSON).jsonObject.toMap())
     }
 
+    @Test fun stopWordsAreNormalized() {
+        for (word in SearchWords.stopWords) assertTrue(word.isNotBlank() && word == word.trim().foldWidth(), word)
+    }
+
     @Test fun everyKeywordReachesItsServiceFirst() {
         val routes = AppServices.allFor(ResolvedLanguage.ZH_CN).associate { it.title to it.route.id }
         for ((title, words) in SearchWords.serviceKeywords) for (word in words) {
@@ -32,6 +36,9 @@ class SearchWordsTest {
         // 「今天」太宽泛，字母词要整词对上
         assertEquals(emptyList(), SearchWords.routesFor("今天吃火锅", loose = true))
         assertEquals(emptyList(), SearchWords.routesFor("maple", loose = true))
+        // 本身带套话的词、全角空格
+        assertEquals(AppRoute.CampusMap().id, SearchWords.routesFor("主楼怎么走", loose = true).first())
+        assertEquals(AppRoute.EmptyRoom.id, SearchWords.routesFor("没　课", loose = true).first())
         assertTrue(AppRoute.CampusCard.id in SearchWords.routesFor("xueshengka", loose = true))
     }
 
@@ -42,13 +49,13 @@ class SearchWordsTest {
 
     @Test fun answersFollowWhatIsAsked() {
         val asked = mapOf(
-            Answer.balance to listOf("还剩多少钱", "没钱了", "还有多少米", "饭卡余额"),
+            Answer.balance to listOf("还剩多少钱", "没钱了", "还有多少米", "饭卡余额", "余额是多少", "没钱了~"),
             Answer.week to listOf("现在第几周？", "这是几周"),
-            Answer.next to listOf("下节课", "下节课在哪", "明天有课吗"),
-            Answer.exam to listOf("什么时候考试", "下场考试", "期末考试"),
+            Answer.next to listOf("下节课", "下节课在哪", "今天还有课吗"),
+            Answer.exam to listOf("什么时候考试", "下场考试", "期末考试", "考试是什么时候", "考试在哪"),
         )
         for ((answer, queries) in asked) for (query in queries) assertEquals(listOf(answer), SearchWords.answersFor(query), query)
-        for (query in listOf("考试成绩", "校园卡", "花了多少钱", "没课", "还差多少学分", "上课视频")) {
+        for (query in listOf("考试成绩", "校园卡", "花了多少钱", "没课", "还差多少学分", "上课视频", "电费余额", "四六级考试", "周一有课吗")) {
             assertEquals(emptyList(), SearchWords.answersFor(query), query)
         }
     }

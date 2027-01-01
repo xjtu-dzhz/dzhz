@@ -116,6 +116,7 @@ internal fun HomeSearchResults(top: Dp, search: HomeSearch, router: AppRouter, h
         accountType = host.accountType,
         home = home,
         directories = host.directories,
+        openable = home.openableRouteIds,
         extraServices = host.extraServices(),
         // 跳进子页面时搜索页原样留着：先关搜索的话，底栏和小岱球会在新页面盖上来之前闪出来；
         // 返回时也正好回到搜索结果
