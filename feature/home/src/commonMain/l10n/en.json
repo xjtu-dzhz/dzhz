@@ -187,6 +187,8 @@
   "summary_next_exam": "Next Exam",
   "summary_balance_recharge_hint": "Low balance — time to top up",
   "summary_recent_merchant": "Recent {merchant} {amount}",
+  "summary_recent_spend": "Recent spending",
+  "summary_recent_grades": "Recent grades",
   "payment_code_auto_refresh": "Pay Code · Auto-refresh",
   "tips_panel_kind": "Tip · {kind}",
   "tips_dismiss_a11y": "Don't show this tip again",

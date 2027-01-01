@@ -5,6 +5,7 @@ import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.lmsInstant
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.formatFixed
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -125,7 +126,7 @@ object WeeklyReportFacts {
         )
     }
 
-    /** Formats [stats] using [text]. Returns null when there is nothing worth reporting. */
+    /** Formats [stats] using [text]. Returns null when there is nothing worth reporting. Spending is left out while amounts are hidden. */
     fun format(stats: WeeklyReportStats, text: WeeklyReportText): WeeklyReportContent? {
         if (!stats.hasContent) return null
         val lines = mutableListOf<String>()
@@ -136,7 +137,7 @@ object WeeklyReportFacts {
             val names = stats.upcomingDeadlines.joinToString("\u3001")
             lines += text.nextWeekDdl(names, stats.totalUpcomingCount)
         }
-        if (stats.thisWeekSpend > 0.0) {
+        if (stats.thisWeekSpend > 0.0 && !PrivateThings.hidesAmounts) {
             val prevFormatted = if (stats.prevWeekSpend > 0.0) moneyText(stats.prevWeekSpend) else null
             lines += text.cardSpent(moneyText(stats.thisWeekSpend), prevFormatted, stats.spendDiffPercent)
         }

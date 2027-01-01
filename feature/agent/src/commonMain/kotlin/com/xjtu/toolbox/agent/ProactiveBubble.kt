@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.singletonState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -370,7 +371,7 @@ object ProactiveRules {
                 add(
                     ProactiveMessage(
                         id = "balance",
-                        text = "校园卡只剩 ¥${formatFixed(balance, 2)} 了，记得充",
+                        text = if (PrivateThings.hidesAmounts) "余额不足，记得充值" else "校园卡只剩 ¥${formatFixed(balance, 2)} 了，记得充",
                         prompt = "我的校园卡余额还有多少？最近都花在哪了？",
                         eventSnapshot = eventFields(
                             "kind" to "campus_card",

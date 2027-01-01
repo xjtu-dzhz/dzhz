@@ -25,6 +25,7 @@ import androidx.compose.ui.util.trace
 import com.xjtu.toolbox.cache.SavedPagesHost
 import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.RefreshHomeOnReturn
+import com.xjtu.toolbox.main.HomeReturn
 import com.xjtu.toolbox.main.LocalPidaiStage
 import com.xjtu.toolbox.main.LoginGate
 import com.xjtu.toolbox.main.SiteLoginHost
@@ -150,7 +151,10 @@ fun MobileNavHost(
             pages(expand)
         }
     }
-    RefreshHomeOnReturn({ backStack.lastOrNull() as? AppRoute }, onReturnHome)
+    RefreshHomeOnReturn({ backStack.lastOrNull() as? AppRoute }) { from ->
+        HomeReturn.note(from)
+        onReturnHome(from)
+    }
 }
 
 /**

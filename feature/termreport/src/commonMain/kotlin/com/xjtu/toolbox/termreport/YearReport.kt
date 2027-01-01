@@ -13,6 +13,7 @@ import com.xjtu.toolbox.schedule.readStaleAs
 import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.PhoneRest
+import com.xjtu.toolbox.util.AppUsage
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.todayOnCampus

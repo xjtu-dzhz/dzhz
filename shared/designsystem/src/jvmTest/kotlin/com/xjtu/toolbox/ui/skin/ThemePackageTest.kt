@@ -65,7 +65,7 @@ class ThemePackageTest {
 
     @Test
     fun brokenJsonSaysSo() {
-        assertTrue(problems("{").single().startsWith("theme.json 读不出来"))
+        assertTrue(problems("{").single().startsWith("无法读取 theme.json"))
         assertTrue(problems("""{"themeApi": 1, "id": "Bad Id", "name": ""}""").let { list -> list.any { it.startsWith("id") } && list.any { it.startsWith("name") } && list.any { "colors.light.accent" in it } })
     }
 
