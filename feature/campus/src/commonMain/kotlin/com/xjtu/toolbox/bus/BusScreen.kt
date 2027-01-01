@@ -375,9 +375,11 @@ private fun LastRunRow(last: LastRun, today: LocalDate, trips: BusTripUi?) {
     val strings = CampusStrings.current
     val run = last.run
     val state = trips?.stateOf(today, run)
+    // 日程和提醒都按始发时刻算，途中上车的把始发时刻也写出来
+    val departs = if (last.time == run.time) "" else "${run.time} "
     ListRow(
         "${last.time} · ${campusShortLabel("${last.from}校区", strings)} → ${campusShortLabel("${last.to}校区", strings)}", // l10n-ignore
-        note = "${BusRules.shortLineName(run.lineName)} · ${run.from} → ${run.to}",
+        note = "${BusRules.shortLineName(run.lineName)} · $departs${run.from} → ${run.to}",
         trailing = {
             // 来不及提醒的、发不了通知的端，只能加入日程
             val canRemind = state?.choices?.isNotEmpty() == true
