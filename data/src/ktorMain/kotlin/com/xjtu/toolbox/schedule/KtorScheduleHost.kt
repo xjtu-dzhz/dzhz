@@ -11,8 +11,6 @@ import com.xjtu.toolbox.account.timetable
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.data.l10n.DataStrings
-import com.xjtu.toolbox.home.HomeStat
-import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.lms.LmsDueStore
@@ -41,7 +39,6 @@ internal class KtorScheduleHost(
     accountType: AccountType,
     lms: LmsSource? = null,
     private val online: () -> Boolean,
-    private val noticesSummary: suspend (PublicHomeCards, () -> Boolean) -> HomeStat?,
     private val onShareIcs: suspend (content: String, fileName: String, enqueueWith: ((() -> Unit) -> Unit)?) -> Boolean,
     private val onScheduleChanged: () -> Unit,
     override val systemCalendarWriter: SystemCalendarWriter? = null,
@@ -64,9 +61,7 @@ internal class KtorScheduleHost(
     override val holidays: HolidaySource = HolidayCalendar { url -> publicRequest(url, null) }
 
     internal val publicFeeds by lazy {
-        publicHomeFeeds(screenCache, publicRequest) { cards ->
-            noticesSummary(cards, ::isCurrent)
-        }
+        publicHomeFeeds(screenCache, publicRequest)
     }
 
     val roomPage by lazy {

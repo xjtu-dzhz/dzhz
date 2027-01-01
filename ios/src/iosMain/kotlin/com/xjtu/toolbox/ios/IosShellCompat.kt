@@ -4,9 +4,7 @@ import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import com.xjtu.toolbox.campus.IosAccounts
 import com.xjtu.toolbox.campus.iosAccountSuffix
-import com.xjtu.toolbox.campus.silentLibrary
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
@@ -24,20 +22,16 @@ import com.xjtu.toolbox.mobile.KTOR_OPENABLE_ROUTE_IDS
 import com.xjtu.toolbox.mobile.KTOR_RELEASES_URL
 import com.xjtu.toolbox.mobile.KtorSignals
 import com.xjtu.toolbox.mobile.ktorSettings
-import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.platform.keyValueStoreRootPath
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.AppJson
-import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import platform.Foundation.NSFileManager
 
@@ -95,30 +89,6 @@ internal fun applyNetworkMode(accounts: IosAccounts) {
     }
 }
 
-internal data class IosHomePinEdit(val ids: List<String>, val removedIds: Set<String>)
-
-/** 经典首页只提交当前可见的入口。保留暂时不可打开的插件页原有位置，移除操作只作用于可见项。 */
-internal fun mergeIosHomePins(
-    saved: List<String>,
-    visible: List<AppRoute>,
-    edited: List<AppRoute>,
-): IosHomePinEdit {
-    val visibleIds = visible.mapTo(mutableSetOf()) { it.id }
-    val kept = edited.mapTo(linkedSetOf()) { it.id }
-    val removedIds = visibleIds - kept
-    val ids = kept.toMutableList()
-    saved.forEachIndexed { index, id ->
-        if (id !in visibleIds && id !in kept) {
-            val route = appRouteOf(id)
-            if (route is AppRoute.Plugin || route is AppRoute.PluginWeb) {
-                ids.add(index.coerceAtMost(ids.size), id)
-                kept.add(id)
-            }
-        }
-    }
-    return IosHomePinEdit(ids, removedIds)
-}
-
 /**
  * 某个账号最近一次查到的座位预约和倒计时，存在本机。
  * 图书馆页和首页的静默查询都往这里写，首页、小组件从这里读。只存动作名，不存带会话的网址。
@@ -129,36 +99,25 @@ internal class IosLibraryStatus(accountId: String) {
     val fact: LibrarySeatFact? get() = read(KEY_SEAT)
     val timer: LibraryBookingTimer? get() = read<SavedTimer>(KEY_TIMER)?.toTimer()
 
-    /** 图书馆页里约座、签到、离开成功之后调；记下时刻，好认出更早发出的查询。 */
-    fun acted(timer: LibraryBookingTimer?) {
-        writeTimer(timer)
-        store.putLong(KEY_LOCAL, iosNowMs())
+    /** 前台查到的。查询的先后由公共的图书馆接线排好了，这里记下时刻，挡住更早发出的后台检查。 */
+    fun saveSeat(booking: MyBookingInfo?) {
+        store.putLong(KEY_ACCEPTED, iosNowMs())
+        store.putString(KEY_SEAT, booking.seatFact(iosNowMs())?.let { AppJson.encodeToString(it) })
     }
 
-    /** [askedAt] 发出的查询现在还作不作数。 */
-    fun accepts(askedAt: Long): Boolean =
-        LibraryBookingOrder.accepts(askedAt, store.getLong(KEY_ACCEPTED, 0L), store.getLong(KEY_LOCAL, 0L), iosNowMs())
+    fun saveTimer(timer: LibraryBookingTimer?) {
+        store.putLong(KEY_ACCEPTED, iosNowMs())
+        writeTimer(timer)
+    }
 
-    /** [askedAt] 发出的查询在用户上次操作之后：就算别处已有更晚的结果，它看到的也是操作过的样子。 */
-    fun isAfterLastAction(askedAt: Long): Boolean =
-        LibraryBookingOrder.accepts(askedAt, acceptedAt = 0L, store.getLong(KEY_LOCAL, 0L), iosNowMs())
-
-    /** 记下 [askedAt] 发出的那次查询的结果；已经不作数的整份丢掉，返回 false。 */
+    /** 记下 [askedAt] 发出的那次后台检查的结果；已经不作数的整份丢掉，返回 false。 */
     fun save(booking: MyBookingInfo?, askedAt: Long): Boolean {
-        if (!accepts(askedAt)) return false
-        store.putLong(KEY_ACCEPTED, askedAt)
         val now = iosNowMs()
+        if (!LibraryBookingOrder.accepts(askedAt, store.getLong(KEY_ACCEPTED, 0L), actedAt = 0L, now)) return false
+        store.putLong(KEY_ACCEPTED, askedAt)
         store.putString(KEY_SEAT, booking.seatFact(now)?.let { AppJson.encodeToString(it) })
         writeTimer(LibraryCountdownRules.reconcile(booking, timer, now))
         return true
-    }
-
-    fun homeStat(now: Long = iosNowMs()): HomeStat? {
-        val seat = fact?.takeIf { it.active } ?: return null
-        if (campusDateTimeOf(seat.at).date != campusDateTimeOf(now).date) return null
-        val countdown = timer?.takeIf { it.seatId == seat.seat }?.let { LibraryCountdownRules.summaryText(it, now) }
-        val detail = listOf(seat.area, countdown ?: seat.status).filter { it.isNotBlank() }.joinToString(" · ")
-        return HomeStat(seat.seat, detail.ifBlank { null })
     }
 
     private fun writeTimer(timer: LibraryBookingTimer?) =
@@ -170,7 +129,6 @@ internal class IosLibraryStatus(accountId: String) {
     private companion object {
         const val KEY_SEAT = "seat"
         const val KEY_TIMER = "timer"
-        const val KEY_LOCAL = "local_action_at"
         const val KEY_ACCEPTED = "accepted_at"
     }
 }
@@ -192,15 +150,7 @@ private data class SavedTimer(
     }
 }
 
-/**
- * 拿到一份新的「我的预约」后统一往外发：本机记录、收纳里的待办、系统提醒。
- * [askedAt] 是这次查询发出的时刻；已经不作数的不发。在主线程调。
- */
-internal fun publishIosLibrary(workspace: IosWorkspace, booking: MyBookingInfo?, askedAt: Long) {
-    if (saveIosLibrary(workspace, booking, askedAt)) IosSystem.onLibraryBooking(workspace, booking)
-}
-
-/** [publishIosLibrary] 里写本机的那一半，返回这份还作不作数。后台检查自己接着更新提醒，不能另开作业：时间一到就被取消了。 */
+/** 后台检查查到的预约：写本机和收纳里的待办，返回这份还作不作数。 */
 internal fun saveIosLibrary(workspace: IosWorkspace, booking: MyBookingInfo?, askedAt: Long): Boolean {
     val accountId = workspace.accountId
     var accepted = false
@@ -213,10 +163,4 @@ internal fun saveIosLibrary(workspace: IosWorkspace, booking: MyBookingInfo?, as
         }
     }
     return accepted
-}
-
-internal suspend fun refreshIosLibrary(workspace: IosWorkspace, session: com.xjtu.toolbox.campus.IosCampusSession) {
-    val askedAt = iosNowMs()
-    val booking = session.silentLibrary().fetchMyBooking().getOrThrow()
-    withContext(Dispatchers.Main) { publishIosLibrary(workspace, booking, askedAt) }
 }

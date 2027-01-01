@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.mobile
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -78,7 +77,6 @@ import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsRow
 import com.xjtu.toolbox.settings.SettingsScreen
-import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.settings.SystemCalendarReadPreferences
 import com.xjtu.toolbox.settings.mobileVersionText
 import com.xjtu.toolbox.settings.visitAppCache

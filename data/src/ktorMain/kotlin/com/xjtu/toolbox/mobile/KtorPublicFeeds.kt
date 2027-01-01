@@ -13,9 +13,6 @@ import com.xjtu.toolbox.faculty.FacultyKtor
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.feedback.FeedbackPolls
 import com.xjtu.toolbox.feedback.FeedbackStore
-import com.xjtu.toolbox.home.HomeStat
-import com.xjtu.toolbox.home.PublicHomeCards
-import com.xjtu.toolbox.home.PublicHomeFeeds
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.yellowpage.mobileYellowPageApi
@@ -29,12 +26,18 @@ import kotlinx.coroutines.withContext
 
 private val busApi by lazy { BusApi(ktorCampusPublicClient) }
 
+/** 不用登录就能取的几项。 */
+internal class PublicHomeFeeds(
+    val bus: BusSource,
+    val calendar: SchoolCalendarSource,
+    val yellowPage: YellowPageSource,
+    val rooms: EmptyRoomSource,
+)
+
 internal fun publicHomeFeeds(
     cache: ScheduleCacheStore,
     publicRequest: suspend (String, String?) -> String,
-    notices: suspend (PublicHomeCards) -> HomeStat?,
 ) = PublicHomeFeeds(
-    notices = notices,
     bus = busApi,
     calendar = SchoolCalendarSourceCore(
         legacyBody = { keyValueStore("phone").getString("calendar") },

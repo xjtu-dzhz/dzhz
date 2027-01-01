@@ -260,7 +260,7 @@ internal fun setBulletinQuietEnabled(enabled: Boolean) {
     bulletinQuietChanges.value = enabled
 }
 
-private fun decodeSeat(raw: String?): LibrarySeatFact? =
+internal fun decodeSeat(raw: String?): LibrarySeatFact? =
     raw?.let { runCatching { Json.decodeFromString<LibrarySeatFact>(it) }.getOrNull() }
 
 internal fun quietForBulletin(owner: String?, important: Boolean): Long? {

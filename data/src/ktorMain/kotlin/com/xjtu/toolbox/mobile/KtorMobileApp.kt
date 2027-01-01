@@ -1,11 +1,7 @@
 package com.xjtu.toolbox.mobile
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -24,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -96,7 +91,7 @@ import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.main.LaunchBulletins
 import com.xjtu.toolbox.main.LaunchUpdateHost
 import com.xjtu.toolbox.media.ExportedFileHistory
-import com.xjtu.toolbox.home.MobileHomeSummaries
+import com.xjtu.toolbox.home.HomeStatStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.officialservices.KtorDirectory
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -599,9 +594,6 @@ internal class KtorWorkspace(
             accountType = accountType,
             lms = lms,
             online = { platform.isOnline() != false },
-            noticesSummary = { cards, current ->
-                if (isGuest) null else noticeDelivery.refreshHomeNotices(accountId, cards, current)
-            },
             onShareIcs = platform.calendar::shareIcs,
             onScheduleChanged = {
                 if (!isGuest) {
@@ -644,7 +636,7 @@ internal class KtorWorkspace(
             },
             invalidateHome = {
                 try {
-                    cache.dropJson(MobileHomeSummaries.summaryKey(AppRoute.Library.id))
+                    HomeStatStore(cache).push(AppRoute.Library, null)
                 } catch (cancel: kotlinx.coroutines.CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
@@ -681,14 +673,6 @@ internal class KtorWorkspace(
 
     val scheduleNotifications: KtorScheduleNotificationsHandle by lazy {
         platform.notifications.createScheduleNotifications()
-    }
-
-    val reportArchives: KtorReportArchivesHandle by lazy {
-        platform.report.createArchives(
-            accountId = if (demo != null || isGuest) null else accountId,
-            calendarSource = demo?.schoolCalendar ?: checkNotNull(ktorSchedule).publicFeeds.calendar,
-            isCurrent = ::isCurrent,
-        )
     }
 }
 

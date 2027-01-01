@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.mobile.KtorPluginsSignal
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
-import com.xjtu.toolbox.campus.iosWebVpn
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.home.HomeQuickRoutes
 import com.xjtu.toolbox.inbox.SelfTodo
@@ -43,9 +43,7 @@ import com.xjtu.toolbox.plugin.MAX_PACKAGE_ENTRIES
 import com.xjtu.toolbox.plugin.MarketArtifactSelector
 import com.xjtu.toolbox.plugin.MarketEntry
 import com.xjtu.toolbox.plugin.MarketIndex
-import com.xjtu.toolbox.plugin.MobilePluginDetailScreen
 import com.xjtu.toolbox.plugin.MobilePluginToolsScreen
-import com.xjtu.toolbox.plugin.MobilePluginsPage
 import com.xjtu.toolbox.plugin.PLUGIN_ID_PATTERN
 import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.plugin.PluginBlobCache
@@ -87,8 +85,6 @@ import com.xjtu.toolbox.plugin.isSafePluginPath
 import com.xjtu.toolbox.plugin.kmpPluginUserProfileError
 import com.xjtu.toolbox.plugin.kmpPluginUserProfileJson
 import com.xjtu.toolbox.plugin.requireCurrent
-import com.xjtu.toolbox.plugin.webTarget
-import com.xjtu.toolbox.plugin.webVpnEnabled
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatFixed
@@ -128,8 +124,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -255,21 +249,6 @@ private data class PersistedPluginConsent(
 private val hostCacheLock = NSRecursiveLock()
 private var cachedWorkspace: IosWorkspace? = null
 private var cachedHost: IosPluginHost? = null
-
-internal object IosPluginSignals {
-    private val _agentHandoffRevision = MutableStateFlow(0)
-    val agentHandoffRevision = _agentHandoffRevision.asStateFlow()
-
-    private val _homePinsRevision = MutableStateFlow(0)
-    val homePinsRevision = _homePinsRevision.asStateFlow()
-
-    private val _scheduleDraftRevision = MutableStateFlow(0)
-    val scheduleDraftRevision = _scheduleDraftRevision.asStateFlow()
-
-    fun bumpAgentHandoff() { _agentHandoffRevision.update { it + 1 } }
-    fun bumpHomePins() { _homePinsRevision.update { it + 1 } }
-    fun bumpScheduleDraft() { _scheduleDraftRevision.update { it + 1 } }
-}
 
 @Composable
 private fun rememberIosPluginHost(workspace: IosWorkspace, open: (AppRoute) -> Unit): IosPluginHost {
@@ -1646,7 +1625,7 @@ internal class IosPluginHost(
         val context = contextJson.take(MAX_HANDOFF_CONTEXT_CHARS).takeIf { it.isNotBlank() }
         return withContext(Dispatchers.Main) {
             handoffs.request(pluginId, boundedPrompt, context) {
-                IosPluginSignals.bumpAgentHandoff()
+                KtorPluginsSignal.changed()
                 openRouteCallback(AppRoute.Agent)
             }
         }
@@ -1686,7 +1665,7 @@ internal class IosPluginHost(
         val encoded = buildJsonArray { current.forEach { add(JsonPrimitive(it)) } }.toString()
         homePinsStore.putString(pluginId, encoded)
         iosSettings.pinnedQuickRoutes = settingsPinned
-        IosPluginSignals.bumpHomePins()
+        KtorPluginsSignal.changed()
         return buildJsonObject {
             put("ok", true)
             put("target", target)
@@ -1696,7 +1675,7 @@ internal class IosPluginHost(
 
     /** Only remove shortcuts the editor actually showed, even while the plugin catalog is loading. */
     fun onHomePinsEdited(removedIds: Set<String>) {
-        if (removedIds.isEmpty()) return IosPluginSignals.bumpHomePins()
+        if (removedIds.isEmpty()) return KtorPluginsSignal.changed()
         for (pluginId in homePinsStore.keys()) {
             val existing = readStoredHomePins(pluginId)
             val filtered = existing.filterNot { target ->
@@ -1711,7 +1690,7 @@ internal class IosPluginHost(
                 }
             }
         }
-        IosPluginSignals.bumpHomePins()
+        KtorPluginsSignal.changed()
     }
 
     private fun defaultPluginRouteId(pluginId: String): String {
@@ -1794,7 +1773,7 @@ internal class IosPluginHost(
             put("createdAtMs", Clock.System.now().toEpochMilliseconds())
         }
         if (!scheduleDrafts.offer(pluginId, epoch, draft)) return pluginErrorJson("session_expired")
-        IosPluginSignals.bumpScheduleDraft()
+        KtorPluginsSignal.changed()
         openRouteCallback(AppRoute.Schedule)
         return buildJsonObject {
             put("ok", true)

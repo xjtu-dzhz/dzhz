@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.mobile.KtorTermReportHost
+import com.xjtu.toolbox.termreport.ReportFiles
+import com.xjtu.toolbox.termreport.TermReportEnv
+import com.xjtu.toolbox.termreport.TermReportHost
+import com.xjtu.toolbox.termreport.studentYearsFor
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.Lifecycle
@@ -31,13 +36,10 @@ import com.xjtu.toolbox.bulletin.MobileUpdates
 import com.xjtu.toolbox.calendar.CalendarImageSaveResult
 import com.xjtu.toolbox.calendar.CalendarImageSource
 import com.xjtu.toolbox.calendar.SchoolCalendarImage
-import com.xjtu.toolbox.calendar.SchoolCalendarSource
-import com.xjtu.toolbox.card.KtorCampusCard
 import com.xjtu.toolbox.card.MealReportExport
 import com.xjtu.toolbox.community.CommunityActivityKind
 import com.xjtu.toolbox.dzpz.TranscriptSaveSink
 import com.xjtu.toolbox.emptyroom.SeatReminderRequest
-import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.feedback.AppFeedbackSource
 import com.xjtu.toolbox.feedback.FeedbackDeviceInfo
 import com.xjtu.toolbox.feedback.FeedbackSource
@@ -45,9 +47,6 @@ import com.xjtu.toolbox.game.OhosGameAudio
 import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.game.onMergeRendererLost as mergeRendererLost
 import com.xjtu.toolbox.home.AppService
-import com.xjtu.toolbox.home.CachedHomeStat
-import com.xjtu.toolbox.home.HomeStat
-import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.jiaocai1.Jiaocai1PageDisk
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfRecord
@@ -93,7 +92,6 @@ import com.xjtu.toolbox.mobile.KtorPluginsHandle
 import com.xjtu.toolbox.mobile.KtorProfileAvatarHandle
 import com.xjtu.toolbox.mobile.KtorProfileBridge
 import com.xjtu.toolbox.mobile.KtorReplayDownloadsHandle
-import com.xjtu.toolbox.mobile.KtorReportArchivesHandle
 import com.xjtu.toolbox.mobile.KtorReportBridge
 import com.xjtu.toolbox.mobile.KtorScheduleNotificationsHandle
 import com.xjtu.toolbox.mobile.KtorShortcutsBridge
@@ -117,7 +115,6 @@ import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamItem
-import com.xjtu.toolbox.schedule.KtorScheduleHost
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
 import com.xjtu.toolbox.schedule.SystemCalendarWriter
@@ -126,11 +123,6 @@ import com.xjtu.toolbox.settings.DynamicScheduleControls
 import com.xjtu.toolbox.settings.IcsPicker
 import com.xjtu.toolbox.sports.MobileSportsRunController
 import com.xjtu.toolbox.sports.SportsRunThemeColors
-import com.xjtu.toolbox.termreport.MusicOutput
-import com.xjtu.toolbox.termreport.ProjectStory
-import com.xjtu.toolbox.termreport.ReportPageEnv
-import com.xjtu.toolbox.termreport.ReportViewerSurface
-import com.xjtu.toolbox.termreport.TermReportCalendar
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import com.xjtu.toolbox.zyxf.HarmonyStudyHost
 import com.xjtu.toolbox.zyxf.ZyxfBrowseHost
@@ -502,39 +494,16 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     override val report: KtorReportBridge = object : KtorReportBridge {
         override suspend fun loadInstallDate(): LocalDate? = com.xjtu.toolbox.harmony.loadInstallDate()
         override suspend fun loadLogoDataUri(): String? = loadReportLogo()
-        override suspend fun loadProjectStory(refresh: Boolean): ProjectStory? =
-            com.xjtu.toolbox.harmony.loadProjectStory(refresh)
-        override suspend fun publicRedirect(url: String): Pair<Int, String?> =
-            com.xjtu.toolbox.harmony.publicRedirect(url)
-        override fun createArchives(
-            accountId: String?,
-            calendarSource: SchoolCalendarSource,
-            isCurrent: () -> Boolean,
-        ): KtorReportArchivesHandle =
-            HarmonyReportArchivesHandle(PhoneReportArchives(accountId, calendarSource, isCurrent))
-        override fun createEnvironment(
-            accountId: String?,
-            accountType: AccountType,
-            schedule: KtorScheduleHost,
-            card: KtorCampusCard,
-            epoch: Long,
-            archives: KtorReportArchivesHandle,
-            installedAt: () -> LocalDate?,
-        ): ReportPageEnv {
-            val unwrapped = (archives as HarmonyReportArchivesHandle).raw
-            return HarmonyReportEnvironment(
-                accountId, accountType, schedule, card, mobileAccounts, epoch, unwrapped, installedAt,
+        override fun files(accountId: String): ReportFiles = phoneReportFiles(accountId)
+        override fun createHost(env: TermReportEnv, logo: () -> String?, isCurrent: () -> Boolean): TermReportHost =
+            KtorTermReportHost(
+                env = env,
+                debugTools = appPreview,
+                logo = logo,
+                redirect = ::publicRedirect,
+                music = { HarmonyMusicOutput(isCurrent) },
+                viewer = { scope -> HarmonyReportViewer(scope, isCurrent) },
             )
-        }
-        override fun createViewer(scope: CoroutineScope, isCurrent: () -> Boolean): ReportViewerSurface =
-            HarmonyReportViewer(scope, isCurrent)
-        override fun createMusicOutput(isCurrent: () -> Boolean): MusicOutput = HarmonyMusicOutput(isCurrent)
-    }
-
-    private class HarmonyReportArchivesHandle(val raw: PhoneReportArchives) : KtorReportArchivesHandle {
-        override val calendar: TermReportCalendar get() = raw.calendar
-        override suspend fun cachedHomeStat(now: Long): CachedHomeStat? = raw.cachedHomeStat(now)
-        override suspend fun homeStat(): HomeStat? = raw.homeStat()
     }
 
     override val textbooks: KtorTextbooksBridge = object : KtorTextbooksBridge {
@@ -628,10 +597,8 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
                 override fun subscribe(kind: CommunityActivityKind, enabled: Boolean) = delivery.subscribe(kind, enabled)
                 override fun handleIntent(text: String, open: (AppRoute) -> Unit, forwardToAgent: (AgentForward) -> Unit): Boolean =
                     delivery.handle(text, open, forwardToAgent)
-                override suspend fun refreshHomeNotices(
-                    owner: String?, cards: PublicHomeCards, isCurrent: () -> Boolean,
-                ): HomeStat? = cards.notices(NoticeWatchBinding.enabled, NoticeWatchBinding::cached) {
-                    NoticeWatchBinding.refresh(owner?.ifEmpty { null }, isCurrent, delivery)
+                override suspend fun refreshHomeNotices(owner: String, isCurrent: () -> Boolean) {
+                    if (NoticeWatchBinding.enabled) NoticeWatchBinding.refresh(owner.ifEmpty { null }, isCurrent, delivery)
                 }
             }
         }
@@ -661,9 +628,9 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
             com.xjtu.toolbox.harmony.loadLibraryTimer(owner)
         override fun saveLibraryTimer(owner: String?, timer: LibraryBookingTimer?) =
             com.xjtu.toolbox.harmony.saveLibraryTimer(owner, timer)
-        override fun readSmartSeatFact(owner: String): String? {
+        override fun librarySeat(owner: String): LibrarySeatFact? {
             val prefs = smartPrefs(owner)
-            return prefs.withFreshSnapshot { prefs.getString("seat") }
+            return decodeSeat(prefs.withFreshSnapshot { prefs.getString("seat") })
         }
         override fun publishAttendancePartition(accountId: String, accountType: AccountType) =
             com.xjtu.toolbox.harmony.publishAttendancePartition(accountId, accountType)
@@ -769,7 +736,6 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     override fun isOnline(): Boolean? = defaultNetworkOnline()
     override fun notify(message: String) = Host.notify(message)
     override fun errorMessage(error: Throwable, fallback: String): String = phoneErrorMessage(error, fallback)
-    override fun isExpiredError(error: Throwable): Boolean = error is SessionExpiredFailure
     override fun refreshWidgets(target: String) = Host.post("updateForms", target)
     override fun setNetworkChangeListener(listener: (() -> Unit)?): () -> Unit {
         Host.onNetworkChanged = listener

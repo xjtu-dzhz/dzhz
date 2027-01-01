@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.platform.Log
+import io.github.dzhz.ui.page.VisiblePageEffect
+import com.xjtu.toolbox.weather.CampusWeatherStore
+import com.xjtu.toolbox.venue.VenueOrderCache
+import com.xjtu.toolbox.home.NoteLateNight
+import com.xjtu.toolbox.bus.BusTrips
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -315,7 +321,9 @@ internal fun KtorMainShell(
             workspace.platform.notifications.bindLocalReminders(lifecycle, workspace.epoch, workspace.accountId)
         }
         val scheduleRev by KtorSignals.scheduleRevision.collectAsState()
-        LaunchedEffect(workspace, scheduleRev) {
+        val weather by CampusWeatherStore.snapshots.collectAsState()
+        val venueOrders by VenueOrderCache.revision.collectAsState()
+        LaunchedEffect(workspace, scheduleRev, weather, venueOrders) {
             runCatching { workspace.platform.onWorkspaceSync(workspace.epoch, workspace.accountId, false) }
         }
         LaunchedEffect(workspace, lifecycle) {
@@ -323,6 +331,20 @@ internal fun KtorMainShell(
                 runCatching { workspace.platform.onWorkspaceResumed(workspace.epoch, workspace.accountId, false) }
             }
         }
+        // 每周重复的校车，每天第一次打开时核对时刻表
+        LaunchedEffect(workspace, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                try {
+                    BusTrips.checkNearDays(workspace.accountId, checkNotNull(workspace.ktorSchedule).publicFeeds.bus)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w("KtorBus", "校车时刻表没查到", failure) // l10n-ignore
+                }
+            }
+        }
+        NoteLateNight(workspace.accountId)
+        VisiblePageEffect { CampusWeatherStore.refresh() }
         KtorMainSessionPrewarm(workspace, bar, agentEnabled)
         KtorCampusCardResumeRefresh(workspace, lifecycle, { topRoute }, { router.showPaymentCode })
         ProactiveReminderLoop(proactive, workspace.accountId)

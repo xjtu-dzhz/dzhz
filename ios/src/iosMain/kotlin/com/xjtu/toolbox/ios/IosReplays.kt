@@ -2,15 +2,9 @@ package com.xjtu.toolbox.ios
 
 import androidx.compose.runtime.Stable
 import com.xjtu.toolbox.campus.IosCampusSession
-import com.xjtu.toolbox.campus.IosLmsStorage
-import com.xjtu.toolbox.campus.IosSavedFile
 import com.xjtu.toolbox.campus.iosReplayTaskKey
-import com.xjtu.toolbox.campus.lms
 import com.xjtu.toolbox.campus.replayDownloads
-import com.xjtu.toolbox.lms.LmsDownloadJob
-import com.xjtu.toolbox.lms.LmsDownloadResult
 import com.xjtu.toolbox.lms.LmsReplayVideo
-import com.xjtu.toolbox.lms.LmsSource
 import com.xjtu.toolbox.media.DownloadDirInfo
 import com.xjtu.toolbox.media.DownloadEngine
 import com.xjtu.toolbox.media.DownloadFileSystem
@@ -30,7 +24,6 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
@@ -55,17 +48,13 @@ internal val iosDownloadDirInfo = DownloadDirInfo(
     ),
 )
 
-/** 当前账号的学习资料：下载的文件、回放队列、学堂取数。跨页面共用，所以跟着 workspace 只建一份。 */
+/** 当前账号的学习资料：下载的文件、回放队列。跨页面共用，所以跟着 workspace 只建一份。 */
 @Stable
 internal class IosStudy(val workspace: IosWorkspace) {
     val files = IosFiles(workspace)
 
     /** 演示账号没有。 */
     val replays: IosReplays? = workspace.session?.let { IosReplays(workspace, it) }
-
-    val lms: LmsSource? by lazy {
-        replays?.let { queue -> workspace.session?.lms(IosLmsFiles(files, queue)) }
-    }
 }
 
 private var currentStudy: IosStudy? = null
@@ -73,26 +62,6 @@ private var currentStudy: IosStudy? = null
 /** 只在主线程取。换账号后 workspace 是新的一份，这里也跟着换。 */
 internal val IosWorkspace.study: IosStudy
     get() = currentStudy?.takeIf { it.workspace === this } ?: IosStudy(this).also { currentStudy = it }
-
-private class IosLmsFiles(private val files: IosFiles, private val replays: IosReplays) : IosLmsStorage {
-    override val pathLabel get() = IosStrings.current.replaysPathLabel
-
-    override suspend fun save(
-        job: LmsDownloadJob,
-        fetch: suspend (write: (ByteArray) -> Unit) -> IosSavedFile,
-    ): LmsDownloadResult = files.saveLms(job, fetch)
-
-    override val replayChanges: Flow<Unit> get() = replays.host.changes
-
-    override suspend fun queueReplays(
-        courseName: String,
-        activityTitle: String,
-        activityId: Int,
-        videos: List<LmsReplayVideo>,
-    ): Int = replays.enqueue(courseName, activityTitle, activityId, videos)
-
-    override suspend fun replayStates(activityId: Int): Map<String, String> = replays.states(activityId)
-}
 
 /** 课堂回放的下载队列。任务表落盘，没下完的留着半截文件，下次接着下。 */
 @Stable

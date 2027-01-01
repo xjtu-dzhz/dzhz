@@ -1,13 +1,11 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.schedule.CustomCourseDraft
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -81,7 +79,6 @@ import com.xjtu.toolbox.account.ProfileScreen
 import com.xjtu.toolbox.account.rememberProfileAvatar
 import com.xjtu.toolbox.account.coupons
 import com.xjtu.toolbox.account.degree
-import com.xjtu.toolbox.account.ktorFitnessSource
 import com.xjtu.toolbox.account.textbookLibrary
 import com.xjtu.toolbox.account.textbooks
 import com.xjtu.toolbox.agent.AgentForward
@@ -130,10 +127,8 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.faculty.FacultyDirectSource
 import com.xjtu.toolbox.faculty.FacultyKtor
 import com.xjtu.toolbox.faculty.FacultyScreen
-import com.xjtu.toolbox.feedback.AppFeedbackSource
 import com.xjtu.toolbox.feedback.FeedbackScreen
 import com.xjtu.toolbox.feedback.FeedbackStore
-import com.xjtu.toolbox.fitness.FitnessScreen
 import com.xjtu.toolbox.game.GamesScreen
 import com.xjtu.toolbox.game.MergeDisplay
 import com.xjtu.toolbox.game.blocks.BlocksScreen
@@ -146,8 +141,10 @@ import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
 import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
-import com.xjtu.toolbox.home.MobileHomeSummaries
-import com.xjtu.toolbox.home.mobileCouponSummary
+import com.xjtu.toolbox.home.HomeStat
+import com.xjtu.toolbox.home.HomeStatStore
+import com.xjtu.toolbox.home.couponEntry
+import com.xjtu.toolbox.home.publishCoupons
 import com.xjtu.toolbox.iclassface.IclassfaceScreen
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxScreen
@@ -237,22 +234,17 @@ import com.xjtu.toolbox.ui.components.ReportToPidai
 import com.xjtu.toolbox.ui.components.pidaiSnapshot
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.glass.LocalGlassStyle
-import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.nav.PageEntries
 import io.github.dzhz.ui.nav.PageTransition
 import io.github.dzhz.ui.page.LocalPageVisible
 import com.xjtu.toolbox.account.l10n.AccountStrings
 import com.xjtu.toolbox.campus.l10n.CampusStrings
-import io.github.dzhz.ui.background.ImageCropContent
 import io.github.dzhz.ui.background.LocalWallpaperBackdrop
 import io.github.dzhz.ui.background.pageBackgroundColor
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.live.glassBackdrop
 import io.github.dzhz.ui.glass.live.rememberGlassBackdrop
@@ -673,6 +665,8 @@ internal fun KtorAgentContent(
     header: AgentPageHeader,
 ) {
     val handle = workspace.agent
+    val pluginRequests by KtorPluginsSignal.state.collectAsState()
+    LaunchedEffect(workspace, pluginRequests) { workspace.platform.consumePluginHandoff() }
     val inPanel = LocalAgentPanel.current != null
     val scope = rememberCoroutineScope()
     val voice = rememberKtorMobileAgentVoice(workspace)
@@ -710,6 +704,11 @@ internal fun KtorAgentContent(
 @Composable
 internal fun KtorScheduleContent(context: KtorPageContext, frame: PageFrame, header: SchedulePageHeader) {
     val workspace = context.workspace
+    val pluginRequests by KtorPluginsSignal.state.collectAsState()
+    var pendingDraft by remember(workspace) { mutableStateOf<CustomCourseDraft?>(null) }
+    LaunchedEffect(workspace, pluginRequests) {
+        workspace.platform.consumePluginScheduleDraft()?.let { pendingDraft = it }
+    }
     val windowSize = LocalWindowInfo.current.containerSize
     val screen = remember(windowSize) {
         if (windowSize.width > 0 && windowSize.height > 0) windowSize else IntSize(1080, 2400)
@@ -724,6 +723,8 @@ internal fun KtorScheduleContent(context: KtorPageContext, frame: PageFrame, hea
             contentTopPadding = frame.topPadding,
             topAppBarScrollBehavior = frame.scrollBehavior,
             onNavigate = context.open,
+            pendingCustomDraft = pendingDraft,
+            onConsumeCustomDraft = { pendingDraft = null },
             wallpaperEditor = if (workspace.isDemo) null else { courses, week, onDismiss ->
                 ScheduleWallpaperEditor(
                     courses = courses,
@@ -1169,9 +1170,9 @@ private fun KtorJudgePage(context: KtorPageContext) {
                     if (total > 0) {
                         val value = if (unfinished == 0) strings.ktorPagesJudgeAllDone else strings.ktorPagesJudgePendingCount(unfinished, total)
                         val detail = if (unfinished == 0) strings.ktorPagesJudgeTermDone else strings.ktorPagesJudgeTotalCount(total)
-                        MobileHomeSummaries.push(workspace.cache, AppRoute.Judge, value, detail)
+                        HomeStatStore(workspace.cache).push(AppRoute.Judge, HomeStat(value, detail))
                     } else {
-                        workspace.cache.dropJson(MobileHomeSummaries.summaryKey(AppRoute.Judge.id))
+                        HomeStatStore(workspace.cache).push(AppRoute.Judge, null)
                     }
                     KtorSignals.requestHomeRefresh()
                 }
@@ -1258,9 +1259,7 @@ private fun KtorCampusCardPage(context: KtorPageContext) {
             glass = LocalGlassStyle.current,
             onOpenCoupon = { context.open(AppRoute.Coupon) },
             couponStat = {
-                MobileHomeSummaries.read(context.workspace.cache, AppRoute.Coupon.id)?.let {
-                    com.xjtu.toolbox.card.CouponEntryStat(it.value, it.detail, it.count ?: 0)
-                } ?: com.xjtu.toolbox.card.CouponEntryStat()
+                HomeStatStore(context.workspace.cache).couponEntry() ?: com.xjtu.toolbox.card.CouponEntryStat()
             },
             mealReportExport = context.platform.media.mealReportExport(context.workspace::isCurrent),
         )
@@ -1282,9 +1281,7 @@ private fun KtorCampusCardPage(context: KtorPageContext) {
             onCacheUpdated = { KtorSignals.requestHomeRefresh() },
             onBalanceChanged = { workspace.platform.refreshWidgets("card") },
             couponStat = {
-                MobileHomeSummaries.read(workspace.cache, AppRoute.Coupon.id)?.let {
-                    com.xjtu.toolbox.card.CouponEntryStat(it.value, it.detail, it.count ?: 0)
-                }
+                HomeStatStore(workspace.cache).couponEntry()
             },
             mealReportExport = workspace.platform.media.mealReportExport(workspace::isCurrent),
         )
@@ -1330,11 +1327,8 @@ private fun KtorCouponPage(context: KtorPageContext) {
             source = remember(workspace) { workspace.accounts.coupons(workspace.epoch, interactive = true) },
             onBack = context.back,
             onSummary = { value, detail, count ->
-                val summary = mobileCouponSummary(value, detail, count) {
-                    MobileHomeSummaries.read(workspace.cache, AppRoute.Coupon.id)?.count
-                }
                 workspace.publishIfCurrent {
-                    MobileHomeSummaries.push(workspace.cache, AppRoute.Coupon, summary)
+                    HomeStatStore(workspace.cache).publishCoupons(value, detail, count)
                     KtorSignals.requestHomeRefresh()
                 }
             },

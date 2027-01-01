@@ -4,8 +4,6 @@ package com.xjtu.toolbox.library
 internal class KtorBookingHistoryOrder {
     private var issued = 0L
     private var recorded = 0L
-    var lastAction = 0L
-        private set
     var needsHomeRefresh = false
         private set
 
@@ -19,13 +17,11 @@ internal class KtorBookingHistoryOrder {
 
     fun acted() {
         recorded = ++issued
-        lastAction = recorded
         needsHomeRefresh = true
     }
 
-    fun publishHome(action: Long, publish: () -> Unit) {
-        if (action != lastAction) return
-        publish()
+    /** 拿到了操作之后发出的那次查询。 */
+    fun refreshed() {
         needsHomeRefresh = false
     }
 

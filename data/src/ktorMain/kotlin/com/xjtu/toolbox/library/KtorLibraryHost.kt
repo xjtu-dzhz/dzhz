@@ -74,21 +74,13 @@ internal class KtorLibraryHost(
         exchange = { request -> accounts.withAccount(epoch) { it.libraryRequest(request) } },
         begin = ::beginHistoryRead,
     )
-    private val homeReader = LibraryService.observingBookings(
+    /** 首页和后台用：不弹登录。 */
+    val homeReader: LibraryService = LibraryService.observingBookings(
         exchange = { request -> accounts.withAccount(epoch) { it.libraryRequest(request.copy(interactive = false)) } },
         begin = ::beginHistoryRead,
     )
 
     fun needsHomeRefresh(): Boolean = accounts.withIdentityLock { history.needsHomeRefresh }
-
-    suspend fun readForHome(publish: (MyBookingInfo?) -> Unit) {
-        val action = accounts.withIdentityLock { history.lastAction }
-        homeReader.fetchMyBooking().onSuccess { booking ->
-            accounts.withIdentityLock {
-                if (isCurrent()) history.publishHome(action) { publish(booking) }
-            }
-        }
-    }
 
     private val plans = LibraryPlanCache(cacheDirectory, lastModifiedMillis)
 
@@ -228,6 +220,7 @@ internal class KtorLibraryHost(
             val now = Clock.System.now().toEpochMilliseconds()
             if (!isCurrent() || !LibraryBookingOrder.accepts(askedAt, acceptedAt, actedAt, now)) return@withIdentityLock
             acceptedAt = askedAt
+            history.refreshed()
             LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText, desk)
             OwnInbox.publishLibrary(booking, account)
             // Store the same epoch timestamp as the accepted query, even if the UI replays it later.

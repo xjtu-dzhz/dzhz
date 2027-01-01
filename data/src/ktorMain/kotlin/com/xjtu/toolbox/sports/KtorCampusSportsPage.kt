@@ -53,7 +53,7 @@ import com.xjtu.toolbox.fitness.FitnessSource
 import com.xjtu.toolbox.fitness.FitnessYear
 import com.xjtu.toolbox.fitness.SportsRunWeb
 import com.xjtu.toolbox.fitness.SportsTerm
-import com.xjtu.toolbox.home.MobileHomeSummaries
+import com.xjtu.toolbox.home.HomeStatStore
 import com.xjtu.toolbox.home.fitnessHomeStat
 import com.xjtu.toolbox.liveview.CampusLiveActivityPolicy
 import com.xjtu.toolbox.mobile.KtorCampusLiveActivity
@@ -178,8 +178,7 @@ private fun KtorCampusSportsContent(
             override val onBack: () -> Unit = context.back
 
             override fun onScoreLoaded(year: FitnessYear, score: FitnessScore) {
-                val stat = fitnessHomeStat(year.name, score)
-                MobileHomeSummaries.push(workspace.cache, AppRoute.Fitness, stat.value, stat.detail, stat.lines)
+                HomeStatStore(workspace.cache).push(AppRoute.Fitness, fitnessHomeStat(year.name, score))
             }
 
             override fun onOpenWeb(url: String) = context.openWeb(url)

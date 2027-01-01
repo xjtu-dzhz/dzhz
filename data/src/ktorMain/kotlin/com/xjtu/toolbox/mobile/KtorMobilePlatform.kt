@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.schedule.CustomCourseDraft
+import com.xjtu.toolbox.error.SessionExpiredFailure
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -26,7 +28,6 @@ import com.xjtu.toolbox.bulletin.MobileUpdates
 import com.xjtu.toolbox.calendar.CalendarImageSaveResult
 import com.xjtu.toolbox.calendar.CalendarImageSource
 import com.xjtu.toolbox.calendar.SchoolCalendarImage
-import com.xjtu.toolbox.card.KtorCampusCard
 import com.xjtu.toolbox.card.MealReportExport
 import com.xjtu.toolbox.community.CommunityActivityKind
 import com.xjtu.toolbox.data.l10n.DataStrings
@@ -37,9 +38,6 @@ import com.xjtu.toolbox.feedback.FeedbackSource
 import com.xjtu.toolbox.game.MergeDisplay
 import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.home.AppService
-import com.xjtu.toolbox.home.CachedHomeStat
-import com.xjtu.toolbox.home.HomeStat
-import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.jiaocai1.Jiaocai1PageDisk
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfRecord
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfStore
@@ -74,7 +72,6 @@ import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamItem
-import com.xjtu.toolbox.schedule.KtorScheduleHost
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
 import com.xjtu.toolbox.schedule.SystemCalendarWriter
@@ -83,11 +80,6 @@ import com.xjtu.toolbox.settings.DynamicScheduleControls
 import com.xjtu.toolbox.settings.IcsPicker
 import com.xjtu.toolbox.sports.MobileSportsRunController
 import com.xjtu.toolbox.sports.SportsRunThemeColors
-import com.xjtu.toolbox.termreport.MusicOutput
-import com.xjtu.toolbox.termreport.ProjectStory
-import com.xjtu.toolbox.termreport.ReportPageEnv
-import com.xjtu.toolbox.termreport.ReportViewerSurface
-import com.xjtu.toolbox.termreport.TermReportCalendar
 import com.xjtu.toolbox.zyxf.ZyxfBrowseHost
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -275,33 +267,15 @@ internal interface KtorMediaBridge {
     ): TranscriptSaveSink
 }
 
-internal interface KtorReportArchivesHandle {
-    val calendar: TermReportCalendar
-    suspend fun cachedHomeStat(now: Long): CachedHomeStat?
-    suspend fun homeStat(): HomeStat?
-}
-
 internal interface KtorReportBridge {
     suspend fun loadInstallDate(): LocalDate?
     suspend fun loadLogoDataUri(): String?
-    suspend fun loadProjectStory(refresh: Boolean): ProjectStory?
-    suspend fun publicRedirect(url: String): Pair<Int, String?>
-    fun createArchives(
-        accountId: String?,
-        calendarSource: com.xjtu.toolbox.calendar.SchoolCalendarSource,
-        isCurrent: () -> Boolean,
-    ): KtorReportArchivesHandle
-    fun createEnvironment(
-        accountId: String?,
-        accountType: AccountType,
-        schedule: KtorScheduleHost,
-        card: KtorCampusCard,
-        epoch: Long,
-        archives: KtorReportArchivesHandle,
-        installedAt: () -> LocalDate?,
-    ): ReportPageEnv
-    fun createViewer(scope: CoroutineScope, isCurrent: () -> Boolean): ReportViewerSurface
-    fun createMusicOutput(isCurrent: () -> Boolean): MusicOutput
+
+    /** 生成过的手账存在哪，按账号分开。不能放在系统会清的缓存目录里。 */
+    fun files(accountId: String): ReportFiles
+
+    /** 手账页的网页、背景音乐和截图。 */
+    fun createHost(env: TermReportEnv, logo: () -> String?, isCurrent: () -> Boolean): TermReportHost
 }
 
 internal interface KtorTextbooksBridge {
@@ -370,11 +344,8 @@ internal interface KtorNoticeDeliveryHandle {
     suspend fun requestPermission(result: (Boolean) -> Unit)
     fun subscribe(kind: CommunityActivityKind, enabled: Boolean)
     fun handleIntent(text: String, open: (AppRoute) -> Unit, forwardToAgent: (AgentForward) -> Unit): Boolean
-    suspend fun refreshHomeNotices(
-        owner: String?,
-        cards: PublicHomeCards,
-        isCurrent: () -> Boolean,
-    ): HomeStat?
+    /** 按关注的来源查一次新通知。结果写进 [watchState]，首页从那里读。 */
+    suspend fun refreshHomeNotices(owner: String, isCurrent: () -> Boolean)
 }
 
 internal interface KtorNotificationsBridge {
@@ -396,7 +367,9 @@ internal interface KtorNotificationsBridge {
     fun confirmQuietSeatAtDesk(owner: String?, booking: MyBookingInfo, confirmedAtMs: Long)
     fun loadLibraryTimer(owner: String?): LibraryBookingTimer?
     fun saveLibraryTimer(owner: String?, timer: LibraryBookingTimer?)
-    fun readSmartSeatFact(owner: String): String?
+
+    /** 最近一次查到的座位。 */
+    fun librarySeat(owner: String): LibrarySeatFact?
     fun publishAttendancePartition(accountId: String, accountType: AccountType)
     suspend fun syncWebDavDeferredSchedule(accountId: String?, isCurrent: () -> Boolean)
     suspend fun syncPidaiDeferredSchedule(accountId: String, isCurrent: () -> Boolean)
@@ -503,7 +476,7 @@ internal interface KtorMobilePlatform {
     fun isOnline(): Boolean?
     fun notify(message: String)
     fun errorMessage(error: Throwable, fallback: String = DataStrings.current.ktorActionFailed): String
-    fun isExpiredError(error: Throwable): Boolean
+    fun isExpiredError(error: Throwable): Boolean = error is SessionExpiredFailure
     fun refreshWidgets(target: String = "")
     fun setNetworkChangeListener(listener: (() -> Unit)?): () -> Unit
     suspend fun openExternalBrowser(url: String): Boolean
@@ -527,6 +500,12 @@ internal interface KtorMobilePlatform {
     fun createAgent(epoch: Long, accountId: String): KtorMobileAgentHandle
     suspend fun capturePageSnapshot(privacyBlocked: Boolean): String?
     fun createPlugins(navigate: (AppRoute) -> Unit, onSitesInvalidated: suspend (String) -> Unit): KtorPluginsHandle
+
+    /** 插件转给小岱的内容，取出来放进输入框；没有返回 false。插件一提请求 [KtorPluginsSignal] 就变。 */
+    fun consumePluginHandoff(): Boolean = false
+
+    /** 插件想加进日程的一条草稿，由用户在日程页确认。 */
+    fun consumePluginScheduleDraft(): CustomCourseDraft? = null
     fun createUpdates(current: () -> Boolean): MobileUpdates
     fun sportsBgLocationBridgeEnabled(): Boolean
     fun setSportsBgLocationBridgeEnabled(enabled: Boolean)

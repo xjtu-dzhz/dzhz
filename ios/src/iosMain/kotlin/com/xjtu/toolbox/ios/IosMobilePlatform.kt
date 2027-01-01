@@ -1,15 +1,16 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.schedule.CustomCourseDraft
+import kotlinx.coroutines.flow.update
+import com.xjtu.toolbox.termreport.TermReportHost
+import com.xjtu.toolbox.termreport.TermReportEnv
+import com.xjtu.toolbox.termreport.ReportFiles
+import com.xjtu.toolbox.lms.LmsSavedAttachment
+import com.xjtu.toolbox.lms.KtorLmsFiles
+import com.xjtu.toolbox.error.FriendlyError
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -40,15 +41,12 @@ import com.xjtu.toolbox.bulletin.MobileUpdates
 import com.xjtu.toolbox.calendar.CalendarImageSaveResult
 import com.xjtu.toolbox.calendar.CalendarImageSource
 import com.xjtu.toolbox.calendar.SchoolCalendarImage
-import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.campus.IosPublicHttp
 import com.xjtu.toolbox.campus.iosCachesDirectory
 import com.xjtu.toolbox.campus.iosSpeechTranscript
 import com.xjtu.toolbox.campus.iosWebVpn
-import com.xjtu.toolbox.card.KtorCampusCard
 import com.xjtu.toolbox.card.MealReportExport
 import com.xjtu.toolbox.community.CommunityActivityKind
-import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.LocalDemoAccountSettings
 import com.xjtu.toolbox.dzpz.TranscriptSaveSink
@@ -60,9 +58,6 @@ import com.xjtu.toolbox.game.MergeDisplay
 import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.game.merge.clearMergeGameBestScore
 import com.xjtu.toolbox.home.AppService
-import com.xjtu.toolbox.home.CachedHomeStat
-import com.xjtu.toolbox.home.HomeStat
-import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.ios.l10n.IosStrings
 import com.xjtu.toolbox.jiaocai1.Jiaocai1PageDisk
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfRecord
@@ -109,14 +104,12 @@ import com.xjtu.toolbox.mobile.KtorPluginsHandle
 import com.xjtu.toolbox.mobile.KtorProfileAvatarHandle
 import com.xjtu.toolbox.mobile.KtorProfileBridge
 import com.xjtu.toolbox.mobile.KtorReplayDownloadsHandle
-import com.xjtu.toolbox.mobile.KtorReportArchivesHandle
 import com.xjtu.toolbox.mobile.KtorReportBridge
 import com.xjtu.toolbox.mobile.KtorScheduleNotificationsHandle
 import com.xjtu.toolbox.mobile.KtorShortcutsBridge
 import com.xjtu.toolbox.mobile.KtorStudyHostHandle
 import com.xjtu.toolbox.mobile.KtorTextbooksBridge
 import com.xjtu.toolbox.mobile.KtorVoiceBridge
-import com.xjtu.toolbox.mobile.ktorSettings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.DynamicScheduleNotice
 import com.xjtu.toolbox.notification.LmsNoticeAckState
@@ -135,7 +128,6 @@ import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamItem
-import com.xjtu.toolbox.schedule.KtorScheduleHost
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
 import com.xjtu.toolbox.schedule.SystemCalendarWriter
@@ -146,16 +138,6 @@ import com.xjtu.toolbox.settings.IcsPicker
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.sports.MobileSportsRunController
 import com.xjtu.toolbox.sports.SportsRunThemeColors
-import com.xjtu.toolbox.termreport.MusicOutput
-import com.xjtu.toolbox.termreport.ProjectStory
-import com.xjtu.toolbox.termreport.ReportArchive
-import com.xjtu.toolbox.termreport.ReportDocuments
-import com.xjtu.toolbox.termreport.ReportImageExport
-import com.xjtu.toolbox.termreport.ReportPageEnv
-import com.xjtu.toolbox.termreport.ReportViewerSurface
-import com.xjtu.toolbox.termreport.ReportWebContent
-import com.xjtu.toolbox.termreport.ReportWebEvents
-import com.xjtu.toolbox.termreport.TermReportCalendar
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import com.xjtu.toolbox.zyxf.ZyxfApi
 import com.xjtu.toolbox.zyxf.ZyxfBrowseHost
@@ -164,11 +146,9 @@ import com.xjtu.toolbox.zyxf.ZyxfTransfer
 import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
 import io.github.dzhz.ui.platform.toPngBytes
-import io.github.dzhz.ui.rememberHaptics
 import kotlin.coroutines.resume
 import kotlin.time.Instant
 import kotlinx.cinterop.ObjCSignatureOverride
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -185,14 +165,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.io.files.Path
-import platform.AVFoundation.AVPlayer
-import platform.AVFoundation.AVPlayerItem
-import platform.AVFoundation.AVPlayerItemStatusFailed
-import platform.AVFoundation.AVPlayerItemStatusReadyToPlay
-import platform.AVFoundation.pause
-import platform.AVFoundation.play
-import platform.AVFoundation.replaceCurrentItemWithPlayerItem
-import platform.AVFoundation.volume
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSBundle
 import platform.Foundation.NSDate
@@ -470,10 +442,12 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             }
         }
         override fun createLmsFiles(epoch: Long, accountId: String, files: ExportedFileHistory): KtorLmsFileDelegate {
-            return object : KtorLmsFileDelegate {
-                override suspend fun image(url: String): ByteArray? = null
-                override suspend fun preview(upload: com.xjtu.toolbox.lms.LmsUpload): ByteArray? = null
-                override suspend fun save(job: LmsDownloadJob): LmsDownloadResult = LmsDownloadResult.Failed
+            val ws = currentWorkspace(epoch, accountId, isDemo = false)
+            return object : KtorLmsFiles(iosAccounts.ktor, epoch, accountId) {
+                override suspend fun store(
+                    job: LmsDownloadJob,
+                    fetch: suspend (write: (ByteArray) -> Unit) -> LmsSavedAttachment,
+                ): LmsDownloadResult = ws.study.files.saveLms(job, fetch)
             }
         }
         override fun createReplayDownloads(
@@ -528,68 +502,9 @@ internal object IosMobilePlatform : KtorMobilePlatform {
                 ?.let { com.xjtu.toolbox.util.campusDateTimeOf(it.toEpochMilliseconds()).date }
         }
         override suspend fun loadLogoDataUri(): String? = null
-        override suspend fun loadProjectStory(refresh: Boolean): ProjectStory? = null
-        override suspend fun publicRedirect(url: String): Pair<Int, String?> =
-            try {
-                val target = IosPublicHttp.redirectOf(url)
-                if (target != null) 302 to target else 200 to null
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                0 to null
-            }
-        override fun createArchives(
-            accountId: String?,
-            calendarSource: SchoolCalendarSource,
-            isCurrent: () -> Boolean,
-        ): KtorReportArchivesHandle = IosReportArchivesHandle(accountId, calendarSource)
-        override fun createEnvironment(
-            accountId: String?,
-            accountType: AccountType,
-            schedule: KtorScheduleHost,
-            card: KtorCampusCard,
-            epoch: Long,
-            archives: KtorReportArchivesHandle,
-            installedAt: () -> LocalDate?,
-        ): ReportPageEnv {
-            val ws = currentWorkspace(epoch, accountId.orEmpty(), accountId == null)
-            val env = archives as IosReportArchivesHandle
-            return object : ReportPageEnv {
-                override val reportAccountId: String? = accountId
-                override val reportAccountType: AccountType = accountType
-                override val calendar: TermReportCalendar get() = env.calendar
-                override fun termArchive(account: String?): ReportArchive =
-                    ReportArchive(IosReportDocuments(iosReportsPath(account)))
-                override fun yearArchive(account: String?): ReportArchive =
-                    ReportArchive(IosReportDocuments("${iosReportsPath(account)}/year"))
-                override fun cache(account: String?) = ws.cache
-                override suspend fun customCourseCount(account: String?, termCode: String): Int =
-                    iosCustomCourses.getByTerm(account.orEmpty(), termCode).size
-                override fun fitness(account: String?): HomeStat? = null
-                override fun saveFitness(stat: HomeStat, account: String?) = Unit
-                override fun installDate(): LocalDate? = installedAt()
-                override fun majorHistory(account: String?) = emptyList<com.xjtu.toolbox.termreport.TermMajorRecord>()
-                override suspend fun cardSnapshot(account: String?) = IosCardCache(ws).load(account)
-                override fun rememberedReportTerms() = env.calendar.rememberedTerms()
-                override suspend fun reportTerms(history: Boolean) =
-                    if (history) env.calendar.knownTermsWithHistory() else env.calendar.knownTerms()
-                override suspend fun projectStory(refresh: Boolean): ProjectStory? = null
-                override fun termMeta(account: String?, code: String) = termArchive(account).termMeta(code)
-                override suspend fun attendanceForReport() = null
-                override suspend fun campusCardForReport() = card
-                override suspend fun fitnessForReport() = null
-                override suspend fun scheduleForReport() = null
-                override suspend fun gradesForReport() = null
-                override suspend fun fillReportSchedule(
-                    cache: com.xjtu.toolbox.schedule.ScheduleCacheStore, code: String, isCurrent: () -> Boolean,
-                ): Boolean = false
-                override fun rememberReportTerm(term: com.xjtu.toolbox.termreport.KnownTerm) =
-                    env.calendar.rememberResolved(term)
-            }
-        }
-        override fun createViewer(scope: CoroutineScope, isCurrent: () -> Boolean): ReportViewerSurface =
-            IosReportViewerSurface()
-        override fun createMusicOutput(isCurrent: () -> Boolean): MusicOutput = IosMusicOutput()
+        override fun files(accountId: String): ReportFiles = IosReportFiles(iosReportsPath(accountId))
+        override fun createHost(env: TermReportEnv, logo: () -> String?, isCurrent: () -> Boolean): TermReportHost =
+            IosReportHost(env)
     }
 
     override val textbooks: KtorTextbooksBridge = object : KtorTextbooksBridge {
@@ -624,7 +539,11 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             override suspend fun sources() = IosCalendar.sources()
             override fun openAppSettings() = openInSafari(platform.UIKit.UIApplicationOpenSettingsURLString)
         }
-        override val changes: StateFlow<Long> = MutableStateFlow(0L).asStateFlow()
+        override val changes: StateFlow<Long> by lazy {
+            MutableStateFlow(0L).also { version ->
+                platformScope.launch { IosCalendar.changes().collect { version.update { it + 1 } } }
+            }.asStateFlow()
+        }
         override val preferences: SystemCalendarPreferences get() = IosCalendar.preferences
         override val supportsAgentCalendar: Boolean = true
         override val images: CalendarImageSource get() = IosCalendarImages
@@ -633,7 +552,8 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             onLoaded(text)
         }
         override fun createWriter(isCurrent: () -> Boolean): SystemCalendarWriter = IosCalendar.source
-        override suspend fun openEvent(event: SystemCalendarEvent, isCurrent: () -> Boolean): Boolean = false
+        override suspend fun openEvent(event: SystemCalendarEvent, isCurrent: () -> Boolean): Boolean =
+            isCurrent() && withContext(Dispatchers.Main) { IosCalendar.open(event) }
         override suspend fun shareIcs(content: String, fileName: String, enqueueWith: ((() -> Unit) -> Unit)?): Boolean =
             shareIosBytes(fileName, content.encodeToByteArray())
         override suspend fun readScope(): String? = if (IosCalendar.preferences.enabled && IosCalendar.preferences.shareWithAgent) "all" else null
@@ -710,7 +630,8 @@ internal object IosMobilePlatform : KtorMobilePlatform {
                     }
                 }
                 override fun handleIntent(text: String, open: (AppRoute) -> Unit, forwardToAgent: (AgentForward) -> Unit): Boolean = false
-                override suspend fun refreshHomeNotices(owner: String?, cards: PublicHomeCards, isCurrent: () -> Boolean): HomeStat? = null
+                /** 新通知由后台检查取，首页只读存下的。 */
+                override suspend fun refreshHomeNotices(owner: String, isCurrent: () -> Boolean) = Unit
             }
         }
 
@@ -725,16 +646,22 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         override fun bulletinQuietEnabled(): Boolean = false
         override fun setBulletinQuietEnabled(enabled: Boolean) = Unit
         override fun claimQuietSeatRefresh(owner: String, now: Instant): QuietSeatRefreshTarget? = null
+        /** 首页、小组件和提醒都从这一份读。查询的先后由公共的图书馆接线排好了。 */
         override fun updateSeatCard(
             owner: String?, booking: MyBookingInfo?, expectedSeat: LibrarySeatFact?,
-        ): (suspend (() -> Boolean) -> Unit)? = null
+        ): (suspend (() -> Boolean) -> Unit)? {
+            val ws = cachedWorkspace?.takeIf { owner != null && it.accountId == owner } ?: return null
+            IosLibraryStatus(ws.accountId).saveSeat(booking)
+            IosSystem.onLibraryBooking(ws, booking)
+            return null
+        }
         override fun confirmQuietSeatAtDesk(owner: String?, booking: MyBookingInfo, confirmedAtMs: Long) = Unit
         override fun loadLibraryTimer(owner: String?): LibraryBookingTimer? =
             owner?.let { IosLibraryStatus(it).timer }
         override fun saveLibraryTimer(owner: String?, timer: LibraryBookingTimer?) {
             owner?.let { IosLibraryStatus(it).saveTimer(timer) }
         }
-        override fun readSmartSeatFact(owner: String): String? = IosLibraryStatus(owner).fact?.seat
+        override fun librarySeat(owner: String): LibrarySeatFact? = IosLibraryStatus(owner).fact
         override fun publishAttendancePartition(accountId: String, accountType: AccountType) = Unit
         override suspend fun syncWebDavDeferredSchedule(accountId: String?, isCurrent: () -> Boolean) = Unit
         override suspend fun syncPidaiDeferredSchedule(accountId: String, isCurrent: () -> Boolean) = Unit
@@ -788,8 +715,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     override fun isOnline(): Boolean? = IosNetwork.online.value
     override fun notify(message: String) = showBriefMessage(message)
     override fun errorMessage(error: Throwable, fallback: String): String =
-        error.message?.takeIf { it.isNotBlank() } ?: fallback
-    override fun isExpiredError(error: Throwable): Boolean = false
+        FriendlyError.of(error, fallback)
     override fun refreshWidgets(target: String) {
         IosEntry.reloadWidgets?.invoke()
     }
@@ -880,6 +806,9 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             override fun onHomePinsEdited(removedIds: Set<String>) = pluginHost.onHomePinsEdited(removedIds)
         }
     }
+    override fun consumePluginHandoff(): Boolean = pluginHostOrNull()?.consumePendingAgentHandoff() == true
+    override fun consumePluginScheduleDraft(): CustomCourseDraft? = pluginHostOrNull()?.consumePendingScheduleDraft()
+    private fun pluginHostOrNull() = cachedWorkspace?.takeIf { it.demo == null && it.accountId.isNotEmpty() }?.let(::ensureIosPluginHost)
     override fun createUpdates(current: () -> Boolean): MobileUpdates = object : MobileUpdates {
         override val status: StateFlow<MobileUpdateStatus> = MutableStateFlow(MobileUpdateStatus.Unavailable).asStateFlow()
         override suspend fun check(onlyIfUnchecked: Boolean) = Unit
@@ -973,106 +902,23 @@ private class IosFaceCheckInHandle(
     }
 }
 
-private class IosReportArchivesHandle(
-    accountId: String?,
-    calendarSource: SchoolCalendarSource,
-) : KtorReportArchivesHandle {
-    override val calendar: TermReportCalendar = TermReportCalendar(
-        store = iosAccountStore("term_report_calendar", accountId),
-        fetchTerms = { calendarSource.terms() },
-    )
-    override suspend fun cachedHomeStat(now: Long): CachedHomeStat? = null
-    override suspend fun homeStat(): HomeStat? = null
-}
-
-private class IosReportDocuments(private val path: String) : ReportDocuments {
+private class IosReportFiles(private val path: String) : ReportFiles {
     private val files get() = NSFileManager.defaultManager
+
     override fun read(name: String): String? = files.contentsAtPath("$path/$name")?.toByteArray()?.decodeToString()
-    override fun write(name: String, content: String) {
+
+    override fun write(name: String, text: String) {
         files.createDirectoryAtPath(path, withIntermediateDirectories = true, attributes = null, error = null)
-        content.encodeToByteArray().toNSData().writeToFile("$path/$name", atomically = true)
+        check(text.encodeToByteArray().toNSData().writeToFile("$path/$name", atomically = true)) { IosStrings.current.termReportSaveFailed }
     }
-    override fun remove(name: String) {
+
+    override fun delete(name: String) {
         files.removeItemAtPath("$path/$name", null)
     }
-    override fun names(): Set<String> =
-        files.contentsOfDirectoryAtPath(path, null).orEmpty().filterIsInstance<String>().toSet()
-}
 
-private class IosReportViewerSurface : ReportViewerSurface {
-    private var page: IosReportPage? = null
-    override val isAttached: Boolean get() = page != null
-    override val modern: Boolean? = true
+    override fun names(): List<String> = files.contentsOfDirectoryAtPath(path, null).orEmpty().filterIsInstance<String>()
 
-    @Composable
-    override fun Mount(html: String, annual: Boolean, modifier: Modifier, onLoad: () -> Unit) {
-        val haptics = rememberHaptics()
-        val loadCallback by rememberUpdatedState(onLoad)
-        val mounted = remember(annual) {
-            IosReportPage(
-                paper = annual,
-                events = {
-                    object : ReportWebEvents {
-                        override fun onPage(page: com.xjtu.toolbox.termreport.ReportWebPage?) = Unit
-                        override fun onLoaded(page: com.xjtu.toolbox.termreport.ReportWebPage) = loadCallback()
-                        override fun onGone() = Unit
-                    }
-                },
-                haptic = haptics::success,
-            )
-        }
-        DisposableEffect(mounted) {
-            page = mounted
-            onDispose {
-                if (page === mounted) page = null
-                mounted.close()
-            }
-        }
-        UIKitView(
-            factory = { mounted.webView },
-            modifier = modifier,
-            update = { mounted.loadHtml(html) },
-            properties = iosWebInterop,
-        )
-    }
-
-    override fun openContents() {
-        page?.eval("window.__openToc && window.__openToc()", null)
-    }
-
-    override fun setPrivate(value: Boolean, result: (Boolean) -> Unit) {
-        val current = page ?: return result(false)
-        current.eval("window.__setPrivate && window.__setPrivate($value)") { res ->
-            result(res != null && res != "null")
-        }
-    }
-
-    override suspend fun shareCurrent(title: String) {
-        page?.shareCurrent(title)
-    }
-
-    override suspend fun exportAll(album: String, onProgress: (Int, Int) -> Unit): ReportImageExport {
-        val res = page?.exportAll(album, onProgress) ?: return ReportImageExport(0, emptyList(), true) {}
-        return ReportImageExport(res.saved, res.failedPages, true) { title -> res.share(title) }
-    }
-}
-
-private class IosMusicOutput : MusicOutput {
-    private val player = AVPlayer()
-    override fun prepare(url: String, ready: () -> Unit, failed: () -> Unit) {
-        val nsUrl = NSURL.URLWithString(url) ?: return failed()
-        val item = AVPlayerItem(uRL = nsUrl)
-        player.replaceCurrentItemWithPlayerItem(item)
-        if (item.status == AVPlayerItemStatusFailed) failed() else ready()
-    }
-    override fun output(play: Boolean, volume: Float) {
-        player.volume = volume
-        if (play) player.play() else player.pause()
-    }
-    override fun release() {
-        player.pause()
-        player.replaceCurrentItemWithPlayerItem(null)
-    }
+    override fun folder(name: String): ReportFiles = IosReportFiles("$path/$name")
 }
 
 private const val MERGE_SCHEME = "xjtu-game"
