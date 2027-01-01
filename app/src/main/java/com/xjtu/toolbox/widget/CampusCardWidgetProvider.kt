@@ -15,6 +15,7 @@ import android.widget.RemoteViews
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.RequestCodes
 import kotlin.math.roundToInt
 import com.xjtu.toolbox.app.l10n.AppStrings
@@ -69,6 +70,8 @@ object CampusCardWidgetUpdater {
         val lunch: Float = -1f,
         val dinner: Float = -1f,
         val cacheTime: Long = 0L,
+        /** 「隐藏余额和成绩」开着，金额都不显示。 */
+        val hidden: Boolean = false,
     )
 
     internal fun loadContent(context: Context): Content {
@@ -82,16 +85,16 @@ object CampusCardWidgetUpdater {
         val dinner = prefs?.todayCardFloat("card_today_dinner_cache") ?: -1f
         val cacheTime = prefs?.getLong("card_cache_time", 0L) ?: 0L
 
-        return Content(balance, todaySpend, breakfast, lunch, dinner, cacheTime)
+        return Content(balance, todaySpend, breakfast, lunch, dinner, cacheTime, PrivateThings.hidesAmounts)
     }
 
     internal fun buildContent(context: Context, data: Content) =
         RemoteViews(context.packageName, R.layout.widget_campus_card).apply {
-            setTextViewText(R.id.widget_card_balance, formatMoney(data.balance))
-            setTextViewText(R.id.widget_card_today, formatMoney(data.todaySpend))
-            setTextViewText(R.id.widget_card_breakfast, formatMealMoney(data.breakfast))
-            setTextViewText(R.id.widget_card_lunch, formatMealMoney(data.lunch))
-            setTextViewText(R.id.widget_card_dinner, formatMealMoney(data.dinner))
+            setTextViewText(R.id.widget_card_balance, formatMoney(data.balance, data.hidden))
+            setTextViewText(R.id.widget_card_today, formatMoney(data.todaySpend, data.hidden))
+            setTextViewText(R.id.widget_card_breakfast, formatMealMoney(data.breakfast, data.hidden))
+            setTextViewText(R.id.widget_card_lunch, formatMealMoney(data.lunch, data.hidden))
+            setTextViewText(R.id.widget_card_dinner, formatMealMoney(data.dinner, data.hidden))
             setTextViewText(
                 R.id.widget_card_update_time,
                 if (data.cacheTime == 0L) "--:--" else com.xjtu.toolbox.util.campusClockText(data.cacheTime),
@@ -116,10 +119,10 @@ object CampusCardWidgetUpdater {
             setTextViewTextSize(R.id.widget_card_today, TypedValue.COMPLEX_UNIT_SP, 13f * scale)
             if (height / scale < 115f) {
                 val spending = listOf(
-                    formatMoney(data.todaySpend),
-                    AppStrings.current.widgetMealBreakfast(formatMealMoney(data.breakfast)),
-                    AppStrings.current.widgetMealLunch(formatMealMoney(data.lunch)),
-                    AppStrings.current.widgetMealDinner(formatMealMoney(data.dinner)),
+                    formatMoney(data.todaySpend, data.hidden),
+                    AppStrings.current.widgetMealBreakfast(formatMealMoney(data.breakfast, data.hidden)),
+                    AppStrings.current.widgetMealLunch(formatMealMoney(data.lunch, data.hidden)),
+                    AppStrings.current.widgetMealDinner(formatMealMoney(data.dinner, data.hidden)),
                 )
                 setTextViewText(R.id.widget_card_today, spending.joinToString(" · "))
                 setTextViewTextSize(R.id.widget_card_today, TypedValue.COMPLEX_UNIT_SP, 11f * scale)
@@ -128,8 +131,8 @@ object CampusCardWidgetUpdater {
         }
 
     private fun localized(value: Float, digits: Int) = "%.${digits}f".format(value)
-    private fun formatMoney(value: Float) = BalanceCard.money(value, ::localized)
-    private fun formatMealMoney(value: Float) = BalanceCard.meal(value, ::localized)
+    internal fun formatMoney(value: Float, hidden: Boolean) = BalanceCard.money(value, ::localized, hidden)
+    private fun formatMealMoney(value: Float, hidden: Boolean) = BalanceCard.meal(value, ::localized, hidden)
 }
 
 class CampusCardWidgetProvider : AppWidgetProvider() {

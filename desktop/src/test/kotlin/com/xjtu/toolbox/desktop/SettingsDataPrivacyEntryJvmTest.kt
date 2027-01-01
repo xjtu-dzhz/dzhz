@@ -31,10 +31,12 @@ import com.xjtu.toolbox.settings.SettingsRow
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.nio.file.Files
 import javax.swing.SwingUtilities
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -201,6 +203,26 @@ class SettingsDataPrivacyEntryJvmTest {
         }
     }
 
+
+    @Test
+    fun `在设置里改隐藏余额和成绩会通知小组件刷新`() = withTempStore { store ->
+        val before = PrivateThings.hidesAmounts
+        val seen = mutableListOf<Boolean>()
+        try {
+            PrivateThings.hidesAmounts = false
+            PrivateThings.onHidesAmountsChanged = { seen += PrivateThings.hidesAmounts }
+            runScene(frames = 12, onFrame = { frame, scene ->
+                when (frame) {
+                    2 -> assertTrue(click(scene, "通用"))
+                    8, 10 -> assertTrue(click(scene, "隐藏余额和成绩"))
+                }
+            }) { SettingsScreen(store = store, host = fakeHost(), onBack = {}) }
+            assertEquals(listOf(true, false), seen)
+        } finally {
+            PrivateThings.onHidesAmountsChanged = {}
+            PrivateThings.hidesAmounts = before
+        }
+    }
 
     @Test
     fun `模型密钥入口打开模型设置页`() = withTempStore { store ->

@@ -62,6 +62,12 @@ internal fun refreshAllWidgets(
     requestRefresh(AppStrings.current.widgetRefreshTodo) { TodoWidgetUpdater.requestUpdate(context) }
 }
 
+/** 「隐藏余额和成绩」一改就重画会显示金额的小组件：校园卡、叠放、智能卡片。只重画，不联网。 */
+internal fun refreshAmountWidgets(context: Context) {
+    requestRefresh(AppStrings.current.widgetRefreshCard) { CampusCardWidgetUpdater.requestUpdate(context, refreshSmartWidget = false) }
+    requestRefresh(AppStrings.current.widgetRefreshSmart) { SmartWidgetUpdater.requestUpdate(context, redrawOnly = true) }
+}
+
 // 单个组件发不出广播时，同批其他组件和提醒仍需刷新。
 private inline fun requestRefresh(name: String, request: () -> Unit) {
     try {
