@@ -308,7 +308,6 @@ internal fun KtorMainShell(
         }
     }
     if (!demo && loggedIn) {
-        com.xjtu.toolbox.termreport.TrackAppUse()
         LaunchedEffect(workspace) { ChatterFactsLoader.recordOpen() }
         LaunchedEffect(workspace) { runCatching { workspace.accounts.refreshProfile(workspace.epoch) } }
         LaunchedEffect(workspace, lifecycle) {

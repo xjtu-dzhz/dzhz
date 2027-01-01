@@ -170,6 +170,9 @@ object StudySeatStore {
         UsageLog.add(UsageLog.STUDY_ROOMS, seat.room, date = LocalDate.parse(seat.date), account = account)
     }
 
+    /** 撤销时放回原来那间，不算又坐了一次。 */
+    fun restore(seat: StudySeat, account: String? = AccountContext.activeAccountId) = update(account) { seat }
+
     /** 取消；返回取消掉的那间。 */
     fun clear(account: String? = AccountContext.activeAccountId, now: LocalDateTime = nowOnCampus()): StudySeat? {
         val before = current(account, now)

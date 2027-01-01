@@ -10,11 +10,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.AppSession
 import com.xjtu.toolbox.util.UsageLog
-import com.xjtu.toolbox.util.UsedDay
 import com.xjtu.toolbox.util.todayOnCampus
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SettingsCard
@@ -33,10 +33,12 @@ internal fun YearRecordsSection(account: String, store: SettingsStore) {
     var closing by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var cleared by remember { mutableIntStateOf(0) }
-    val days by produceState<List<UsedDay>>(emptyList(), account, cleared) {
+    // 今年有记录的天数，和前台总分钟数；桌面不记时长
+    val recorded by produceState(0 to 0L, account, cleared) {
         value = withContext(Dispatchers.Default) {
             val today = todayOnCampus()
-            AppSession.days(LocalDate(today.year, 1, 1), today, account)
+            val from = LocalDate(today.year, 1, 1)
+            UsageLog.recordedDays(from, today, account) to AppSession.days(from, today, account).sumOf { it.seconds } / 60
         }
     }
 
@@ -51,9 +53,12 @@ internal fun YearRecordsSection(account: String, store: SettingsStore) {
         )
         ArrowPreference(
             title = strings.yearRecordsClearTitle,
-            summary = if (days.isEmpty()) strings.yearRecordsClearNone else {
-                val minutes = days.sumOf { it.seconds } / 60
-                strings.yearRecordsClearSummary(days.size, minutes / 60, minutes % 60)
+            summary = recorded.let { (days, minutes) ->
+                when {
+                    days == 0 -> strings.yearRecordsClearNone
+                    minutes == 0L -> strings.yearRecordsClearDays(days)
+                    else -> strings.yearRecordsClearSummary(days, minutes / 60, minutes % 60)
+                }
             },
             startAction = { SettingsIcon(Icons.Default.DeleteSweep, SettingsColors.BlueGray) },
             onClick = { clearing = true },
@@ -63,7 +68,7 @@ internal fun YearRecordsSection(account: String, store: SettingsStore) {
         store.yearRecords = false
     }
     ConfirmDialog(clearing, strings.yearRecordsClearDialogTitle, strings.yearRecordsClearDialogSummary, strings.yearRecordsClearConfirm, { clearing = false }) {
-        UsageLog.clear(account)
+        runCatching { UsageLog.clear(account) }.onFailure { showFailure(strings.yearRecordsClearFailed) }
         cleared++
     }
 }

@@ -69,7 +69,11 @@ class DailyCounters(private val storeName: String, private val perAccount: Boole
     /** 在后台写时，[account] 要在排队之前取好，免得排队期间切了账号记到别人名下。 */
     fun add(item: String, amount: Long = 1, date: LocalDate = todayOnCampus(), account: String? = AccountContext.activeAccountId) {
         if (amount <= 0) return
-        if (perAccount && account != null) return UsageLog.add(storeName, item, amount, date, account)
+        if (perAccount && account != null) {
+            // 先把没认出账号时另放的并给当前账号，拖久了说不清是谁的
+            synchronizedBlock(lock) { storeOf(account) }
+            return UsageLog.add(storeName, item, amount, date, account)
+        }
         if (!SettingsStore().yearRecords) return
         synchronizedBlock(lock) {
             val own = storeOf(account)
@@ -84,9 +88,10 @@ class DailyCounters(private val storeName: String, private val perAccount: Boole
     /** [from]..[to] 之间的记录：(日期, 项, 数)，几台设备的加在一起，同一天同一项只有一条。 */
     fun between(from: LocalDate, to: LocalDate): List<Triple<LocalDate, String, Long>> {
         val account = AccountContext.activeAccountId
+        val cleared = account?.takeIf { perAccount }?.let(UsageLog::clearedThrough)
         val before = synchronizedBlock(lock) { read(storeOf(account)) }.mapNotNull { (k, n) ->
             val date = runCatching { LocalDate.parse(k.substringBefore('|')) }.getOrNull() ?: return@mapNotNull null
-            Triple(date, k.substringAfter('|'), n).takeIf { date in from..to }
+            Triple(date, k.substringAfter('|'), n).takeIf { date in from..to && UsageLog.counts(date, cleared) }
         }
         if (!perAccount) return before
         return (before + UsageLog.rows(storeName, from, to, account).map { Triple(it.date, it.item, it.amount) })

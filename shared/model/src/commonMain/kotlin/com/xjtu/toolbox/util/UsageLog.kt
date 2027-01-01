@@ -20,6 +20,9 @@ import kotlinx.datetime.minus
  *
  * 今天和昨天的先放在 [RECENT]，不同步，之后再并过去：打开一次盒子就要记一笔，直接记进同步的那份，
  * 每次自动同步都得重新上传整个快照。昨天的也要等，凌晨四点前的使用还算在前一天。
+ *
+ * 清空时在同步的那份里留一个日期（[CLEARED]），那天和以前的一律不算：
+ * 别的设备当时可能正好有新的一份没同步，光删掉会被它带回来。
  */
 object UsageLog {
     /** 每天第一次、最后一次用盒子的时刻和前台时长，写法见 [AppSession]。 */
@@ -41,9 +44,11 @@ object UsageLog {
     private const val RECENT = "usage_recent"
     private const val DEVICE_STORE = "usage_device"
     private const val DEVICE_ID = "id"
+    private const val CLEARED = "cleared"
 
-    /** 分设备之前的计数，见 [DailyCounters]。 */
+    /** 分设备之前的计数，见 [DailyCounters]；前四份还有没认出账号时另放的。 */
     private val countersBefore = listOf("app_usage", "game_playtime", "zyxf_usage", "room_queries", "agent_usage")
+    private val countersWaiting = countersBefore - "agent_usage"
     private val lock = Any()
 
     data class Row(val device: String, val date: LocalDate, val item: String, val amount: Long)
@@ -57,10 +62,11 @@ object UsageLog {
         account: String? = AccountContext.activeAccountId,
     ) = edit(name, date, account) { it[item] = (it[item] ?: 0L) + amount }
 
-    /** 改本机那天的 [name]。没登录、演示账号、用户关了记录时不记。 */
+    /** 改本机那天的 [name]。没登录、演示账号、用户关了记录时不记；写不进去就少这一笔，不影响正在做的事。 */
     fun edit(name: String, date: LocalDate, account: String?, change: (MutableMap<String, Long>) -> Unit) {
         if (account == null || account == DEMO_ACCOUNT_ID || !SettingsStore().yearRecords) return
-        synchronizedBlock(lock) {
+        if (!counts(date, clearedThrough(account))) return
+        synchronizedBlock(lock) { runCatching {
             settle(account)
             val recent = date >= settledBefore()
             val store = if (recent) recentStore(account) else store(account)
@@ -69,27 +75,42 @@ object UsageLog {
             val days = parse(store.getString(key)).toMutableMap()
             days[day] = days[day].orEmpty().toMutableMap().also(change)
             store.putString(key, encode(days))
-        }
+        } }
     }
 
-    /** [from]..[to] 之间的 [name]，各台设备分开列。 */
-    fun rows(name: String, from: LocalDate, to: LocalDate, account: String? = AccountContext.activeAccountId): List<Row> {
+    /** 清空过的话，是哪天清的：那天和以前的都不算。 */
+    internal fun clearedThrough(account: String): LocalDate? =
+        store(account).getString(CLEARED)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    internal fun counts(date: LocalDate, cleared: LocalDate?) = cleared == null || date > cleared
+
+    /** [from]..[to] 之间的 [name]（null 是全部），各台设备分开列。 */
+    fun rows(name: String?, from: LocalDate, to: LocalDate, account: String? = AccountContext.activeAccountId): List<Row> {
         if (account == null) return emptyList()
+        val cleared = clearedThrough(account)
         return synchronizedBlock(lock) {
-            settle(account)
+            runCatching { settle(account) }
             val store = store(account)
             val settled = store.keys().sorted().flatMap { key ->
                 val parts = key.split('|')
-                if (parts.size != 3 || parts[0] != name) emptyList()
+                if (parts.size != 3 || name != null && parts[0] != name) emptyList()
                 else parse(store.getString(key)).flatMap { (day, items) -> rowsOf(parts[1], "${parts[2]}-$day", items) }
             }
-            settled + parse(recentStore(account).getString(name)).flatMap { (date, items) -> rowsOf(deviceId(), date, items) }
-        }.filter { it.date in from..to }
+            val recent = recentStore(account)
+            settled + (if (name == null) recent.keys() else setOf(name))
+                .flatMap { parse(recent.getString(it)).entries }.flatMap { (date, items) -> rowsOf(THIS_DEVICE, date, items) }
+        }.filter { it.date in from..to && counts(it.date, cleared) }
     }
 
-    /** [account] 的手账记录全部清掉，包括分设备之前的计数。 */
+    /** [from]..[to] 之间有记录的天数，不分是哪一项。 */
+    fun recordedDays(from: LocalDate, to: LocalDate, account: String): Int = rows(null, from, to, account).distinctBy { it.date }.size
+
+    /** [account] 今天和以前的手账记录全部清掉，包括分设备之前的计数，明天起重新记。写不进去会抛。 */
     fun clear(account: String) = synchronizedBlock(lock) {
-        (countersBefore + STORE + RECENT).forEach { keyValueStore(it + AccountContext.suffixFor(account)).clear() }
+        store(account).putStringDurably(CLEARED, todayOnCampus().toString())
+        recentStore(account).clear()
+        countersWaiting.forEach { keyValueStore(it).clear(); keyValueStore(it + AccountContext.suffixFor(null)).clear() }
+        dropOld(account)
     }
 
     /** 把前天和更早的并进各月那份。照原样写过去再删，中途被杀掉重来一遍结果也一样。 */
@@ -107,15 +128,34 @@ object UsageLog {
                 store.putStringDurably(key, encode(merged))
             }
             recent.putString(name, encode(days - done.keys))
-            dropOld(store)
+            dropOld(account)
         }
     }
 
     private fun settledBefore(): LocalDate = todayOnCampus().minus(1, DateTimeUnit.DAY)
 
-    private fun dropOld(store: KeyValueStore) {
+    /** 去掉太久以前的和清空过的。清空过的留下空的月份而不删键，删得多了，别的设备同步时会停下来要用户确认。 */
+    private fun dropOld(account: String) {
+        val store = store(account)
+        val months = store.keys().filter { it.count { c -> c == '|' } == 2 }
         val oldest = todayOnCampus().minus(KEEP_DAYS, DateTimeUnit.DAY).toString().take(MONTH_LENGTH)
-        store.keys().filter { it.substringAfterLast('|') < oldest }.forEach(store::remove)
+        months.filter { it.substringAfterLast('|') < oldest }.forEach(store::remove)
+        val cleared = clearedThrough(account)?.toString() ?: return
+        for (key in months) {
+            val month = key.substringAfterLast('|')
+            if (month < oldest || month > cleared) continue
+            store.dropFrom(key, parse(store.getString(key))) { "$month-$it" <= cleared }
+        }
+        for (name in countersBefore) {
+            val before = keyValueStore(name + AccountContext.suffixFor(account))
+            val days = before.getString(COUNTS)?.let { runCatching { AppJson.decodeFromString<Map<String, Long>>(it) }.getOrNull() } ?: continue
+            before.dropFrom(COUNTS, days) { it.first().isDigit() && it.substringBefore('|') <= cleared }
+        }
+    }
+
+    private inline fun <reified V> KeyValueStore.dropFrom(key: String, saved: Map<String, V>, old: (String) -> Boolean) {
+        val kept = saved.filterKeys { !old(it) }
+        if (kept.size < saved.size) putString(key, AppJson.encodeToString(kept))
     }
 
     private fun rowsOf(device: String, date: String, items: Map<String, Long>): List<Row> {
@@ -139,4 +179,6 @@ object UsageLog {
     }
 
     private const val MONTH_LENGTH = 7
+    private const val COUNTS = "counts"
+    private const val THIS_DEVICE = ""
 }
