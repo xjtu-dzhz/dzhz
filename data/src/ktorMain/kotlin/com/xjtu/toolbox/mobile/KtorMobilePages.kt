@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.mobile
 
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.ViewModelStore
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.feedback.EmptyState
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -1546,7 +1549,14 @@ private fun KtorNotificationPage(context: KtorPageContext) {
             val paneContext = remember(context, close) {
                 KtorPageContext(context.workspace, close, context.open, context.navigator, context.tabs, context.tabId)
             }
-            KtorPage(paneContext, AppRoute.Browser(link))
+            // 每篇文章的网页各归各的，换一篇就关掉上一篇
+            key(link) {
+                val owner = remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
+                DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+                CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                    KtorPage(paneContext, AppRoute.Browser(link))
+                }
+            }
         },
     )
 }

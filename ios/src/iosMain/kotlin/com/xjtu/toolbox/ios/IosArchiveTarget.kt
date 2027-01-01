@@ -17,8 +17,8 @@ import com.xjtu.toolbox.ios.l10n.IosStrings
  * [accountId] 决定书架写到谁名下；[isCurrent] 每写一笔之前问一次，账号换了就停下。
  */
 internal class IosArchiveTarget(
-    private val accountId: String?,
-    private val suffixes: List<String>,
+    val accountId: String?,
+    val suffixes: List<String>,
     private val isCurrent: () -> Boolean,
     private val currentAccount: () -> String?,
 ) : ArchiveImportTarget {

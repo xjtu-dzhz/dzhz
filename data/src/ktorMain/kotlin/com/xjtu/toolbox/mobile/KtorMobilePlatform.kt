@@ -466,6 +466,12 @@ internal interface KtorArchiveBridge {
     suspend fun pickArchiveEntries(): Map<String, String>?
     fun importLedger(): ArchiveImportLedger
     fun importTarget(manifest: ArchiveManifest, isCurrent: () -> Boolean): ArchiveImportTarget
+
+    /** 要把本机替换成存档里的样子了。同步基线得先作废，不然下次同步会把存档里没有的从云端和其他设备上也删掉。 */
+    fun beforeReplacingLocal() {}
+
+    /** 存档已经写进来，让打开着的页面重读。 */
+    fun onImported() {}
     fun createRemoteBackupHost(
         allowCredentials: Boolean,
         onScheduleChanged: () -> Unit = {},

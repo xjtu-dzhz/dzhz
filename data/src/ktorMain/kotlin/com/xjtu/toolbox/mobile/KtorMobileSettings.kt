@@ -741,12 +741,14 @@ internal fun KtorDataPrivacySection(
                 dialogScope.launch {
                     try {
                         val outcome = withContext(Dispatchers.IO) {
+                            if (mode == ArchiveImportMode.MIRROR) archive.beforeReplacingLocal()
                             SharedArchiveImport.apply(chosen, isCurrentImport)
                         }
                         when (outcome) {
                             is SharedArchiveImportOutcome.Imported -> {
                                 close()
                                 showBriefMessage(ArchiveImportPrompt.resultMessage(outcome.result))
+                                archive.onImported()
                                 KtorSignals.scheduleChanged()
                                 platform?.refreshWidgets("schedule")
                                 onAppearanceChanged()

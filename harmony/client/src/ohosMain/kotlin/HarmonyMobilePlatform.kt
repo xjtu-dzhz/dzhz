@@ -718,6 +718,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
 
     override val archive: KtorArchiveBridge = object : KtorArchiveBridge {
         override fun buildSettingsArchiveZip(): ByteArray? = buildPhoneSettingsArchiveZip()
+        override fun beforeReplacingLocal() = forgetHarmonySyncHistory()
         override suspend fun pickArchiveEntries(): Map<String, String>? = pickPhoneArchiveEntries()
         override fun importLedger(): ArchiveImportLedger = phoneArchiveImportLedger()
         override fun importTarget(manifest: ArchiveManifest, isCurrent: () -> Boolean): ArchiveImportTarget =
