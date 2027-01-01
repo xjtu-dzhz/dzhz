@@ -3,17 +3,20 @@ package com.xjtu.toolbox.mobile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.xjtu.toolbox.agent.PidaiHideOrb
 import com.xjtu.toolbox.attendance.AppAttendanceSource
 import com.xjtu.toolbox.attendance.AttendanceSite
 import com.xjtu.toolbox.attendance.FACE_CHECK_IN_URL
@@ -26,6 +29,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.data.l10n.DataStrings
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -34,8 +38,13 @@ import io.github.dzhz.ui.theme.LocalIsDarkTheme
 /** 课程、时段和流水由公共考勤界面展示，只有用户进入核验时才创建隔离的内嵌浏览器会话。 */
 @Composable
 internal fun KtorFaceCheckInPage(context: KtorPageContext) {
-    if (context.isDemo || context.workspace.accountType != AccountType.UNDERGRADUATE) {
+    PidaiHideOrb()
+    if (context.isDemo) {
         return KtorNoDemoPage(AttendanceStrings.current.faceTitle, context)
+    }
+    if (context.workspace.accountType != AccountType.UNDERGRADUATE) {
+        LaunchedEffect(Unit) { context.back() }
+        return
     }
     KtorSiteGate(context, LoginType.ATTENDANCE) { workspace ->
         val source = remember(workspace) {
@@ -108,6 +117,7 @@ private fun KtorFaceVerification(
             KtorPageBox {
                 LoadingState(AttendanceStrings.current.faceLoadingCamera, Modifier.fillMaxSize())
             }
+            ProgressLine(handle.progress, Modifier.fillMaxWidth().align(Alignment.TopCenter))
         }
     }
     val dataStrings = DataStrings.current

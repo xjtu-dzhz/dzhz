@@ -21,7 +21,11 @@ import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.profile.StudentInfoCache
 import com.xjtu.toolbox.profile.StudentInfoDoc
+import com.xjtu.toolbox.schedule.ExamCountdown
+import com.xjtu.toolbox.schedule.HolidayCalendar
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
+import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.widget.BalanceCardStore
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import kotlinx.coroutines.CancellationException
@@ -72,6 +76,28 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
             val seat = runCatching { StudySeatStore.current(accountId, now) }.getOrNull()
             if (!isCurrentAccount()) null else AgentNowFacts.of(now, agenda, library, seat)
         }.getOrNull()
+    }
+    override fun welcomeFacts(now: LocalDateTime): WelcomeFacts {
+        if (!isCurrentAccount() || accountId.isBlank() || accountId == DEMO_ACCOUNT_ID) return WelcomeFacts()
+        return guardedWelcomeFacts(::isCurrentAccount) {
+            val (agenda, cache) = launcherAgenda(accountId)
+            val holidays = HolidayCalendar { null }.peekCached(cache)
+            val exams = agenda?.let { ScheduleCache.readExams(cache, it.termCode) }.orEmpty()
+            val card = BalanceCardStore(accountId).current(now.date)
+            localWelcomeFacts(
+                now = now,
+                agenda = agenda,
+                chatter = ChatterFactsLoader.of(
+                    agenda = agenda,
+                    exams = exams,
+                    holidays = holidays,
+                    today = now.date,
+                ),
+                exam = ExamCountdown.next(exams, now),
+                balance = card.balance,
+                todaySpend = card.todaySpend,
+            )
+        }
     }
     override val loginKey: String get() = if (accountId == DEMO_ACCOUNT_ID) accountId else loginKeyValue
     override val mfaRequests: kotlinx.coroutines.flow.Flow<AgentMfaRequest?>?
@@ -282,11 +308,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         else -> "模型配置和密钥按账号保存在系统安全库，偏好按账号保存在本机。"
     }
     override val configHint get() = "请配置模型和 API Key，自定义地址需使用 HTTPS。$storageHint"
-    override val gapNote get() = "对话和照片保存在本机。发送可见对话和所选图片；自动标题仅发送首条问题摘要，回复内联图片仅加载公网 HTTPS。${storageHint}" +
-        "语音默认在本机离线识别，仅当你选择 DeepSeek 时才会上传该段录音，识别文字留在草稿里。" +
-        "扫描件默认在本机离线识别，无需密钥；仅当你切换到 DeepSeek 云端识别时才会上传扫描页或老式 doc/ppt。" +
-        "暂不支持插件工具。" +
-        (academicQueries?.disclosure ?: "未连接校园查询。")
+    override val gapNote: String? = null
     override fun captureSession(): () -> Boolean = ::isCurrentAccount
     override fun sessions(): AgentSessionPersistence = if (isCurrentAccount()) conversations else AgentSessionPersistence.None
     override fun memory() = memory

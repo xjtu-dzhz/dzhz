@@ -214,6 +214,7 @@ private class HarmonyFaceCheckInBrowserHandle(
     override val url: String get() = page.url
     override val failure: String? get() = page.failure
     override val shown: Boolean get() = page.shown
+    override val progress: Float? get() = page.progress
     override val cameraConfirming: Boolean get() = page.pendingCameraToken != null
     override val attempt: Int get() = page.attempt
     override var bounds: Rect
@@ -348,6 +349,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
                 handoff = if (spec.faceCheckIn) {
                     spec.accountId?.let { mobileAccounts.faceCheckInBrowserHandoff(spec.epoch, it, spec.startUrl) }
                 } else spec.handoff,
+                exports = if (spec.faceCheckIn) null else spec.accountId?.let(media::exportedFileHistory),
                 parentPage = if (spec.faceCheckIn) null else rawParent,
                 publicEntry = if (spec.faceCheckIn) null else spec.publicEntry,
                 followLinks = if (spec.faceCheckIn) false else spec.followLinks,

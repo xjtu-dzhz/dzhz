@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.mobile
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,13 +12,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,14 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -56,6 +47,7 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.ThemedLoader
 import io.github.dzhz.ui.glass.GlassPageTopAppBar
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.media.ScanFrame
 import io.github.dzhz.ui.motion.DrawCheckmark
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.overlay.DialogButtons
@@ -125,23 +117,23 @@ private fun KtorQrScanContent(context: KtorPageContext) {
 
     fun toError(result: CasQrLogin.Result): QrScanUiState.Error = when (result) {
         is CasQrLogin.Result.Invalid -> QrScanUiState.Error(
-            title = "无法登录",
+            title = dataStrings.ktorQrCannotLogin,
             message = result.reason,
             canRescan = true,
         )
         is CasQrLogin.Result.Expired -> QrScanUiState.Error(
-            title = "无法登录",
+            title = dataStrings.ktorQrCannotLogin,
             message = result.detail,
             canRescan = true,
         )
         is CasQrLogin.Result.Failed -> QrScanUiState.Error(
-            title = "无法登录",
+            title = dataStrings.ktorQrCannotLogin,
             message = result.detail,
             canRescan = true,
         )
         else -> QrScanUiState.Error(
-            title = "无法登录",
-            message = "操作未完成，请重试",
+            title = dataStrings.ktorQrCannotLogin,
+            message = dataStrings.ktorQrActionIncomplete,
             canRescan = true,
         )
     }
@@ -160,8 +152,8 @@ private fun KtorQrScanContent(context: KtorPageContext) {
 
         if (!CasQrLogin.isXjtuQrLogin(scanned)) {
             state = QrScanUiState.Error(
-                title = "无法识别的二维码",
-                message = "仅支持西安交大统一身份认证登录码或图书馆座位码",
+                title = dataStrings.ktorQrUnrecognizedTitle,
+                message = dataStrings.ktorQrUnrecognized,
                 canRescan = true,
             )
             return
@@ -169,8 +161,8 @@ private fun KtorQrScanContent(context: KtorPageContext) {
 
         if (context.isDemo) {
             state = QrScanUiState.Error(
-                title = "无法登录",
-                message = "演示模式暂不支持扫码确认电脑端登录",
+                title = dataStrings.ktorQrCannotLogin,
+                message = dataStrings.ktorQrDemoUnsupported,
                 canRescan = true,
             )
             return
@@ -178,7 +170,7 @@ private fun KtorQrScanContent(context: KtorPageContext) {
 
         if (!workspace.isCurrent()) {
             state = QrScanUiState.Error(
-                title = "无法登录",
+                title = dataStrings.ktorQrCannotLogin,
                 message = dataStrings.ktorAccountSwitched,
                 canRescan = false,
             )
@@ -208,8 +200,8 @@ private fun KtorQrScanContent(context: KtorPageContext) {
         if (state !is QrScanUiState.Confirm) return
         if (context.isDemo || !workspace.isCurrent()) {
             state = QrScanUiState.Error(
-                title = "无法登录",
-                message = if (context.isDemo) "演示模式暂不支持扫码确认电脑端登录" else dataStrings.ktorAccountSwitched,
+                title = dataStrings.ktorQrCannotLogin,
+                message = if (context.isDemo) dataStrings.ktorQrDemoUnsupported else dataStrings.ktorAccountSwitched,
                 canRescan = context.isDemo,
             )
             return
@@ -296,7 +288,7 @@ private fun KtorQrScanContent(context: KtorPageContext) {
                             compact = true,
                             secondaryAction = {
                                 DialogButtons(
-                                    confirm = "重新授权",
+                                    confirm = dataStrings.ktorQrReauthorize,
                                     onConfirm = { state = QrScanUiState.NeedPermission },
                                     cancel = commonStrings.back,
                                     onCancel = context.back,
@@ -308,25 +300,25 @@ private fun KtorQrScanContent(context: KtorPageContext) {
                     is QrScanUiState.Notifying -> QrCenterCard {
                         ThemedLoader()
                         Spacer(Modifier.height(16.dp))
-                        Text("正在通知电脑端…", color = DzhzTheme.colors.ink)
+                        Text(dataStrings.ktorQrNotifyingPc, color = DzhzTheme.colors.ink)
                     }
 
                     is QrScanUiState.Confirm -> QrCenterCard {
                         Icon(
-                            Icons.Filled.QrCode,
+                            Icons.Filled.QrCodeScanner,
                             contentDescription = null,
                             tint = DzhzTheme.colors.accent,
                             modifier = Modifier.size(56.dp),
                         )
                         Spacer(Modifier.height(16.dp))
                         Text(
-                            "确认登录电脑端",
+                            dataStrings.ktorQrConfirmLogin,
                             fontWeight = FontWeight.Bold,
                             color = DzhzTheme.colors.ink,
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "将使用当前账号授权${networkStrings.qrLoginAction}",
+                            dataStrings.ktorQrConfirmLoginDesc(networkStrings.qrLoginAction),
                             textAlign = TextAlign.Center,
                             color = DzhzTheme.colors.muted,
                         )
@@ -336,7 +328,7 @@ private fun KtorQrScanContent(context: KtorPageContext) {
                         }
                         Spacer(Modifier.height(20.dp))
                         PillButton(
-                            text = "确认登录",
+                            text = dataStrings.ktorQrConfirmLogin,
                             onClick = { runAuthorize(s.scan) },
                             modifier = Modifier.fillMaxWidth(),
                             primary = true,
@@ -352,7 +344,7 @@ private fun KtorQrScanContent(context: KtorPageContext) {
                     is QrScanUiState.Authorizing -> QrCenterCard {
                         ThemedLoader()
                         Spacer(Modifier.height(16.dp))
-                        Text("正在授权登录…", color = DzhzTheme.colors.ink)
+                        Text(dataStrings.ktorQrAuthorizing, color = DzhzTheme.colors.ink)
                     }
 
                     is QrScanUiState.Success -> QrCenterCard {
@@ -363,20 +355,20 @@ private fun KtorQrScanContent(context: KtorPageContext) {
                         DrawCheckmark(size = 72.dp)
                         Spacer(Modifier.height(16.dp))
                         Text(
-                            "登录成功",
+                            dataStrings.ktorQrLoginSuccess,
                             fontWeight = FontWeight.Bold,
                             color = DzhzTheme.colors.ink,
                             modifier = Modifier.enterOnce(),
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "电脑端已完成登录",
+                            dataStrings.ktorQrPcLoginDone,
                             color = DzhzTheme.colors.muted,
                             modifier = Modifier.enterOnce(),
                         )
                         Spacer(Modifier.height(20.dp))
                         PillButton(
-                            text = "完成",
+                            text = dataStrings.ktorQrDone,
                             onClick = context.back,
                             modifier = Modifier.fillMaxWidth(),
                             primary = true,
@@ -393,7 +385,7 @@ private fun KtorQrScanContent(context: KtorPageContext) {
                                     PillButton(commonStrings.back, context.back, Modifier.weight(1f))
                                     if (s.canRescan) {
                                         PillButton(
-                                            text = "重新扫码",
+                                            text = dataStrings.ktorQrRescan,
                                             onClick = {
                                                 state = if (s.recheckPermission) QrScanUiState.NeedPermission
                                                 else QrScanUiState.Scanning
@@ -424,60 +416,7 @@ private fun KtorQrScannerBackdrop(
             onResult = onResult,
             onFailure = onFailure,
         )
-        Canvas(Modifier.fillMaxSize()) {
-            val side = minOf(size.width, size.height) * 0.62f
-            val left = (size.width - side) / 2f
-            val top = (size.height - side) / 2f
-            val corner = 20.dp.toPx()
-
-            drawPath(
-                Path().apply {
-                    addRect(Rect(0f, 0f, size.width, size.height))
-                    addRoundRect(
-                        RoundRect(
-                            Rect(left, top, left + side, top + side),
-                            CornerRadius(corner, corner),
-                        ),
-                    )
-                    fillType = PathFillType.EvenOdd
-                },
-                Color.Black.copy(alpha = 0.5f),
-            )
-
-            val armLen = side * 0.16f
-            val strokeWidth = 3.dp.toPx()
-            val right = left + side
-            val bottom = top + side
-            listOf(
-                Triple(left + corner, top, left + corner + armLen to top),
-                Triple(left, top + corner, left to top + corner + armLen),
-                Triple(right - corner - armLen, top, right - corner to top),
-                Triple(right, top + corner, right to top + corner + armLen),
-                Triple(left + corner, bottom, left + corner + armLen to bottom),
-                Triple(left, bottom - corner - armLen, left to bottom - corner),
-                Triple(right - corner - armLen, bottom, right - corner to bottom),
-                Triple(right, bottom - corner - armLen, right to bottom - corner),
-            ).forEach { (x, y, end) ->
-                drawLine(
-                    color = Color.White,
-                    start = Offset(x, y),
-                    end = Offset(end.first, end.second),
-                    strokeWidth = strokeWidth,
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
-        Text(
-            "对准统一身份认证登录码或图书馆座位码",
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 72.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-        )
+        ScanFrame(hint = DataStrings.current.ktorQrScanHint)
     }
 }
 

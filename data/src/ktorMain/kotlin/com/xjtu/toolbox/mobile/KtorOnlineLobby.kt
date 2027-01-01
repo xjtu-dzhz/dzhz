@@ -13,8 +13,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +44,7 @@ import com.xjtu.toolbox.platform.qrCodeModules
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.ErrorState
@@ -221,18 +222,18 @@ private fun KtorOnlineLobbyContent(
         ) {
             when (stage) {
                 LobbyStage.CHOOSE -> {
-                    Text("联机对战", style = DzhzTheme.type.title)
+                    Text(dataStrings.ktorLobbyTitle, style = DzhzTheme.type.title)
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "两台手机靠近一些，通过蓝牙（或星闪）扫码建房联机，无需同一 Wi-Fi。",
+                        dataStrings.ktorLobbyIntro,
                         style = DzhzTheme.type.small,
                         color = DzhzTheme.colors.muted,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(12.dp))
-                    LobbyOptionRow("先后手") {
+                    LobbyOptionRow(dataStrings.ktorLobbyTurnOrder) {
                         AppSegmentedTabs(
-                            tabs = listOf("我先手", "对方先手"),
+                            tabs = listOf(dataStrings.ktorLobbyIGoFirst, dataStrings.ktorLobbyOpponentFirst),
                             selectedTabIndex = if (state.hostFirst) 0 else 1,
                             onTabSelected = { state.hostFirst = it == 0 },
                             compact = true,
@@ -244,21 +245,21 @@ private fun KtorOnlineLobbyContent(
                     }
                     Spacer(Modifier.height(12.dp))
                     EntryCard(
-                        title = "创建房间",
-                        summary = "生成联机二维码，等待对方扫码加入",
-                        icon = Icons.Filled.QrCode,
+                        title = dataStrings.ktorLobbyCreateRoom,
+                        summary = dataStrings.ktorLobbyCreateRoomDesc,
+                        icon = Icons.Filled.QrCode2,
                         onClick = ::startHost,
                     )
                     Spacer(Modifier.height(8.dp))
                     EntryCard(
-                        title = "加入房间",
-                        summary = "扫描房主屏幕上的二维码连接对局",
-                        icon = Icons.Filled.PhotoCamera,
+                        title = dataStrings.ktorLobbyJoinRoom,
+                        summary = dataStrings.ktorLobbyJoinRoomDesc,
+                        icon = Icons.Filled.QrCodeScanner,
                         onClick = ::beginJoinScan,
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "房主决定先后手和棋盘规则，加入后双方各自校验着法。",
+                        dataStrings.ktorLobbyRuleNote,
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted,
                         textAlign = TextAlign.Center,
@@ -270,11 +271,11 @@ private fun KtorOnlineLobbyContent(
                     Spacer(Modifier.height(12.dp))
                     LoadingState(state.statusText, compact = true)
                     Spacer(Modifier.height(12.dp))
-                    TextLink(text = "取消等待", onClick = cancel)
+                    PillButton(text = dataStrings.ktorLobbyCancelWait, onClick = cancel, small = true)
                 }
 
                 LobbyStage.JOIN_SCANNING -> {
-                    Text("扫描房主的二维码", style = DzhzTheme.type.title)
+                    Text(dataStrings.ktorLobbyScanHost, style = DzhzTheme.type.title)
                     Spacer(Modifier.height(12.dp))
                     when {
                         cameraGranted == true && !cameraFailed -> Box(
@@ -307,18 +308,18 @@ private fun KtorOnlineLobbyContent(
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    TextLink(text = commonStrings.cancel, onClick = cancel)
+                    PillButton(text = commonStrings.cancel, onClick = cancel, small = true)
                 }
 
                 LobbyStage.JOIN_CONNECTING -> {
                     LoadingState(state.statusText, compact = true)
                     Spacer(Modifier.height(12.dp))
-                    TextLink(text = commonStrings.cancel, onClick = cancel)
+                    PillButton(text = commonStrings.cancel, onClick = cancel, small = true)
                 }
 
                 LobbyStage.FAILED -> {
                     ErrorState(
-                        title = "连接失败",
+                        title = dataStrings.ktorLobbyConnectFailed,
                         message = state.failReason,
                         onRetry = { state.reset() },
                         compact = true,
@@ -345,7 +346,7 @@ private fun KtorHostQrCard(qrText: String?) {
 
     when {
         failed -> Text(
-            "二维码生成失败，请返回重试",
+            DataStrings.current.ktorLobbyQrFailed,
             style = DzhzTheme.type.small,
             color = DzhzTheme.colors.danger,
             textAlign = TextAlign.Center,

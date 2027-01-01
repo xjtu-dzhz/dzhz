@@ -173,6 +173,7 @@ internal interface KtorFaceCheckInBrowserHandle {
     val url: String
     val failure: String?
     val shown: Boolean
+    val progress: Float?
     val cameraConfirming: Boolean
     val attempt: Int
     var bounds: Rect

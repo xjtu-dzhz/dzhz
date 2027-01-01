@@ -58,12 +58,15 @@ import com.xjtu.toolbox.plugin.MobilePluginHost
 import com.xjtu.toolbox.plugin.PluginCatalogSettings
 import com.xjtu.toolbox.plugin.PluginInstallReview
 import com.xjtu.toolbox.plugin.PluginManifest
+import com.xjtu.toolbox.plugin.PluginPageManifest
 import com.xjtu.toolbox.plugin.PluginRecord
+import com.xjtu.toolbox.plugin.PluginToolManifest
 import com.xjtu.toolbox.plugin.WEB_UI_SPORTS_RUN
 import com.xjtu.toolbox.plugin.enabledToolCount
 import com.xjtu.toolbox.plugin.webVpnEnabled
 import com.xjtu.toolbox.plugin.webVpnLocked
 import com.xjtu.toolbox.util.formatByteSize
+import kotlinx.serialization.json.JsonObject
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.controls.Avatar
 import io.github.dzhz.ui.controls.Glyphs
@@ -197,6 +200,7 @@ private class KtorInstallFlow(val entry: MarketEntry?, val installedVersion: Str
 @Composable
 internal fun KtorPluginsPage(context: KtorPageContext) {
     val strings = DataStrings.current
+    val isDemo = context.workspace.isDemo
     val plugins = rememberKtorPlugins(context)
     val host = plugins.host
     val scope = rememberCoroutineScope()
@@ -209,16 +213,19 @@ internal fun KtorPluginsPage(context: KtorPageContext) {
     var showSettings by remember { mutableStateOf(false) }
     var settingsRevision by remember { mutableIntStateOf(0) }
 
-    val records = host.records
-    val broken = host.brokenIds
+    val records = if (isDemo) ktorDemoRecords() else host.records
+    val broken = if (isDemo) emptySet() else host.brokenIds
 
     val openPicker = host.rememberPicker { load ->
         install = KtorInstallFlow(entry = null, installedVersion = null).also { flow ->
             flow.prepare(scope, strings.ktorPluginsInstallFailed, load)
         }
     }
+    val onPickFile: () -> Unit = {
+        if (isDemo) showBriefMessage(strings.ktorDemoUnsupportedAction) else openPicker()
+    }
 
-    LaunchedEffect(host) { host.refresh() }
+    LaunchedEffect(host, isDemo) { if (!isDemo) host.refresh() }
     val currentInstall by rememberUpdatedState(install)
     DisposableEffect(host) {
         onDispose {
@@ -271,7 +278,7 @@ internal fun KtorPluginsPage(context: KtorPageContext) {
                                     strings.ktorPluginsEmptyInstalledSub,
                                     action = {
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            PillButton(strings.ktorPluginsInstallFromFile, openPicker, small = true)
+                                            PillButton(strings.ktorPluginsInstallFromFile, onPickFile, small = true)
                                             PillButton(strings.ktorPluginsGoMarket, { tab = 1 }, small = true, primary = true)
                                         }
                                     },
@@ -295,6 +302,7 @@ internal fun KtorPluginsPage(context: KtorPageContext) {
             } else if (marketOpened) {
                 KtorMarketTab(
                     host = host,
+                    isDemo = isDemo,
                     installed = records.associate { it.id to it.versionCode },
                     settingsRevision = settingsRevision,
                     onOpenSettings = { showSettings = true },
@@ -315,7 +323,7 @@ internal fun KtorPluginsPage(context: KtorPageContext) {
                 },
                 onInstallFromFile = {
                     showSettings = false
-                    openPicker()
+                    onPickFile()
                 },
             )
         }
@@ -330,28 +338,36 @@ internal fun KtorPluginsPage(context: KtorPageContext) {
 @Composable
 internal fun KtorPluginDetailPage(context: KtorPageContext, route: AppRoute.PluginDetail) {
     val strings = DataStrings.current
+    val isDemo = context.workspace.isDemo
     val plugins = rememberKtorPlugins(context)
     val host = plugins.host
     val scope = rememberCoroutineScope()
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     val pluginId = route.pluginId
-    val records = host.records
-    val broken = host.brokenIds
-    var loaded by remember { mutableStateOf(records.isNotEmpty()) }
-    LaunchedEffect(host) {
-        host.refresh()
-        loaded = true
+    val records = if (isDemo) ktorDemoRecords() else host.records
+    val broken = if (isDemo) emptySet() else host.brokenIds
+    var loaded by remember { mutableStateOf(isDemo || records.isNotEmpty()) }
+    LaunchedEffect(host, isDemo) {
+        if (!isDemo) {
+            host.refresh()
+            loaded = true
+        }
     }
 
-    var market by remember(pluginId) {
-        mutableStateOf(host.cached(PluginCatalogSettings.url)?.entries?.firstOrNull { it.id == pluginId })
+    var market by remember(pluginId, isDemo) {
+        mutableStateOf(
+            if (isDemo) ktorDemoMarket().firstOrNull { it.id == pluginId }
+            else host.cached(PluginCatalogSettings.url)?.entries?.firstOrNull { it.id == pluginId },
+        )
     }
-    var marketLoaded by remember(pluginId) { mutableStateOf(market != null) }
-    LaunchedEffect(host, pluginId) {
-        runCatching { host.load(force = false) }.getOrNull()
-            ?.let { result -> market = result.index.entries.firstOrNull { it.id == pluginId } }
-        marketLoaded = true
+    var marketLoaded by remember(pluginId, isDemo) { mutableStateOf(isDemo || market != null) }
+    LaunchedEffect(host, pluginId, isDemo) {
+        if (!isDemo) {
+            runCatching { host.load(force = false) }.getOrNull()
+                ?.let { result -> market = result.index.entries.firstOrNull { it.id == pluginId } }
+            marketLoaded = true
+        }
     }
 
     var install by remember { mutableStateOf<KtorInstallFlow?>(null) }
@@ -387,8 +403,8 @@ internal fun KtorPluginDetailPage(context: KtorPageContext, route: AppRoute.Plug
         return
     }
 
-    val installedSize by produceState<Long?>(null, host, record?.id, record?.versionCode) {
-        value = record?.let { host.installedSize(it) }?.takeIf { it > 0 }
+    val installedSize by produceState<Long?>(null, host, isDemo, record?.id, record?.versionCode) {
+        value = if (isDemo) null else record?.let { host.installedSize(it) }?.takeIf { it > 0 }
     }
 
     KtorPluginDetailContent(
@@ -399,15 +415,18 @@ internal fun KtorPluginDetailPage(context: KtorPageContext, route: AppRoute.Plug
         installedSize = installedSize,
         uninstalling = uninstalling,
         onBack = context.back,
-        onOpenWeb = { id -> context.open(AppRoute.PluginWeb(id)) },
+        onOpenWeb = { id ->
+            if (isDemo) showBriefMessage(strings.ktorDemoUnsupportedAction)
+            else context.open(AppRoute.PluginWeb(id))
+        },
         onToggleEnabled = { on ->
-            if (record != null) {
+            if (!isDemo && record != null) {
                 host.setEnabled(record.id, on)
                 KtorPluginsSignal.changed()
             }
         },
         onToggleVpn = { on ->
-            if (record != null) {
+            if (!isDemo && record != null) {
                 scope.launch {
                     runCatching {
                         host.setVpnEnabled(record.id, on)
@@ -419,6 +438,7 @@ internal fun KtorPluginDetailPage(context: KtorPageContext, route: AppRoute.Plug
         onInstall = { entry ->
             val unsupported = host.unsupportedReason(entry)
             when {
+                isDemo -> showBriefMessage(strings.ktorDemoUnsupportedAction)
                 unsupported != null -> showBriefMessage(unsupported)
                 entry.minAppVersionCode > host.hostVersion -> showBriefMessage(strings.ktorPluginsNeedAppUpdate(entry.name))
                 install == null -> {
@@ -433,16 +453,20 @@ internal fun KtorPluginDetailPage(context: KtorPageContext, route: AppRoute.Plug
         },
         onUninstall = {
             val r = record ?: return@KtorPluginDetailContent
-            uninstalling = true
-            host.work.launch {
-                val result = runCatching { host.uninstall(r.id) }
-                if (result.isSuccess) {
-                    KtorPluginsSignal.changed()
-                    showBriefMessage(strings.ktorPluginsUninstalledToast(r.manifest.name))
-                    if (onScreen[0]) context.back()
-                } else {
-                    uninstalling = false
-                    showFailure(result.exceptionOrNull()?.message ?: strings.ktorPluginsUninstallFailed)
+            if (isDemo) {
+                context.back()
+            } else {
+                uninstalling = true
+                host.work.launch {
+                    val result = runCatching { host.uninstall(r.id) }
+                    if (result.isSuccess) {
+                        KtorPluginsSignal.changed()
+                        showBriefMessage(strings.ktorPluginsUninstalledToast(r.manifest.name))
+                        if (onScreen[0]) context.back()
+                    } else {
+                        uninstalling = false
+                        showFailure(result.exceptionOrNull()?.message ?: strings.ktorPluginsUninstallFailed)
+                    }
                 }
             }
         },
@@ -787,6 +811,7 @@ private fun KtorPluginRow(
 @Composable
 private fun KtorMarketTab(
     host: MobilePluginHost,
+    isDemo: Boolean,
     installed: Map<String, Int>,
     settingsRevision: Int,
     onOpenSettings: () -> Unit,
@@ -803,13 +828,17 @@ private fun KtorMarketTab(
     var tags by remember { mutableStateOf(emptySet<String>()) }
     var openMenu by remember { mutableStateOf<String?>(null) }
 
-    var index by remember { mutableStateOf<MarketIndex?>(host.cached(PluginCatalogSettings.url)) }
+    var index by remember { mutableStateOf<MarketIndex?>(if (isDemo) null else host.cached(PluginCatalogSettings.url)) }
     var staleReason by remember { mutableStateOf<String?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
 
     fun load(force: Boolean) {
+        if (isDemo) {
+            refreshing = false
+            return
+        }
         scope.launch {
             loading = true
             runCatching { host.load(force) }
@@ -823,10 +852,10 @@ private fun KtorMarketTab(
             refreshing = false
         }
     }
-    LaunchedEffect(host, settingsRevision) { load(force = settingsRevision > 0) }
+    LaunchedEffect(host, settingsRevision, isDemo) { if (!isDemo) load(force = settingsRevision > 0) }
 
-    val entries = index?.entries.orEmpty()
-    val allTags = index?.tags.orEmpty()
+    val entries = if (isDemo) ktorDemoMarket() else index?.entries.orEmpty()
+    val allTags = if (isDemo) KtorDemoTags else index?.tags.orEmpty()
     val shown = entries
         .filter { entry -> entry.type in types }
         .filter { entry -> tags.isEmpty() || entry.tags.any { it in tags } }
@@ -963,7 +992,7 @@ private fun KtorMarketTab(
                 }
             }
 
-            if (index == null && (loading || loadError == null)) {
+            if (!isDemo && index == null && (loading || loadError == null)) {
                 item(key = "loading") {
                     LoadingState(message = strings.ktorPluginsCatalogLoading, modifier = Modifier.animateItem())
                 }
@@ -1786,3 +1815,143 @@ private fun KtorPluginDetailContent(
         }
     }
 }
+
+private val KtorDemoTags: List<String> = listOf("课表", "通知", "学习", "生活", "工具") // l10n-ignore
+
+private fun ktorDemoRecord(
+    id: String,
+    name: String,
+    summary: String,
+    isWeb: Boolean,
+    version: String = "1.0.0",
+    versionCode: Int = 1,
+    enabled: Boolean = true,
+    tools: Int = 0,
+    pages: Int = 1,
+): PluginRecord = PluginRecord(
+    id = id,
+    versionCode = versionCode,
+    versionName = version,
+    apk = "$id/$versionCode.apk",
+    root = "$id/1",
+    signerSha256 = "0000000000000000000000000000000000000000000000000000000000000000",
+    enabled = enabled,
+    toolsEnabled = tools > 0,
+    installedAt = 0L,
+    manifest = PluginManifest(
+        apiVersion = 2,
+        id = id,
+        name = name,
+        author = "Hz6826",
+        authorUrl = "https://github.com/Hz6826",
+        projectUrl = "https://github.com/xjtu-dzhz/dzhz",
+        summary = summary,
+        type = if (isWeb) "web" else "dex",
+        version = version,
+        versionCode = versionCode,
+        minAppVersionCode = 101,
+        entryClass = "$id.Plugin",
+        pages = (1..pages).map { PluginPageManifest("page$it", "页面 $it") }, // l10n-ignore
+        tools = (1..tools).map { PluginToolManifest("tool$it", JsonObject(emptyMap())) },
+    ),
+)
+
+private fun ktorDemoRecords(): List<PluginRecord> = listOf(
+    ktorDemoRecord(
+        id = "top.dzhz.plugin.sample",
+        name = "示例插件", // l10n-ignore
+        summary = "把课程、考试、成绩、图书馆座位和空教室整理到一页，顺手给小岱加两个只读工具，不碰登录会话也不上传数据", // l10n-ignore
+        isWeb = false,
+        version = "1.1.1",
+        versionCode = 4,
+        tools = 2,
+    ),
+    ktorDemoRecord(
+        id = "com.example.library.web",
+        name = "图书馆座位预约", // l10n-ignore
+        summary = "直接在盒子里打开图书馆的预约页，登录状态跟浏览器分开，不和 App 共享任何东西。", // l10n-ignore
+        isWeb = true,
+        version = "2.0.3",
+        versionCode = 11,
+    ),
+    ktorDemoRecord(
+        id = "com.example.ics.export",
+        name = "课表导出 ICS", // l10n-ignore
+        summary = "把本学期课表和考试安排导出成标准 ICS，可以导进系统日历、Outlook 或者任何支持订阅的日历应用。", // l10n-ignore
+        isWeb = false,
+        version = "1.0.0-beta.12",
+        versionCode = 7,
+        enabled = false,
+        pages = 2,
+        tools = 1,
+    ),
+    ktorDemoRecord(
+        id = "com.example.card.watch",
+        name = "校园卡余额提醒", // l10n-ignore
+        summary = "每天早上八点查一次余额，低于 30 块就用通知栏提醒你去充。", // l10n-ignore
+        isWeb = true,
+        version = "0.9.1",
+        versionCode = 3,
+    ),
+    ktorDemoRecord(
+        id = "com.example.pickcourse.radar",
+        name = "选课捡漏雷达", // l10n-ignore
+        summary = "盯住你指定的几门课，有人退课就立刻在通知栏喊你，还能设置只在白天盯、只在某几周盯。", // l10n-ignore
+        isWeb = false,
+        version = "3.2.0",
+        versionCode = 21,
+        tools = 4,
+        pages = 3,
+    ),
+)
+
+private fun ktorDemoMarket(): List<MarketEntry> = listOf(
+    MarketEntry(
+        id = "com.example.notice.digest",
+        name = "通知摘要", // l10n-ignore
+        summary = "把一周的校园通知压成五条，睡前推一次。", // l10n-ignore
+        isWeb = false,
+        version = "1.4.0",
+        author = "Hz6826",
+        tags = listOf("学习", "通知"), // l10n-ignore
+        featured = true,
+    ),
+    MarketEntry(
+        id = "com.example.emptyroom.map",
+        name = "空教室地图", // l10n-ignore
+        summary = "按楼栋画一张热力图，一眼看出哪层还有空教室。", // l10n-ignore
+        isWeb = true,
+        version = "0.8.2",
+        author = "Xu Guochao",
+        tags = listOf("学习", "课表"), // l10n-ignore
+        featured = true,
+    ),
+    MarketEntry(
+        id = "com.example.canteen.menu",
+        name = "食堂今日菜单", // l10n-ignore
+        summary = "四个食堂的菜单和排队提示。", // l10n-ignore
+        isWeb = true,
+        version = "2.1.0",
+        author = "Triangle-GitHub",
+        tags = listOf("生活"), // l10n-ignore
+        featured = true,
+    ),
+    MarketEntry(
+        id = "com.example.lms.reminder",
+        name = "作业截止提醒", // l10n-ignore
+        summary = "思源学堂作业截止前一天提醒，已经交过的不吵。", // l10n-ignore
+        isWeb = false,
+        version = "1.0.3",
+        author = "Xu Guochao",
+        tags = listOf("学习", "通知"), // l10n-ignore
+    ),
+    MarketEntry(
+        id = "com.example.bus.live",
+        name = "校车实时位置", // l10n-ignore
+        summary = "校车开到哪了，还有几分钟到站。", // l10n-ignore
+        isWeb = true,
+        version = "1.2.1",
+        author = "Triangle-GitHub",
+        tags = listOf("生活"), // l10n-ignore
+    ),
+)
