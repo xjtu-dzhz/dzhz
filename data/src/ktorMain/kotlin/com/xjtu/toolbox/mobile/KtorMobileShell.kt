@@ -260,7 +260,7 @@ internal fun KtorMainShell(
     }
     LaunchedEffect(workspace) { ExpandOrigins.clear() }
     val backStack = remember(workspace) { pageStackOf(AppRoute.Main) }
-    val navigator = remember(backStack) { AppNavigator(backStack) }
+    val navigator = remember(backStack) { AppNavigator(backStack) { workspace.platform.onBeforeNavigateBack() } }
     val tabs = rememberMainTabs({ ktorDefaultTab(type) }, { ktorBarIds(type) }, demo)
     val host = remember(workspace) { KtorPageHost(workspace) }
     val router = remember(navigator, tabs) { AppRouter(navigator, tabs, host, demo) }
@@ -312,6 +312,15 @@ internal fun KtorMainShell(
         LaunchedEffect(workspace, lifecycle) {
             workspace.platform.notifications.bindLocalReminders(lifecycle, workspace.epoch, workspace.accountId)
         }
+        val scheduleRev by KtorSignals.scheduleRevision.collectAsState()
+        LaunchedEffect(workspace, scheduleRev) {
+            runCatching { workspace.platform.onWorkspaceSync(workspace.epoch, workspace.accountId, false) }
+        }
+        LaunchedEffect(workspace, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                runCatching { workspace.platform.onWorkspaceResumed(workspace.epoch, workspace.accountId, false) }
+            }
+        }
         KtorMainSessionPrewarm(workspace, bar, agentEnabled)
         KtorCampusCardResumeRefresh(workspace, lifecycle, { topRoute }, { router.showPaymentCode })
         ProactiveReminderLoop(proactive, workspace.accountId)
@@ -319,6 +328,26 @@ internal fun KtorMainShell(
     }
     if (!demo && (loggedIn || workspace.isGuest)) {
         KtorLaunchIntentEffect(workspace, router, closePidai = pidai::giveWay)
+    } else if (demo) {
+        LaunchedEffect(workspace) {
+            runCatching { workspace.platform.onWorkspaceSync(workspace.epoch, workspace.accountId, true) }
+        }
+    }
+    workspace.platform.externalPendingLinks?.let { linksFlow ->
+        val pendingUrl by linksFlow.collectAsState()
+        LaunchedEffect(pendingUrl) {
+            val url = pendingUrl ?: return@LaunchedEffect
+            workspace.platform.consumeExternalLink(url)
+            val link = XjtuDeepLink.parse(url)
+            if (link == null) {
+                showFailure(DataStrings.current.ktorUnknownLink)
+                return@LaunchedEffect
+            }
+            if (link.route == AppRoute.Agent && !agentEnabled) return@LaunchedEffect
+            link.prompt?.let { AgentPendingPrompt.set(it, draftOnly = true) }
+            pidai.giveWay()
+            router.open(link.route)
+        }
     }
 
     expiry.Reopen()
@@ -411,7 +440,7 @@ private fun KtorMainTabs(
         screenCornerPx = corner,
         isRestoring = false,
         restoreStep = "",
-        canExit = true,
+        canExit = workspace.platform.canExitApp,
         sheets = {
             if (!demo && workspace.isLoggedIn) {
                 FeedbackPromptSheet(

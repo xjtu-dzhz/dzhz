@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.datetime.LocalDate
 
-internal class KtorCampusCard private constructor(
+class KtorCampusCard private constructor(
     private val accounts: KtorAccounts,
     private val epoch: Long,
     private val store: KtorCardMemory,

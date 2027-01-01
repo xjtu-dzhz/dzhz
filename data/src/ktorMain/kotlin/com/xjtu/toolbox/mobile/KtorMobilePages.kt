@@ -346,8 +346,8 @@ internal fun PageEntries.ktorPageEntries(
     page<AppRoute.Plugins>()
     page<AppRoute.PluginDetail>()
 
-    unsupported<AppRoute.Plugin>()
-    unsupported<AppRoute.PluginTools>()
+    page<AppRoute.Plugin>()
+    page<AppRoute.PluginTools>()
 }
 
 private class KtorEntries(
@@ -431,7 +431,37 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
         is AppRoute.Jiaocai1Reader -> KtorTextbookReaderPage(context, route)
         is AppRoute.DownloadManager -> KtorDownloadsPage(context, route)
 
-        is AppRoute.Browser -> KtorBrowserPage(context, route)
+        is AppRoute.Browser -> {
+            val workspace = context.workspace
+            if (workspace.isDemo) KtorNoDemoPage(browserHost(route.url), context)
+            else {
+                val handoff = remember(workspace, route) {
+                    if (route.external || workspace.isGuest || !workspace.isCurrent()) null
+                    else KtorBrowserHandoffBus.consume(workspace.epoch, route.url)
+                }
+                val page = remember(workspace, route) {
+                    workspace.platform.browser.openPage(
+                        KtorBrowserOpenSpec(
+                            startUrl = route.url,
+                            thenUrl = route.then,
+                            staticLink = route.external,
+                            epoch = workspace.epoch,
+                            accountId = workspace.accountId.takeUnless { workspace.isGuest },
+                            handoff = handoff,
+                        ),
+                        workspace.lmsIdentity,
+                    )
+                }
+                KtorEmbeddedBrowserView(
+                    page = page,
+                    workspace = workspace,
+                    onBack = context.back,
+                    onAskAgent = if (!ktorSettings.agentEnabled) null else { forward ->
+                        context.forwardToAgent(forward)
+                    },
+                )
+            }
+        }
         is AppRoute.OfficialServices -> KtorOfficialServicesPage(context, route.find)
         AppRoute.WebVpnConverter -> WebVpnConverterScreen(
             codec = context.workspace.vpn,
@@ -495,6 +525,23 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
                     )
                 },
             )
+        }
+
+        is AppRoute.Plugin -> {
+            val plugins = rememberKtorPlugins(context)
+            if (plugins.supportsJsPlugins) {
+                context.platform.HostSlot(KtorHostSlot.PluginJs(route.pluginId, route.page, context.back))
+            } else {
+                KtorUnsupportedScreen(route, context.back)
+            }
+        }
+        is AppRoute.PluginTools -> {
+            val plugins = rememberKtorPlugins(context)
+            if (plugins.supportsJsPlugins) {
+                context.platform.HostSlot(KtorHostSlot.PluginTools(route.pluginId, context.back))
+            } else {
+                KtorUnsupportedScreen(route, context.back)
+            }
         }
 
         else -> KtorUnsupportedScreen(route, context.back)
@@ -1441,7 +1488,7 @@ private fun KtorNotificationPage(context: KtorPageContext) {
             val paneContext = remember(context, close) {
                 KtorPageContext(context.workspace, close, context.open, context.navigator, context.tabs, context.tabId)
             }
-            KtorBrowserPage(paneContext, AppRoute.Browser(link))
+            KtorPage(paneContext, AppRoute.Browser(link))
         },
     )
 }
@@ -1773,37 +1820,6 @@ private fun KtorWorkspace.openPublicLink(target: String?) {
     scope.launch { if (isCurrent()) platform.openExternalBrowser(target) }
 }
 
-@Composable
-private fun KtorBrowserPage(context: KtorPageContext, route: AppRoute.Browser) {
-    val workspace = context.workspace
-    if (workspace.isDemo) return KtorNoDemoPage(browserHost(route.url), context)
-    val handoff = remember(workspace, route) {
-        if (route.external || workspace.isGuest || !workspace.isCurrent()) null
-        else KtorBrowserHandoffBus.consume(workspace.epoch, route.url)
-    }
-    val page = remember(workspace, route) {
-        workspace.platform.browser.openPage(
-            KtorBrowserOpenSpec(
-                startUrl = route.url,
-                thenUrl = route.then,
-                staticLink = route.external,
-                epoch = workspace.epoch,
-                accountId = workspace.accountId.takeUnless { workspace.isGuest },
-                handoff = handoff,
-            ),
-            workspace.lmsIdentity,
-        )
-    }
-    KtorEmbeddedBrowserView(
-        page = page,
-        workspace = workspace,
-        onBack = context.back,
-        onAskAgent = if (!ktorSettings.agentEnabled) null else { forward ->
-            context.forwardToAgent(forward)
-        },
-    )
-}
-
 internal fun buildBrowserAgentForward(
     title: String,
     actionUrl: String?,
@@ -1858,7 +1874,8 @@ internal fun KtorEmbeddedBrowserView(
         }
     }
     LaunchedEffect(page, dark, page.bounds, ready) { if (ready) page.updateArea(dark) }
-    BackHandler(enabled = visible.value, onBack = onBack)
+    DisposableEffect(page) { onDispose { page.hidden() } }
+    BackHandler(enabled = visible.value) { if (!page.back()) close() }
     Column(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) {
         if (!classroom) {
             MobileBrowserToolbar(
@@ -1894,6 +1911,7 @@ internal fun KtorEmbeddedBrowserView(
                 page.bounds = coords.boundsInWindow()
             },
         ) {
+            workspace.platform.HostSlot(KtorHostSlot.Browser(page, Modifier.fillMaxSize()))
             page.failure?.let { msg ->
                 MobileBrowserError(
                     message = msg,
@@ -2122,6 +2140,7 @@ private fun KtorMergeGamePage(context: KtorPageContext) {
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .onGloballyPositioned { bounds = it.boundsInWindow() }
         ) {
+            context.platform.HostSlot(KtorHostSlot.GameSurface(surface, Modifier.fillMaxSize()))
             if (visible && !surface.ready) {
                 LoadingState(message = null, modifier = Modifier.fillMaxSize())
             }

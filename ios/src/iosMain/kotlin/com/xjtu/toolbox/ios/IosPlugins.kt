@@ -272,12 +272,12 @@ internal object IosPluginSignals {
 }
 
 @Composable
-private fun rememberIosPluginHost(context: IosPageContext): IosPluginHost {
-    val host = remember(context.workspace) { obtainIosPluginHost(context) }
+private fun rememberIosPluginHost(workspace: IosWorkspace, open: (AppRoute) -> Unit): IosPluginHost {
+    val host = remember(workspace) { obtainIosPluginHost(workspace, open) }
     val dark = LocalIsDarkTheme.current
     val primary = DzhzTheme.colors.accent.toArgb()
     SideEffect {
-        host.attachNavigator(context.open)
+        host.attachNavigator(open)
         host.updateTheme(dark, primary)
     }
     return host
@@ -301,17 +301,17 @@ internal fun ensureIosPluginHost(workspace: IosWorkspace): IosPluginHost {
     }
 }
 
-private fun obtainIosPluginHost(context: IosPageContext): IosPluginHost {
+private fun obtainIosPluginHost(workspace: IosWorkspace, open: (AppRoute) -> Unit): IosPluginHost {
     hostCacheLock.lock()
     try {
         val current = cachedHost
-        if (cachedWorkspace === context.workspace && current != null) {
-            current.attachNavigator(context.open)
+        if (cachedWorkspace === workspace && current != null) {
+            current.attachNavigator(open)
             return current
         }
         current?.dispose()
-        val created = IosPluginHost(context.workspace, context.open)
-        cachedWorkspace = context.workspace
+        val created = IosPluginHost(workspace, open)
+        cachedWorkspace = workspace
         cachedHost = created
         return created
     } finally {
@@ -1919,90 +1919,24 @@ internal class IosPluginHost(
 }
 
 @Composable
-internal fun IosPluginsPage(context: IosPageContext) {
-    val host = rememberIosPluginHost(context)
-    MobilePluginsPage(
-        host = host,
-        onBack = context.back,
-        onOpenDetail = { pluginId -> context.open(AppRoute.PluginDetail(pluginId)) },
-    )
-}
-
-@Composable
-internal fun IosPluginDetailPage(context: IosPageContext, pluginId: String) {
-    val host = rememberIosPluginHost(context)
-    MobilePluginDetailScreen(
-        host = host,
-        pluginId = pluginId,
-        onBack = context.back,
-    )
-}
-
-@Composable
-internal fun IosPluginToolsPage(context: IosPageContext, pluginId: String) {
-    val host = rememberIosPluginHost(context)
+internal fun IosPluginToolsPage(workspace: IosWorkspace, pluginId: String, onBack: () -> Unit, onOpen: (AppRoute) -> Unit) {
+    val host = rememberIosPluginHost(workspace, onOpen)
     MobilePluginToolsScreen(
         host = host,
         pluginId = pluginId,
-        onBack = context.back,
+        onBack = onBack,
     )
 }
 
 @Composable
-internal fun IosPluginWebPage(context: IosPageContext, pluginId: String) {
-    val host = rememberIosPluginHost(context)
-    var session by remember(host, pluginId) { mutableStateOf<PluginArchiveStore.WebSession?>(null) }
-    var error by remember(host, pluginId) { mutableStateOf<String?>(null) }
-    var targetUrl by remember(host, pluginId) { mutableStateOf<String?>(null) }
-    var title by remember(host, pluginId) { mutableStateOf(IosStrings.current.pluginsWebTitle) }
-
-    LaunchedEffect(host, pluginId) {
-        error = null
-        targetUrl = null
-        try {
-            val opened = withContext(Dispatchers.IO) { host.archiveStore.openWeb(pluginId) }
-            title = opened.record.manifest.name.ifBlank { IosStrings.current.pluginsWebTitle }
-            if (context.demo != null && opened.record.webVpnEnabled()) {
-                error = IosStrings.current.pluginsWebDemoVpnBlocked
-                return@LaunchedEffect
-            }
-            val target = opened.record.webTarget(
-                gatewayOrigin = IOS_WEBVPN_GATEWAY_ORIGIN,
-                throughGateway = iosWebVpn::toVpnUrl,
-                demo = context.demo != null,
-            )
-            session = opened
-            targetUrl = target.url
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (failure: Exception) {
-            error = failure.message?.takeIf { it.isNotBlank() } ?: IosStrings.current.commonLoadFailed
-        }
-    }
-
-    val activeSession = session
-    LaunchedEffect(activeSession) {
-        if (activeSession != null) {
-            activeSession.awaitRemoval()
-            context.back()
-        }
-    }
-
-    val url = targetUrl
-    if (url != null && error == null) {
-        IosBrowserPage(context, AppRoute.Browser(url = url, external = true))
-    } else {
-        PluginWebStatusPage(
-            title = title,
-            error = error,
-            onBack = context.back,
-        )
-    }
-}
-
-@Composable
-internal fun IosPluginRunPage(context: IosPageContext, pluginId: String, pageId: String) {
-    val host = rememberIosPluginHost(context)
+internal fun IosPluginRunPage(
+    workspace: IosWorkspace,
+    pluginId: String,
+    pageId: String,
+    onBack: () -> Unit,
+    onOpen: (AppRoute) -> Unit,
+) {
+    val host = rememberIosPluginHost(workspace, onOpen)
     var reloadTick by remember(host, pluginId, pageId) { mutableIntStateOf(0) }
     var readyRecord by remember(host, pluginId, pageId, reloadTick) { mutableStateOf<PluginRecord?>(null) }
     var loadError by remember(host, pluginId, pageId, reloadTick) { mutableStateOf<String?>(null) }
@@ -2044,14 +1978,14 @@ internal fun IosPluginRunPage(context: IosPageContext, pluginId: String, pageId:
             pluginId = loaded.id,
             pageId = targetPage,
             screenUxLeases = host.screenUxLeases,
-            onBack = context.back,
+            onBack = onBack,
             onReload = { reloadTick++ },
         )
     } else {
         PluginWebStatusPage(
             title = title,
             error = loadError,
-            onBack = context.back,
+            onBack = onBack,
         )
     }
 }

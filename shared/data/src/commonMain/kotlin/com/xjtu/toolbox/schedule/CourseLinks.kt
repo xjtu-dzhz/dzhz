@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
  * @param cache 跟着账号走，换账号后要给新的一份。
  * @param open 静默登好站点，不弹验证码；此刻不该去登的返回 null。
  */
-internal class CourseLinks(
+class CourseLinks(
     private val cache: () -> CourseLinkCache,
     private val postgraduate: () -> Boolean,
     private val open: suspend (type: LoginType, userInitiated: Boolean) -> SiteChannel?,

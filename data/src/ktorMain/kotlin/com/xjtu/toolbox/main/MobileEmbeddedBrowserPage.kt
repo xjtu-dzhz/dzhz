@@ -29,6 +29,8 @@ interface MobileEmbeddedBrowserPage {
     fun shareTitle(url: String): String
     fun retry()
     fun load(url: String) {}
+    fun back(): Boolean = false
+    fun hidden() {}
     fun toggleDesktop()
     fun toggleDark()
 }

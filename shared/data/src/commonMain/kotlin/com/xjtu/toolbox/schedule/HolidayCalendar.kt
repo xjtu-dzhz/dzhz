@@ -25,7 +25,7 @@ private const val TAG = "HolidayApi"
 private const val CACHE_KEY = ScheduleCache.HOLIDAY_KEY
 
 /** 全国节假日（免费公开接口：主源 shuyz 的 holidayAPI.json，后备 NateScarlet/holiday-cn）。 */
-internal class HolidayCalendar(private val get: suspend (String) -> String?) : HolidaySource {
+class HolidayCalendar(private val get: suspend (String) -> String?) : HolidaySource {
     override fun peekCached(cache: ScheduleCacheStore) = cached(cache)
 
     override suspend fun refresh(cache: ScheduleCacheStore, force: Boolean) =

@@ -14,6 +14,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.ios.l10n.IosStrings
 import com.xjtu.toolbox.lms.LmsClassroomTask
+import com.xjtu.toolbox.mobile.KtorPageBox
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
@@ -41,10 +42,10 @@ internal fun IosLessonPlayer(workspace: IosWorkspace, task: LmsClassroomTask, cl
         UIKitView(factory = { player.webView }, modifier = Modifier.fillMaxSize(), properties = iosWebInterop)
         val failure = player.failure
         when {
-            failure != null -> IosPageBox {
+            failure != null -> KtorPageBox {
                 ErrorState(failure.message, onRetry = if (failure.retryable) player::refresh else null)
             }
-            !player.shown -> IosPageBox { LoadingState(IosStrings.current.classroomLoadingContent, Modifier.fillMaxSize()) }
+            !player.shown -> KtorPageBox { LoadingState(IosStrings.current.classroomLoadingContent, Modifier.fillMaxSize()) }
         }
     }
 }

@@ -671,11 +671,12 @@ internal class KtorHomeHost(
     override val extraServices: List<AppService> get() = pluginServices()
     override val openableRouteIds: Set<String>
         get() {
+            val base = KTOR_OPENABLE_ROUTE_IDS + workspace.platform.openableRouteIdsExtra
             val extras = pluginServices()
-            return if (extras.isEmpty()) KTOR_OPENABLE_ROUTE_IDS
-            else KTOR_OPENABLE_ROUTE_IDS + extras.map { it.route.id }
+            return if (extras.isEmpty()) base
+            else base + extras.map { it.route.id }
         }
-    override val fitCardGroups: Boolean get() = false
+    override val fitCardGroups: Boolean get() = workspace.platform.fitHomeCardGroups
 
     override val channelBadge: HomeChannelBadge?
         get() = if (ktorSettings.showChannelBanner && workspace.platform.appPreview) {

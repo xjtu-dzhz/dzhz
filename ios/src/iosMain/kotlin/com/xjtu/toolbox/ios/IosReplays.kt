@@ -100,7 +100,7 @@ internal class IosReplays(private val workspace: IosWorkspace, session: IosCampu
     private val fileSystem = IosReplayFiles(workspace)
     private val transfer = session.replayDownloads(fileSystem::ownsVideo)
 
-    private val manager = DownloadManager(
+    internal val manager = DownloadManager(
         store = JsonDownloadTaskStore(replayTaskStore(workspace.accountId)),
         engine = IosReplayEngine(transfer),
         fileSystem = fileSystem,

@@ -6,7 +6,7 @@ import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
 
 /** 各站点登录后换到什么凭证、请求里带什么、怎样算登录失效。键名和存在本机的登录状态一致，不能改。 */
-internal object SiteRules {
+object SiteRules {
     const val ATTENDANCE_TOKEN = "business_token"
     const val ATTENDANCE_BASE = "kq_base_url"
     const val AUTH_TOKEN = "auth_token"

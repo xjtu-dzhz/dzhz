@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.mobile
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.Lifecycle
@@ -229,7 +231,7 @@ internal interface KtorGameSurfaceHandle {
 internal interface KtorGameBridge {
     fun setAudioForeground(active: Boolean)
     fun createBleGatt(): KtorBleTransportHandle
-    fun createNearLink(): KtorBleTransportHandle
+    fun createNearLink(): KtorBleTransportHandle? = null
     suspend fun hopLandmarks(): List<ImageBitmap>
     fun createSurface(session: MergeGameSession, onLost: () -> Unit): KtorGameSurfaceHandle
     fun onMergeRendererLost(onBack: () -> Unit)
@@ -430,6 +432,24 @@ internal interface KtorPluginsHandle {
     suspend fun reconcileInactive()
     suspend fun readSportsRunUi(): VerifiedWebUiScript?
     suspend fun webRecord(pluginId: String): PluginArchiveStore.WebSession
+    val supportsJsPlugins: Boolean get() = false
+    fun onHomePinsEdited(removedIds: Set<String>) {}
+}
+
+/** 宿主平台内嵌原生视图或可选设置扩展槽位（默认空实现以保持 HarmonyOS 零 `@Composable` 变更）。 */
+internal sealed interface KtorHostSlot {
+    class Browser(val page: MobileEmbeddedBrowserPage, val modifier: Modifier) : KtorHostSlot
+    class FaceCheckIn(val handle: KtorFaceCheckInBrowserHandle, val modifier: Modifier) : KtorHostSlot
+    class GameSurface(val handle: KtorGameSurfaceHandle, val modifier: Modifier) : KtorHostSlot
+    class PluginJs(val pluginId: String, val pageId: String, val onBack: () -> Unit) : KtorHostSlot
+    class PluginTools(val pluginId: String, val onBack: () -> Unit) : KtorHostSlot
+    class NoticeExtra(val isDemo: Boolean, val onChanged: () -> Unit) : KtorHostSlot
+    class DataPrivacyExtra(
+        val accountId: String?,
+        val isDemo: Boolean,
+        val isCurrent: () -> Boolean,
+        val onChanged: () -> Unit,
+    ) : KtorHostSlot
 }
 
 internal interface KtorProfileAvatarHandle {
@@ -518,6 +538,22 @@ internal interface KtorMobilePlatform {
     suspend fun setExternalStudySceneEnabled(enabled: Boolean): Boolean = false
     suspend fun supportsFormManager(): Boolean = false
     suspend fun openFormManager(): Boolean = false
+    val canExitApp: Boolean get() = true
+    fun onBeforeNavigateBack() {}
+    val supportsLauncherShortcuts: Boolean get() = true
+    val supportsLiveSportsRun: Boolean get() = true
+    val supportsDynamicSchedule: Boolean get() = true
+    val fitHomeCardGroups: Boolean get() = false
+    val openableRouteIdsExtra: Set<String> get() = emptySet()
+    fun onAppearanceApplied(darkMode: String) {}
+    fun onDemoModeChanged(demo: Boolean) {}
+    fun onWorkspaceCreated(epoch: Long, accountId: String, isDemo: Boolean) {}
+    suspend fun onWorkspaceSync(epoch: Long, accountId: String, isDemo: Boolean) {}
+    suspend fun onWorkspaceResumed(epoch: Long, accountId: String, isDemo: Boolean) {}
+    val externalPendingLinks: StateFlow<String?>? get() = null
+    fun consumeExternalLink(url: String) {}
+    @Composable
+    fun HostSlot(slot: KtorHostSlot) {}
 }
 
 internal fun CoroutineScope.platformAction(

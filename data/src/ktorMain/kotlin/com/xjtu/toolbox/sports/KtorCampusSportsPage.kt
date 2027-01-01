@@ -191,10 +191,10 @@ private fun KtorCampusSportsContent(
 
             override fun isCurrent(): Boolean = workspace.isCurrent()
 
-            override val liveRunNote: String get() = latestNote
-            override val onStartLiveRun: () -> Unit = { latestStart() }
-            override val liveRunActive: Boolean get() = latestEntry != null
-            override val liveRunContent: @Composable (onClose: (ran: Boolean) -> Unit) -> Unit = { onRefreshAfterRun ->
+            override val liveRunNote: String? get() = if (workspace.platform.supportsLiveSportsRun) latestNote else null
+            override val onStartLiveRun: (() -> Unit)? get() = if (workspace.platform.supportsLiveSportsRun) ({ latestStart() }) else null
+            override val liveRunActive: Boolean get() = workspace.platform.supportsLiveSportsRun && latestEntry != null
+            override val liveRunContent: (@Composable (onClose: (ran: Boolean) -> Unit) -> Unit)? = if (!workspace.platform.supportsLiveSportsRun) null else ({ onRefreshAfterRun ->
                 val entry = latestEntry
                 if (entry != null) {
                     KtorSportsRunView(
@@ -214,9 +214,9 @@ private fun KtorCampusSportsContent(
                         },
                     )
                 }
-            }
+            })
 
-            override val runOverviewExtras: @Composable () -> Unit = {
+            override val runOverviewExtras: (@Composable () -> Unit)? = if (!workspace.platform.supportsLiveSportsRun) null else ({
                 val s = DataStrings.current
                 val enabled = latestBgEnabled
                 SolidCard(Modifier.fillMaxWidth()) {
@@ -234,7 +234,7 @@ private fun KtorCampusSportsContent(
                         },
                     )
                 }
-            }
+            })
 
             override val onAuthExpired: (hasContent: () -> Boolean) -> Unit = { _ ->
                 authExpiry.onAuthExpired(AppRoute.Fitness, context.back)

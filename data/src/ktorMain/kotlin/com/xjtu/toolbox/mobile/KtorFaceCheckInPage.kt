@@ -117,7 +117,9 @@ private fun KtorFaceVerification(
                 Modifier.fillMaxSize().onGloballyPositioned { coords ->
                     handle.bounds = coords.boundsInWindow()
                 },
-            )
+            ) {
+                workspace.platform.HostSlot(KtorHostSlot.FaceCheckIn(handle, Modifier.fillMaxSize()))
+            }
         }
         if (target.web && !handle.shown) {
             KtorPageBox {

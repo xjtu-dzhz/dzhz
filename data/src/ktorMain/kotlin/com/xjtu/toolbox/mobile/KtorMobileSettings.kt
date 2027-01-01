@@ -179,7 +179,8 @@ private class KtorSettingsHost(
     override val serviceIcon: (AppRoute) -> ImageVector = HomeIcons::of
 
     override val noticeSection: (@Composable () -> Unit)? = { KtorNoticeSection(workspace) }
-    override val launcherShortcutPreference: (@Composable () -> Unit)? = { KtorLauncherShortcutPreference(workspace) }
+    override val launcherShortcutPreference: (@Composable () -> Unit)? =
+        if (platform.supportsLauncherShortcuts) ({ KtorLauncherShortcutPreference(workspace) }) else null
     override val dataPrivacySection: (@Composable () -> Unit)? = {
         KtorDataPrivacySection(workspace, workspace.refreshAppearance)
     }
@@ -418,6 +419,9 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
             { scope.launch { noticeDelivery.requestPermission(onResult) } }
         },
         dynamicSchedule = {
+            if (!platform.supportsDynamicSchedule) {
+                platform.HostSlot(KtorHostSlot.NoticeExtra(workspace.isDemo) { KtorSignals.scheduleChanged() })
+            } else {
             val available = notifications.access != "unsupported"
             var libraryCountdownOn by remember { mutableStateOf(KtorCampusLiveActivity.isLibraryCountdownEnabled()) }
             DynamicSchedulePreferenceContent(
@@ -456,6 +460,7 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
                 color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp),
             )
+            }
         },
         calendar = {
             if (!workspace.isDemo) {
@@ -579,6 +584,16 @@ internal fun KtorDataPrivacySection(
                             }
                         }
                     },
+                )
+            }
+            if (platform != null) {
+                platform.HostSlot(
+                    KtorHostSlot.DataPrivacyExtra(
+                        accountId = workspace?.accountId?.ifEmpty { null },
+                        isDemo = workspace?.isDemo == true,
+                        isCurrent = workspace?.let { it::isCurrent } ?: { true },
+                        onChanged = onAppearanceChanged,
+                    ),
                 )
             }
         },

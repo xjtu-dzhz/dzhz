@@ -25,7 +25,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** 界面仅可见已提交身份；待提交账号及其 Cookie 保持私有。 */
-internal class AccountSnapshot(
+class AccountSnapshot(
     val active: Account? = null,
     val accounts: List<Account> = emptyList(),
     val epoch: Long = AccountContext.switchEpoch,
@@ -33,7 +33,7 @@ internal class AccountSnapshot(
     val unavailable: Boolean = false,
 )
 
-internal class KtorAccounts(
+class KtorAccounts(
     private val store: AccountStore = AccountStore(),
     private val clearBrowser: () -> Unit,
     private val clearMemory: () -> Unit,
@@ -75,7 +75,7 @@ internal class KtorAccounts(
     }
 
     /** 已提交账号的会话本体；账号换了返回 null。 */
-    internal fun sessionFor(epoch: Long, accountId: String): CampusSession? =
+    fun sessionFor(epoch: Long, accountId: String): CampusSession? =
         committed.value?.takeIf { it.account.accountId == accountId && ownsSession(epoch, accountId) }
 
     fun browserUsesGateway(epoch: Long, accountId: String?, site: LoginType): Boolean {
@@ -135,7 +135,7 @@ internal class KtorAccounts(
     }
 
     private val identityGuard = Any()
-    internal fun <T> withIdentityLock(block: () -> T): T = synchronizedBlock(identityGuard, block)
+    fun <T> withIdentityLock(block: () -> T): T = synchronizedBlock(identityGuard, block)
 
     private fun detach() {
         closeSession()
@@ -351,7 +351,7 @@ internal class KtorAccounts(
         }
     }
 
-    internal suspend fun prepareLmsBrowserSso(epoch: Long, accountId: String) = withAccount(epoch) { owner ->
+    suspend fun prepareLmsBrowserSso(epoch: Long, accountId: String) = withAccount(epoch) { owner ->
         if (!ownsSession(epoch, accountId) || owner.account.accountId != accountId) {
             throw AccountSwitchedException("")
         }
@@ -359,7 +359,7 @@ internal class KtorAccounts(
         if (!ownsSession(epoch, accountId)) throw AccountSwitchedException("")
     }
 
-    internal suspend fun preparePluginWebSession(
+    suspend fun preparePluginWebSession(
         epoch: Long,
         accountId: String,
         record: PluginRecord,
@@ -373,7 +373,7 @@ internal class KtorAccounts(
         if (!ownsSession(epoch, accountId)) throw AccountSwitchedException("")
     }
 
-    internal suspend fun pluginWebBrowserCookies(
+    suspend fun pluginWebBrowserCookies(
         epoch: Long,
         accountId: String,
         record: PluginRecord,
@@ -397,7 +397,7 @@ internal class KtorAccounts(
         installs
     }
 
-    internal suspend fun unregisterPluginSites(pluginId: String) {
+    suspend fun unregisterPluginSites(pluginId: String) {
         committed.value?.unregisterPluginSites(pluginId)
     }
 
@@ -433,7 +433,7 @@ internal class KtorAccounts(
         )
     }
 
-    internal fun qrTransport(epoch: Long, accountId: String) =
+    fun qrTransport(epoch: Long, accountId: String) =
         com.xjtu.toolbox.qrlogin.CasQrLogin.Transport { call ->
             withAccount(epoch) { owner ->
                 if (!ownsSession(epoch, accountId)) throw AccountSwitchedException("")
@@ -443,7 +443,7 @@ internal class KtorAccounts(
             }
         }
 
-    internal suspend fun <T> withAccount(epoch: Long, call: suspend (CampusSession) -> T): T {
+    suspend fun <T> withAccount(epoch: Long, call: suspend (CampusSession) -> T): T {
         val caller = currentCoroutineContext()
         val owner = committed.value
         fun ensureCurrent() {

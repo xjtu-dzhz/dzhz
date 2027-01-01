@@ -162,6 +162,10 @@ internal fun KtorMobileApp(
         onDispose { bindBack { false } }
     }
 
+    LaunchedEffect(look.darkMode) {
+        platform.onAppearanceApplied(look.darkMode)
+    }
+
     CompositionLocalProvider(LocalViewModelStoreOwner provides owner, LocalUriHandler provides links) {
         XJTUToolBoxTheme(
             useHomeWallpaperSeed = true,
@@ -728,6 +732,7 @@ private fun KtorAccountRoot(
         scope.launch { runCatching { KtorTelemetryReporter.onForeground(platform) } }
     }
     LaunchedEffect(options.demo) {
+        platform.onDemoModeChanged(options.demo)
         if (!options.demo) bulletins.check()
     }
 
@@ -764,6 +769,7 @@ private fun KtorAccountRoot(
             AccountPageScope(session, demo != null) {
                 val accountScope = rememberCoroutineScope()
                 val workspace = remember(session, demo != null) {
+                    platform.onWorkspaceCreated(epoch, id, demo != null)
                     KtorWorkspace(
                         platform = platform,
                         accounts = accounts,
@@ -789,12 +795,9 @@ private fun KtorAccountRoot(
         }
     }
 
-    if (demo == null) KtorDialogs(accounts, bulletins, showBulletins = !(topRoute == AppRoute.Accounts && !isLoggedIn))
-}
-
-@Composable
-private fun KtorDialogs(accounts: KtorAccounts, bulletins: KtorBulletins, showBulletins: Boolean) {
-    MfaDialogHost(accounts.mfa)
-    LeaderboardHost()
-    if (showBulletins) bulletins.launch.Dialog()
+    if (demo == null) {
+        MfaDialogHost(accounts.mfa)
+        LeaderboardHost()
+        if (!(topRoute == AppRoute.Accounts && !isLoggedIn)) bulletins.launch.Dialog()
+    }
 }
