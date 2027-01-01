@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2027-01-01T02:26:46.298Z",
+  "updatedAt": "2027-01-01T02:27:28.086Z",
   "bulletins": [
     {
       "id": "2027-01-01-957b",
@@ -34,6 +34,7 @@
       "mustAck": true,
       "block": true,
       "active": true,
+      "endsAt": "2027-01-01T15:59:00.000Z",
       "publishedAt": "2026-12-31T15:38:18.406Z"
     },
     {
