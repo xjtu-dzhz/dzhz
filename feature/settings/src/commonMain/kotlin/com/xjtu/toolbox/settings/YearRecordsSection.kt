@@ -1,0 +1,75 @@
+package com.xjtu.toolbox.settings
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
+import com.xjtu.toolbox.util.AppSession
+import com.xjtu.toolbox.util.UsageLog
+import com.xjtu.toolbox.util.UsedDay
+import com.xjtu.toolbox.util.todayOnCampus
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.overlay.RoundDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
+
+/** 年度手账要用的使用记录：默认开着，能关能清。 */
+@Composable
+internal fun YearRecordsSection(account: String, store: SettingsStore) {
+    val strings = SettingsStrings.current
+    var closing by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
+    var cleared by remember { mutableIntStateOf(0) }
+    val days by produceState<List<UsedDay>>(emptyList(), account, cleared) {
+        value = withContext(Dispatchers.Default) {
+            val today = todayOnCampus()
+            AppSession.days(LocalDate(today.year, 1, 1), today, account)
+        }
+    }
+
+    SmallTitle(strings.yearRecordsSection)
+    SettingsCard {
+        SwitchPreference(
+            title = strings.yearRecordsTitle,
+            summary = strings.yearRecordsSummary,
+            checked = store.yearRecords,
+            startAction = { SettingsIcon(Icons.Default.EditNote, SettingsColors.Indigo) },
+            onCheckedChange = { if (it) store.yearRecords = true else closing = true },
+        )
+        ArrowPreference(
+            title = strings.yearRecordsClearTitle,
+            summary = if (days.isEmpty()) strings.yearRecordsClearNone else {
+                val minutes = days.sumOf { it.seconds } / 60
+                strings.yearRecordsClearSummary(days.size, minutes / 60, minutes % 60)
+            },
+            startAction = { SettingsIcon(Icons.Default.DeleteSweep, SettingsColors.BlueGray) },
+            onClick = { clearing = true },
+        )
+    }
+    ConfirmDialog(closing, strings.yearRecordsOffTitle, strings.yearRecordsOffSummary, strings.yearRecordsOffConfirm, { closing = false }) {
+        store.yearRecords = false
+    }
+    ConfirmDialog(clearing, strings.yearRecordsClearDialogTitle, strings.yearRecordsClearDialogSummary, strings.yearRecordsClearConfirm, { clearing = false }) {
+        UsageLog.clear(account)
+        cleared++
+    }
+}
+
+@Composable
+private fun ConfirmDialog(show: Boolean, title: String, summary: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) =
+    RoundDialog(show = show, title = title, summary = summary, onDismissRequest = onDismiss) {
+        DialogButtons(confirm, { onDismiss(); onConfirm() }, cancel = CommonStrings.current.cancel, onCancel = onDismiss, danger = true)
+    }

@@ -63,6 +63,7 @@ import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.shell.ShellProactiveSource
+import com.xjtu.toolbox.termreport.TrackAppUse
 import com.xjtu.toolbox.ui.skin.AppSkins
 import kotlinx.coroutines.delay
 import platform.UIKit.endEditing
@@ -85,6 +86,7 @@ internal fun IosMainShell(
         workspace
     }
     LaunchedEffect(workspace) { ExpandOrigins.clear() }
+    if (!demo) TrackAppUse()
     val backStack = remember(workspace) { pageStackOf(AppRoute.Main) }
     // 出栈前收起键盘：网页里的输入框还占着焦点时，页面没了键盘却留着
     val navigator = remember(backStack) { AppNavigator(backStack) { iosKeyWindow?.endEditing(true) } }

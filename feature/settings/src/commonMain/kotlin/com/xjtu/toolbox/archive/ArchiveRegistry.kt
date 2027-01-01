@@ -42,8 +42,11 @@ object ArchiveRegistry {
     /** 手账计数的旧数据在这台设备上并过没有（见 `DailyCounters`），带到别的设备上就不对了。 */
     const val COUNTERS_MOVED_STORE = "daily_counters_moved"
 
+    /** 这台设备在手账记录里的编号（见 `UsageLog`），带到别的设备上，两台会写同一份。 */
+    const val USAGE_DEVICE_STORE = "usage_device"
+
     /** 端内私有、永不进档案的前缀（与 `WrittenAtKeys.kt` 保持一致）。 */
-    private val excludedPrefixes = listOf("plugin_kv_", "plugin_widget_", "mobile_schedule_", "home_care")
+    private val excludedPrefixes = listOf("plugin_kv_", "plugin_widget_", "mobile_schedule_", "home_care", "usage_recent")
 
     /** 端内私有、永不进档案。 */
     private val excludedNames = setOf(
@@ -56,6 +59,7 @@ object ArchiveRegistry {
         WEBDAV_SYNC_STORE,
         WRITTEN_AT_STORE,
         COUNTERS_MOVED_STORE,
+        USAGE_DEVICE_STORE,
         SharedArchiveImport.LEDGER_STORE,
     )
 
@@ -126,7 +130,7 @@ object ArchiveRegistry {
         "reminder_watch" to setOf("seen_exam_*", "cursor_lms*"),
     )
 
-    /** 手账计数：一份 JSON 存着这台设备的累计，两台设备整份互相覆盖只会算错，不自动同步。 */
+    /** 分设备之前的手账计数：一份 JSON 存着这台设备的累计，两台设备整份互相覆盖只会算错，不自动同步。新的记在 `usage_log`。 */
     val usageCounters = setOf("app_usage", "game_playtime", "zyxf_usage", "room_queries")
 
     private val table: Map<String, Entry> = buildMap {
@@ -146,6 +150,7 @@ object ArchiveRegistry {
         put(WEBDAV_SYNC_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
         put(WRITTEN_AT_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true, syncClass = SyncClass.EXCLUDED))
         put(COUNTERS_MOVED_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
+        put(USAGE_DEVICE_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
         // 后续自定义/混搭主题包预留，路径 `global/files/themes/<themeId>/theme.json` 及旁侧图片/字体。
         put("themes", Entry(Scope.GLOBAL, Carrier.FILES, syncClass = SyncClass.OPTIONAL_HEAVY))
 
@@ -201,6 +206,9 @@ object ArchiveRegistry {
         for (name in usageCounters) {
             put(name, Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
         }
+        // 手账的按天记录：每台设备一个月一份，各写各的，可以同步；这两天的还没并进去，只留在本机
+        put("usage_log", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        put("usage_recent", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, excluded = true))
         put("empty_room_cache", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, rebuildable = true))
         put("campus_card", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("campus_card_data_cache", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))

@@ -18,7 +18,7 @@ object AccountPreferences {
         // 自习座位、转专业记录、图书馆与作业记录
         "study_seat", "timed_reminders", "bus_trips", "personal", "home_care", "major_history", "library_log", "lms_due", "lms_submit_log",
         // 手账要用的计数：小游戏时长、打开次数、资料下载、空教室查询
-        "game_playtime", "app_usage", "zyxf_usage", "room_queries",
+        "game_playtime", "app_usage", "zyxf_usage", "room_queries", "usage_log", "usage_recent",
     )
 
     // 仅用于删号，不能把本机运行记录列入存档可写白名单。

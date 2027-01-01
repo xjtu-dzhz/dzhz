@@ -5,6 +5,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.UsageLog
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
@@ -163,8 +164,11 @@ object StudySeatStore {
     fun current(account: String? = AccountContext.activeAccountId, now: LocalDateTime = nowOnCampus()): StudySeat? =
         synchronizedBlock(lock) { read(account) }?.takeIf { StudySeatRules.isCurrent(it, now) }
 
-    /** 标记（换一间就直接替换）。 */
-    fun mark(seat: StudySeat, account: String? = AccountContext.activeAccountId) = update(account) { seat }
+    /** 标记（换一间就直接替换），坐过哪间另记进手账。 */
+    fun mark(seat: StudySeat, account: String? = AccountContext.activeAccountId) {
+        update(account) { seat }
+        UsageLog.add(UsageLog.STUDY_ROOMS, seat.room, date = LocalDate.parse(seat.date), account = account)
+    }
 
     /** 取消；返回取消掉的那间。 */
     fun clear(account: String? = AccountContext.activeAccountId, now: LocalDateTime = nowOnCampus()): StudySeat? {

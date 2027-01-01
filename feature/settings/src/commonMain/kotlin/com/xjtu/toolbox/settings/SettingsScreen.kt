@@ -653,7 +653,10 @@ fun SettingsScreen(
             }))
         }
         host.dataPrivacySection?.let {
-            add(SettingsGroup(GROUP_DATA_PRIVACY, strings.groupDataPrivacy, Icons.Default.CloudSync, cTeal, it))
+            add(SettingsGroup(GROUP_DATA_PRIVACY, strings.groupDataPrivacy, Icons.Default.CloudSync, cTeal, {
+                it()
+                host.account?.takeIf { SettingsRow.YEAR_RECORDS in host.honoredRows }?.let { account -> YearRecordsSection(account, store) }
+            }))
         }
         if (host.sponsorSource != null) {
             add(SettingsGroup(GROUP_SPONSOR, strings.groupSponsor, Icons.Default.Favorite, cOrange, fullPageTarget = SPONSOR_SHEET))

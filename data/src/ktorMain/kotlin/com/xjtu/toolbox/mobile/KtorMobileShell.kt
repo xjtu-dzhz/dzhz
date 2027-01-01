@@ -175,6 +175,7 @@ internal class KtorPageHost(private val workspace: KtorWorkspace) : MobilePageHo
     override fun recordOpenUsage(route: AppRoute) {
         if (workspace.isLoggedIn && !workspace.isDemo && route.id.none { it == '?' || it == '/' }) {
             usageStore.recordSiteUse(route.id)
+            com.xjtu.toolbox.termreport.AppUsage.add("open:${route.id}")
         }
     }
     override fun recordSiteUse(type: LoginType) {
@@ -307,6 +308,7 @@ internal fun KtorMainShell(
         }
     }
     if (!demo && loggedIn) {
+        com.xjtu.toolbox.termreport.TrackAppUse()
         LaunchedEffect(workspace) { ChatterFactsLoader.recordOpen() }
         LaunchedEffect(workspace) { runCatching { workspace.accounts.refreshProfile(workspace.epoch) } }
         LaunchedEffect(workspace, lifecycle) {

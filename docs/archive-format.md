@@ -62,6 +62,13 @@
 
 [小岱督学](pidai.md#小岱督学android)将所选应用的包名集合存为全局设置 `pidai_study/targets`，随存档导入导出，也参与 WebDAV 同步（`CORE_SYNC`）。实验性无障碍选项仅在内存中保留。存档和同步都不包含系统授权或督学运行状态，恢复名单不会切换检测方式、授予权限或启动督学。
 
+### 手账的使用记录
+
+`usage_log<suffix>` 存年度手账用的按天记录，键为 `记录|设备|yyyy-MM`，值为 `日 → 项 → 数` 的 JSON 字符串。每台设备只写带自己编号的键，合并和同步时互不覆盖，读取时把各台设备的加在一起，保留 760 天。关闭「记录使用情况」（`app_settings/year_records`）后不再写入。
+
+- 设备编号在 `usage_device`，今天和昨天的记录在 `usage_recent<suffix>`，两者都不进存档和同步。记录在隔天之后才并入 `usage_log`，避免每次打开应用都触发一次上传。
+- 旧的 `app_usage`、`game_playtime`、`zyxf_usage`、`room_queries`、`agent_usage` 不再写入，读取时一并计入。`agent_usage` 旧版本仍在同步，新版本不搬走也不删除，否则会被当成用户删除。
+
 ## `files/**`
 
 已经是 `AppJson` 编码的 JSON 原样搬运，不重新建模。

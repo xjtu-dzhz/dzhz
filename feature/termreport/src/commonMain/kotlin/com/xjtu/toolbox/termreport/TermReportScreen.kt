@@ -90,6 +90,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.platform.showFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -143,6 +144,7 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
     var savedYears by remember { mutableStateOf(YearReportStore.years(env)) }
     /** 现在能看哪一年的年度总结（北京时间 12 月 26 日起是当年的）。 */
     val reportYear = remember { YearReportSchedule.availableYear() }
+    val settings = remember { SettingsStore() }
     var metas by remember { mutableStateOf<Map<String, TermReportMeta>>(emptyMap()) }
     val account = AccountContext.activeAccountId
     val viewer = viewModel(key = "term-report:${account.orEmpty()}") { TermReportViewerState() }
@@ -486,12 +488,13 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                 // 年度手账揭晓前一个月：先放一张预告卡（只画过去了几个月，不剧透内容）
                 val today = remember { todayOnCampus() }
                 val yearDaysLeft = (YearReportSchedule.unlockDate(today.year).toEpochDays() - today.toEpochDays()).toInt()
-                if (today.year >= FIRST_REPORT_YEAR && yearDaysLeft in 1..TEASER_DAYS) {
+                if (!settings.yearRecords) YearRecordsOff { settings.yearRecords = true }
+                else if (today.year >= FIRST_REPORT_YEAR && yearDaysLeft in 1..TEASER_DAYS) {
                     YearTeaser(today.year, today.monthNumber, yearDaysLeft)
                 }
 
                 // 年度总结：北京时间 12 月 26 日起，纸质年历风格的入口卡放在最上面
-                if (reportYear >= FIRST_REPORT_YEAR) {
+                if (settings.yearRecords && reportYear >= FIRST_REPORT_YEAR) {
                     YearCard(reportYear, saved = reportYear in savedYears, enabled = !busy,
                         onOpen = { if (reportYear in savedYears) openYear(reportYear) else showYear(reportYear) },
                         onRefresh = { showYear(reportYear) })
@@ -595,7 +598,7 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                     status?.allEnded?.forEach { if (it.code !in this) add(it.code) }
                 }.filter { it != ended?.code }.sortedDescending()
 
-                val pastYears = savedYears.filter { it != reportYear }
+                val pastYears = if (settings.yearRecords) savedYears.filter { it != reportYear } else emptyList()
                 if (historyCodes.isNotEmpty() || pastYears.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Small("往期总结")
@@ -698,6 +701,18 @@ private fun YearCard(year: Int, saved: Boolean, enabled: Boolean, onOpen: () -> 
         if (saved) {
             TextLink("重新计算", onRefresh, enabled = enabled, color = ink.copy(alpha = 0.55f))
         }
+    }
+}
+
+/** 用户在设置里关了使用记录：年度手账看不了，可以在这里重新打开。 */
+@Composable
+private fun YearRecordsOff(onTurnOn: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.08f)).padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Body("使用记录已关闭，暂时看不了年度手账")
+        Pill("打开记录", onClick = onTurnOn)
     }
 }
 
