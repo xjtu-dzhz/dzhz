@@ -206,15 +206,49 @@ class CampusCardViewModelTest {
     }
 
     @Test
-    fun `离线终端晚传的流水刷新后补上`() {
+    fun `离线终端晚传、排在几页之后的流水刷新后也能补上`() {
         val source = LedgerSource()
         val vm = CampusCardViewModel(source, SavedStateHandle())
         vm.awaitIdle()
-        val late = Transaction(time = "${todayOnCampus().minus(3, DateTimeUnit.DAY)} 07:30:00", amount = -3.0, description = "晚传（假）")
+        vm.selectRange(TimeRange.ONE_YEAR)
+        vm.awaitIdle()
+        val late = Transaction(time = "${todayOnCampus().minus(200, DateTimeUnit.DAY)} 07:30:00", amount = -3.0, description = "晚传（假）")
         source.upstream += late
         vm.load()
         vm.awaitIdle()
         assertEquals(1, vm.transactions.count { it == late })
+        assertEquals(source.between(vm.range.first, vm.range.second), vm.transactions)
+    }
+
+    @Test
+    fun `学校清掉的旧流水，本机存着的还在`() {
+        val source = LedgerSource()
+        val vm = CampusCardViewModel(source, SavedStateHandle())
+        vm.awaitIdle()
+        vm.selectRange(TimeRange.ONE_YEAR)
+        vm.awaitIdle()
+        val before = vm.transactions
+        source.upstream.removeAll { it.time.take(10) < todayOnCampus().minus(100, DateTimeUnit.DAY).toString() }
+        vm.load()
+        vm.awaitIdle()
+        assertEquals(before, vm.transactions)
+        assertEquals(before, source.held?.transactions)
+    }
+
+    @Test
+    fun `打开一次就把入学以来的流水都存下，页面仍只显示选的那段`() {
+        val source = LedgerSource()
+        val enrolledOn = todayOnCampus().minus(380, DateTimeUnit.DAY)
+        val vm = CampusCardViewModel(source, SavedStateHandle(), enrolledOn = enrolledOn)
+        vm.awaitIdle()
+        runBlocking { withTimeout(5_000) { while (source.held?.rangeStart != enrolledOn.toString()) kotlinx.coroutines.delay(10) } }
+        assertEquals(source.between(enrolledOn, todayOnCampus()), source.held?.transactions, "不缺不重")
+        assertEquals(source.between(vm.range.first, vm.range.second), vm.transactions)
+
+        source.asked.clear()
+        vm.load()
+        vm.awaitIdle()
+        assertTrue(source.asked.all { it.second == vm.range.second }, "存过的不再去取：${source.asked}")
     }
 
     @Test
@@ -229,7 +263,7 @@ class CampusCardViewModelTest {
             listOf(TimeRange.ONE_MONTH, TimeRange.THREE_MONTHS, TimeRange.SIX_MONTHS, TimeRange.ONE_YEAR, TimeRange.TWO_YEARS),
             TimeRange.within(2),
         )
-        assertEquals(TimeRange.ONE_YEAR, CampusCardViewModel(FakeCardSource(), SavedStateHandle()).ranges.last(), "没有学籍信息时和以前一样")
+        assertEquals(TimeRange.ONE_YEAR, TimeRange.within(1).last(), "没有学籍信息时和以前一样")
     }
 
     @Test
@@ -281,6 +315,10 @@ class CampusCardViewModelTest {
 
         override suspend fun persist(card: CardInfo, transactions: List<Transaction>, from: LocalDate, to: LocalDate, accountId: String?) {
             held = (held ?: CampusCardSnapshot(card)).withTransactions(transactions, from, to)
+        }
+
+        override suspend fun persistTransactions(transactions: List<Transaction>, from: LocalDate, to: LocalDate, accountId: String?) {
+            held = held?.extendedBack(transactions, from, to) ?: held
         }
     }
 

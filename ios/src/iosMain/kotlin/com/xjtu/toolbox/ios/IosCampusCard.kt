@@ -122,7 +122,7 @@ internal suspend fun refreshIosCard(cache: IosCardCache, session: IosCampusSessi
     // 余额变过、流水还没跟上的，也接着取
     val spent = card.balance != cache.current()?.cardInfo?.balance || cache.mealLog.waitingSince > 0L
     val transactions = if (!withTransactions && !spent) null else try {
-        source.allTransactions(from, today, maxPages = 40)
+        source.allTransactions(from, today, maxPages = 400)
     } catch (_: Exception) {
         currentCoroutineContext().ensureActive()
         null // 流水没拉全，余额照样更新

@@ -141,9 +141,11 @@ fun CampusCardScreen(
     val common = CommonStrings.current
     val owner = CardPageOwner()
     val vm: CampusCardViewModel = viewModel(key = owner.key) {
+        val enrollment = com.xjtu.toolbox.hello.StudentEnrollment.held(owner.accountId)
         CampusCardViewModel(
             source, savedState(), onBalanceChanged, owner = owner,
-            rangeYears = com.xjtu.toolbox.hello.StudentEnrollment.held(owner.accountId)?.cardRangeYears(todayOnCampus()) ?: 1,
+            rangeYears = enrollment?.cardRangeYears(todayOnCampus()) ?: 1,
+            enrolledOn = enrollment?.enrolledOn,
         )
     }
     if (!owner.isCurrent()) return

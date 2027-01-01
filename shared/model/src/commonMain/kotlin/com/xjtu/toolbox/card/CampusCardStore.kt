@@ -44,7 +44,8 @@ fun CampusCardSnapshot.heldRange(): ClosedRange<LocalDate>? {
 }
 
 /**
- * 把 [from]..[to] 的整段流水并进已存的一份：这一段以新取的为准，段外存着的留下，卡面和余额更新时间不变。
+ * 把 [from]..[to] 的整段流水并进已存的一份，卡面和余额更新时间不变。
+ * 已存的一笔都不删：学校只留一段时间，这次没取到的可能是它已经清掉了。
  *
  * 两段接不上时只留新的：中间缺一截还当成整段都有，下次就不会去补。
  * 已存的最后一天当时还没过完，所以新的一段要从那天或更早取起才算接上。
@@ -61,14 +62,17 @@ fun CampusCardSnapshot.withTransactions(
             rangeEnd = to.toString(),
             transactionsComplete = true,
         )
-    val fetched = from.toString()..to.toString()
+    val fetched = transactions.mapTo(HashSet()) { it.uniqueKey() }
     return copy(
         // 首页按「最新的在前」取最近几笔
-        transactions = (transactions + this.transactions.filter { it.time.take(10) !in fetched }).sortedByDescending { it.time },
+        transactions = (transactions + this.transactions.filter { it.uniqueKey() !in fetched }).sortedWith(NEWEST_FIRST),
         rangeStart = minOf(from, held.start).toString(),
         rangeEnd = maxOf(to, held.endInclusive).toString(),
     )
 }
+
+/** 同一秒的几笔再按内容排，两台设备合出来的顺序才一样。 */
+private val NEWEST_FIRST = compareByDescending<Transaction> { it.time }.thenByDescending { it.uniqueKey() }
 
 /** 不含今天的旧区间：能把已存的那份往前接长才并，否则返回 null，不动已存的。 */
 fun CampusCardSnapshot.extendedBack(

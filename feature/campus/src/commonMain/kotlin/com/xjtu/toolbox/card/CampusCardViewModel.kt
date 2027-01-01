@@ -67,7 +67,10 @@ internal enum class TimeRange(val label: String, val months: Int?) {
 
 /** 流水最多看近几年：入学满一年多给一年，到学制为止，最多四年。 */
 internal fun StudentEnrollment.cardRangeYears(today: LocalDate): Int =
-    (LocalDate(year, 9, 1).yearsUntil(today) + 1).coerceIn(1, schoolingYears.coerceIn(1, 4))
+    (enrolledOn.yearsUntil(today) + 1).coerceIn(1, schoolingYears.coerceIn(1, 4))
+
+/** 按九月一日入学算。 */
+internal val StudentEnrollment.enrolledOn: LocalDate get() = LocalDate(year, 9, 1)
 
 /**
  * 「自定义」子菜单里的常用区间。学期按学年对半分（9–2 月秋季、3–8 月春季）：
@@ -148,7 +151,11 @@ internal class CampusCardViewModel(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val owner: CardPageOwner = CardPageOwner(),
     rangeYears: Int = 1,
+    /** 入学那天；有了才在后台把更早的流水存下来，见 [keepEarlier]。 */
+    private val enrolledOn: LocalDate? = null,
 ) : ViewModel() {
+    private var keepingEarlier = false
+
     /** 时间范围菜单的选项。进页面时定下，页面开着期间不变。 */
     val ranges: List<TimeRange> = TimeRange.within(rangeYears)
 
@@ -286,6 +293,10 @@ internal class CampusCardViewModel(
                     val card = info.getOrNull()
                     if (card == null) request.persistTransactions(list, from, end, accountId)
                     else request.persist(card, list, from, end, accountId)
+                    if (enrolledOn != null && !keepingEarlier) {
+                        keepingEarlier = true
+                        viewModelScope.launch { keepEarlier(enrolledOn) }
+                    }
                 }
                 if (!isCurrent || switched()) return@restart
                 if (info.isSuccess) {
@@ -338,12 +349,38 @@ internal class CampusCardViewModel(
         }
         if (cached == null || held == null || cached.transactions.isEmpty()) return allTransactions(start, end, maxPages = 400) to start
         val heldStart = held.start
-        val known = cached.transactions.mapTo(HashSet()) { it.uniqueKey() }
-        val fresh = transactionsUntilKnown(maxOf(start, heldStart), end, maxPages = 400, pageSize = PAGE_SIZE) { it.uniqueKey() in known }
+        val from = maxOf(start, heldStart)
+        val kept = cached.transactions
+        val known = kept.mapTo(HashSet()) { it.uniqueKey() }
+        var total = 0
+        val fresh = transactionsUntilKnown(from, end, maxPages = 400, pageSize = PAGE_SIZE, onTotal = { total = it }) { it.uniqueKey() in known }
+        var recent = fresh.distinctBy { it.uniqueKey() }.filter { it.uniqueKey() !in known } + kept
+        // 服务端的条数比手里的多：离线终端晚传的一笔排在很后面，没拉到，整段重对一遍
+        if (recent.size < total) {
+            val all = allTransactions(from, end, maxPages = 400)
+            val seen = all.mapTo(HashSet()) { it.uniqueKey() }
+            recent = all + kept.filter { it.uniqueKey() !in seen }
+        }
         val older = if (start < heldStart) allTransactions(start, heldStart.minus(1, DateTimeUnit.DAY), maxPages = 400) else emptyList()
-        return (fresh + cached.transactions.filter { tx -> tx.date()?.let { it in start..end } == true } + older)
-            .distinctBy { it.uniqueKey() }
-            .sortedByDescending { it.time } to start
+        return (recent + older).sortedByDescending { it.time } to start
+    }
+
+    /**
+     * 把 [since] 以来学校还留着的流水分段存下来：学校只留一段时间，等想看时再取就没有了。
+     * 从已存的最早一天往前，一次半年；取不到就停，下次打开接着来。存到 [since] 以后不再请求。
+     */
+    private suspend fun keepEarlier(since: LocalDate) {
+        val today = todayOnCampus()
+        var last: LocalDate? = null
+        while (!switched()) {
+            val start = source.snapshot(today, today, accountId)?.heldRange()?.start ?: return
+            if (start <= since || start == last) return
+            last = start
+            val from = maxOf(since, start.minus(6, DateTimeUnit.MONTH))
+            val to = start.minus(1, DateTimeUnit.DAY)
+            val earlier = attempt { source.allTransactions(from, to, maxPages = 400) }.getOrNull() ?: return
+            if (!switched()) source.persistTransactions(earlier, from, to, accountId)
+        }
     }
 
     fun loadMore() {

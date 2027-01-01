@@ -23,7 +23,7 @@ class CampusCardSnapshotMergeTest {
         assertEquals(
             listOf("2026-10-22 12:00:00", "2026-10-20 18:00:00", "2026-10-20 12:00:00", "2026-10-10 12:00:00"),
             merged.transactions.map { it.time },
-            "最新的在前，段内以新取的为准，不重复",
+            "最新的在前，不重复",
         )
         assertEquals(held.cardInfo, merged.cardInfo)
         assertEquals(1_000L, merged.savedAt)
@@ -74,6 +74,16 @@ class CampusCardSnapshotMergeTest {
         assertEquals(merged, tablet.mergedWith(phone), "谁合谁都一样")
         assertEquals(merged, merged.mergedWith(phone), "合过的再合一遍不变")
         assertEquals(merged, merged.mergedWith(tablet))
+    }
+
+    @Test
+    fun whatTheSchoolNoLongerHasIsNotErased() {
+        // 平板也选了同样长的范围，但学校已经清掉三月的，它那份里没有
+        val phone = snapshot(day(1, 1), day(20), 1_000L, day(20), day(5, 3))
+        val tablet = snapshot(day(1, 1), day(25), 2_000L, day(25), day(20))
+        val merged = phone.mergedWith(tablet)
+        assertEquals(listOf(tx(day(25)), tx(day(20)), tx(day(5, 3))), merged.transactions)
+        assertEquals(merged, tablet.mergedWith(phone))
     }
 
     @Test

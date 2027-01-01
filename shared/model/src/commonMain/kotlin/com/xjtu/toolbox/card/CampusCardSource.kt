@@ -124,12 +124,13 @@ suspend fun CampusCardSource.allTransactions(
     throw RuntimeException("查询校园卡流水返回了残缺流水数据")
 }
 
-/** 从第 1 页往后拉，拉到某页里出现 [isKnown] 的流水为止。 */
+/** 从第 1 页往后拉，拉到某页里出现 [isKnown] 的流水为止。[onTotal] 收到服务端说的这段总条数。 */
 suspend fun CampusCardSource.transactionsUntilKnown(
     startDate: LocalDate,
     endDate: LocalDate,
     maxPages: Int,
     pageSize: Int = 50,
+    onTotal: (Int) -> Unit = {},
     isKnown: (Transaction) -> Boolean,
 ): List<Transaction> {
     val records = mutableListOf<Transaction>()
@@ -138,6 +139,7 @@ suspend fun CampusCardSource.transactionsUntilKnown(
     var extra = -1
     for (page in 1..maxPages) {
         val (total, batch) = transactions(startDate, endDate, page, pageSize)
+        onTotal(total)
         if (batch.isEmpty() && records.size < total) throw RuntimeException("查询校园卡流水返回了残缺流水数据")
         if (batch.isNotEmpty() && !seenPages.add(pageSignature(batch))) throw RuntimeException("查询校园卡流水返回了重复分页数据")
         records += batch

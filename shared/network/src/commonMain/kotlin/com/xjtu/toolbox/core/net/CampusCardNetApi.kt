@@ -89,7 +89,7 @@ class CampusCardNetApi(
         to: LocalDate,
         accountId: String?,
     ): CampusCardSnapshot? {
-        val held = session ?: return null
+        val held = session?.takeIf { sessionOwner == accountId } ?: return null
         return held.copy(
             transactions = held.transactions.filter { tx ->
                 val date = tx.time.take(10)
@@ -109,12 +109,17 @@ class CampusCardNetApi(
         accountId: String?,
     ) {
         val now = Clock.System.now().toEpochMilliseconds()
-        session = (session?.copy(cardInfo = card, savedAt = now) ?: CampusCardSnapshot(cardInfo = card, savedAt = now))
+        val held = session?.takeIf { sessionOwner == accountId }
+        sessionOwner = accountId
+        session = (held?.copy(cardInfo = card, savedAt = now) ?: CampusCardSnapshot(cardInfo = card, savedAt = now))
             .withTransactions(transactions, from, to)
     }
 
     /** 本次会话里最后落盘的那一份；刷新页面即失效。 */
     private var session: CampusCardSnapshot? = null
+
+    /** [session] 是谁的。切了账号不能把两个人的流水并到一起。 */
+    private var sessionOwner: String? = null
 
     // ─── serve 模式────────────────────────────────────────────
 
