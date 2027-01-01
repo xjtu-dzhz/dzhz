@@ -37,6 +37,38 @@ class DataCache private constructor(private val cacheDir: File) : ScheduleCacheS
     ) : this(File(context.applicationContext.cacheDir, "data_cache${AccountContext.suffixFor(accountId)}"))
 
     private val lock = directoryLock(cacheDir)
+
+    /**
+     * 供后台预载和首屏同步读取共用的文件快照。磁盘写回后用 [publish] 更新内存。
+     * [decode] 在并发首次读取时可能执行两次，只做纯解码，不执行写入等副作用。
+     */
+    internal class Snapshot<T>(private val key: String, private val ttlMs: Long, private val decode: (String?) -> T) {
+        private class Entry<T>(val account: String?, val decoded: Lazy<T>)
+
+        @Volatile
+        private var held: Entry<T>? = null
+
+        fun read(context: Context, account: String?): T {
+            fun hit() = held?.takeIf { it.account == account }
+            val entry = hit() ?: run {
+                val cache = DataCache(context, account)
+                synchronized(cache.lock) {
+                    // 等目录锁时预载可能已读完。原文随读取一起发布，防止首屏再读一遍。
+                    hit() ?: run {
+                        val raw = cache.get(key, ttlMs)
+                        Entry(account, lazy(LazyThreadSafetyMode.PUBLICATION) { decode(raw) }).also { held = it }
+                    }
+                }
+            }
+            // 解码不占目录锁，也不等另一线程解码。旧读取完成时只更新自己的 entry，不能覆盖新快照。
+            return entry.decoded.value
+        }
+
+        fun publish(account: String?, value: T) {
+            held = Entry(account, lazyOf(value))
+        }
+    }
+
     /** ── [ScheduleCacheStore] 的五个一行转发 ── */
     override fun readJson(key: String, ttlMs: Long): String? = get(key, ttlMs)
 

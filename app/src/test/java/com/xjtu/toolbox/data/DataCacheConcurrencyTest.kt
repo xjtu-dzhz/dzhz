@@ -22,6 +22,42 @@ class DataCacheConcurrencyTest {
     private val dir = File(app.cacheDir, "data_cache" + AccountContext.suffixFor(account))
 
     @Test
+    fun firstFrameReusesPreloadedBytesWithoutWaitingForTheDecoder() {
+        val cache = DataCache(app, account)
+        val started = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val snapshot = DataCache.Snapshot("snapshot", Long.MAX_VALUE) { raw ->
+            assertFalse(Thread.holdsLock(DataCache.directoryLock(dir)))
+            if (started.count != 0L) {
+                started.countDown()
+                check(resume.await(15, TimeUnit.SECONDS))
+            }
+            raw
+        }
+        val workers = Executors.newFixedThreadPool(2)
+        try {
+            assertTrue(cache.put("snapshot", "old"))
+            val preloading = workers.submit<String?> { snapshot.read(app, account) }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            // 预载已读完，还没解码。移走文件，首屏若重新读盘会拿到 null。
+            assertTrue(cache.invalidate("snapshot"))
+            val firstFrame = workers.submit<String?> { snapshot.read(app, account) }
+            assertEquals("old", firstFrame.get(5, TimeUnit.SECONDS))
+            assertTrue(cache.put("snapshot", "fresh"))
+            snapshot.publish(account, "fresh")
+            resume.countDown()
+            preloading.get(5, TimeUnit.SECONDS)
+            assertEquals("fresh", snapshot.read(app, account))
+            assertNull(snapshot.read(app, "$account-other"))
+            assertEquals("fresh", snapshot.read(app, account))
+        } finally {
+            resume.countDown()
+            workers.shutdownNow()
+            cache.clearAll()
+        }
+    }
+
+    @Test
     fun allInstancesAndClearUseTheDirectoryLock() {
         val first = DataCache(app, account)
         val second = DataCache(app, account)
