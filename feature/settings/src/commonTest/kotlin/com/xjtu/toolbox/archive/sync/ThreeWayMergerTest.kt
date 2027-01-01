@@ -58,6 +58,40 @@ class ThreeWayMergerTest {
     }
 
     @Test
+    fun `校园卡流水两边合成一份，后写的短范围不盖掉长历史`() {
+        fun snapshot(from: String, to: String, savedAt: Long, vararg days: String) = com.xjtu.toolbox.card.CampusCardSnapshot(
+            com.xjtu.toolbox.card.CardInfo(balance = 10.0), days.map { com.xjtu.toolbox.card.Transaction(time = "$it 12:00:00", amount = -8.0) },
+            from, to, savedAt, transactionsComplete = true,
+        )
+        fun bundle(snapshot: com.xjtu.toolbox.card.CampusCardSnapshot) = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(
+                StoreSnapshot(
+                    "campus_card_data_cache_2210000001",
+                    mapOf("snapshot" to StoreValue.S(com.xjtu.toolbox.util.AppJson.encodeToString(com.xjtu.toolbox.card.CampusCardSnapshot.serializer(), snapshot))),
+                    mapOf("snapshot" to snapshot.savedAt),
+                ),
+            ),
+        )
+        val phone = bundle(snapshot("2025-01-01", "2026-10-20", 1_000L, "2026-10-20", "2025-03-05"))
+        val tablet = bundle(snapshot("2026-10-01", "2026-10-25", 2_000L, "2026-10-25", "2026-10-20"))
+
+        // 平板那份更新，手机上次同步后也没再动过：按新旧取会整份换成平板的
+        val merged = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(baselineOf(phone), phone, tablet, defaultConfig))
+        val value = assertIs<StoreValue.S>(merged.localKeyMutations.single { it.key == "snapshot" }.value)
+        val kept = com.xjtu.toolbox.util.AppJson.decodeFromString(com.xjtu.toolbox.card.CampusCardSnapshot.serializer(), value.v)
+        assertEquals("2025-01-01", kept.rangeStart)
+        assertEquals(listOf("2026-10-25", "2026-10-20", "2025-03-05"), kept.transactions.map { it.time.take(10) })
+        assertTrue(merged.remoteChanged, "合成的那份要传上去，平板下次才拿得到")
+
+        // 平板拿到后两边一致，不再来回写
+        val done = SyncBundle(accounts = listOf(accountA), stores = merged.mergedSharedStores)
+        val next = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(merged.nextBaseline, tablet, done, defaultConfig))
+        assertFalse(next.remoteChanged)
+        assertEquals(value, next.localKeyMutations.single { it.key == "snapshot" }.value)
+    }
+
+    @Test
     fun `本地未变且远端新增或修改时，即使缺 at 也采纳远端`() {
         val baseBundle = SyncBundle(
             accounts = listOf(accountA),
