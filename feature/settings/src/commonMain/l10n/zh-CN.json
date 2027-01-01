@@ -65,7 +65,7 @@
   "hide_identity_title": "隐藏手机号和证件号",
   "hide_identity_summary": "点按后显示",
   "hide_amounts_title": "隐藏余额和成绩",
-  "hide_amounts_summary": "校园卡页和成绩页，点按后显示",
+  "hide_amounts_summary": "页面上点按后显示，小组件和提醒不写数字",
   "usual_campus_title": "常用校区",
   "usual_campus_auto": "自动",
   "usual_campus_auto_now": "自动（{campus}）",
