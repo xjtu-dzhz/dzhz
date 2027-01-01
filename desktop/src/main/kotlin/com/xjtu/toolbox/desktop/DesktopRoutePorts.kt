@@ -222,6 +222,7 @@ internal class DesktopAppCorePorts(
         api = YellowPageApi(yellowPageClient),
         errorText = { FriendlyError.of(it, DesktopStrings.current.actionLoadYellowPage) },
     )
+    override val mapCacheRoot: suspend () -> String = { desktopCacheRoot().path }
     override fun busSource(): BusSource = if (demo != null) DemoBusSource else BusApi(yellowPageClient)
     override fun emptyRoomConfig(): EmptyRoomPortConfig {
         val prefs = keyValueStore("empty_room")
