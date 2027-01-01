@@ -231,8 +231,8 @@ fun TermReport.highlights(): List<String> = buildList {
     study?.examPeak?.let { (d, n) -> add("${d.md()} 一天连考 $n 场") }
     card?.let { c ->
         c.longestMealDay?.let { (d, first, last) -> add("${d.md()}，你从 $first 吃到了 $last") }
-        c.meal?.latest?.let { add("最晚的一顿：${it.stamp()} · ${it.displayMerchant}") }
-        c.meal?.earliest?.let { add("最早的一顿：${it.stamp()} · ${it.displayMerchant}") }
+        c.meal?.latest?.let { add("最晚的一顿：${it.stamp()} · ${it.window()}") }
+        c.meal?.earliest?.let { add("最早的一顿：${it.stamp()} · ${it.window()}") }
         c.meal?.canteen?.let { add("最常去：${it.first}（${it.second} 次）") }
         c.priciestDay?.let { (d, v) -> add("花钱最多的一天：${d.md()}，¥%.0f".fmt(v)) }
     }
@@ -252,10 +252,10 @@ fun TermReport.eggs(): List<Pair<String, String>> = buildList {
         add(d.md() to "从 $first 到 $last 都在学校解决三餐，那天在外头忙了一整天")
     }
     card?.meal?.latest?.takeIf { (mealMinutes(it) ?: 0) >= 24 * 60 }?.let {
-        add(it.stamp() to "凌晨还在「${it.displayMerchant}」吃了一顿热的，还好没饿着肚子熬夜")
+        add(it.stamp() to "凌晨还在「${it.window()}」吃了一顿热的，还好没饿着肚子熬夜")
     }
     card?.meal?.earliest?.takeIf { (mealMinutes(it) ?: 24 * 60) < 6 * 60 + 40 }?.let {
-        add(it.stamp() to "天还没亮透，你已经在「${it.displayMerchant}」吃上了")
+        add(it.stamp() to "天还没亮透，你已经在「${it.window()}」吃上了")
     }
     library?.topSeat?.takeIf { it.second >= 8 }?.let { (s, n) ->
         add("$n 次" to "图书馆的「$s」你坐了 $n 次，那张桌子快成你的固定工位了")
@@ -289,6 +289,9 @@ fun TermReport.eggs(): List<Pair<String, String>> = buildList {
     }
     grades?.takeIf { it.top95 >= 3 }?.let { add("${it.top95} 门 95+" to "一学期拿了 ${it.top95} 门 95 分以上，每一门都是实打实啃下来的") }
 }
+
+/** 这一顿在哪个窗口；流水里没写的说食堂。 */
+private fun Transaction.window() = if (mealPlace(this) != null) displayMerchant else "食堂"
 
 /** 流水时间换成「一天里的分钟数」，凌晨 0–3 点算前一天的 24–27 点。 */
 private fun mealMinutes(tx: Transaction): Int? {

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.util.AppJson
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** 存档卡片展示用的轻量元信息（主称号 + 一行摘要）。 */
@@ -62,7 +63,13 @@ private fun ReportFiles.pages(): List<String> = names().filter { it.endsWith(".h
 
 /** 一年的几个总数；没有那一块的记 null。 */
 @Serializable
-data class YearTotals(val meals: Int? = null, val spend: Double? = null, val sections: Int? = null, val courses: Int? = null)
+data class YearTotals(
+    /** 早先存的是刷卡笔数，不能拿来比，换个名字就不会读到。 */
+    @SerialName("mealCount") val meals: Int? = null,
+    val spend: Double? = null,
+    val sections: Int? = null,
+    val courses: Int? = null,
+)
 
 /** 生成过的年度总结：和学期总结同一个目录下的 `year/` 子目录，按年份存。 */
 object YearReportStore {

@@ -541,16 +541,13 @@ private fun YearReport.momentSlides(): List<Pair<LocalDate, String>> = buildList
     lateNight?.let { add(it.date to nightSlide(it)) }
 }.sortedBy { it.first }
 
-/** 离校与返校：走之前最后一笔、回来第一顿。 */
+/** 离校与返校：走之前最后一顿、回来第一顿。 */
 private fun YearReport.tripSlide(t: Trip): String {
     val (from, to, accent) = seasonColors(seasonOf(t.leaveDate))
-    val backPlace = t.backPlace.ifBlank { t.back.substringAfter("在", "") }
-    val isFav = backPlace.isNotBlank() && card?.topCanteen?.first == backPlace
-    val closing = when {
-        t.backMeal && backPlace.isNotBlank() && isFav -> "隔了 ${t.days} 天，回来第一顿还是${backPlace}，果然还是这口"
-        t.backMeal && backPlace.isNotBlank() -> "隔了 ${t.days} 天，回来第一顿还是${backPlace}，一进门就还是熟悉的味道"
-        backPlace.isNotBlank() -> "隔了 ${t.days} 天，回来第一站是${backPlace}"
-        else -> "隔了 ${t.days} 天，终于又回到这里"
+    val closing = when (t.backPlace) {
+        null -> "隔了 ${t.days} 天，终于又回到这里"
+        card?.topCanteen?.first -> "隔了 ${t.days} 天，回来第一顿还是${t.backPlace}，果然还是这口"
+        else -> "隔了 ${t.days} 天，回来第一顿还是${t.backPlace}，一进门就还是熟悉的味道"
     }
     return slide("${t.label}离校", from, to, accent, null) {
         raw(ReportScene.trip())
@@ -558,8 +555,8 @@ private fun YearReport.tripSlide(t: Trip): String {
         count(t.days.toLong(), 72, suf = "天")
         raw(buildString {
             append("<ol class=\"yr-trip\">")
-            append("<li style=\"--i:0\"><b>${t.leaveDate.dot()}</b><span>走之前最后一笔</span><p>${esc(t.leave)}</p></li>")
-            append("<li style=\"--i:1\"><b>${t.backDate.dot()}</b><span>${if (t.backMeal) "回来第一顿" else "回来第一笔"}</span><p>${esc(t.back)}</p></li>")
+            append("<li style=\"--i:0\"><b>${t.leaveDate.dot()}</b><span>走之前最后一顿</span><p>${esc(t.leave)}</p></li>")
+            append("<li style=\"--i:1\"><b>${t.backDate.dot()}</b><span>回来第一顿</span><p>${esc(t.back)}</p></li>")
             append("</ol>")
         })
         quote(closing)
@@ -599,7 +596,7 @@ private fun YearReport.nightSlide(n: LateNight): String {
         body(buildString {
             append("${n.date.md()}，")
             append(when {
-                n.where != null -> "你还醒着，在${n.where}刷了一笔卡"
+                n.where != null -> "你还在${n.where}吃东西"
                 n.byPhone -> "过了零点还没放下手机"
                 else -> "过了零点还在用盒子"
             })
@@ -763,7 +760,7 @@ private fun YearReport.posterSlide(logo: String?): String {
         courses?.let { add("上了 ${it.courses} 门课、${it.sections} 节") }
         library?.let { add("图书馆约座 ${it.days} 天") }
         lateNight?.let { add("最晚的一夜熬到${if (it.clock == "零点多") "零点多" else "凌晨 ${it.clock}"}") }
-        card?.let { add("吃了 ${it.meals} 顿饭") }
+        card?.meals?.takeIf { it > 0 }?.let { add("吃了 $it 顿饭") }
         usage?.let { add("打开盒子 ${it.launches} 次") }
     }.take(5)
     return slide("年度海报", PAPER_FROM, PAPER_TO, c1, null, id = "poster-slide") {
