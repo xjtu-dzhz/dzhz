@@ -32,6 +32,4 @@ internal fun weatherName(code: Int): String? = with(HomeStrings.current) {
     }
 }
 
-internal val WeatherReading.degrees: String get() = "${temperature.roundToInt()}°"
-
-internal val WeatherReading.shownLabel: String? get() = weatherName(code)?.let { "$it $degrees" }
+internal val WeatherReading.shownLabel: String? get() = weatherName(code)?.let { "$it ${temperature.roundToInt()}°" }
