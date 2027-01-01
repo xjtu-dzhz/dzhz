@@ -308,7 +308,7 @@ internal class DesktopAppCorePorts(
                 val account = AccountContext.activeAccountId.orEmpty()
                 val epoch = AccountContext.switchEpoch
                 val calendar = remember(account, epoch) {
-                    val session = com.xjtu.toolbox.schedule.DataScheduleSession({ auth.sessionManager }, { auth.sessionManager.credentials })
+                    val session = com.xjtu.toolbox.schedule.DataScheduleSession({ auth.sessionManager })
                     com.xjtu.toolbox.sports.SportsScheduleCalendar(
                         desktopAccountCache(account), { session.ensureLogin(userInitiated = false) }, { AccountContext.switchEpoch == epoch },
                     )
