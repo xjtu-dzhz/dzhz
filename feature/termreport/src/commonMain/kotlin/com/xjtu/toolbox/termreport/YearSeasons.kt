@@ -67,7 +67,7 @@ internal class DayTraces(
             }
         }
         val meals = day.filter { categoryOf(it) == "餐饮" }
-        meals.lastOrNull()?.let { tx -> tx.hm()?.takeIf { it >= "21:00" }?.let { add(Fact("late", "$it 还在${canteenOf(tx.displayMerchant)}吃夜宵", 5)) } }
+        meals.lastOrNull()?.let { tx -> tx.hm()?.takeIf { it >= "21:00" }?.let { add(Fact("late", "$it 还在${mealPlace(tx) ?: "学校"}吃夜宵", 5)) } }
         (agent[d] ?: 0).takeIf { it >= 5 }?.let { add(Fact("agent", "和小岱聊了 $it 句", 3)) }
         countVisits(meals, ::mealPlace).maxByOrNull { it.value }?.let { (where, n) ->
             add(Fact("meal", if (n == 1) "在${where}吃了一顿" else "在${where}吃了 $n 顿", 1))
@@ -161,11 +161,8 @@ internal fun seasons(
             }
             add(SeasonItem(e.date, e.title, line, priority = 5)); needsYou += e.date to e.title
         }
-        txs.firstOrNull { it.amount < 0 && mealPlace(it) != null }?.let { tx ->
-            dateOf(tx.time)?.takeIf(::inSeason)?.let { d ->
-                val clock = tx.time.drop(11).take(5).trimStart('0').let { if (it.startsWith(":")) "0$it" else it }
-                add(SeasonItem(d, "今年第一顿", "", "$clock，在${mealPlace(tx)}", priority = 4))
-            }
+        txs.firstOrNull { it.amount < 0 && it.isMeal() }?.let { tx ->
+            dateOf(tx.time)?.takeIf(::inSeason)?.let { d -> add(SeasonItem(d, "今年第一顿", "", tx.at(), priority = 4)) }
         }
         courses?.firstClass?.takeIf { inSeason(it.first) }?.let { (d, name) -> add(SeasonItem(d, "今年第一节课", "", "「$name」", priority = 4)) }
         termEnds.filter { inSeason(it.first) }.forEach { (d, label, title) ->

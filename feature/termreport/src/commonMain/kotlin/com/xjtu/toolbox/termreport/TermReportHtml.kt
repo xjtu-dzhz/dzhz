@@ -1130,7 +1130,7 @@ private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
             append("</ol>")
         })
         if (f.lastMeal == null && f.lastClass != null) small("离校以后再刷新一次，这里会补上最后一顿")
-        quote(if (f.lastClass != null) "那天走出教室的时候，还不知道那是最后一节" else "那天刷完卡的时候，大概没留意那是离校前最后一笔")
+        quote(if (f.lastClass != null) "那天走出教室的时候，还不知道那是最后一节" else "那天刷完卡的时候，大概没留意那是离校前最后一顿")
     })
     add(slide("毕业", "#18142E", "#3A2758", "#FBCFE8", null) {
         celebrate = true

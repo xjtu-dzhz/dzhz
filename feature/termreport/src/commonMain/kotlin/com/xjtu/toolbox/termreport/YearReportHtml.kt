@@ -544,10 +544,10 @@ private fun YearReport.momentSlides(): List<Pair<LocalDate, String>> = buildList
 /** 离校与返校：走之前最后一顿、回来第一顿。 */
 private fun YearReport.tripSlide(t: Trip): String {
     val (from, to, accent) = seasonColors(seasonOf(t.leaveDate))
-    val isFav = card?.topCanteen?.first == t.backPlace
-    val closing = when {
-        isFav -> "隔了 ${t.days} 天，回来第一顿还是${t.backPlace}，果然还是这口"
-        else -> "隔了 ${t.days} 天，回来第一顿是${t.backPlace}"
+    val closing = when (t.backPlace) {
+        null -> "隔了 ${t.days} 天，终于又回到这里"
+        card?.topCanteen?.first -> "隔了 ${t.days} 天，回来第一顿还是${t.backPlace}，果然还是这口"
+        else -> "隔了 ${t.days} 天，回来第一顿还是${t.backPlace}，一进门就还是熟悉的味道"
     }
     return slide("${t.label}离校", from, to, accent, null) {
         raw(ReportScene.trip())
