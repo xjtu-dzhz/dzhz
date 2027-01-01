@@ -11,6 +11,7 @@ private val WRITTEN_AT_EXCLUDED_STORES = setOf(
     "serve_schedule",
     "cas_gate",
     "agent_config_fallback",
+    "home_care",
     "archive_written_at",
     "xjtu_credentials",
     "xjtu_accounts",

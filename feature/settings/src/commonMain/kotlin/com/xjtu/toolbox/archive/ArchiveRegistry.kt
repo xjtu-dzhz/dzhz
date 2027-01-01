@@ -52,6 +52,7 @@ object ArchiveRegistry {
         "serve_schedule",
         "cas_gate",
         "agent_config_fallback",
+        "home_care",
         WEBDAV_CREDENTIALS_STORE,
         WEBDAV_SYNC_STORE,
         WRITTEN_AT_STORE,
@@ -216,6 +217,8 @@ object ArchiveRegistry {
         put("self_todos", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         // 称呼和常用校区
         put("personal", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        // 首页关心的话：昨晚用到几点、这周说过哪几句，只留在本机
+        put("home_care", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, excluded = true))
         // 学业进度里用户自己确认的抵扣；进度本身每次现查，不落盘。
         put("degree", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         // 分享给小岱的材料：只存文字和图片路径，图片文件不随档案走。

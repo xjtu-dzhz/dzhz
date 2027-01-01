@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.card.MealFacts
+import com.xjtu.toolbox.card.mealFactsOf
+import com.xjtu.toolbox.card.mergeMealDays
+import com.xjtu.toolbox.util.campusDateTimeOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -85,6 +89,10 @@ internal fun IosHomeScreen(context: IosPageContext, frame: HomeTabFrame, openPro
         awaitHomeSettled()
         state.show(data)
     }
+    // 后台取到新流水后跟着重读
+    LaunchedEffect(workspace, now, state.statsRevision) {
+        if (demo == null) state.meals = withContext(Dispatchers.Default) { iosMealFacts(workspace, now.date) }
+    }
     val gameVersion = GameStore.version
     LaunchedEffect(workspace, revision, demo?.scheduleRevision, demoBooking, now, state.statsRevision, gameVersion) {
         // 一轮里会接连变好几次，合在一起读
@@ -143,10 +151,18 @@ private suspend fun readIosHome(workspace: IosWorkspace, now: LocalDateTime): Io
     )
 }
 
+/** 只读本机存着的流水。 */
+private fun iosMealFacts(workspace: IosWorkspace, today: LocalDate): MealFacts? {
+    val cache = IosCardCache(workspace)
+    val at = cache.transactionsAt.takeIf { it > 0L } ?: return null
+    return mealFactsOf(mergeMealDays(emptyList(), cache.current()?.transactions.orEmpty(), today), today, campusDateTimeOf(at))
+}
+
 @Stable
 internal class IosHomeState(pinned: List<String>?) {
     var nextUp by mutableStateOf<HomeNextUp?>(null)
     var weatherDay by mutableStateOf<HomeWeatherDay?>(null)
+    var meals by mutableStateOf<MealFacts?>(null)
     var loaded by mutableStateOf(false)
     var scheduleMissing by mutableStateOf(false)
     var weekNumber by mutableIntStateOf(0)
@@ -279,6 +295,7 @@ internal class IosHomeHost(
     override val showsCampusWeather: Boolean get() = demo == null
     @Composable
     override fun weatherDay() = state.weatherDay
+    override val meals: MealFacts? get() = state.meals
     override val fullName: String get() = workspace.fullName
     override val dateLabel: String = homeDateLabel(today)
     override val weekNumber: Int get() = state.weekNumber

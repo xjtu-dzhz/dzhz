@@ -49,6 +49,7 @@ private class CampusCardCacheStore(private val context: Context) : CampusCardSto
         prefs.edit()
             .putTodaySummary(todaySummaryOf(transactions))
             .putDailyRate(dailySpendRate(transactions))
+            .putMealDays(prefs, transactions)
             .apply()
         CampusCardCache.save(context, card, transactions, from, to, accountId)
     }
