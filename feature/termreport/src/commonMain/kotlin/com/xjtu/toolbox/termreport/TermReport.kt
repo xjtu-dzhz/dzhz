@@ -29,6 +29,7 @@ import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.AppUsage
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.Dispatchers
@@ -552,11 +553,11 @@ private suspend fun farewellOf(env: TermReportEnv, account: String?, term: Known
     val pg = AccountContext.activeAccountType == com.xjtu.toolbox.auth.AccountType.POSTGRADUATE
     val ceremony = YearEvents.graduation[years.grade + years.schoolingYears]
         ?.let { if (pg) it.postgradDay to it.postgrad else it.undergradDay to it.undergrad }
-    // 学期补齐的流水只到学期结束；校园卡页那份快照可能更新，两份合起来看最后刷在哪
+    // 学期补齐的流水只到学期结束；校园卡页那份快照可能更新，两份合起来看最后一顿在哪
     val txs = (termCardTransactions(env, account, term.code).orEmpty() + runCatching { env.cardSnapshot(account) }.getOrNull()?.transactions.orEmpty())
         .distinctBy { it.uniqueKey() }.filter { tx -> dateOf(tx.time)?.let { it >= term.startDate } == true }
-    val (meal, swipe) = lastSwipesOf(txs, todayOnCampus())
-    return Farewell(years.grade, pg, ceremony, lastClassOf(env, account, term), meal, swipe)
+    val meal = lastMealOf(txs, todayOnCampus())
+    return Farewell(years.grade, pg, ceremony, lastClassOf(env, account, term), meal)
 }
 
 /** 生日落在这学期里、那天又有记录时的那一句（见 [birthdayDay]）。 */
@@ -1010,7 +1011,7 @@ private suspend fun cardStats(
         activeDays = byDay.size,
         monthly = spent.groupBy { it.time.take(7) }.map { (m, l) -> m to l.sumOf { -it.amount } }.sortedBy { it.first },
         categories = categorizeSpending(txs).toList().take(5),
-        meal = MealReport.build(txs) { categoryOf(it) == "餐饮" },
+        meal = MealReport.build(txs),
         priciest = spent.minByOrNull { it.amount },
         priciestDay = byDay.mapValues { (_, l) -> l.sumOf { -it.amount } }.maxByOrNull { it.value }?.toPair(),
         topWeekday = byDay.entries.groupBy { it.key.dayOfWeek.ordinal }

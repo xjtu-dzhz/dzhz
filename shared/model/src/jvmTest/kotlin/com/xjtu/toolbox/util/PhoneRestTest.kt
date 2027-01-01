@@ -96,7 +96,7 @@ class PhoneRestTest {
 
     @Test
     fun `换了账号、关过再开，都不补之前的`() {
-        PhoneRest.source = Source(granted = true, all = use(at(5, 22, 0), at(5, 23, 0)) + use(at(8, 22, 0), at(8, 23, 0)))
+        val source = Source(granted = true, all = use(at(5, 22, 0), at(5, 23, 0))).also { PhoneRest.source = it }
         SettingsStore().phoneRest = true
         PhoneRest.take("a", nowMs = at(5, 23, 30))
         PhoneRest.take("b", nowMs = at(6, 9, 0))
@@ -104,6 +104,7 @@ class PhoneRestTest {
         assertEquals(emptyMap(), PhoneRest.between(night, night, "b"))
 
         SettingsStore().yearRecords = false
+        source.all += use(at(8, 22, 0), at(8, 23, 0))
         PhoneRest.take("b", nowMs = at(9, 9, 0))
         SettingsStore().yearRecords = true
         PhoneRest.take("b", nowMs = at(9, 11, 0))

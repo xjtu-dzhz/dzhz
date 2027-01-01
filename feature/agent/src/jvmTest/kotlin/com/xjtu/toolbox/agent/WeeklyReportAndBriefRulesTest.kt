@@ -2,6 +2,7 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.lms.LmsDue
+import com.xjtu.toolbox.ui.PrivateThings
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.AfterTest
@@ -110,6 +111,18 @@ class WeeklyReportAndBriefRulesTest {
             formatted.lines,
         )
         assertEquals("tip_overdue", formatted.fallbackComment)
+    }
+
+    @Test
+    fun hiddenAmountsLeaveSpendingOutOfTheReport() {
+        val stats = WeeklyReportStats(totalUpcomingCount = 1, upcomingDeadlines = listOf("Lab"), thisWeekSpend = 50.0, prevWeekSpend = 40.0)
+        PrivateThings.hidesAmounts = true
+        try {
+            assertEquals(listOf("ddl:Lab:1"), WeeklyReportFacts.format(stats, sampleText)?.lines)
+            assertNull(WeeklyReportFacts.format(WeeklyReportStats(thisWeekSpend = 50.0), sampleText))
+        } finally {
+            PrivateThings.hidesAmounts = false
+        }
     }
 
     @Test

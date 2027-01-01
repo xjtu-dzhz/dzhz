@@ -47,15 +47,23 @@ object LibraryStatus {
         account: String? = AccountContext.activeAccountId,
         bookedAtDesk: Boolean = false,
         fetchedAtMs: Long = System.currentTimeMillis(),
+        requestRefresh: (Context) -> Job = DynamicScheduleScheduler::requestRefresh,
     ) {
         val isCurrent = account == AccountContext.activeAccountId
         val prevFact = if (isCurrent) LibrarySeatStore.load(context) else null
         val prevTimer = if (isCurrent) LibrarySeatStore.loadTimer(context) else null
         // 卡片那一屏要「坐哪个座、还能点哪几个按钮」：当场落盘，小组件进程冷启动时才有得读。只存动作名，不存 URL
-        if (isCurrent && !LibrarySeatStore.save(context, booking, fetchedAtMs = fetchedAtMs)) return
+        if (isCurrent && !LibrarySeatStore.save(context, booking, fetchedAtMs = fetchedAtMs)) {
+            // 别处更晚的结果先到了，但人在座位前是扫码时确认的，只有这一份知道：记着的还是这个座位就补上
+            val saved = prevFact?.takeIf { bookedAtDesk && it.seat == booking?.seatId && LibrarySeatStore.isAfterLastAction(context, fetchedAtMs) }
+            if (saved != null) {
+                publishPresence(context, MyBookingInfo(saved.seat, saved.area, saved.status, emptyMap()), account, bookedAtDesk = true, requestRefresh)
+            }
+            return
+        }
 
         LibraryReminderScheduler.sync(context, booking, account)
-        publishPresence(context, booking, account, bookedAtDesk)
+        publishPresence(context, booking, account, bookedAtDesk, requestRefresh)
         // 人还没进馆：后台盯着，闸机一刷就开勿扰（不依赖签到提醒开没开）
         LibraryArrivalWatch.sync(context, booking, account)
 

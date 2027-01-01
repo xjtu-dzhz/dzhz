@@ -47,10 +47,12 @@ internal fun IosLibraryPage(context: IosPageContext) {
             source = holder.source,
             onBack = context.back,
             onBookingChanged = { booking, atDesk, at ->
-                if (atDesk && status.accepts(at)) workspace.publishIfCurrent {
-                    LibraryLog.recordStatus(session.accountId, booking?.area, booking?.seatId, booking?.statusText, desk = true)
-                }
                 publishIosLibrary(workspace, booking, at)
+                // 人在座位前是扫码时确认的，只有这一份知道：别处更晚的结果先到了，记着的还是这个座位就照样记上
+                val seat = status.fact?.takeIf { atDesk && it.seat == booking?.seatId && status.isAfterLastAction(at) }
+                if (seat != null) workspace.publishIfCurrent {
+                    LibraryLog.recordStatus(session.accountId, seat.area, seat.seat, seat.status, desk = true)
+                }
             },
             reAuthenticate = { session.reopenLibrary() },
             showFirstUseHint = !hints.getBoolean("library_hint_shown", false),
@@ -86,6 +88,10 @@ internal class IosLibraryStatus(accountId: String) {
     /** [askedAt] 发出的查询现在还作不作数。 */
     fun accepts(askedAt: Long): Boolean =
         LibraryBookingOrder.accepts(askedAt, store.getLong(KEY_ACCEPTED, 0L), store.getLong(KEY_LOCAL, 0L), iosNowMs())
+
+    /** [askedAt] 发出的查询在用户上次操作之后：就算别处已有更晚的结果，它看到的也是操作过的样子。 */
+    fun isAfterLastAction(askedAt: Long): Boolean =
+        LibraryBookingOrder.accepts(askedAt, acceptedAt = 0L, store.getLong(KEY_LOCAL, 0L), iosNowMs())
 
     /** 记下 [askedAt] 发出的那次查询的结果；已经不作数的整份丢掉，返回 false。 */
     fun save(booking: MyBookingInfo?, askedAt: Long): Boolean {

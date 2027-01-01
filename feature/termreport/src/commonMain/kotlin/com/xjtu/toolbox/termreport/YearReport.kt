@@ -6,6 +6,8 @@ import com.xjtu.toolbox.agent.AgentUsage
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.uniqueKey
 import com.xjtu.toolbox.card.categoryOf
+import com.xjtu.toolbox.card.countMeals
+import com.xjtu.toolbox.card.countVisits
 import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -14,6 +16,7 @@ import com.xjtu.toolbox.schedule.readStaleAs
 import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.PhoneRest
+import com.xjtu.toolbox.util.AppUsage
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.todayOnCampus
@@ -124,7 +127,7 @@ data class YearReport(
     /** 星座（学籍生日推出，只有 Android 有）与口味画像（省份从学号推），给星盘页用。 */
     val zodiac: String? = null,
     val taste: com.xjtu.toolbox.card.TasteProfile? = null,
-    /** 打破日常的那几次（全年只去过一次的食堂、最贵的一顿、最早的一笔等）。 */
+    /** 打破日常的那几次（全年只去过一次的食堂、最贵的一顿、最早的一顿等）。 */
     val rareMoments: List<RareMoment> = emptyList(),
     val meals: MealStory? = null,
     /** 末页牌记上的著者，空着写「你」。 */
@@ -588,8 +591,8 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
         spend = spent.sumOf { -it.amount },
         monthly = monthly.toList(),
         activeDays = byDay.size,
-        meals = meals.size,
-        topCanteen = meals.groupingBy { canteenOf(it.displayMerchant) }.eachCount().filterKeys { it.isNotBlank() }.top(),
+        meals = countMeals(meals),
+        topCanteen = countVisits(meals, ::mealPlace).top(),
         termDaily = daily(termDays),
         vacationDaily = daily(vacationDays),
         priciestDay = byDay.mapValues { (_, l) -> l.sumOf { -it.amount } }.maxByOrNull { it.value }?.toPair(),
@@ -599,12 +602,19 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
         // 没补过整年、拼出来的流水又从年中才开始：数字偏小。补过整年的，年中才有流水就是真的（比如秋季才入学）
         isPartial = !fullYear && firstDay > from.plus(30, DateTimeUnit.DAY),
         perDay = byDay.mapValues { it.value.size },
-        monthTop = byMonth.mapValues { (_, l) -> l.groupingBy { canteenOf(it.displayMerchant) }.eachCount().filterKeys { it.isNotBlank() }.top() }
+        monthTop = meals.groupBy { dateOf(it.time)!!.monthNumber }.mapValues { (_, l) -> countVisits(l, ::mealPlace).top() }
             .filterValues { it != null }.mapValues { it.value!! },
-        monthMeals = byMonth.mapValues { (_, l) -> l.count { categoryOf(it) == "餐饮" } },
+        monthMeals = byMonth.mapValues { (_, l) -> countMeals(l) },
         topWindow = topWindow(meals),
     )
 }
+
+/**
+ * 这一顿在哪儿吃的；不是吃饭的都是 null。两份手账要写「去了哪儿」只从这里取：
+ * 哪天去洗了澡、在哪个超市买了东西、在补卡机上刷了一笔，都不值得写。
+ */
+internal fun mealPlace(tx: Transaction): String? =
+    if (categoryOf(tx) == "餐饮") canteenOf(tx.displayMerchant).ifBlank { null } else null
 
 /** 商户名到「去处」：「康桥苑一楼 03 窗口」→「康桥苑」；拆不出来原样用。 */
 internal fun canteenOf(merchant: String): String {

@@ -16,6 +16,16 @@ import org.junit.Test
 import kotlinx.coroutines.runBlocking
 class AppUpdaterPickReleaseTest {
 
+    @Test
+    fun `下载测试包被拒绝时，登录失效和没有权限分开说`() {
+        val expired = AppUpdater.prRefusal(401)
+        val denied = AppUpdater.prRefusal(403)
+        assertNotNull(expired)
+        assertNotNull(denied)
+        assertFalse(expired == denied)
+        assertNull(AppUpdater.prRefusal(404))
+    }
+
     private fun buildReleaseJson(
         tagName: String,
         name: String? = null,

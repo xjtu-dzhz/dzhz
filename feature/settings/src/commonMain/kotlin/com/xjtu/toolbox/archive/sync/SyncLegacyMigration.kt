@@ -47,7 +47,7 @@ internal object SyncLegacyMigration {
             syncMedia,
             blobBytes,
             blobRefs,
-            preserveMediaEntries = true,
+            fromRemote = true,
         )
         val profileKeys = if (profilePayload != null) {
             decodeProfilePayload(profilePayload)

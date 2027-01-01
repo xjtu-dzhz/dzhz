@@ -28,21 +28,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.keyValueStore
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
 
 /**
- * 主动询问：冷启动后问一次「最近用着怎么样」。
+ * 主动问一次「最近用着怎么样」，放进组合就弹。什么时候问见 [FeedbackStore.shouldPrompt]，由外壳在回到首页时判断。
  *
- * 用 BottomSheet 而不是首页横幅——横幅占 Hero 位置、关了也还在信息流里晃；
- * Sheet 滑掉就结束。节流规则仍在 [FeedbackStore.shouldPrompt]：每版本至多一次、
- * 两次至少隔两周、且用户真的用过一阵子。答了或划走都记账，不会再追问。
- *
- * 延迟弹出，给启动公告 / 更新框先走，避免两层叠在一起。
+ * 用 BottomSheet 而不是首页横幅——横幅占 Hero 位置、关了也还在信息流里晃；Sheet 滑掉就结束。
+ * 答了或划走都记账，这个版本不再问。
  */
 @Composable
 fun FeedbackPromptSheet(
@@ -55,17 +49,7 @@ fun FeedbackPromptSheet(
     val scope = rememberCoroutineScope()
     val strings = CommunityStrings.current
 
-    var show by remember { mutableStateOf(false) }
-    var armed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        val used = usageCount()
-        if (!FeedbackStore.shouldPrompt(versionCode, used, source.isConfigured)) return@LaunchedEffect
-        delay(2200)
-        armed = true
-        show = true
-    }
-    if (!armed) return
-
+    var show by remember { mutableStateOf(true) }
     var note by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(false) }
     /** 点了「有问题」但没写内容：光一个「有问题」排查不了，先请他写一句 */
@@ -87,7 +71,7 @@ fun FeedbackPromptSheet(
     }
 
     fun close() {
-        FeedbackStore.markPrompted(versionCode)
+        if (!sent) FeedbackStore.markPrompted(versionCode, answered = false)
         show = false
     }
 
@@ -106,7 +90,7 @@ fun FeedbackPromptSheet(
                 )
             }
         }
-        FeedbackStore.markPrompted(versionCode)
+        FeedbackStore.markPrompted(versionCode, answered = true)
         sent = true
     }
 
@@ -181,19 +165,3 @@ fun FeedbackPromptSheet(
         }
     }
 }
-/** 「这人到底用了多少」的估算：逐键读 `home_usage` 那份存储（旧键是早年的计数，路由 id 是现在记的）。 */
-private fun usageCount(): Int {
-    val store = keyValueStore("home_usage")
-    return (TRACKED_KEYS + TRACKED_ROUTES).distinct().sumOf { store.getInt(it, 0) }
-}
-
-private val TRACKED_ROUTES = listOf(
-    AppRoute.JwappScore, AppRoute.CampusCard, AppRoute.Library, AppRoute.EmptyRoom,
-    AppRoute.Lms(), AppRoute.Attendance, AppRoute.Agent, AppRoute.Schedule,
-).map { it.id }
-
-// 只是用来估算"这人用了多少"，不需要跟服务列表严格同步
-private val TRACKED_KEYS = listOf(
-    "schedule", "score", "card", "library", "emptyroom",
-    "lms", "attendance", "jiaocai1", "agent",
-)

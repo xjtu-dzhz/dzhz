@@ -65,7 +65,7 @@
   "hide_identity_title": "Hide Phone & ID Numbers",
   "hide_identity_summary": "Tap to reveal",
   "hide_amounts_title": "Hide Balances & Grades",
-  "hide_amounts_summary": "Campus Card and Grades; tap to reveal",
+  "hide_amounts_summary": "Tap to reveal on pages; widgets and reminders leave out the numbers",
   "usual_campus_title": "Usual Campus",
   "usual_campus_auto": "Auto",
   "usual_campus_auto_now": "Auto ({campus})",

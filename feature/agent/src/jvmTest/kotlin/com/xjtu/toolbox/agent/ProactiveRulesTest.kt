@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.PrivateThings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -90,6 +91,19 @@ class ProactiveRulesTest {
         assertEquals(null, ProactiveRules.pick(ProactiveSignals(), source))
         assertEquals("class", ProactiveRules.pick(ProactiveSignals(nextCourseName = "高数", minutesToClass = 20), source)?.id)
         assertEquals("校园卡只剩 ¥12.50 了，记得充", ProactiveRules.pick(ProactiveSignals(balance = 12.5), source)?.text)
+    }
+
+    @Test
+    fun `隐藏余额后，余额不足的气泡不写数字`() {
+        old("level" to "LOW")
+        PrivateThings.hidesAmounts = true
+        try {
+            val message = checkNotNull(ProactiveRules.pick(ProactiveSignals(balance = 12.5), source))
+            assertEquals("balance", message.id)
+            assertFalse(message.text, message.text.any(Char::isDigit))
+        } finally {
+            PrivateThings.hidesAmounts = false
+        }
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.categoryOf
+import com.xjtu.toolbox.card.countVisits
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
@@ -40,10 +41,7 @@ internal class DayTraces(
             list.count { d -> hours[d].orEmpty().any { it in 0..3 } }.takeIf { it > 0 }?.let { add(Fact("night", "有 $it 个晚上过了零点还没睡", 6)) }
             list.sumOf { agent[it] ?: 0 }.takeIf { it >= 5 }?.let { add(Fact("agent", "和小岱聊了 $it 句", 3)) }
             val meals = list.flatMap { txs[it].orEmpty() }.filter { it.amount < 0 && categoryOf(it) == "餐饮" }
-            if (meals.isNotEmpty()) {
-                val where = meals.groupingBy { canteenOf(it.displayMerchant) }.eachCount().maxBy { it.value }.key
-                add(Fact("meal", "在${where}吃了 ${meals.size} 顿", 1))
-            }
+            countVisits(meals, ::mealPlace).maxByOrNull { it.value }?.let { (where, n) -> add(Fact("meal", "在${where}吃了 $n 顿", 1)) }
             if (isEmpty()) list.sumOf { launches[it] ?: 0 }.takeIf { it > 0 }?.let { add(Fact("launch", "打开了 $it 次盒子", 0)) }
         }
         return pick(facts, used, single = true)
@@ -71,11 +69,8 @@ internal class DayTraces(
         val meals = day.filter { categoryOf(it) == "餐饮" }
         meals.lastOrNull()?.let { tx -> tx.hm()?.takeIf { it >= "21:00" }?.let { add(Fact("late", "$it 还在${canteenOf(tx.displayMerchant)}吃夜宵", 5)) } }
         (agent[d] ?: 0).takeIf { it >= 5 }?.let { add(Fact("agent", "和小岱聊了 $it 句", 3)) }
-        day.filter { categoryOf(it) != "餐饮" }.groupingBy { canteenOf(it.displayMerchant) }.eachCount()
-            .filterKeys { it.isNotBlank() }.maxByOrNull { it.value }?.let { add(Fact("shop", "去了趟${it.key}", 2)) }
-        if (meals.isNotEmpty()) {
-            val where = meals.groupingBy { canteenOf(it.displayMerchant) }.eachCount().maxBy { it.value }.key
-            add(Fact("meal", if (meals.size == 1) "在${where}吃了一顿" else "在${where}吃了 ${meals.size} 顿", 1))
+        countVisits(meals, ::mealPlace).maxByOrNull { it.value }?.let { (where, n) ->
+            add(Fact("meal", if (n == 1) "在${where}吃了一顿" else "在${where}吃了 $n 顿", 1))
         }
         if (isEmpty()) (launches[d] ?: 0).takeIf { it > 0 }?.let { add(Fact("launch", "打开了 $it 次盒子", 0)) }
     }
@@ -166,11 +161,10 @@ internal fun seasons(
             }
             add(SeasonItem(e.date, e.title, line, priority = 5)); needsYou += e.date to e.title
         }
-        txs.firstOrNull { it.amount < 0 }?.let { tx ->
+        txs.firstOrNull { it.amount < 0 && mealPlace(it) != null }?.let { tx ->
             dateOf(tx.time)?.takeIf(::inSeason)?.let { d ->
                 val clock = tx.time.drop(11).take(5).trimStart('0').let { if (it.startsWith(":")) "0$it" else it }
-                val where = canteenOf(tx.displayMerchant).ifBlank { tx.displayMerchant }
-                add(SeasonItem(d, "今年第一笔", "", "$clock，在$where", priority = 4))
+                add(SeasonItem(d, "今年第一顿", "", "$clock，在${mealPlace(tx)}", priority = 4))
             }
         }
         courses?.firstClass?.takeIf { inSeason(it.first) }?.let { (d, name) -> add(SeasonItem(d, "今年第一节课", "", "「$name」", priority = 4)) }
@@ -202,8 +196,7 @@ internal fun seasons(
         items = items,
         sections = key.months.sumOf { courses?.perMonth?.getOrNull(it - 1) ?: 0 },
         meals = key.months.sumOf { card?.monthMeals?.get(it) ?: 0 },
-        topPlace = seasonMeals.groupingBy { canteenOf(it.displayMerchant) }.eachCount()
-            .filterKeys { it.isNotBlank() }.maxByOrNull { it.value }?.takeIf { it.value >= 3 }?.toPair(),
+        topPlace = countVisits(seasonMeals, ::mealPlace).maxByOrNull { it.value }?.takeIf { it.value >= 3 }?.toPair(),
         away = card?.awayStretches.orEmpty().filter { inSeason(it.first) }.maxByOrNull { it.second },
     )
 }

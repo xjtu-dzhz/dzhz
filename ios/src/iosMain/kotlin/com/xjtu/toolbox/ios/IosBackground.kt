@@ -346,10 +346,13 @@ internal object IosRefreshRound {
         suspend fun library(reader: IosReminderReader) {
             val askedAt = iosNowMs()
             val booking = reader.libraryBooking().getOrThrow()
-            // 和图书馆页、首页记进同一份，页面再把手里的旧预约发一遍时认得出来
-            if (!withContext(Dispatchers.Main) { saveIosLibrary(workspace, booking, askedAt) }) return
-            IosSystem.recordLibraryBooking(workspace, booking)
-            changed = true
+            // 和图书馆页、首页记进同一份，页面再把手里的旧预约发一遍时认得出来。
+            // 座位和提醒要么都记下、要么都不记：只记了座位就被叫停的话，下次查到同一份也不会再补提醒
+            withContext(NonCancellable) {
+                if (!withContext(Dispatchers.Main) { saveIosLibrary(workspace, booking, askedAt) }) return@withContext
+                IosSystem.recordLibraryBooking(workspace, booking)
+                changed = true
+            }
         }
     }
 
