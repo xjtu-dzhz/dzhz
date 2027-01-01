@@ -2,11 +2,21 @@
 # 校验 app/build.gradle.kts 的 versionCode：不低于已发同 versionName tag、大于上一正式版、
 # 且不低于同核心版本的预览版（正式发布前必须拿到 preview.json）。
 #
-# 环境：VERSION、VERSION_CODE、R2_PUBLIC_BASE（可选）、GITHUB_REF（可选）
+# main 上已发布过的 versionName 只允许同一个提交重跑，换了提交就是忘了提升版本号。
+#
+# 环境：VERSION、VERSION_CODE、R2_PUBLIC_BASE（可选）、GITHUB_REF（可选）、GITHUB_SHA（main 上必有）
 set -euo pipefail
 case "${VERSION_CODE:-}" in
   ''|*[!0-9]*) echo "::error::versionCode 解析失败: '${VERSION_CODE:-}'"; exit 1 ;;
 esac
+# 后面的步骤会删掉同名 tag 重新发布，放过去就会覆盖已发布的正式版
+if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
+  RELEASED_SHA=$(git rev-parse -q --verify "refs/tags/v${VERSION}^{commit}" || true)
+  if [ -n "$RELEASED_SHA" ] && [ "$RELEASED_SHA" != "${GITHUB_SHA:-}" ]; then
+    echo "::error::$VERSION 已从提交 ${RELEASED_SHA:0:9} 发布，不能用另一个提交覆盖；请提升 app/build.gradle.kts 的 versionName 和 versionCode"
+    exit 1
+  fi
+fi
 # 上一个正式版：按创建时间取最新非预发布 tag（与 dev 的核心版本校验同一套口径）
 STABLE_TAG=$(git tag -l 'v*' --sort=-creatordate | { grep -vE -- '-(dev|beta|alpha|rc)\.' || true; } | head -1)
 STABLE_NAME=""
