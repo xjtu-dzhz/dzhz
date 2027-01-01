@@ -47,6 +47,7 @@ internal class AppForeground(private val app: Context, private val scope: Corout
                 // 冷启动时界面还没把账号读出来
                 AccountContext.restoreIfNeeded()
                 com.xjtu.toolbox.termreport.recordAppLaunch(session)
+                com.xjtu.toolbox.util.PhoneRest.take(AccountContext.activeAccountId)
             }
         }
         // 小岱「上次见还是十天前」：今天第一次回到前台时记下隔了几天

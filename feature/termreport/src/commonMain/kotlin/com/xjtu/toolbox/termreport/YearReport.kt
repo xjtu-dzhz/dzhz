@@ -12,6 +12,7 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.readStaleAs
 import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.util.PhoneRest
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.todayOnCampus
@@ -437,7 +438,10 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
                     traces.line(e.date, used)?.let { EventDay(e.date, e.title, line, it, e.kind == YearEvents.Kind.XJTU) }
                 } + listOfNotNull(worldCup)).sortedBy { it.date }
             },
-            lateNight = runCatching { lateNight(usageHours(usageRows), txs, terms) }.getOrNull(),
+            lateNight = runCatching {
+                // 一月一日凌晨的记在前一年最后一天名下
+                lateNight(usageHours(usageRows), txs, terms, PhoneRest.between(from.minus(1, DateTimeUnit.DAY), until.minus(1, DateTimeUnit.DAY), account))
+            }.getOrNull(),
             stays = runCatching { stayDays(year, until, txs) }.getOrDefault(emptyList()),
             trips = tripList,
             // 生日那天有记录就排在「打破日常的几天」最前面

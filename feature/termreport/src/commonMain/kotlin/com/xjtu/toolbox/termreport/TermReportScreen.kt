@@ -99,7 +99,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.xjtu.toolbox.ui.components.PhoneRestSheet
 import com.xjtu.toolbox.ui.components.ReportPrivacyNotice
+import com.xjtu.toolbox.ui.components.phoneRestOn
+import com.xjtu.toolbox.util.PhoneRest
 import io.github.dzhz.ui.overlay.RoundDialog
 
 /** 正在看的那份总结。[termCode] 非空表示支持随时按最新缓存刷新重算（包括往期补分）。 */
@@ -507,24 +510,20 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                 var noted by remember(account) { mutableStateOf(YearNote.of(account, today.year) != null) }
                 if (settings.yearRecords && !noted && yearDaysLeft > 0) {
                     var writing by rememberSaveable { mutableStateOf(false) }
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.08f))
-                            .clickable(role = Role.Button) { writing = true }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("给年底的自己留句话", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            Small("12 月 26 日在年度手账里打开")
-                        }
-                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
-                    }
+                    EntryRow("给年底的自己留句话", "12 月 26 日在年度手账里打开") { writing = true }
                     YearNoteDialog(writing, today.year, onDismiss = { writing = false }) { text ->
                         YearNote.save(account, today.year, text)
                         writing = false
                         noted = true
                         showBriefMessage("存好了，12 月 26 日见")
                     }
+                }
+
+                // 只有安卓取得到；打开了就不再出现
+                if (settings.yearRecords && PhoneRest.source != null) {
+                    var asking by rememberSaveable { mutableStateOf(false) }
+                    if (!phoneRestOn()) EntryRow("记下每晚几点放下手机", "年底看看这一年最晚的一夜") { asking = true }
+                    PhoneRestSheet(asking, account) { asking = false }
                 }
 
                 val s = status
@@ -729,6 +728,20 @@ private fun YearCard(year: Int, saved: Boolean, enabled: Boolean, onOpen: () -> 
             TextLink("重新计算", onRefresh, enabled = enabled, color = ink.copy(alpha = 0.55f))
         }
     }
+}
+
+/** 手账页上的一行入口。 */
+@Composable
+private fun EntryRow(title: String, note: String, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.08f))
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Small(note)
+    }
+    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
 }
 
 /** 用户在设置里关了使用记录：年度手账看不了，可以在这里重新打开。 */

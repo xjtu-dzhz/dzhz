@@ -174,6 +174,8 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             holidays = { account -> com.xjtu.toolbox.schedule.HolidayApi.peekCached(com.xjtu.toolbox.data.DataCache(this@XjtuApp, account)).keys }
             onRepeatingChanged = { com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(this@XjtuApp) }
         }
+        // 每晚几点放下手机：规则和存储在 :shared:model，亮屏、熄屏的时刻只有系统知道
+        com.xjtu.toolbox.util.PhoneRest.source = com.xjtu.toolbox.usage.AndroidPhoneRest(this)
         // 小游戏全服榜的服务端地址（构建期可覆盖，见 app/build.gradle.kts；空串 = 不出现排行榜）
         com.xjtu.toolbox.game.board.LeaderboardApi.install(BuildConfig.LEADERBOARD_BASE_URL)
         CampusProbe.init(this)
@@ -212,6 +214,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             com.xjtu.toolbox.notification.CommunityWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.agent.PidaiJobScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.archive.WebDavSyncScheduler.apply(this@XjtuApp)
+            com.xjtu.toolbox.usage.PhoneRestWorker.sync(this@XjtuApp, com.xjtu.toolbox.util.PhoneRest.on)
         }
     }
 }

@@ -73,6 +73,8 @@
   "year_records_section": "Yearly Journal",
   "year_records_title": "Record Usage",
   "year_records_summary": "When and how long you use the app, features you open, games, chats with [?Xiaodai?] and more. Used for the yearly journal; not uploaded",
+  "year_records_phone_rest_title": "Record When You Put the Phone Down",
+  "year_records_phone_rest_summary": "Only the time the screen goes off, never what you use; not uploaded",
   "year_records_off_title": "Turn off usage records?",
   "year_records_off_summary": "Nothing more will be recorded and the yearly journal will be unavailable. Launches, games and [?Xiaodai?] pages in the term journal stop updating. Existing records are kept, and you can turn this back on",
   "year_records_off_confirm": "Turn Off",

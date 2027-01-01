@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.venue
 
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
+import com.xjtu.toolbox.util.UsageLog
 import com.xjtu.toolbox.util.todayOnCampus
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -25,5 +26,13 @@ class VenueLogTest {
         assertEquals(2, VenueLog.all("a").size)
         assertEquals(VenueVisit(todayOnCampus().toString(), "19:00-20:00", "文体中心羽毛球馆", "1 号场"), VenueLog.all("a").first())
         assertEquals(emptyList(), VenueLog.all("b"))
+    }
+
+    @Test
+    fun `清空手账记录后，再看到那些订单也不记回来`() {
+        VenueLog.record("a", listOf(order("1", 1)))
+        UsageLog.clear("a")
+        VenueLog.record("a", listOf(order("1", 1)))
+        assertEquals(emptyList(), VenueLog.all("a"))
     }
 }

@@ -13,6 +13,9 @@ import com.xjtu.toolbox.profile.callNameOf
 import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.components.CallNameSheet
+import com.xjtu.toolbox.ui.components.PhoneRestSheet
+import com.xjtu.toolbox.ui.components.phoneRestOn
+import com.xjtu.toolbox.util.PhoneRest
 import com.xjtu.toolbox.weather.CampusWeather
 import com.xjtu.toolbox.profile.UsualCampus
 import androidx.compose.ui.semantics.Role
@@ -136,6 +139,16 @@ internal class HomeHeadState(
         naming = true
     }
 
+    /** 「每晚几点放下手机」的面板开没开，从哪儿长出来。 */
+    var askingPhone by mutableStateOf(false)
+    var phoneAnchor: ElementAnchor? = null
+        private set
+
+    fun askPhone(from: ElementAnchor) {
+        phoneAnchor = from
+        askingPhone = true
+    }
+
     fun nameSheetClosed() {
         holdsNameLine = false
     }
@@ -245,6 +258,12 @@ internal fun HeadSection(
         state.naming, host.studySeatAccount, host.fullName, state.nameAnchor,
         onDismissed = state::nameSheetClosed,
     ) { state.naming = false }
+    val account = host.studySeatAccount
+    PhoneRestSheet(
+        state.askingPhone, account, state.phoneAnchor,
+        lastAsk = remember(HomeCare.revision, account) { HomeCare.phoneAsk(account).isLast },
+        onLater = { HomeCare.phoneAskClosed(account) },
+    ) { state.askingPhone = false }
     HeadContent(state.head, contentMaxWidth, modifier) {
         Spacer(Modifier.height(contentTopPadding))
         when {
@@ -299,12 +318,15 @@ private fun rememberHeadline(host: HomeHost, holdsNameLine: Boolean): Headline {
         HeadItem.AskName(callNameOf(host.fullName).takeIf { it != host.fullName.trim() })
     } else null
     val care = rememberCare(host, weather, todos, exam, now)
-    val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, askName, care, AppLocale.current) {
-        HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat, askName = askName, care = care)
+    val askPhone = care == CareKind.LATE_NIGHT && PhoneRest.source != null && SettingsStore().yearRecords &&
+        remember(HomeCare.revision, account, now.date) { HomeCare.phoneAsk(account).due(now.date) } && !phoneRestOn()
+    val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, askName, care, askPhone, AppLocale.current) {
+        HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat, askName = askName, care = care, askPhone = askPhone)
     }
     (head.line as? HeadItem.Hint)?.care?.let { kind ->
         VisiblePageEffect(Triple(account, now.date, kind)) { HomeCare.said(account, now.date, kind) }
     }
+    if ((head.line as? HeadItem.Hint)?.asksPhone == true) VisiblePageEffect(account to now.date) { HomeCare.phoneAsked(account, now.date) }
     if (head.line is HeadItem.AskName && !holdsNameLine) VisiblePageEffect(account to now.date) { CallNames.asked(account, now.date) }
     return Headline(head, tip, now)
 }
@@ -390,7 +412,7 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
                     is HeadItem.AskName -> editName
                     // 公告、小贴士要看正文、要能关掉，都在弹层里做
                     is HeadItem.Notice, HeadItem.Tip -> openSheet
-                    is HeadItem.Hint, HeadItem.Empty -> if (solo) ({ host.onRoute(AppRoute.Schedule) }) else null
+                    is HeadItem.Hint, HeadItem.Empty -> if (line is HeadItem.Hint && line.asksPhone) ({ state.askPhone(anchor) }) else if (solo) ({ host.onRoute(AppRoute.Schedule) }) else null
                 },
                 onMore = openSheet,
                 onLongClick = configure.takeIf { solo }, onLongClickLabel = strings.headConfigureHero,

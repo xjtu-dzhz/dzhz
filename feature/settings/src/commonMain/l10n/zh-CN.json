@@ -73,6 +73,8 @@
   "year_records_section": "年度手账",
   "year_records_title": "记录使用情况",
   "year_records_summary": "使用的时间和时长、打开过的功能、小游戏和小岱聊天的次数等，年底写进手账，不上传",
+  "year_records_phone_rest_title": "记录每晚几点放下手机",
+  "year_records_phone_rest_summary": "只看几点熄屏，不看你用了什么，不上传",
   "year_records_off_title": "关闭使用记录？",
   "year_records_off_summary": "关闭后不再记录，看不了年度手账，学期手账里的打开次数、小游戏和小岱几页也不再更新。已有的记录会留着，重新打开可以接着记",
   "year_records_off_confirm": "关闭",

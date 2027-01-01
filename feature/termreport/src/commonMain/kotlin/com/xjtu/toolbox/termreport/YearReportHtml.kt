@@ -597,8 +597,12 @@ private fun YearReport.nightSlide(n: LateNight): String {
         lead("moon", "这一年最晚的一夜")
         big(if (n.clock == "零点多") "零点多" else "凌晨 ${n.clock}", 56)
         body(buildString {
-            append("${n.date.md()}，你还醒着")
-            n.where?.let { append("，在${it}刷了一笔卡") }
+            append("${n.date.md()}，")
+            append(when {
+                n.where != null -> "你还醒着，在${n.where}刷了一笔卡"
+                n.byPhone -> "过了零点还没放下手机"
+                else -> "过了零点还在用盒子"
+            })
             if (n.examWeek) append("，那是期末周")
         })
         if (n.nights > 1) note("moon", when {
@@ -636,7 +640,7 @@ private fun YearReport.letterSlide(): String? {
         courses?.sections?.takeIf { it > 0 }?.let { "上了 $it 节课" },
         card?.meals?.takeIf { it > 0 }?.let { "吃了 $it 顿饭" },
         library?.days?.takeIf { it > 0 }?.let { "跑了 $it 天图书馆" },
-        nights.takeIf { it > 0 }?.let { "还有 $it 个过了零点还没睡的晚上" },
+        nights.takeIf { it > 0 }?.let { "还有 $it 个过了零点的晚上" },
     )
     if (kept.size < 2) return null
     val lines = buildList {

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.categoryOf
+import com.xjtu.toolbox.util.PhoneRest
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -16,7 +17,8 @@ import kotlinx.datetime.plus
 
 /**
  * 这一年最晚的一夜。[clock] 是「3:12」（那晚刷了卡，精确到分钟）或「3 点多」（只记了几点打开过盒子）；
- * [where] 是那笔卡刷在哪；[isMeal] 那笔是不是餐饮；[examWeek] 落在期末那两周；[nights] 这一年过了零点还醒着的晚上一共几个。
+ * [byPhone] 是取到了放下手机的时刻，没取到的只能说那时候还在用盒子；
+ * [where] 是那笔卡刷在哪；[isMeal] 那笔是不是餐饮；[examWeek] 落在期末那两周；[nights] 这一年过了零点的晚上一共几个。
  */
 data class LateNight(
     val date: LocalDate,
@@ -25,6 +27,7 @@ data class LateNight(
     val examWeek: Boolean,
     val nights: Int,
     val isMeal: Boolean = false,
+    val byPhone: Boolean = false,
 )
 
 /** 留在学校的节日（除夕、春节、中秋那天还在刷校园卡）。[line] 是那天的一句；[ateAtCanteen] 那天有没有餐饮消费。 */
@@ -68,13 +71,21 @@ internal fun usageHours(usageRows: List<Triple<LocalDate, String, Long>>): Map<L
         .mapValues { (_, l) -> l.mapNotNull { it.second.removePrefix("hour:").toIntOrNull() }.toSet() }
 
 /**
- * 这一年最晚的一夜：凌晨 0—3 点打开过盒子、或 4:30 前刷过卡的那些晚上里最晚的一个。
+ * 这一年最晚的一夜：过了零点才放下手机、凌晨 0—3 点打开过盒子、或 4:30 前刷过卡的那些晚上里最晚的一个。
+ * [phone] 是每晚放下手机的时刻（见 [PhoneRest.between]），有它的晚上不看几点打开过盒子。
  * 同样晚的，刷了卡的那个优先（有分钟、有地点）。一个都没有就是 null。
  */
-internal fun lateNight(hours: Map<LocalDate, Set<Int>>, txs: List<Transaction>, terms: List<KnownTerm>): LateNight? {
-    class Cand(val date: LocalDate, val minutes: Int, val clock: String, val where: String?, val isMeal: Boolean)
+internal fun lateNight(
+    hours: Map<LocalDate, Set<Int>>, txs: List<Transaction>, terms: List<KnownTerm>, phone: Map<LocalDate, Int> = emptyMap(),
+): LateNight? {
+    class Cand(val date: LocalDate, val minutes: Int, val clock: String, val where: String?, val isMeal: Boolean, val byPhone: Boolean = false)
+    // 手机那份按前一天的晚上记，这里都按过了零点的那天算
+    val byPhone = phone.mapKeys { it.key.plus(1, DateTimeUnit.DAY) }
     val cands = buildList {
-        hours.forEach { (d, hs) ->
+        byPhone.filterValues { it >= DAY_MINUTES }.forEach { (d, m) ->
+            add(Cand(d, m - DAY_MINUTES, PhoneRest.clock(m), null, false, byPhone = true))
+        }
+        hours.filterKeys { it !in byPhone }.forEach { (d, hs) ->
             hs.filter { it in 0..3 }.maxOrNull()?.let { h -> add(Cand(d, h * 60, if (h == 0) "零点多" else "$h 点多", null, false)) }
         }
         txs.filter { it.amount < 0 }.forEach { tx ->
@@ -88,8 +99,10 @@ internal fun lateNight(hours: Map<LocalDate, Set<Int>>, txs: List<Transaction>, 
     val best = cands.maxWithOrNull(compareBy<Cand>({ it.minutes }, { if (it.where != null) 1 else 0 })) ?: return null
     // 期末周：正常学期最后两周多一点（小学期没有期末周）
     val exam = terms.any { t -> !t.code.endsWith("-3") && best.date in t.endDate.minus(16, DateTimeUnit.DAY)..t.endDate }
-    return LateNight(best.date, best.clock, best.where, exam, cands.map { it.date }.distinct().size, best.isMeal)
+    return LateNight(best.date, best.clock, best.where, exam, cands.map { it.date }.distinct().size, best.isMeal, best.byPhone)
 }
+
+private const val DAY_MINUTES = 24 * 60
 
 /** 留在学校的节日：除夕、春节、中秋那天刷过校园卡的。 */
 internal fun stayDays(year: Int, until: LocalDate, txs: List<Transaction>): List<StayDay> {
