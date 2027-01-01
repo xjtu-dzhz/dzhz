@@ -125,48 +125,62 @@
 
 ### 数据
 
-- **缓存**是重新联网就能取到的内容。更新应用时会清空，不需要兼容旧格式。
-- **记录**是用户自己产生或无法重新取得的内容，**严禁**放进缓存，否则更新应用时会丢失。一般用 `keyValueStore` 保存；会不断增多、又常常只改一条的，在安卓上交给 `RecordStorage` 的数据库；大段内容和图片存成文件。
-- 修改记录的存储格式时，**必须**能读取旧数据，并附上从旧格式升级的测试。
-- 新增存储时按账号隔离，在 `ArchiveRegistry` 登记是否存档和同步，并在 `AccountPreferences` 登记，以便删除账号时一并清理。
+- **缓存**：可以重新取得的内容。课表、成绩等存在 `DataCache`（安卓）或 `schedule_cache`（其他平台）里的，更新应用时由 `UpgradeCaches` 清空，不需要兼容旧格式；图片、校历、图书馆平面图等其他缓存不会清空，改变格式时须处理旧文件。
+- **记录**：用户产生或无法重新取得的内容，**严禁**放进缓存。默认用 `keyValueStore` 保存；安卓上持续增长、逐条修改的数据用 `RecordStorage`；大段内容和图片存为文件。
+- 修改记录的存储格式**必须**兼容旧数据，并附升级测试。
+- 新增存储须按账号隔离，并在 `ArchiveRegistry`（存档与同步）和 `AccountPreferences`（删除账号时清理）中登记。
 
 ### 文案与静态内容
 
-- 界面文案使用平实的书面语，不用套话，不评判用户，也不预设其家庭、感情、经济状况或情绪。没有可靠来源的事实不写入界面。
-- 界面文案写在模块的 `l10n/zh-CN.json` 和 `en.json`，用 `XxxStrings.current.键名` 读取，两种语言的参数要一致。译法不确定时在英文后加 `(?)`。不需要翻译的中文在行尾标 `// l10n-ignore`。
+- 界面文案**必须**国际化，**严禁**在代码中写死。中文写入模块的 `l10n/zh-CN.json`，英文写入 `en.json`，两者同时提供且参数一致，以 `XxxStrings.current.键名` 读取。译法不确定时在英文后加 `(?)`。
+- 解析关键字、日志等不面向用户的中文，在行尾标 `// l10n-ignore`。`L10nGuardTest` 中尚未迁移的模块，新增文案同样写入 `l10n`。
+- 界面文案**必须**使用简洁、准确的书面语。**严禁**使用套话、网络用语和刻意卖萌的语气，**严禁**评判用户，或预设其家庭、感情、经济状况和情绪。
+- 没有可靠来源的事实**严禁**写入界面。
+- 已有文案读来通顺的，不因风格单独改写。
 - 大段文字和静态数据放成单独的文件，见 [`docs/bundled-content.md`](docs/bundled-content.md)。
 - 界面写法见 [`docs/ui-guidelines.md`](docs/ui-guidelines.md)。
 
 ## 6. 凭据与本地文件
 
-以下文件已被 `.gitignore` 忽略，只能保存在本地或 CI Secrets，**严禁提交**：`release.jks`、`keystore.properties`、`feedback.properties`、`leaderboard.properties`、`local.properties`。
+参与开发不需要任何密钥。以下文件按需放在仓库根目录，已被 `.gitignore` 忽略：
 
-- 其他签名文件同样**严禁提交**，唯一的例外是特意公开的测试签名 `app/pr-test.keystore`，只用于 PR 测试包。构建产物和安装包也不入库。
-- 新增本地配置时，请同时更新 `.gitignore`，并在文档中说明配置项和获取方式。示例中**严禁**写真实凭据。
+| 文件 | 用途 | 缺少时 |
+|---|---|---|
+| `local.properties` | 本机的 SDK 路径、组件库目录 | 使用默认配置 |
+| `feedback.properties`、`leaderboard.properties` | 联调反馈或排行榜后端时，用 `baseUrl` 指定服务地址 | 使用线上地址 |
+| `release.jks`、`keystore.properties` | 官方签名，仅维护者持有 | 不使用官方签名 |
 
-## 7. 维护本文与文档
+- **严禁**提交签名文件和任何凭据。唯一的例外是特意公开的测试签名 `app/pr-test.keystore`，只用于 PR 测试包。
+- 新增本地配置时，同时更新 `.gitignore` 和上表。示例中**严禁**写真实凭据。
+- 构建产物和安装包不入库。
 
-- 修改规则时，在同一个 PR 中更新对应的 CI 检查、测试或脚本。规则与实现不一致时以本文为准，并尽快修正实现。
-- 同一条规则只写在一处。各模块的设计与细节放在 `docs/`，只写现状与约束，过时的内容直接删除。
+## 7. 文档
+
+- 规则变更时，对应的 CI 检查、测试或脚本在同一个 PR 中修改。两者不一致时以本文为准。
+- 文档只写现状与约束，同一条规则只写一处，过时内容直接删除。新增文档须列入下表。
 
 | 文档 | 内容 |
 |---|---|
-| [`docs/install.md`](docs/install.md) | 安装：macOS 首次打开、走代理、核对签名 |
+| **安装** | |
+| [`docs/install.md`](docs/install.md) | macOS 首次打开、桌面端经代理访问校园网、核对安装包 |
 | [`docs/ios.md`](docs/ios.md) | 在 iPhone、iPad 上安装 |
-| [`docs/release.md`](docs/release.md) | 版本号、发版、渠道、PR 测试包 |
-| [`docs/desktop.md`](docs/desktop.md) | 桌面端打包、凭据、更新 |
-| [`iosApp/README.md`](iosApp/README.md) | iOS 端开发 |
-| [`harmony/README.md`](harmony/README.md) | 鸿蒙端开发 |
-| [`docs/api-contract.md`](docs/api-contract.md) | 网页端部署与接口 |
-| [`docs/mobile-shell.md`](docs/mobile-shell.md) | 手机外壳、怎么加页面 |
-| [`docs/ui-guidelines.md`](docs/ui-guidelines.md) | 界面约定 |
-| [`docs/themes.md`](docs/themes.md) | 主题包 |
-| [`docs/plugins.md`](docs/plugins.md) | 插件 |
-| [`docs/pidai.md`](docs/pidai.md) | 小岱 |
-| [`docs/pidai-rive.md`](docs/pidai-rive.md) | 小岱的骨骼角色 |
-| [`docs/archive-format.md`](docs/archive-format.md) | 存档与同步格式 |
+| **发版与各平台** | |
+| [`docs/release.md`](docs/release.md) | 版本号、发版步骤、渠道、PR 测试包 |
+| [`docs/mobile-shell.md`](docs/mobile-shell.md) | 新页面的登记位置、手机外壳、平台接口 |
+| [`docs/desktop.md`](docs/desktop.md) | 桌面端打包、凭据存储、更新与提醒 |
+| [`docs/api-contract.md`](docs/api-contract.md) | 网页端的自行部署与 `/api/*` 接口 |
+| [`iosApp/README.md`](iosApp/README.md) | iOS 端的运行方式与代码位置 |
+| [`harmony/README.md`](harmony/README.md)、[`harmony/RELEASE.md`](harmony/RELEASE.md) | 鸿蒙端的构建、签名与上架 |
+| **界面与内容** | |
+| [`docs/ui-guidelines.md`](docs/ui-guidelines.md) | 视觉刻度、页面骨架、控件与动效 |
+| [`docs/themes.md`](docs/themes.md) | 主题包的格式与制作 |
 | [`docs/bundled-content.md`](docs/bundled-content.md) | 校园指南等随包文本 |
-| [`docs/library-plan.md`](docs/library-plan.md) | 图书馆座位图 |
-| [`docs/campus-sports.md`](docs/campus-sports.md) | 校园体育 |
 | [`docs/one-take-sharedview-kit.md`](docs/one-take-sharedview-kit.md) | 一镜到底（安卓实验功能） |
-| [`skills/`](skills)、[`docs/skills/`](docs/skills) | 供 AI 助手使用的 Skill |
+| **功能** | |
+| [`docs/pidai.md`](docs/pidai.md)、[`docs/pidai-rive.md`](docs/pidai-rive.md) | 小岱、小岱的骨骼角色 |
+| [`docs/plugins.md`](docs/plugins.md) | 插件的格式、接口、市场与安全模型 |
+| [`docs/archive-format.md`](docs/archive-format.md) | 存档格式与 WebDAV 同步 |
+| [`docs/library-plan.md`](docs/library-plan.md) | 图书馆座位图的数据与画法 |
+| [`docs/campus-sports.md`](docs/campus-sports.md) | 校园体育的接口、计分与写入安全 |
+| **AI 助手** | |
+| [`skills/`](skills)、[`docs/skills/`](docs/skills) | 主题制作、界面审查、鸿蒙开发的 Skill |
