@@ -56,7 +56,8 @@ fun HomeScreen(
     searching: Boolean = false,
     searchContent: (@Composable (topPadding: Dp) -> Unit)? = null,
 ) {
-    if (host.showsCampusWeather) VisiblePageEffect(host.studySeatAccount to UsualCampus.revision) { CampusWeatherStore.refresh() }
+    // 周次从 0 变成有数，说明课表刚到：自动推算的校区可能变了
+    if (host.showsCampusWeather) VisiblePageEffect(Triple(host.studySeatAccount, UsualCampus.revision, host.weekNumber > 0)) { CampusWeatherStore.refresh() }
     val layout = remember(HomeLayoutRevision.current) { SettingsStore().homeLayout }
     // 两套布局共用一份滚动位置：切换功能区样式时页面不跳回顶部，只有头卡以下的内容换掉。
     val scrollState = rememberScrollState()

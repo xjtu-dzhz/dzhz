@@ -71,6 +71,14 @@ class HomeHeadlineTest {
     }
 
     @Test
+    fun `考试上了大卡，开考时的天气写在下面那一行`() {
+        val soon = exam(LocalDateTime(2026, 10, 12, 11, 0)).copy(weather = "开考时有雨，-2°")
+        val head = of(exam = soon, hint = "食堂")
+        assertEquals("主楼B-205 · 座 37", head.lead?.detail)
+        assertEquals(HeadItem.Hint("开考时有雨，-2°"), head.line)
+    }
+
+    @Test
     fun `没截止的待办只有自己建的才说没设，学校的不提`() {
         fun note(item: InboxItem, at: LocalDateTime? = null) = HomeHeadlines.todoNote(HeadItem.Todo(item, at), now)
         val coupon = todo("有 2 张加餐券没领").copy(category = InboxCategories.COUPON, source = "加餐券")

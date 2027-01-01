@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.demo
 
+import com.xjtu.toolbox.profile.UsualCampus
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.attendance.*
 import com.xjtu.toolbox.card.*
 import com.xjtu.toolbox.jwapp.*
@@ -28,7 +30,7 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
     /** [callName] 是怎么称呼，空串不写。 */
     fun profileLines(callName: String) = listOfNotNull(
         "- 称呼：$callName".takeIf { callName.isNotEmpty() }, "- 学院：$department", "- 专业：$major",
-        "- 书院：$academy", "- 常用校区：$campus", "- 年级：${grade}级", "- 学制：${schoolingYears}年", "- 班级：$className",
+        "- 书院：$academy", "- 常用校区：${UsualCampus.chosen(DEMO_ACCOUNT_ID) ?: campus}", "- 年级：${grade}级", "- 学制：${schoolingYears}年", "- 班级：$className",
     )
     val cardInfo = CardInfo(account = studentId, name = name, studentNo = studentId,
         balance = DEMO_CARD_BALANCE_CENTS / 100.0, pendingAmount = 0.0, lostFlag = false, frozenFlag = false,

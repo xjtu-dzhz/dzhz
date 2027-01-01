@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import kotlin.test.assertNull
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.util.CampusTimeZone
@@ -34,22 +35,23 @@ class ExamWeatherTest {
         return CampusWeather(now.toInstant(CampusTimeZone).epochSeconds, hours.first(), hourly = hours, campus = campus)
     }
 
-    private fun place(now: LocalDateTime, weather: CampusWeather?) = exam.withWeather(weather, now).place
+    private fun note(now: LocalDateTime, weather: CampusWeather?, at: HomeExam = exam) = at.withWeather(weather, now).weather
 
     @Test
     fun theEveningBeforeSaysWhatTheWeatherWillBe() {
-        assertEquals("主楼B-205 · 座 37 · 开考时 -2°", place(eve, forecast(eve)))
-        assertEquals("主楼B-205 · 座 37 · 开考时有雨，-2°", place(eve, forecast(eve, rainAt = 9)))
-        assertEquals("主楼B-205 · 座 37 · 开考时有雨，-2°", place(eve, forecast(eve, rainAt = 10)))
-        assertEquals("主楼B-205 · 座 37 · 开考时 -2°", place(eve, forecast(eve, rainAt = 12)))
+        assertEquals("开考时 -2°", note(eve, forecast(eve)))
+        assertEquals("开考时有雨，-2°", note(eve, forecast(eve, rainAt = 9)))
+        assertEquals("开考时有雨，-2°", note(eve, forecast(eve, rainAt = 10)))
+        assertEquals("开考时 -2°", note(eve, forecast(eve, rainAt = 12)))
     }
 
     @Test
     fun nothingIsAddedWhenItWouldBeTooEarlyOrWrong() {
         val noon = LocalDateTime(eve.date, LocalTime(12, 0))
-        assertEquals(exam.place, place(noon, forecast(noon)))
-        assertEquals(exam.place, place(start, forecast(start)))
-        assertEquals(exam.place, place(eve, forecast(eve, campus = "创新港校区")))
-        assertEquals(exam.place, place(eve, null))
+        assertNull(note(noon, forecast(noon)))
+        assertNull(note(start, forecast(start)))
+        assertNull(note(eve, forecast(eve, campus = "创新港校区")))
+        assertNull(note(eve, null))
+        assertNull(note(eve, forecast(eve), exam.copy(place = "另行通知")), "认不出考场在哪个校区")
     }
 }

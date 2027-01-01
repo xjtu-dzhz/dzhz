@@ -46,6 +46,8 @@ data class HomeExam(
     val label: String,
     /** 考场与座号。 */
     val place: String? = null,
+    /** 开考时的天气，前一晚才有。 */
+    val weather: String? = null,
 )
 
 /**
@@ -98,6 +100,8 @@ object HomeHeadlines {
 
         val line = rest.firstOrNull { it is HeadItem.Notice && it.urgent }
             ?: dated.firstOrNull { it.isPressing(now) }
+            // 大卡里考场那一行已经很挤，开考时的天气写在它下面
+            ?: leadExam?.weather?.let { HeadItem.Hint(it) }
             ?: hint?.takeIf { it.isNotBlank() }?.let { HeadItem.Hint(it) }
             ?: dated.firstOrNull()
             ?: askName

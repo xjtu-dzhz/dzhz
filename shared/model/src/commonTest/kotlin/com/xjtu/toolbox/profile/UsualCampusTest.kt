@@ -24,6 +24,12 @@ class UsualCampusTest {
     }
 
     @Test
+    fun placesFoundOnEveryCampusDoNotVote() {
+        assertEquals(Basis.DEFAULT, UsualCampus.infer(listOf("足球场", "体育馆", "图书馆"), null).basis)
+        assertEquals("兴庆校区", UsualCampus.infer(listOf("足球场", "羽毛球场", "西二楼-305"), harbour).campus)
+    }
+
+    @Test
     fun theUsersChoiceWinsUntilItIsCleared() {
         val account = "campus_${Random.nextLong()}"
         UsualCampus.choose(account, harbour)

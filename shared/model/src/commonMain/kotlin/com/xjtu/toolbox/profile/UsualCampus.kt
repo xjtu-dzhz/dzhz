@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.profile
 
+import com.xjtu.toolbox.campusmap.PlaceKind
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,7 +34,7 @@ object UsualCampus {
 
     private const val KEY = "usual_campus"
 
-    /** 课表要解一遍 JSON，推出来的结果留一会儿。 */
+    /** 课表要解一遍 JSON，从课表推出来的留一会儿。 */
     private const val KEEP_MS = 10 * 60_000L
 
     private class Memo(val account: String?, val at: Long, val choice: Choice)
@@ -50,15 +51,20 @@ object UsualCampus {
     /** 用户设的；没设是 null。 */
     fun chosen(account: String?): String? = changes.let { store(account).getString(KEY)?.takeIf { it in all } }
 
-    /** [campus] 为 null 是改回自动。 */
-    fun choose(account: String?, campus: String?) {
-        require(campus == null || campus in all)
-        store(account).putString(KEY, campus)
+    /** 存储被存档、同步改过，让界面重读。 */
+    fun reload() {
         memo = null
         changes++
     }
 
-    /** 读本机的课表和档案，不联网；别在组合里直接调。 */
+    /** [campus] 为 null 是改回自动。 */
+    fun choose(account: String?, campus: String?) {
+        require(campus == null || campus in all)
+        store(account).putString(KEY, campus)
+        reload()
+    }
+
+    /** 读本机的课表和档案，不联网。第一次要解课表，别在组合里反复调。 */
     fun of(account: String? = AccountContext.activeAccountId, cache: ScheduleCacheStore? = SavedPagesHost.open?.invoke(account)): Choice {
         chosen(account)?.let { return Choice(it, Basis.CHOSEN) }
         val now = Clock.System.now().toEpochMilliseconds()
@@ -66,7 +72,9 @@ object UsualCampus {
         val locations = runCatching {
             cache?.let { ScheduleCache.readCurrentTerm(it) }?.let { ScheduleCache.readCourses(cache, it, rememberCourseNames = false) }
         }.getOrNull().orEmpty().map { it.location }
-        return infer(locations, runCatching { profileCampus(account) }.getOrNull()).also { memo = Memo(account, now, it) }
+        return infer(locations, runCatching { profileCampus(account) }.getOrNull())
+            // 课表还没取到时先用档案或默认的，不留着：刚登录时课表随后就到
+            .also { if (it.basis == Basis.COURSES) memo = Memo(account, now, it) }
     }
 
     internal fun infer(courseLocations: List<String>, profile: String?): Choice =
@@ -81,12 +89,17 @@ object UsualCampus {
         return counts.filterValues { it == most }.keys.singleOrNull()
     }
 
-    /** 上课地点在哪个校区。创新港的楼在课表里写作「1-2050」，地图上叫「1号巨构」。 */
+    /**
+     * 上课地点在哪个校区。创新港的楼在课表里写作「1-2050」，地图上叫「1号巨构」。
+     * 没写明校区的「图书馆」「足球场」这类各校区都有，不猜。
+     */
     fun campusOf(location: String): String? {
         if (location.isBlank()) return null
         val building = CampusMaps.buildingOf(location)
         val query = if (building.isNotEmpty() && building.all { it.isDigit() }) "${building}号巨构" else location
-        return CampusMaps.find(query)?.first?.campus
+        val (map, place) = CampusMaps.find(query) ?: return null
+        val shared = place.kind == PlaceKind.SPORT || place.kind == PlaceKind.LIBRARY
+        return map.campus.takeIf { !shared || location.trim().startsWith(it) }
     }
 
     /** 「创新港」「兴庆校区（主校区）」这类写法认成 [all] 里的一个。 */

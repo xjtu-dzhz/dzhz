@@ -41,11 +41,11 @@ class AgentMemory(
     }
 
     /** 进系统提示和清单的那些。校区和称呼归设置管，以前记下的不再读，不然会盖过设置。 */
-    private fun used(): List<Pair<String, String>> = all().filter { (k, _) -> settingOf(k) == null }
+    fun used(): List<Pair<String, String>> = all().filterNot { (k, _) -> inSettings(k) }
 
     fun remember(key: String, value: String): String {
         val k = oneLine(key).take(40)
-        settingOf(k)?.let { return "「$k」不记在这里，用 app_setting 的 $it 改。" }
+        if (inSettings(k)) return "「$k」不记在这里，在应用设置「通用」里改；有 app_setting 工具时直接用它改。"
         val v = oneLine(value).take(120)
         if (k.isEmpty() || v.isEmpty()) return "键和内容都不能为空。"
         if (k.startsWith(RESERVED_PREFIX)) return "键名不能以「$RESERVED_PREFIX」开头。"
@@ -137,12 +137,11 @@ class AgentMemory(
         private const val RESERVED_PREFIX = "__"
         private const val KEY_ORDER = RESERVED_PREFIX + "order"
 
-        /** 归设置管的键对应哪一项设置；其余是 null。 */
-        private fun settingOf(key: String): String? = when {
-            "校区" in key -> "usual_campus"
-            "称呼" in key -> "call_name"
-            else -> null
-        }
+        private val CAMPUS_KEY = Regex("(我|用户)?的?(所在|常用|主要|现在|目前)?的?校区")
+        private val NAME_KEY = Regex("(对?我|用户)?的?(怎么|如何)?称呼(我|用户|方式)?")
+
+        /** 归设置管的那两项，只认几种直接的写法：「校区班车偏好」照常记。 */
+        private fun inSettings(key: String): Boolean = CAMPUS_KEY.matches(key.trim()) || NAME_KEY.matches(key.trim())
 
         /** 偏好进系统提示：换行、制表、控制字符（含键序分隔符）一律压成空格，一条只占一行。 */
         internal fun oneLine(text: String): String =

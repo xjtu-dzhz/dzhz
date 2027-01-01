@@ -21,17 +21,20 @@ private const val SURNAMES =
 private val COMPOUND_SURNAMES =
     setOf("欧阳", "上官", "皇甫", "令狐", "诸葛", "司徒", "司马", "申屠", "夏侯", "贺兰", "完颜", "慕容", "尉迟", "长孙")
 
+/** 头一个字像单姓，其实是复姓或藏族名字的一部分。 */
+private val NOT_SURNAMES = setOf("万俟", "白玛")
+
 /**
  * 建议的叫法：张建国、欧阳建国都是「建国」。只是一个可选项，不直接生效。下面这些没有建议，原样返回：
  * 两个字的、去掉复姓只剩一个字的、四个字却不是复姓的、表外的姓，
- * 以及带间隔号、字母、生僻字（不在基本汉字区）的。
+ * 「万俟」「白玛」开头的（不是单姓），以及带间隔号、字母、生僻字（不在基本汉字区）的。
  */
 fun callNameOf(fullName: String): String {
     val name = fullName.filterNot { it.isWhitespace() }
     return when {
         name.any { it !in '一'..'鿿' } -> fullName.trim()
         name.take(2) in COMPOUND_SURNAMES -> if (name.length == 4) name.drop(2) else name
-        name.length == 3 && name[0] in SURNAMES -> name.drop(1)
+        name.length == 3 && name[0] in SURNAMES && name.take(2) !in NOT_SURNAMES -> name.drop(1)
         else -> name
     }
 }
@@ -112,6 +115,11 @@ object CallNames {
         revision++
     }
 
+    /** 存储被存档、同步改过，让界面重读。 */
+    fun reload() {
+        revision++
+    }
+
     fun set(account: String?, mode: CallNameMode) {
         store(account).putString(MODE, mode.key)
         revision++
@@ -138,6 +146,12 @@ object CallNames {
         }
         return name.take(end)
     }
+}
+
+/** 存档导入、同步写完本机数据后调。 */
+fun reloadPersonalSettings() {
+    CallNames.reload()
+    UsualCampus.reload()
 }
 
 /** 称呼和常用校区存在一起。名字不能改。 */

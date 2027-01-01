@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.fields.rememberDebouncedSave
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,13 +44,14 @@ fun CallNameSheet(show: Boolean, account: String?, fullName: String, anchor: Ele
                 AppCheckRow(strings.callNameHidden, mode == CallNameMode.HIDDEN, multiple = false) { pick(CallNameMode.HIDDEN) }
             }
             if (mode == CallNameMode.CUSTOM) {
-                // 输入框里留着原样的字，存下的是去掉首尾空格的
+                // 输入时不截断：拼音还没选字时也会进输入框。停下来或收起时再按长度存
                 var text by remember(account) { mutableStateOf(CallNames.custom(account)) }
+                val save = rememberDebouncedSave { if (CallNames.mode(account) == CallNameMode.CUSTOM) CallNames.setCustom(account, text) }
                 TextField(
                     text,
                     {
-                        text = CallNames.limit(it)
-                        CallNames.setCustom(account, text)
+                        text = it
+                        save.schedule()
                     },
                     Modifier.fillMaxWidth(), label = strings.callNameCustomLabel, singleLine = true,
                 )

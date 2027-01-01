@@ -64,7 +64,7 @@ fun agentToolDefinitions(
             "能坐到几点按当天课表算，课表里没有的临时借用（考试、活动）看不到。",
         agentParams(*buildList {
             add("from" to agentStrProp(if (!roomLocation) "起点：楼名、教室、食堂、宿舍。需提供地点名称。" else "起点：楼名、教室（主楼A-403）、食堂、宿舍、「我的位置」。缺省：不给 campus 和 building 时为用户此刻位置（能定位的端）。"))
-            add("campus" to agentEnumProp("缺省：起点所在校区，其次用户的常用校区（见 app_setting 的 usual_campus）。", "兴庆校区", "雁塔校区", "曲江校区", "创新港校区"))
+            add("campus" to agentEnumProp("缺省：起点所在校区，其次用户的常用校区。", "兴庆校区", "雁塔校区", "曲江校区", "创新港校区"))
             add("building" to agentStrProp("楼名，课表、地图的叫法都认，如 主楼A、中心二楼、1号巨构。缺省：全校区。"))
             add("date" to agentStrProp("今天/明天/yyyy-MM-dd。缺省：今天。"))
             add("view" to if (!liveRoomStatus) agentEnumProp("按课表查询空闲节次，不代表现场占用。", "auto", "slots") else agentEnumProp("slots=按课表的全天各节空闲，可查未来；status=此刻实时占用，仅今天且仅兴庆、雁塔、创新港；both=两者；auto=自动。", "auto", "slots", "status", "both"))
@@ -108,7 +108,7 @@ fun agentToolDefinitions(
         agentParams()))
     arr.add(agentTool("preference",
         "本机长期记住的用户偏好与个人信息：列出、写入、改名或删除，返回改后的完整清单。" +
-            "键名为学院、专业、年级、书院的条目会覆盖学校系统里的信息。常用校区和怎么称呼用户不记在这里，用 app_setting 改。",
+            "键名为学院、专业、年级、书院的条目会覆盖学校系统里的信息。常用校区和怎么称呼用户不记在这里，在应用设置里改。",
         agentParams(
             "action" to agentEnumProp("list=只列出。缺省：按 key/value 写入或删除。", "list"),
             "key" to agentStrProp("偏好名。与已有键相同或互相包含（喜欢的食堂/食堂）时覆盖那一条。"),

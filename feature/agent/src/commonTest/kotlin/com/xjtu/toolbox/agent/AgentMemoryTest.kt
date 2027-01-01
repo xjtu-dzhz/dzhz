@@ -181,8 +181,9 @@ class AgentMemoryTest {
         }
         val memory = AgentMemory({ store }, legacyStoreOf = null)
         assertTrue("兴庆" !in memory.promptBlock() && "老大" !in memory.promptBlock(), memory.promptBlock())
-        assertTrue("call_name" in memory.remember("怎么称呼", "小张"))
-        assertTrue("usual_campus" in memory.remember("校区", "创新港"))
+        assertTrue("设置" in memory.remember("怎么称呼我", "小张"))
+        assertTrue("记住了" in memory.remember("校区班车偏好", "靠窗"))
+        assertTrue("设置" in memory.remember("校区", "创新港"))
         assertNull(store.map["校区"])
     }
 }

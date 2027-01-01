@@ -374,10 +374,10 @@ private fun HeadItem.text(tip: Tip?, now: LocalDateTime, strings: HomeStringsTab
         }
         strings.headLineItem(prefix, item.title)
     }
-    is HeadItem.Exam -> when (val days = (exam.startAt.date.toEpochDays() - now.date.toEpochDays()).toInt()) {
+    is HeadItem.Exam -> (when (val days = (exam.startAt.date.toEpochDays() - now.date.toEpochDays()).toInt()) {
         0, 1, 2 -> strings.headExamSoon(HomeHero.dateLabel(exam.startAt.date, now.date), exam.title)
         else -> strings.headExamDaysLater(days, exam.title)
-    }
+    }) + exam.weather?.let { " · $it" }.orEmpty()
     is HeadItem.Notice -> {
         val prefix = if (bulletin.isPoll) strings.bulletinKindPoll else if (urgent) bulletinLevelLabel(bulletin.level, strings) else strings.headNoticePrefix
         strings.headLineItem(prefix, bulletin.title)
@@ -404,7 +404,7 @@ private fun HomeExam.whenText(now: LocalDateTime): String? =
 /** 自己当主角时标题下面那句：从哪来、什么时候。null = 这一条只占一行。 */
 private fun HeadItem.from(now: LocalDateTime, strings: HomeStringsTable): String? = when (this) {
     is HeadItem.Todo -> HomeHeadlines.todoNote(this, now)
-    is HeadItem.Exam -> listOfNotNull(strings.headExamLabel, exam.whenText(now), exam.place).joinToString(" · ")
+    is HeadItem.Exam -> listOfNotNull(strings.headExamLabel, exam.whenText(now), exam.place, exam.weather).joinToString(" · ")
     is HeadItem.Notice -> when {
         bulletin.isPoll -> strings.bulletinKindPoll
         urgent -> strings.headUrgentNoticeLabel(bulletinLevelLabel(bulletin.level, strings))
@@ -496,7 +496,7 @@ private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
         is HeadItem.Exam -> {
             bar = colors.danger
             title = item.exam.title
-            from = listOfNotNull(strings.headExamLabel, item.exam.place).joinToString(" · ")
+            from = listOfNotNull(strings.headExamLabel, item.exam.place, item.exam.weather).joinToString(" · ")
             time = item.exam.whenText(now)
         }
         else -> return
