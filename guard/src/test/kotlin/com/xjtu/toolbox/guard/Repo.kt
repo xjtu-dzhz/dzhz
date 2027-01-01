@@ -19,7 +19,7 @@ internal class RepoFile(val path: String, file: File) {
 
 /** 整个仓库的源码。`thirdparty`、构建产物和隐藏目录（含其中的 worktree）不算。 */
 internal object Repo {
-    private val root = File("..").canonicalFile
+    val root: File = File("..").canonicalFile
     private val skipped = setOf("build", "node_modules", "thirdparty")
 
     val kotlinFiles: List<RepoFile> by lazy {
