@@ -168,19 +168,36 @@ internal class LibraryViewModel(
     /** 最近一次查「我的预约」失败。 */
     var myBookingFailed by mutableStateOf(false); private set
 
+    /** [myBooking] 是什么时候拿到的（毫秒）。页面重新显示会再往外发一遍，宿主靠它认出这是旧的。 */
+    var myBookingAt = 0L; private set
+
+    /** 用户操作成功过几次。操作之前发出的查询，回来时已经不作数。 */
+    private var actions = 0
+
     private fun updateTimer(next: LibraryBookingTimer?) {
         if (bookingTimer == next) return
         bookingTimer = next
         onTimerChanged?.invoke(next)
     }
 
+    /** 用户的操作成功了。倒计时没变也要告诉宿主，好让它丢掉更早发出的查询。 */
+    private fun acted(next: LibraryBookingTimer?) {
+        actions++
+        bookingTimer = next
+        onTimerChanged?.invoke(next)
+    }
+
     /** 查询失败时保留上一次的结果。 */
     private suspend fun loadMyBooking() {
+        val before = actions
         runCatching { source.myBooking().getOrThrow() }
             .onSuccess {
+                // 查询期间用户又操作过，这份是操作之前的；操作之后另有一次刷新
+                if (actions != before) return
                 val nowMs = Clock.System.now().toEpochMilliseconds()
                 // 先合并并同步锚点，再更新 myBooking，确保宿主收到 onBookingChanged 时本地锚点已就绪。
                 updateTimer(LibraryCountdownRules.reconcile(it, bookingTimer, nowMs))
+                myBookingAt = Clock.System.now().toEpochMilliseconds()
                 myBooking = it
                 myBookingKnown = true
                 myBookingFailed = false
@@ -1039,7 +1056,7 @@ internal class LibraryViewModel(
                 if (result.success) {
                     LibraryLastSeat.save(LastSeat(campus.id, area, seatId), account)
                     val areaName = floorAreas[area] ?: source.areaNameOf(area)
-                    updateTimer(LibraryCountdownRules.timerForLocalBooking(seatId, areaName, Clock.System.now().toEpochMilliseconds()))
+                    acted(LibraryCountdownRules.timerForLocalBooking(seatId, areaName, Clock.System.now().toEpochMilliseconds()))
                 }
                 adoptCampusIfBooked(result)
                 // 「人在座位前」只在这次真约成时成立；失败则作废。
@@ -1088,25 +1105,23 @@ internal class LibraryViewModel(
                     when {
                         label.contains("取消") || label.contains("退座") -> { // l10n-ignore
                             bookedAtDesk = false
-                            updateTimer(null)
+                            acted(null)
                         }
-                        label.contains("签到") || label.contains("返回") -> { // l10n-ignore
-                            updateTimer(null)
-                        }
-                        label.contains("离开") -> { // l10n-ignore
+                        label.contains("签到") || label.contains("返回") -> acted(null) // l10n-ignore
+                        label.contains("离开") -> acted( // l10n-ignore
                             myBooking?.seatId?.takeIf { it.isNotBlank() }?.let { seatId ->
-                                updateTimer(
-                                    LibraryCountdownRules.timerForLocalLeave(
-                                        seatId = seatId,
-                                        area = myBooking?.area,
-                                        nowEpochMs = Clock.System.now().toEpochMilliseconds(),
-                                    ),
+                                LibraryCountdownRules.timerForLocalLeave(
+                                    seatId = seatId,
+                                    area = myBooking?.area,
+                                    nowEpochMs = Clock.System.now().toEpochMilliseconds(),
                                 )
-                            }
-                        }
+                            } ?: bookingTimer,
+                        )
+                        else -> acted(bookingTimer)
                     }
-                } else if (result.success && !result.verified && (label.contains("取消") || label.contains("退座"))) { // l10n-ignore
-                    bookedAtDesk = false
+                } else if (result.success) {
+                    if (label.contains("取消") || label.contains("退座")) bookedAtDesk = false // l10n-ignore
+                    acted(bookingTimer)
                 }
                 refreshAfterSeatAction()
             } catch (e: CancellationException) {

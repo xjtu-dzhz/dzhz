@@ -338,7 +338,9 @@ internal object IosRefreshRound {
 
         /** 已经在闸机签过、返过座的，把排好的提醒撤掉。 */
         suspend fun library(reader: IosReminderReader) {
+            val askedAt = iosNowMs()
             val booking = reader.libraryBooking().getOrThrow()
+            if (!IosLibraryStatus(owner).accepts(askedAt)) return
             IosSystem.recordLibraryBooking(workspace, booking)
             changed = true
         }

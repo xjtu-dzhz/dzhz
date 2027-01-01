@@ -19,6 +19,7 @@ import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.library.AppLibrarySession
 import com.xjtu.toolbox.library.LibraryApi
+import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.CancellationException
@@ -85,16 +86,17 @@ class LibraryReminderWorker(
 
     private fun publishBooking(booking: MyBookingInfo?, action: String, attempt: Int, owner: String, fetchedAtMs: Long) {
         val app = applicationContext
+        val suffix = AccountContext.suffixFor(owner)
+        // 查询期间用户又操作过：那一步自己会重排提醒，这份旧的不作数
+        if (!LibrarySeatStore.accepts(app, fetchedAtMs, suffix)) return
         // 顺带告诉自动勿扰：到点一查发现已经在闸机签过到（「使用中」）就该开了，离馆了就该关
         com.xjtu.toolbox.library.LibraryStatus.publishPresence(app, booking, owner)
         val pending = pendingAction(action, booking?.actionUrls?.keys.orEmpty())
         if (pending == null) {
             ReminderNotifier.cancelLibrary(app)
             if (com.xjtu.toolbox.library.LibraryCountdownRules.kindOf(booking) == null) {
-                val cleared = com.xjtu.toolbox.library.LibrarySeatStore.clearTimerIfNotSuperseded(
-                    app, AccountContext.suffixFor(owner), fetchedAtMs,
-                )
-                if (cleared && owner == AccountContext.activeAccountId) {
+                LibrarySeatStore.saveTimer(app, null, suffix)
+                if (owner == AccountContext.activeAccountId) {
                     LibraryCountdownNotifier.cancel(app)
                     com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                 }
