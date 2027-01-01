@@ -70,8 +70,9 @@ class CampusDirectoriesTest {
         val counselling = directory.find(SearchWords.subjectOf("心理咨询在哪")).first()
         assertEquals(AppRoute.OfficialServices("心理咨询预约"), counselling.route)
         assertEquals("心理中心", counselling.note)
-        // 名字对上的排在只有部门对上的前面
-        assertEquals("教务处公章", directory.find("教务处").first().title)
+        // 名字有对上的就不按部门列；都对不上才按部门
+        assertEquals(listOf("教务处公章"), directory.find("教务处").map { it.title })
+        assertEquals(listOf("心理咨询预约"), directory.find("心理中心").map { it.title })
         assertTrue(directory.find("食堂").isEmpty())
     }
 

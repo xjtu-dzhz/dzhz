@@ -215,7 +215,8 @@ fun OfficialServicesDirectoryScreen(
             }
             return
         }
-        if (!vm.canOpen(loaded, s)) return
+        // 等校内外判断的时候目录可能刚刷新完，按此刻的目录核对
+        if (!vm.canOpen(vm.categories, s)) return
         val url = try {
             if (viaVpn) toVpnUrl(s.url) else s.url
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -242,7 +243,7 @@ fun OfficialServicesDirectoryScreen(
             }
         }
     }
-    var checking by remember(clickScope) { mutableStateOf<Job?>(null) }
+    var checking by remember(openScope) { mutableStateOf<Job?>(null) }
     val showDetail: (OfficialServiceEntry) -> Unit = { s ->
         checking?.cancel()
         openRequest = null
@@ -258,25 +259,43 @@ fun OfficialServicesDirectoryScreen(
             !visible.value || checking?.isActive == true || pendingOpen?.isActive == true -> Unit
             openIssue(s) != null -> showDetail(s)
             s.isZone || !s.campusOnly || offCampus != null || resolveOffCampus == null -> openDirect(s)
-            else -> checking = clickScope.launch {
+            else -> checking = openScope.launch {
                 // Only automatic entry consults the network. The two detail actions are explicit choices.
                 val viaVpn = resolveOffCampus()
-                if (!visible.value || !vm.canOpen(loaded, s)) return@launch
+                // 判断期间目录刷新过：换成新目录里的同一项，不能让这一下点击没了
+                val now = vm.current(s)
+                if (!visible.value || now == null || !vm.canOpen(vm.categories, now)) return@launch
                 if (viaVpn == null) {
                     zonePick = null
-                    detailPick = s
-                } else openTarget(s, viaVpn)
+                    detailPick = now
+                } else openTarget(now, viaVpn)
             }
         }
     }
 
     // 从首页搜索点进来的直接打开那一项，只开一次；重名的、目录里没有的留在搜索结果里自己挑
     var finding by rememberSaveable(find) { mutableStateOf(find.isNotBlank()) }
-    LaunchedEffect(finding, loaded, visible.value) {
-        if (!finding || loaded == null || !visible.value) return@LaunchedEffect
+    var opening by remember(openScope) { mutableStateOf(false) }
+    val settling = io.github.dzhz.ui.page.LocalPageSettling.current.value
+    LaunchedEffect(finding, loaded, visible.value, settling) {
+        if (!finding || loaded == null || !visible.value || settling) return@LaunchedEffect
         finding = false
-        everything.filter { it.name == find }.singleOrNull()?.let(open)
+        everything.filter { it.name == find }.singleOrNull()?.let {
+            opening = true
+            open(it)
+        }
     }
+    // 还在等登录补新时用户改了词、点了别的：听用户的
+    val stopOpening = {
+        finding = false
+        if (opening) {
+            opening = false
+            checking?.cancel()
+            pendingOpen?.cancel()
+        }
+    }
+    val pick: (OfficialServiceEntry) -> Unit = { stopOpening(); open(it) }
+    val pickDetail: (OfficialServiceEntry) -> Unit = { stopOpening(); showDetail(it) }
 
     LaunchedEffect(clickScope, preview, previewAsZone) {
         val selectedPreview = preview ?: return@LaunchedEffect
@@ -342,10 +361,10 @@ fun OfficialServicesDirectoryScreen(
                                 favorites = favoriteServices,
                                 strings = strings,
                                 allLabel = common.all,
-                                onQueryChange = { query = it },
+                                onQueryChange = { stopOpening(); query = it },
                                 onSelect = { selected = it },
-                                onOpen = open,
-                                onDetail = showDetail,
+                                onOpen = pick,
+                                onDetail = pickDetail,
                             )
                         }
                     }
@@ -356,7 +375,7 @@ fun OfficialServicesDirectoryScreen(
                 ZoneServicesSheet(shownZone, onDismiss = {
                     zonePick = null
                     if (previewAsZone) preview = null
-                }, onOpen = open, onDetail = showDetail)
+                }, onOpen = pick, onDetail = pickDetail)
                 ServiceInfoSheet(
                     shownDetail,
                     issue = openIssue,

@@ -22,11 +22,11 @@ import kotlinx.coroutines.withContext
 private const val MOST = 3
 
 /**
- * 首页搜索能直接查到的目录：官方服务、校园地图的地点、黄页的电话。
+ * 首页搜索能直接查到的目录：校园地图的地点、黄页的电话、官方服务。
  * [cache] 是当前账号的缓存，[officialServices] 读它存着的官方服务目录；演示账号都给 null，只查地图。
  */
 fun campusDirectories(cache: ScheduleCacheStore?, officialServices: (() -> String?)?): List<SearchDirectory> = listOfNotNull(
-    officialServices?.let(::OfficialServiceDirectory), CampusPlaceDirectory, cache?.let(::YellowPageDirectory),
+    CampusPlaceDirectory, cache?.let(::YellowPageDirectory), officialServices?.let(::OfficialServiceDirectory),
 )
 
 /** 存在本机的一份目录。原文没变就不重新解析，每次输入都会查。 */
@@ -52,8 +52,8 @@ internal class OfficialServiceDirectory(read: () -> String?) : SearchDirectory {
     override suspend fun find(subject: String): List<DirectoryHit> = withContext(Dispatchers.Default) {
         val services = saved.get()
             ?: return@withContext listOf(DirectoryHit(CampusStrings.current.officialSearchFor(subject), "", AppRoute.OfficialServices(subject), lastResort = true))
-        // 名字对上的在前，只有部门对上的在后
-        (services.searchNamed(subject) { listOf(it.name) } + services.searchNamed(subject) { listOf(it.department) }).distinct().take(MOST)
+        // 名字一个都对不上才按部门找
+        services.searchNamed(subject) { listOf(it.name) }.ifEmpty { services.searchNamed(subject) { listOf(it.department) } }.take(MOST)
             .map { DirectoryHit(it.name, it.department, AppRoute.OfficialServices(it.name)) }
     }
 }
