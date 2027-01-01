@@ -47,10 +47,10 @@ class SearchWordsTest {
             Answer.balance to listOf("还剩多少钱", "没钱了", "还有多少米", "饭卡余额", "余额是多少", "没钱了~"),
             Answer.week to listOf("现在第几周？", "这是几周"),
             Answer.next to listOf("下节课", "下节课在哪", "今天还有课吗"),
-            Answer.exam to listOf("什么时候考试", "下场考试", "期末考试", "考试是什么时候", "考试在哪"),
+            Answer.exam to listOf("什么时候考试", "下场考试", "期末考试", "考试是什么时候", "考试在哪", "考试几号"),
         )
         for ((answer, queries) in asked) for (query in queries) assertEquals(listOf(answer), SearchWords.answersFor(query), query)
-        for (query in listOf("考试成绩", "校园卡", "花了多少钱", "没课", "还差多少学分", "上课视频", "电费余额", "四六级考试", "周一有课吗")) {
+        for (query in listOf("考试成绩", "校园卡", "花了多少钱", "没课", "还差多少学分", "上课视频", "电费余额", "四六级考试", "周一有课吗", "乐跑要跑多少米", "微信余额")) {
             assertEquals(emptyList(), SearchWords.answersFor(query), query)
         }
     }
