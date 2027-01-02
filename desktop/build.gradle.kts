@@ -449,7 +449,8 @@ if (isWindowsHost) {
         description = "记下启动用到的类，供装好的应用生成启动归档"
         dependsOn("createReleaseDistributable")
         appImage.set(layout.buildDirectory.dir("compose/binaries/main-release/app/岱宗盒子"))
-        output.set(layout.buildDirectory.dir("compose/binaries/main-release/startup/岱宗盒子"))
+        // 目录名只用 ASCII：非中文系统上，Java 启动器在带中文的目录里找不到自带的运行时
+        output.set(layout.buildDirectory.dir("compose/binaries/main-release/startup"))
     }
     tasks.register<PackageInstaller>("packageInstaller") {
         group = "distribution"
