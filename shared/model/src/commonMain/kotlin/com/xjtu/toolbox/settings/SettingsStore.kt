@@ -43,6 +43,11 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
             homeCareRevision++
         }
 
+    /** 启动时不弹投票，设了「必须作答」的点开后也能关掉；重要公告和更新不受影响。 */
+    var skipPollPopups: Boolean
+        get() = store.getBoolean("skip_poll_popups", false)
+        set(value) = store.putBoolean("skip_poll_popups", value)
+
     /** 记不记年度手账要用的使用情况（见 `UsageLog`）；关掉就看不了年度手账。 */
     var yearRecords: Boolean
         get() = yearRecordsRevision.let { store.getBoolean("year_records", true) }

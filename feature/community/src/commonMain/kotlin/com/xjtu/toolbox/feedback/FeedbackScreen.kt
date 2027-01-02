@@ -65,6 +65,7 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
@@ -108,7 +109,6 @@ import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.github.dzhz.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.campusDateTimeOf
-import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
@@ -156,12 +156,15 @@ private val CATEGORY_STYLES = mapOf(
     "待改进" to Category(Icons.Outlined.Tune, Color(0xFFA86A0C), Color(0xFFF2B85A), CommunityStringsTable::feedbackPromptImprove, CommunityStringsTable::feedbackTemplateImprove), // l10n-ignore
     "新点子" to Category(Icons.Outlined.Lightbulb, Color(0xFF6259C9), Color(0xFFB3ADF0), CommunityStringsTable::feedbackPromptIdea, CommunityStringsTable::feedbackTemplateIdea), // l10n-ignore
     "其他" to Category(Icons.Outlined.ChatBubbleOutline, Color(0xFF4D7090), Color(0xFF9DB8D0), CommunityStringsTable::feedbackPromptOther, CommunityStringsTable::feedbackTemplateOther), // l10n-ignore
+    // 只在「我的反馈」里出现，写作卡里选不到
+    FeedbackStore.JOIN_US to Category(Icons.Outlined.GroupAdd, Color(0xFF2E7D5B), Color(0xFF8FD3B4), CommunityStringsTable::joinUsIntro, CommunityStringsTable::joinUsIntroHint),
 )
 
 private fun categoryLabel(category: String, strings: CommunityStringsTable): String = when (FeedbackStore.normalizeCategory(category)) {
     "有bug" -> strings.feedbackCatBug // l10n-ignore
     "待改进" -> strings.feedbackCatImprove // l10n-ignore
     "新点子" -> strings.feedbackCatIdea // l10n-ignore
+    FeedbackStore.JOIN_US -> strings.joinUsTicket
     else -> strings.feedbackCatOther
 }
 
@@ -531,15 +534,13 @@ private fun AskForm(
             ?.let { "$text\n\n$DIAGNOSTICS_SEPARATOR\n$it" } ?: text
         val sentCategory = submission.category
         submitScope.launch {
-            val ticket = store.newTicket()
             // 请求发出去就收不回：退出页面也等它回来，把工单记下，不然回复查不到、再发就是重复的一条
             val result = withContext(NonCancellable) {
                 AskInFlight.text = text
                 try {
                     runCatching {
-                        source.submit(ticket = ticket, category = sentCategory, content = payload, contact = "", anonId = store.anonId())
+                        store.send(source, sentCategory, text, sent = payload)
                     }.onSuccess {
-                        store.addTicket(FeedbackStore.Ticket(ticket, sentCategory, text, Clock.System.now().toEpochMilliseconds()))
                         if (store.draft.trim() == text) store.draft = ""
                     }
                 } finally {
@@ -547,7 +548,7 @@ private fun AskForm(
                 }
             }
             submission.submitting = false
-            result.onSuccess {
+            result.onSuccess { ticket ->
                 onSubmitted()
                 // 只清发出去的那份草稿、只给它挂回执：发送期间又写了新内容的留着，
                 // 也不能让新内容的发送键亮「已发送」——它还没发

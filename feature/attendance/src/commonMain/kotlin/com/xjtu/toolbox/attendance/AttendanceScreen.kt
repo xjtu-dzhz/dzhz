@@ -72,6 +72,7 @@ import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.stableLazyListKeys
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.surface.AppInsetColor
@@ -414,6 +415,8 @@ private fun StatList(
     val totalLeave = remember(stats) { stats.sumOf { it.leaveCount } }
     val totalAll = totalNormal + totalLate + totalAbsence + totalLeave
     val hasUnclassified = remember(stats) { stats.any(CourseAttendanceStat::hasUnclassifiedResults) }
+    // 同一门课学校可能给出几行，都留着
+    val keys = remember(stats) { stats.stableLazyListKeys { "${it.subjectName}:${it.subjectCode}" } }
     AttendanceListShell(
         isEmpty = stats.isEmpty(),
         empty = {
@@ -454,7 +457,7 @@ private fun StatList(
                 }
             }
         }
-        itemsIndexed(stats, key = { _, it -> it.subjectName + it.subjectCode }) { _, stat ->
+        itemsIndexed(stats, key = { index, _ -> keys[index] }) { _, stat ->
             val colors = SemanticColors.current
             val courseTotal = stat.knownResultCount()
             val courseHasUnclassified = stat.hasUnclassifiedResults()

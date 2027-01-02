@@ -18,6 +18,7 @@ import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.settings.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -103,7 +104,7 @@ class LaunchBulletins(
     /** 查完更新以后换上首页公告条，并挑出要弹框的那一条；有就弹并返回 true。 */
     fun present(items: List<Bulletin>): Boolean {
         applyHero(items)
-        show(BulletinRules.pickLaunchDialog(hero) ?: return false)
+        show(BulletinRules.pickLaunchDialog(hero, SettingsStore().skipPollPopups) ?: return false)
         return true
     }
 

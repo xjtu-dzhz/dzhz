@@ -345,7 +345,7 @@ internal class VenueViewModel(
                 }
                 val result = source.orders(page = page, pageSize = 20)
                 ordersSavedAt = null
-                orders = if (reset) result.orders else (orders.orEmpty() + result.orders).distinctBy { it.orderId }
+                orders = (if (reset) result.orders else orders.orEmpty() + result.orders).distinctBy { it.orderId }
                 nextOrderPage = result.page + 1
                 ordersHasMore = result.hasMore
                 if (reset) pages?.let { VenueOrderCache.save(it, orderOwner, result.orders) }

@@ -430,7 +430,7 @@ internal fun ActivityDetailPage(
                             // （`submissionList` 恒 null）。此时**整块不画** —— 画「还没有提交记录」
                             // 会把「拿不到」说成「真没交」，那是两件事（见 `LmsSource.supportsSubmissionList`）。
                             if (source.supportsSubmissionList) {
-                                val submissions = d.submissionList?.list.orEmpty()
+                                val submissions = d.submissionList?.list.orEmpty().distinctBy { it.id }
                                 if (d.submissionList == null) {
                                     // null = 这次没拉到（空列表才是真没交），不能说成「还没有提交记录」（#1008）
                                     item(key = "sub_failed") {

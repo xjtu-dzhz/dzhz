@@ -72,6 +72,14 @@ open class FeedbackStore(private val preferencesName: String) {
         store.putString(K_TICKETS, arr.toString())
     }
 
+    /** 发一条工单并记进账本，返回工单号；发不出去抛异常，不记。[sent] 是实际发出去的正文，比本机记的 [content] 多诊断信息。 */
+    suspend fun send(source: FeedbackSource, category: String, content: String, sent: String = content, contact: String = ""): String {
+        val ticket = newTicket()
+        source.submit(ticket = ticket, category = category, content = sent, contact = contact, anonId = anonId())
+        addTicket(Ticket(ticket, category, content, now()))
+        return ticket
+    }
+
     /**
      * 已读过的回复：存「工单号#回复内容的指纹」，回复内容变了（开发者补了一句）就重新算新回复。
      * 只有看过「我的反馈」页签才记已读。
@@ -207,11 +215,11 @@ open class FeedbackStore(private val preferencesName: String) {
         return (v as? JsonPrimitive)?.content.orEmpty()
     }
 
-    /** 反馈的四类。旧版的「功能坏了 / 有点难用 / 想要新功能」归进来，认不出的算「其他」。 */
+    /** 反馈的四类。旧版的「功能坏了 / 有点难用 / 想要新功能」归进来，认不出的算「其他」；加入申请（[JOIN_US]）单独一类，不在表单里选。 */
     val CATEGORIES = listOf("有bug", "待改进", "新点子", "其他") // l10n-ignore
 
     fun normalizeCategory(raw: String): String = when (raw.trim()) {
-        in CATEGORIES -> raw.trim()
+        in CATEGORIES, JOIN_US -> raw.trim()
         "功能坏了" -> "有bug" // l10n-ignore
         "有点难用" -> "待改进" // l10n-ignore
         "想要新功能" -> "新点子" // l10n-ignore
@@ -222,6 +230,8 @@ open class FeedbackStore(private val preferencesName: String) {
         private const val K_TICKETS = "tickets"
         /** 版本评价的分类前缀，见 [tickets]。 */
         const val VERSION_RATING = "版本评价" // l10n-ignore
+        /** 「加入我们」申请的分类，后台按它单列，见 [JoinUsForm]。 */
+        const val JOIN_US = "加入申请" // l10n-ignore
         /** 仅支持按行存储的宿主安装。旧格式需要清理时返回 false，沿用原有过滤规则。 */
         @kotlin.concurrent.Volatile
         var prependTicket: ((store: String, id: String, payload: String) -> Boolean)? = null
