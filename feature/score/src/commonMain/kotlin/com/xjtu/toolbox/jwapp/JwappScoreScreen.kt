@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.jwapp
 
-import kotlinx.coroutines.flow.dropWhile
-import kotlinx.coroutines.flow.drop
 import com.xjtu.toolbox.schedule.shortTermName
 import com.xjtu.toolbox.schedule.termTitle
 import io.github.dzhz.ui.lists.ListRow
@@ -107,10 +105,9 @@ fun JwappScoreScreen(
     val vm: JwappScoreViewModel = viewModel {
         JwappScoreViewModel(source, jwxt, cache, newGrades)
     }
-    // 放在底栏时页面一直在：看过一次、切走再回来就不再标
     val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     LaunchedEffect(vm, pageVisible) {
-        snapshotFlow { pageVisible.value }.dropWhile { !it }.drop(1).collect { if (it) vm.clearNewCourses() }
+        snapshotFlow { pageVisible.value to vm.hasUnmarked }.collect { (visible, _) -> vm.onPageVisible(visible) }
     }
     // 本端能不能「点开一门课看分项」（见 `JwappScoreSource.canFetchScoreDetail` 的 KDoc）：
     // serve 形态没有那一条端点 ⇒ 卡片点了不展开 —— 展开的是一个拿不到数据的格子，只会画出

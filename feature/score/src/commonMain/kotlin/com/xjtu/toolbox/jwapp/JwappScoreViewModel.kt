@@ -51,6 +51,11 @@ class JwappScoreViewModel(
     var allTermScores by mutableStateOf<List<TermScore>>(emptyList()); private set
     /** 这次打开时新出的那几门（成绩行 id）。 */
     var newCourses by mutableStateOf<Set<String>>(emptySet()); private set
+    /** 取到了、还没认过新成绩的那份，移动教务原样返回的。 */
+    private var unmarked by mutableStateOf<List<TermScore>?>(null)
+    val hasUnmarked get() = unmarked != null
+    /** 离开页面时正标着的，回来就不再标。 */
+    private var leftMarks = emptySet<String>()
     val termList: List<Pair<String, String>> get() = allTermScores.map { it.termCode to it.termName }
     var courseDetails by mutableStateOf<Map<String, ScoreDetail>>(emptyMap()); private set
     /** 正在拉分项的课（成绩行 id）：各课各管自己的标志，先回来的不替别人收起。 */
@@ -143,7 +148,7 @@ class JwappScoreViewModel(
                     allTermScores = merged
                     unfilledScores = grades
                 }
-                newGrades?.let { newCourses = newCourses + it.take(original) }
+                if (newGrades != null) unmarked = original
                 val freshCount = grades.sumOf { it.scoreList.size }
                 when {
                     cachedCount < 0 -> Unit
@@ -187,9 +192,20 @@ class JwappScoreViewModel(
         }
     }
 
-    /** 这次的标记看过了：离开页面再回来时不再显示。 */
-    fun clearNewCourses() {
-        newCourses = emptySet()
+    /**
+     * 页面露没露出来。认新成绩要等露出来：放在底栏时，没点开的页也会提前加载，
+     * 那时就认，等于没看过也算看过，提醒也跟着没了。
+     */
+    fun onPageVisible(visible: Boolean) {
+        if (!visible) {
+            leftMarks = newCourses
+            return
+        }
+        newCourses = newCourses - leftMarks
+        leftMarks = emptySet()
+        val terms = unmarked ?: return
+        unmarked = null
+        viewModelScope.launch { newGrades?.let { newCourses = newCourses + it.take(terms) } }
     }
 
     /** jwapp 成绩和 xscjcx 精确成绩互不依赖，并行拉。返回 jwapp 原样的一份和替换成精确成绩的一份。 */
