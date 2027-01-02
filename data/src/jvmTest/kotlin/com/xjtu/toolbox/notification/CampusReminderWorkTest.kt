@@ -283,6 +283,7 @@ class CampusReminderWorkTest {
     }
 
     @Test fun learningSubscriptionsShareOneJobButOnlyFetchSelectedStreams() = runBlocking {
+        state.setEnabled(ReminderKind.LMS, false)
         state.setEnabled(ReminderKind.LMS_MESSAGE, true)
         assertEquals(1, work.plan(owner).count { it.id == CampusWatch.LEARNING.taskId && it.enabled })
         var calls = 0

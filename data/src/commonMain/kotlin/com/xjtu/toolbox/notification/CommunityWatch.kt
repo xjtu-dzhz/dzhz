@@ -35,7 +35,7 @@ class CommunityWatch(
     }
 
     private fun <T> edit(block: () -> T) = synchronizedBlock(lock) { store.withFreshSnapshot { block() } }
-    private fun enabled(kind: CommunityActivityKind) = store.getBoolean("enabled_${kind.reminder.key}", false)
+    private fun enabled(kind: CommunityActivityKind) = store.getBoolean("enabled_${kind.reminder.key}", kind.reminder.defaultEnabled)
     private fun generation(kind: CommunityActivityKind) = store.getInt("generation_${kind.reminder.key}", 0)
     private fun plan() = CommunityActivityKind.entries.filter(::enabled).associateWith(::generation)
 

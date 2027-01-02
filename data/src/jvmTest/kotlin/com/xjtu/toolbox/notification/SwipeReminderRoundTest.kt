@@ -17,7 +17,7 @@ class SwipeReminderRoundTest {
     private val store = keyValueStore("swipe_round_test")
     private val state = ReminderState(store)
     private var clock = at(9, 40)
-    private val round = SwipeReminderRound("a1", state) { clock }
+    private val round = SwipeReminderRound("a1", state, spreadMs = { 0 }) { clock }
 
     // 第一门 9:50 下课，第二门 12:00 下课
     private val first = Block("2026-10-12", "高等数学", "MATH1001", 1, 2, 480, 590)
@@ -41,6 +41,12 @@ class SwipeReminderRoundTest {
         assertEquals(campusEpochMsOf(at(11, 50)), round.nextAskAt(blocks))
         clock = at(12, 0)
         assertEquals(campusEpochMsOf(at(0, 5, day = 13)), round.nextAskAt(blocks))
+    }
+
+    @Test fun accountsAskAtDifferentMomentsButBeforeTheRetry() {
+        val times = (1..50).map { SwipeReminderRound("account$it", state) { clock }.nextAskAt(blocks) }
+        assertTrue(times.toSet().size > 10, "都挤在同一刻")
+        assertTrue(times.all { it in campusEpochMsOf(at(9, 40)) until campusEpochMsOf(at(9, 42)) })
     }
 
     @Test fun anUnansweredQuestionIsRetriedOnceFiveMinutesBeforeTheEnd() = runTest {

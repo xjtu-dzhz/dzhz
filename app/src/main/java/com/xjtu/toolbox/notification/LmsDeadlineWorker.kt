@@ -42,15 +42,16 @@ object LmsDeadlineScheduler {
     fun apply(context: Context) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
-        val on = ReminderStore.isEnabled(ReminderKind.LMS) || ReminderStore.isEnabled(ReminderKind.LMS_MESSAGE)
-        if (!on || !HeadlessSessions.hasAccount()) {
+        val messages = ReminderStore.isEnabled(ReminderKind.LMS_MESSAGE)
+        if (!messages && !ReminderStore.isEnabled(ReminderKind.LMS) || !HeadlessSessions.hasAccount()) {
             wm.cancelUniqueWork(UNIQUE)
             return
         }
 
         val request = PeriodicWorkRequestBuilder<LmsDeadlineWorker>(
-            1, TimeUnit.HOURS,
-            15, TimeUnit.MINUTES,
+            // 新消息要及时；截止提前两天就提醒，只开它时和课表、校园卡一样 4 小时一轮
+            if (messages) 1 else 4, TimeUnit.HOURS,
+            if (messages) 15 else 60, TimeUnit.MINUTES,
         )
             .setConstraints(
                 Constraints.Builder()

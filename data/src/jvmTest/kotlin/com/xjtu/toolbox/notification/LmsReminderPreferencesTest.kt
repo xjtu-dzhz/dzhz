@@ -25,7 +25,7 @@ class LmsReminderPreferencesTest {
 
             assertTrue(messages.filterCompletedLms)
             assertTrue(worker.filterCompletedLms)
-            assertFalse(worker.isEnabled(ReminderKind.LMS))
+            assertTrue(worker.isEnabled(ReminderKind.LMS))
             assertTrue(worker.isEnabled(ReminderKind.LMS_MESSAGE))
             assertEquals(1, worker.generation(ReminderKind.LMS))
             assertEquals(2, worker.generation(ReminderKind.LMS_MESSAGE))

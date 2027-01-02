@@ -23,6 +23,8 @@ import kotlinx.datetime.plus
 class SwipeReminderRound(
     private val account: String,
     private val state: ReminderState = ReminderState(),
+    /** 晚多久去问：大家同一时刻下课，按账号和课错开，别一起压到考勤系统上。同一门课每次算出来一样。 */
+    private val spreadMs: (Block) -> Long = { "$account|${it.id}".hashCode().mod(SPREAD_MS).toLong() },
     private val now: () -> LocalDateTime = ::nowOnCampus,
 ) {
     private fun seenKey(block: Block) = "$account|${block.id}"
@@ -36,13 +38,13 @@ class SwipeReminderRound(
     /** 下一次该醒的时刻：今天下一门课下课前；今天没有了就是明天零点过后。[sending] 是正在发、还没记下的那门。 */
     fun nextAskAt(blocks: List<Block>, sending: Block? = null): Long {
         val time = now()
-        val minute = blocks
+        return blocks
             .filter { it.endMinute > time.minuteOfDay && it.id != sending?.id && !isDone(it) }
-            .minOfOrNull { it.askMinute(isTried(it)) }
-        return campusEpochMsOf(
-            if (minute != null) LocalDateTime(time.date, LocalTime(minute / 60, minute % 60))
-            else LocalDateTime(time.date.plus(1, DateTimeUnit.DAY), LocalTime(0, 5)),
-        )
+            .minOfOrNull {
+                val minute = it.askMinute(isTried(it))
+                campusEpochMsOf(LocalDateTime(time.date, LocalTime(minute / 60, minute % 60))) + spreadMs(it)
+            }
+            ?: campusEpochMsOf(LocalDateTime(time.date.plus(1, DateTimeUnit.DAY), LocalTime(0, 5)))
     }
 
     /**
@@ -105,6 +107,7 @@ class SwipeReminderRound(
 
     companion object {
         private const val TAG = "SwipeReminder"
+        internal const val SPREAD_MS = 90_000
 
         /** 删除账号时把它的记录一起删掉。 */
         fun clearAccount(account: String, state: ReminderState = ReminderState()) = state.forget(
