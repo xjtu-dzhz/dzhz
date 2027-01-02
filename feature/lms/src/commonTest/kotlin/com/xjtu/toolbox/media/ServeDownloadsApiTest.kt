@@ -1,8 +1,6 @@
 package com.xjtu.toolbox.media
 
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.createToolboxClient
-import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -12,7 +10,6 @@ import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -42,7 +39,6 @@ class ServeDownloadsApiTest {
     private fun api(engine: MockEngine) = ServeDownloadsApi(
         client = createToolboxClient(engine = engine),
         baseUrl = "",
-        mode = ApiMode.SERVE,
     )
 
     /** `GET /api/downloads` 的形状：任务全表 + 三个计数 + 目录那一格。 */
@@ -163,24 +159,5 @@ class ServeDownloadsApiTest {
         assertEquals("/api/downloads/7", calls.last().path)
         assertTrue(calls.last().url.endsWith("deleteFile=false"), "实际 URL：${calls.last().url}")
         assertEquals(null, calls.last().body, "DELETE 不带请求体")
-    }
-
-    @Test
-    fun `campus-api 形态一律 serveOnly（这一族只在 serve 契约里）`() = runTest {
-        val api = ServeDownloadsApi(client = createToolboxClient(engine = engineFor()), mode = ApiMode.CAMPUS_API)
-        for (block in listOf<suspend () -> Unit>(
-            { api.list() },
-            { api.enqueue("https://example.com/a.mp4") },
-            { api.pause(1) },
-            { api.resume(1) },
-            { api.cancel(1) },
-            { api.delete(1) },
-        )) {
-            val error = assertFailsWith<UnsupportedOperationException> { block() }
-            assertTrue(
-                error.message.orEmpty().contains("serve"),
-                "要说清「只在 serve 模式下有」：${error.message}",
-            )
-        }
     }
 }

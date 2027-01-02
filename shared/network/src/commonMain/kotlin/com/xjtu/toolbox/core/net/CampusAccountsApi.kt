@@ -16,20 +16,16 @@ import kotlinx.serialization.json.put
 class CampusAccountsApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：这一份只认 serve 契约。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) {
 
     /** 账号表 ∪ serve 当前会话那一条（见 [ServeAccounts]）。 */
     suspend fun accounts(): ServeAccounts {
-        if (mode != ApiMode.SERVE) serveOnly("accounts", ACCOUNTS_PATH)
         val data = client.serveData(NetworkStrings.current.accountsLoad, baseUrl, ACCOUNTS_PATH)
         return data.toServeAccounts()
     }
 
     /** `POST /api/accounts/switch`：只认 id，不收密码。 */
     suspend fun switchAccount(id: String): ServeAccountsWrite {
-        requireServeWrites()
         return write(NetworkStrings.current.accountsSwitch, SWITCH_PATH, buildJsonObject { put("id", id) })
     }
 
@@ -45,7 +41,6 @@ class CampusAccountsApi(
         accountType: AccountType = AccountType.UNDERGRADUATE,
         activate: Boolean = true,
     ): ServeAccountsWrite {
-        requireServeWrites()
         return write(
             NetworkStrings.current.accountsAdd,
             ADD_PATH,
@@ -60,7 +55,6 @@ class CampusAccountsApi(
 
     /** `POST /api/accounts/delete`：必须带 `confirm:true`（二次确认）。 */
     suspend fun deleteAccount(id: String, confirm: Boolean = true): ServeAccountsWrite {
-        requireServeWrites()
         return write(
             NetworkStrings.current.accountsDelete,
             DELETE_PATH,
@@ -73,7 +67,6 @@ class CampusAccountsApi(
 
     /** `POST /api/accounts/password`：改密入库，不重新登录。 */
     suspend fun updatePassword(id: String, newPassword: String): ServeAccountsWrite {
-        requireServeWrites()
         return write(
             NetworkStrings.current.accountsUpdatePassword,
             PASSWORD_PATH,
@@ -82,12 +75,6 @@ class CampusAccountsApi(
                 put("newPassword", newPassword)
             },
         )
-    }
-
-    private fun requireServeWrites() {
-        if (mode != ApiMode.SERVE) {
-            serveOnly("account writes", "$SWITCH_PATH + $ADD_PATH + $DELETE_PATH + $PASSWORD_PATH")
-        }
     }
 
     /**

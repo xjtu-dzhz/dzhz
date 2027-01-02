@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.schedule.TermWeeks
+import com.xjtu.toolbox.sports.sportsScheduleTerm
+import com.xjtu.toolbox.sports.SportsWriteStore
+import com.xjtu.toolbox.sports.CampusSportsPages
+import com.xjtu.toolbox.core.net.CampusSportsNetApi
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +19,6 @@ import com.xjtu.toolbox.bus.BusSource
 import com.xjtu.toolbox.bus.CampusBusApi
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.card.CampusCardScreen
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusAttendanceApi
 import com.xjtu.toolbox.core.net.CampusCardNetApi
 import com.xjtu.toolbox.core.net.CampusCouponApi
@@ -50,7 +54,6 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.faculty.FacultySource
 import com.xjtu.toolbox.feedback.FeedbackScreen
 import com.xjtu.toolbox.feedback.FeedbackStore
-import com.xjtu.toolbox.fitness.FitnessScreen
 import com.xjtu.toolbox.game.hop.HopScreen
 import com.xjtu.toolbox.iclassface.IclassfaceScreen
 import com.xjtu.toolbox.inbox.InboxScreen
@@ -90,7 +93,6 @@ import io.ktor.client.HttpClient
 /** Web implementation of [AppCorePorts] consumed by `:core`'s [com.xjtu.toolbox.shell.AppCoreRouteContent]. */
 internal class WebAppCorePorts(
     private val client: HttpClient,
-    private val mode: ApiMode,
     private val serveAuthorized: Boolean,
     private val demo: DemoScheduleHost?,
     private val visibleRouteIds: Set<String>,
@@ -106,28 +108,24 @@ internal class WebAppCorePorts(
     override fun openExternalUrl(url: String) = openInNewTab(url)
 
     override fun schoolCalendarSource(): SchoolCalendarSource =
-        demo?.schoolCalendar ?: CampusSchoolCalendarApi(client, API_BASE, mode)
-    override fun facultySource(): FacultySource = CampusFacultyApi(client, API_BASE, mode)
+        demo?.schoolCalendar ?: CampusSchoolCalendarApi(client, API_BASE)
+    override fun facultySource(): FacultySource = CampusFacultyApi(client, API_BASE)
     override fun yellowPageConfig() = YellowPagePortConfig(
-        api = CampusYellowPageApi(client, API_BASE, mode),
+        api = CampusYellowPageApi(client, API_BASE),
         errorText = { FriendlyError.of(it, WebStrings.current.appYellowPageLoad) },
     )
-    override fun busSource(): BusSource? = when {
-        demo != null -> DemoBusSource
-        mode == ApiMode.SERVE -> CampusBusApi(client, API_BASE)
-        else -> null
-    }
+    override fun busSource(): BusSource? = if (demo != null) DemoBusSource else CampusBusApi(client, API_BASE)
     override fun emptyRoomConfig(): EmptyRoomPortConfig {
         val prefs = keyValueStore("empty_room")
         return EmptyRoomPortConfig(
-            source = demo?.emptyRooms ?: CampusEmptyRoomApi(client, API_BASE, mode),
+            source = demo?.emptyRooms ?: CampusEmptyRoomApi(client, API_BASE),
             accountType = null,
             showCdnTip = demo == null && !prefs.getBoolean("empty_room_cdn_tip", false),
             onCdnTipRead = { prefs.putBoolean("empty_room_cdn_tip", true) },
         )
     }
     override fun notificationConfig() = NotificationPortConfig(
-        source = CampusNoticeApi(client, API_BASE, mode),
+        source = CampusNoticeApi(client, API_BASE),
         preferences = demo?.let { keyValueStore("notification_sources_demo") },
         onNavigate = { r ->
             if (demo != null && r is AppRoute.Browser) {
@@ -144,9 +142,8 @@ internal class WebAppCorePorts(
         scanner = WebMatchScanner(),
     )
     override fun webVpnConfig(): WebVpnPortConfig? =
-        if (mode != ApiMode.SERVE) null
-        else WebVpnPortConfig(
-            codec = CampusWebVpnApi(client, API_BASE, mode),
+        WebVpnPortConfig(
+            codec = CampusWebVpnApi(client, API_BASE),
             onOpenWithWebVpn = { openInNewTab(it) },
             onOpenApply = { openInNewTab(WebVpnDenied.APPLY_URL) },
         )
@@ -163,7 +160,7 @@ internal class WebAppCorePorts(
         when (route) {
             AppRoute.Accounts -> accountsPage()
             AppRoute.Settings -> settingsPage()
-            AppRoute.Schedule -> WebSchedulePage(client, mode, serveAuthorized, demo) { host ->
+            AppRoute.Schedule -> WebSchedulePage(client, serveAuthorized, demo) { host ->
                 Box(Modifier.weight(1f)) {
                     ScheduleScreen(
                         host = host,
@@ -182,15 +179,12 @@ internal class WebAppCorePorts(
             AppRoute.Main -> WebHomeScreen(
                 client = client,
                 serveAuthorized = serveAuthorized,
-                mode = mode,
                 demo = demo,
                 insets = insets,
                 visibleRouteIds = visibleRouteIds,
                 onNavigate = onNavigateTarget,
             )
-            AppRoute.Agent -> if (mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.agentScreenTitle)
-            } else {
+            AppRoute.Agent -> {
                 WebAgentScreen(agent = agent, demo = demo != null, bottomPadding = insets.bottomBarReserve, onNavigate = onNavigateTarget)
             }
             AppRoute.Tips -> TipsScreen(
@@ -210,17 +204,16 @@ internal class WebAppCorePorts(
                     }
                 }
             }
-            AppRoute.Fitness -> FitnessScreen(source = remember(client, mode) { CampusFitnessApi(client, API_BASE, mode) }, onBack = onBack)
-            AppRoute.CampusBus -> WebServeOnlyScreen(title = strings.appBusTitle)
+            AppRoute.Fitness -> WebSportsPage(client, onBack)
             AppRoute.GameHop -> HopScreen(onBack = onBack, landmarkImages = rememberWebHopLandmarkImages())
             AppRoute.GameMerge -> WebGameMergeScreen(onBack = onBack)
             AppRoute.SchoolCourse -> SchoolCourseScreen(
-                source = demo?.student?.schoolCourses ?: remember(client, mode) { CampusSchoolCourseApi(client, API_BASE, mode) },
+                source = demo?.student?.schoolCourses ?: remember(client) { CampusSchoolCourseApi(client, API_BASE) },
                 onBack = onBack,
             )
-            AppRoute.Judge -> WebJudgeScreen(client, mode, onBack = onBack)
+            AppRoute.Judge -> WebJudgeScreen(client, onBack = onBack)
             AppRoute.Inbox -> InboxScreen(
-                source = remember(client, mode) { CampusInboxApi(client, API_BASE, mode) },
+                source = remember(client) { CampusInboxApi(client, API_BASE) },
                 onBack = onBack,
                 onOpen = { id ->
                     when (val r = appRouteOf(id)) {
@@ -231,50 +224,44 @@ internal class WebAppCorePorts(
                 },
             )
             AppRoute.CampusCard -> CampusCardScreen(
-                source = demo?.student?.campusCard ?: remember(client, mode) { CampusCardNetApi(client, API_BASE, mode) },
+                source = demo?.student?.campusCard ?: remember(client) { CampusCardNetApi(client, API_BASE) },
                 onBack = onBack,
             )
-            AppRoute.Venue -> WebVenueScreen(client = client, mode = mode, onBack = onBack)
+            AppRoute.Venue -> WebVenueScreen(client = client, onBack = onBack)
             AppRoute.Library -> {
                 val hintPrefs = remember { keyValueStore("feature_hints") }
                 LibraryScreen(
                     demo = demo != null,
-                    source = demo?.library ?: remember(client, mode) { CampusLibraryApi(client, API_BASE, mode) },
+                    source = demo?.library ?: remember(client) { CampusLibraryApi(client, API_BASE) },
                     onBack = onBack,
                     showFirstUseHint = demo == null && !hintPrefs.getBoolean("library_hint_shown", false),
                     onFirstUseHintRead = { hintPrefs.putBoolean("library_hint_shown", true) },
                 )
             }
-            AppRoute.Transcript -> if (mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.appTranscriptTitle)
-            } else Column(Modifier.fillMaxSize()) {
+            AppRoute.Transcript -> Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     TranscriptScreen(
-                        source = remember(client, mode) { CampusTranscriptApi(client, API_BASE, mode) },
+                        source = remember(client) { CampusTranscriptApi(client, API_BASE) },
                         onBack = onBack,
                         saveSink = WebTranscriptSaveSink,
                     )
                 }
             }
-            AppRoute.Attendance -> if (demo == null && mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.appAttendanceTitle)
-            } else Column(Modifier.fillMaxSize()) {
+            AppRoute.Attendance -> Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     AttendanceScreen(
-                        source = demo?.student?.attendance ?: remember(client, mode) { CampusAttendanceApi(client, API_BASE, mode) },
+                        source = demo?.student?.attendance ?: remember(client) { CampusAttendanceApi(client, API_BASE) },
                         onBack = onBack,
                         onOpenIclassface = null,
                     )
                 }
             }
-            AppRoute.Coupon -> if (mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.appCouponTitle)
-            } else Column(Modifier.fillMaxSize()) {
+            AppRoute.Coupon -> Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
-                    CouponScreen(source = remember(client, mode) { CampusCouponApi(client, API_BASE, mode) }, onBack = onBack)
+                    CouponScreen(source = remember(client) { CampusCouponApi(client, API_BASE) }, onBack = onBack)
                 }
             }
-            is AppRoute.Lms -> WebLmsPage(route, client, mode, demo, onBack)
+            is AppRoute.Lms -> WebLmsPage(route, client, demo, onBack)
             AppRoute.Jiaocai -> if (demo != null) {
                 val textbooks = remember(demo) { DemoTextbooks(demo) }
                 TextbookScreen(
@@ -284,14 +271,12 @@ internal class WebAppCorePorts(
                     onOpenBook = { ssno, title -> onNavigateTarget(WebTarget.App(AppRoute.Jiaocai1Reader(ssno, title))) },
                     onUnavailableLibrary = { showBriefMessage(DEMO_UNAVAILABLE) },
                 )
-            } else if (mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.appJiaocaiTitle)
             } else Column(Modifier.fillMaxSize()) {
-                val api = remember(client, mode) { ServeJiaocai1Api(client, API_BASE, mode) }
+                val api = remember(client) { ServeJiaocai1Api(client, API_BASE) }
                 Box(Modifier.weight(1f)) {
                     TextbookScreen(
-                        source = remember(client, mode) { CampusJiaocaiApi(client, API_BASE, mode) },
-                        termTextbooks = remember(client, mode) { WebJiaocaiTermTextbooks(CampusJwxtScheduleApi(client, API_BASE, mode)) },
+                        source = remember(client) { CampusJiaocaiApi(client, API_BASE) },
+                        termTextbooks = remember(client) { WebJiaocaiTermTextbooks(CampusJwxtScheduleApi(client, API_BASE)) },
                         jiaocai1Source = remember(api) { WebJiaocai1Source(api) },
                         jiaocai1Shelf = remember(api) { WebJiaocai1ShelfStore(api) },
                         jiaocai1Cache = null,
@@ -300,10 +285,8 @@ internal class WebAppCorePorts(
                     )
                 }
             }
-            AppRoute.Jiaocai1 -> if (mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.appJiaocai1Title)
-            } else {
-                val api = remember(client, mode) { ServeJiaocai1Api(client, API_BASE, mode) }
+            AppRoute.Jiaocai1 -> {
+                val api = remember(client) { ServeJiaocai1Api(client, API_BASE) }
                 val source = remember(api) { WebJiaocai1Source(api) }
                 val shelf = remember(api) { WebJiaocai1ShelfStore(api) }
                 val vm: Jiaocai1ViewModel = viewModel(key = "jiaocai1-library-web") { Jiaocai1ViewModel(source, shelf) }
@@ -315,10 +298,8 @@ internal class WebAppCorePorts(
                     onOpenBook = { ssno, title -> onNavigateTarget(WebTarget.App(AppRoute.Jiaocai1Reader(ssno, title))) },
                 )
             }
-            is AppRoute.Jiaocai1Reader -> if (mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.appJiaocai1ReaderTitle)
-            } else {
-                val api = remember(client, mode) { ServeJiaocai1Api(client, API_BASE, mode) }
+            is AppRoute.Jiaocai1Reader -> {
+                val api = remember(client) { ServeJiaocai1Api(client, API_BASE) }
                 Jiaocai1ReaderScreen(
                     source = remember(api) { WebJiaocai1Source(api) },
                     shelfStore = remember(api) { WebJiaocai1ShelfStore(api) },
@@ -327,11 +308,9 @@ internal class WebAppCorePorts(
                     onBack = onBack,
                 )
             }
-            AppRoute.JwappScore -> if (demo == null && mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.appScoreTitle)
-            } else Column(Modifier.fillMaxSize()) {
+            AppRoute.JwappScore -> Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
-                    val scoreSource = if (demo == null) remember(client, mode) { CampusJwappScoreApi(client, API_BASE, mode) } else null
+                    val scoreSource = if (demo == null) remember(client) { CampusJwappScoreApi(client, API_BASE) } else null
                     JwappScoreScreen(
                         source = demo?.student?.scores ?: scoreSource,
                         onBack = onBack,
@@ -344,24 +323,18 @@ internal class WebAppCorePorts(
             }
             AppRoute.DegreeProgress -> if (demo != null) {
                 DegreeScreen(source = demo.degree, onBack = onBack)
-            } else if (mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.appDegreeTitle)
             } else {
-                DegreeScreen(source = remember(client, mode) { CampusDegreeApi(client, API_BASE, mode) }, onBack = onBack)
+                DegreeScreen(source = remember(client) { CampusDegreeApi(client, API_BASE) }, onBack = onBack)
             }
-            AppRoute.Iclassface -> if (mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.appIclassfaceTitle)
-            } else Column(Modifier.fillMaxSize()) {
+            AppRoute.Iclassface -> Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
-                    IclassfaceScreen(source = remember(client, mode) { CampusIclassfaceApi(client, API_BASE, mode) }, onBack = onBack)
+                    IclassfaceScreen(source = remember(client) { CampusIclassfaceApi(client, API_BASE) }, onBack = onBack)
                 }
             }
-            AppRoute.PaymentCode -> if (mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.appPaymentCodeTitle)
-            } else Column(Modifier.fillMaxSize()) {
+            AppRoute.PaymentCode -> Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     PaymentCodeScreen(
-                        source = remember(client, mode) { CampusPayApi(client, API_BASE, mode) },
+                        source = remember(client) { CampusPayApi(client, API_BASE) },
                         selections = remember(AccountContext.safeSuffix()) {
                             PaymentSelectionStore(keyValueStore("payment_code" + AccountContext.safeSuffix()))
                         },
@@ -369,21 +342,14 @@ internal class WebAppCorePorts(
                     )
                 }
             }
-            AppRoute.WebVpnConverter -> WebServeOnlyScreen(title = strings.appWebvpnTitle)
             AppRoute.Zyxf -> WebUnavailableScreen(title = strings.appZyxfTitle, why = strings.appZyxfWhy) {
                 PillButton(strings.appZyxfOpen, onClick = { openInNewTab("https://zyxf.top") })
             }
-            AppRoute.Feedback -> if (mode != ApiMode.SERVE && demo != null) {
-                WebUnavailableScreen(title = strings.appFeedbackTitle, why = strings.appFeedbackWhy) {
-                    PillButton(strings.appFeedbackOpen, onClick = { openInNewTab("https://github.com/xjtu-dzhz/dzhz/discussions") })
-                }
-            } else if (mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.appFeedbackTitle)
-            } else Column(Modifier.fillMaxSize()) {
+            AppRoute.Feedback -> Column(Modifier.fillMaxSize()) {
                 WebGapNote(strings.appFeedbackGapNote)
                 Box(Modifier.weight(1f)) {
                     FeedbackScreen(
-                        source = remember(client, mode) { CampusFeedbackApi(client, API_BASE, mode) },
+                        source = remember(client) { CampusFeedbackApi(client, API_BASE) },
                         store = if (demo != null) FeedbackStore.demo else FeedbackStore,
                         onOpenUrl = { openInNewTab(it) },
                         onBack = onBack,
@@ -391,10 +357,8 @@ internal class WebAppCorePorts(
                     )
                 }
             }
-            is AppRoute.DownloadManager -> if (mode != ApiMode.SERVE) {
-                WebServeOnlyScreen(title = strings.appDownloadManagerTitle)
-            } else {
-                val host = remember(client, mode) { WebDownloadsHost(ServeDownloadsApi(client, API_BASE, mode)) }
+            is AppRoute.DownloadManager -> {
+                val host = remember(client) { WebDownloadsHost(ServeDownloadsApi(client, API_BASE)) }
                 DownloadManagerScreen(host = host, onBack = onBack, dirInfo = host.dirInfo, files = null)
             }
             else -> unavailable(route)
@@ -402,11 +366,26 @@ internal class WebAppCorePorts(
     }
 }
 
+/** 校园体育：只读，选课在手机或桌面上办。 */
+@Composable
+private fun WebSportsPage(client: HttpClient, back: () -> Unit) {
+    val fitness = remember(client) { CampusFitnessApi(client, API_BASE) }
+    val schedule = remember(client) { WebScheduleSource(client) }
+    CampusSportsPages(
+        source = remember(client) { CampusSportsNetApi(client, API_BASE) },
+        fitnessSource = fitness,
+        accountKey = "web_$serveIdentityGeneration",
+        writeStore = remember { SportsWriteStore() },
+        onBack = back,
+        onOpenWeb = { openInNewTab(it) },
+        loadTermStart = { term -> sportsScheduleTerm(term.name)?.let { TermWeeks.dateOf(schedule.termStartDate(it), 1, 1) } },
+    )
+}
+
 @Composable
 private fun WebLmsPage(
     route: AppRoute.Lms,
     client: HttpClient,
-    mode: ApiMode,
     demo: DemoScheduleHost?,
     back: () -> Unit,
 ) {
@@ -419,14 +398,12 @@ private fun WebLmsPage(
             initialMessages = route.messages,
             onBack = back,
         )
-    } else if (mode != ApiMode.SERVE) {
-        WebServeOnlyScreen(title = WebStrings.current.appLmsTitle)
     } else {
         val hintPrefs = remember { keyValueStore("feature_hints") }
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 LmsScreen(
-                    source = remember(client, mode) { CampusLmsApi(client, API_BASE, mode) },
+                    source = remember(client) { CampusLmsApi(client, API_BASE) },
                     onBack = back,
                     initialCourseId = route.courseId,
                     initialActivityId = route.activityId,

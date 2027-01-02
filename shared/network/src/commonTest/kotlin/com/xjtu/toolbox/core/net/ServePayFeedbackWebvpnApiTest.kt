@@ -66,7 +66,7 @@ class ServePayFeedbackWebvpnApiTest {
             }
             respond(body, HttpStatusCode.OK, JSON_HEADERS)
         }
-        val api = CampusPayApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusPayApi(createToolboxClient(engine = engine))
 
         api.authenticate()
         assertTrue(calls.isEmpty(), "authenticate() 是本地那一枪：serve 这一端不发请求也不改状态")
@@ -102,8 +102,6 @@ class ServePayFeedbackWebvpnApiTest {
     fun servePayCodeRefusesToDrawAnEmptyCode() = runTest {
         val api = CampusPayApi(
             createToolboxClient(engine = engineFor("/api/pay/code" to """{"code":0,"data":{"barCode":"  "}}""")),
-            "",
-            ApiMode.SERVE,
         )
         val failure = assertFailsWith<IllegalStateException> { api.getBarCode() }
         assertTrue(
@@ -122,7 +120,7 @@ class ServePayFeedbackWebvpnApiTest {
                 JSON_HEADERS,
             )
         }
-        val pay = CampusPayApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val pay = CampusPayApi(createToolboxClient(engine = engine))
         val failure = assertFailsWith<IllegalStateException> { pay.getBarCode() }
         assertTrue(failure.message!!.contains("请先登录"), "message 要原样读出来：${failure.message}")
         assertFalse(failure.message!!.contains("旧路"), "不许读旧路的 msg 字段：${failure.message}")
@@ -152,7 +150,7 @@ class ServePayFeedbackWebvpnApiTest {
             }
             respond(body, HttpStatusCode.OK, JSON_HEADERS)
         }
-        val api = CampusFeedbackApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusFeedbackApi(createToolboxClient(engine = engine))
 
         val replies = api.replies(listOf(" T1A2B3C4D5 ", "T2E3F4A5B6", "", "T1A2B3C4D5"))
         assertEquals("/api/feedback/replies", calls[0].first)
@@ -198,7 +196,7 @@ class ServePayFeedbackWebvpnApiTest {
                 JSON_HEADERS,
             )
         }
-        val api = CampusWebVpnApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusWebVpnApi(createToolboxClient(engine = engine))
 
         assertEquals(vpnUrl, api.toVpnUrl("https://jwxt.xjtu.edu.cn/"))
         assertEquals(
@@ -224,7 +222,7 @@ class ServePayFeedbackWebvpnApiTest {
             }
             respond(body, HttpStatusCode.OK, JSON_HEADERS)
         }
-        val api = CampusWebVpnApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusWebVpnApi(createToolboxClient(engine = engine))
 
         assertEquals(
             "https://rg.lib.xjtu.edu.cn:8086/seat/?a=1#top",
@@ -239,37 +237,6 @@ class ServePayFeedbackWebvpnApiTest {
         assertFailsWith<IllegalStateException> { api.fromVpnUrl("empty") }
     }
 
-    /** 这三族在 campus-api 里没有端点（付款码走 `:data` 的 okhttp 借校园卡会话、反馈直连自家后端、 WebVPN 是本地的纯函数） */
-    @Test
-    fun campusApiModeThrowsInsteadOfFakingEmptyData() = runTest {
-        val engine = engineFor(
-            "/api/pay/code" to """{"code":0,"data":{"barCode":"62123456789012345678"}}""",
-            "/api/pay/vouchers" to """{"code":0,"data":{"count":0,"vouchers":[]}}""",
-            "/api/feedback/replies" to """{"code":0,"data":{"tickets":[],"count":0,"replies":[]}}""",
-            "/api/feedback/public-qa" to """{"code":0,"data":{"count":0,"items":[]}}""",
-            "/api/webvpn/convert" to """{"code":0,"data":{"direction":"to_vpn","url":"x"}}""",
-        )
-        val client = createToolboxClient(engine = engine)
-        // 注意：不传 mode（默认 = CAMPUS_API）
-        assertAllServeOnly {
-            row("pay.getBarCode") { CampusPayApi(client, "").getBarCode() }
-            row("pay.getVouchers") { CampusPayApi(client, "").getVouchers() }
-            row("pay.updateVoucherStatus") { CampusPayApi(client, "").updateVoucherStatus(listOf("SC-1")) }
-            row("feedback.publicQa") { CampusFeedbackApi(client, "").publicQa() }
-            row("feedback.submit") {
-                CampusFeedbackApi(client, "").submit(
-                    ticket = "T1A2B3C4D5",
-                    category = "使用",
-                    content = "内容",
-                    contact = "",
-                    anonId = "a",
-                )
-            }
-            row("feedback.replies") { CampusFeedbackApi(client, "").replies(listOf("T1A2B3C4D5")) }
-            row("webvpn.toVpnUrl") { CampusWebVpnApi(client, "").toVpnUrl("https://a.b/") }
-            row("webvpn.fromVpnUrl") { CampusWebVpnApi(client, "").fromVpnUrl("https://a.b/") }
-        }
-    }
     /** 反馈提交（写）：请求体就是契约那五格（`ticket` / `category` / `content` / `contact` / `anonId`），`version` 不进请求体（服务端拿自己那份 `Config` 顶）；`data.ticket` 是服务端收下的那个号。 */
     @Test
     fun serveFeedbackSubmitPostsFiveFieldsAndKeepsFailuresLoud() = runTest {
@@ -279,7 +246,7 @@ class ServePayFeedbackWebvpnApiTest {
             posted += (request.body as io.ktor.content.TextContent).text
             respond(okBody, HttpStatusCode.OK, JSON_HEADERS)
         }
-        val api = CampusFeedbackApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusFeedbackApi(createToolboxClient(engine = engine))
 
         api.submit(
             ticket = "T1A2B3C4D5",
@@ -305,8 +272,6 @@ class ServePayFeedbackWebvpnApiTest {
                     )
                 },
             ),
-            "",
-            ApiMode.SERVE,
         )
         val four = assertFailsWith<IllegalStateException> {
             badRequest.submit(ticket = "nope", category = "使用", content = "内容", contact = "", anonId = "a")
@@ -324,13 +289,10 @@ class ServePayFeedbackWebvpnApiTest {
                     )
                 },
             ),
-            "",
-            ApiMode.SERVE,
         )
         val five = assertFailsWith<IllegalStateException> {
             gateway.submit(ticket = "T1A2B3C4D5", category = "使用", content = "内容", contact = "", anonId = "a")
         }
         assertTrue(five.message!!.contains("FEEDBACK_BASE_URL"), "502 要原样带出「去哪儿配」：${five.message}")
     }
-
 }

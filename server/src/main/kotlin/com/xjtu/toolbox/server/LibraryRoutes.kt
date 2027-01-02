@@ -1,5 +1,14 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.library.MyBookingInfoDto
+import com.xjtu.toolbox.library.MyBookingData
+import com.xjtu.toolbox.library.SeatRow
+import com.xjtu.toolbox.library.LibrarySeatsData
+import com.xjtu.toolbox.library.AreaTotals
+import com.xjtu.toolbox.library.LibraryAreaRow
+import com.xjtu.toolbox.library.LibraryAreasData
+import com.xjtu.toolbox.library.LibraryCampusDto
+import com.xjtu.toolbox.library.LibraryCampusData
 import com.xjtu.toolbox.library.BOOKING_ACTION_CODES
 import com.xjtu.toolbox.server.l10n.ServerStrings
 
@@ -55,7 +64,6 @@ internal fun Route.libraryRoutes(session: ServeSession) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val floor = call.request.queryParameters["floor"]?.trim()?.takeIf { it.isNotEmpty() }
             // `?campus=` 收了但不参与查询：座位系统跟着账号的 rplace 走，切校区是写操作（P1 的 switch）
-            // —— 与 campus-api 同一条限制（见文件头 KDoc）
             try {
                 val api = session.libraryApi()
                 // 有楼层没拉到时为 false：客户端据此知道这份区域表不全，不能拿来判「外校区」
@@ -85,7 +93,7 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                 }
                 val stats = api.cachedAreaStats
                 val areas = codeToName.map { (code, name) ->
-                    AreaRow(
+                    LibraryAreaRow(
                         code = code,
                         name = name,
                         floor = api.floorOfArea(code),
@@ -330,76 +338,6 @@ private val LIBRARY_ACTION_BODY_MESSAGE: String get() = ServerStrings.current.li
 
 /** 会话失效的判据 —— `:data` 把它吞进 `BookResult.message`（见 [respondBookResult]）。 */
 private const val LIBRARY_SESSION_EXPIRED_MARK = "登录" // l10n-ignore
-
-// ── 数据模型（客户端形状）──────────────────────────────────────────
-
-/** `GET /api/library/campus` 的 `data`。 */
-@Serializable
-internal data class LibraryCampusData(
-    val current: LibraryCampusDto? = null,
-    val campuses: List<LibraryCampusDto>,
-    val queryableFloors: List<String>? = null,
-    /** 能力开关：本部署能预约/换座/执行动作。 */
-    val canBook: Boolean,
-    /** 能力开关：布局与平面图端点都在（P0 不投影，P1 接）。 */
-    val hasSeatPlan: Boolean,
-)
-
-@Serializable
-internal data class LibraryCampusDto(val code: String, val name: String)
-
-/** `GET /api/library/areas` 的 `data`。 */
-@Serializable
-internal data class LibraryAreasData(
-    val floor: String? = null,
-    val areaCount: Int,
-    /** 每一层都拉到了才为 true；有楼层失败时区域表不全，客户端不能据此判「外校区」。 */
-    val complete: Boolean = true,
-    val areas: List<AreaRow>,
-    /** 区域码 → 空座/总数；只有 `scount` 里**有统计**的区域才在（`:data` 同判据）。 */
-    val totals: Map<String, AreaTotals>,
-)
-
-@Serializable
-internal data class AreaRow(
-    val code: String,
-    val name: String,
-    val floor: String? = null,
-    /** 统计没到 = null（不拿 0 冒充「满了」）。 */
-    val available: Int? = null,
-    val total: Int? = null,
-)
-
-@Serializable
-internal data class AreaTotals(val available: Int, val total: Int)
-
-/** `GET /api/library/seats` 的 `data`。 */
-@Serializable
-internal data class LibrarySeatsData(
-    val area: String,
-    val total: Int,
-    val available: Int,
-    val seats: List<SeatRow>,
-)
-
-@Serializable
-internal data class SeatRow(val seatId: String, val available: Boolean)
-
-/** `GET /api/library/my` 的 `data`。 */
-@Serializable
-internal data class MyBookingData(
-    /** `null` = 页面明确说「没有预约」；`actionUrls` 是页面上那几个动作 → 上游地址（见文件头）。 */
-    val my: MyBookingInfoDto? = null,
-)
-
-@Serializable
-internal data class MyBookingInfoDto(
-    val seatId: String? = null,
-    val area: String? = null,
-    val statusText: String? = null,
-    /** 「取消预约」「入馆签到」… → 上游那条动作地址（见文件头）。 */
-    val actionUrls: Map<String, String> = emptyMap(),
-)
 
 // ── 会话缝与常量 ─────────────────────────────────────────────────────
 

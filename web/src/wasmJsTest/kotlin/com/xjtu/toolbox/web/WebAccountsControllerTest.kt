@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.web
 
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusAccountsApi
 import com.xjtu.toolbox.core.net.createToolboxClient
 import io.ktor.client.engine.mock.MockEngine
@@ -44,7 +43,7 @@ class WebAccountsControllerTest {
             }
         }
         createToolboxClient(engine = engine).use { client ->
-            val accounts = WebAccountsController(CampusAccountsApi(client, "https://example.invalid", ApiMode.SERVE))
+            val accounts = WebAccountsController(CampusAccountsApi(client, "https://example.invalid"))
             accounts.load()
             val refresh = async { accounts.load() }
             refreshStarted.await()

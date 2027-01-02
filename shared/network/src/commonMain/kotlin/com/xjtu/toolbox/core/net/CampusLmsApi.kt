@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.lms.toDue
+import com.xjtu.toolbox.lms.toActivity
+import com.xjtu.toolbox.lms.LmsDueData
+import com.xjtu.toolbox.lms.LmsActivityData
+import com.xjtu.toolbox.lms.LmsOutlineData
+import com.xjtu.toolbox.lms.LmsActivitiesData
 import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.lms.LmsActivity
 import com.xjtu.toolbox.lms.LmsActivityType
@@ -17,25 +23,16 @@ import com.xjtu.toolbox.lms.LmsSource
 import com.xjtu.toolbox.lms.LmsUpload
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
-import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.safeBoolean
-import com.xjtu.toolbox.util.safeDoubleOrNull
 import com.xjtu.toolbox.util.safeInt
-import com.xjtu.toolbox.util.safeLong
-import com.xjtu.toolbox.util.safeIntOrNull
-import com.xjtu.toolbox.util.safeString
-import com.xjtu.toolbox.util.safeStringOrNull
 import io.ktor.client.HttpClient
-import kotlin.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 
-/** 思源学堂（`lms-new.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [LmsSource]。 */
+/** 思源学堂（`lms-new.xjtu.edu.cn`）的网页端取数，走 `:server`（`docs/api-contract.md`），实现 [LmsSource]。 */
 class CampusLmsApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : LmsSource {
 
     private val coursesPath = "/api/lms/courses"
@@ -57,7 +54,6 @@ class CampusLmsApi(
     override val supportsSubmissionList: Boolean get() = false
 
     override suspend fun myCourses(): List<LmsCourseSummary> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.lmsLoadCourses, baseUrl, coursesPath)
         val courses = data.arr("courses") ?: return emptyList()
         // ⚠️ `instructors` 不在响应里 ⇒ 解出来是空表。
@@ -65,24 +61,20 @@ class CampusLmsApi(
     }
 
     override suspend fun courseActivities(courseId: Int): List<LmsActivity> {
-        requireServe()
         val data = client.serveData(
             NetworkStrings.current.lmsLoadActivities,
             baseUrl,
             activitiesPath,
             listOf(COURSE_ID_PARAM to courseId.toString()),
         )
-        return data.arr("activities").orEmpty().mapNotNull { element ->
-            (element as? JsonObject)?.toBriefActivity()
-        }
+        return AppJson.decodeFromJsonElement<LmsActivitiesData>(data).activities.map { it.toActivity() }
     }
 
     // ── 学堂消息与公告（serve 的 /notifications、/bulletins、/unread 与两个标已读）──
 
-    override val supportsMessages: Boolean get() = mode == ApiMode.SERVE
+    override val supportsMessages: Boolean get() = true
 
     override suspend fun notifications(offset: Int): List<LmsNotification> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.lmsLoadNotifications, baseUrl, notificationsPath, listOf("offset" to offset.toString()))
         return AppJson.decodeFromJsonElement(data.arr("notifications") ?: return emptyList())
     }
@@ -98,7 +90,6 @@ class CampusLmsApi(
     override suspend fun allCourseBulletins(page: Int): List<LmsBulletin> = bulletins("course", page)
 
     private suspend fun bulletins(kind: String, page: Int): List<LmsBulletin> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.lmsLoadBulletins, baseUrl, bulletinsPath, listOf("kind" to kind, "page" to page.toString()))
         return AppJson.decodeFromJsonElement(data.arr("bulletins") ?: return emptyList())
     }
@@ -121,7 +112,6 @@ class CampusLmsApi(
 
     /** `GET /api/lms/outline`：活动加分栏；服务端还没有这个端点时退回活动列表加按类型归栏。 */
     override suspend fun courseOutline(courseId: Int): LmsCourseOutline {
-        requireServe()
         val data = try {
             client.serveData(NetworkStrings.current.lmsLoadOutline, baseUrl, outlinePath, listOf(COURSE_ID_PARAM to courseId.toString()))
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
@@ -129,14 +119,10 @@ class CampusLmsApi(
         } catch (e: Exception) {
             return super.courseOutline(courseId)
         }
-        val activities = data.arr("activities").orEmpty().mapNotNull { (it as? JsonObject)?.toBriefActivity() }
-        val categories = data.arr("categories").orEmpty().mapNotNull { el ->
-            val o = el as? JsonObject ?: return@mapNotNull null
-            val key = o["key"].safeString().ifEmpty { return@mapNotNull null }
-            LmsCategory(key, o.arr("activityIds").orEmpty().map { it.safeInt() })
-        }
-        val submitted = data.obj("homeworkSubmitted").orEmpty()
-            .mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v.safeBoolean() } }.toMap()
+        val outline = AppJson.decodeFromJsonElement<LmsOutlineData>(data)
+        val activities = outline.activities.map { it.toActivity() }
+        val categories = outline.categories.filter { it.key.isNotEmpty() }.map { LmsCategory(it.key, it.activityIds) }
+        val submitted = outline.homeworkSubmitted.mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap()
         return LmsCourseOutline(activities, categories.ifEmpty { lmsCategoriesByType(activities) }, submitted)
     }
 
@@ -145,7 +131,6 @@ class CampusLmsApi(
         if (brief?.type == LmsActivityType.EXAM) {
             return brief.copy(description = NetworkStrings.current.lmsQuizWebOnly)
         }
-        requireServe()
         // `?courseId=` 必需且只能取自列表那条 brief：猜错会把别的活动的 `deadline` 画到这一页。
         val courseId = brief?.courseId?.takeIf { it > 0 }
             ?: throw UnsupportedOperationException(
@@ -160,7 +145,7 @@ class CampusLmsApi(
                 ACTIVITY_ID_PARAM to activityId.toString(),
             ),
         )
-        return data.toDetailActivity()
+        return AppJson.decodeFromJsonElement<LmsActivityData>(data).toActivity()
     }
 
     /** 见类 KDoc：契约没有「单问已提交次数」的端点（那个值就在详情里）。 */
@@ -168,7 +153,7 @@ class CampusLmsApi(
         "serve contract exposes submit count via homework.userSubmitCount in detail rather than a standalone endpoint",
     )
 
-    override suspend fun htmlToPlainText(html: String): String = serveHtmlToPlainText(html)
+    override suspend fun htmlToPlainText(html: String): String = com.xjtu.toolbox.lms.htmlToPlainText(html)
 
     /** 见类 KDoc：附件的三个地址都不投影 ⇒ 那一枪没有可打的地方（屏上也不画入口）。 */
     override suspend fun uploadBytes(upload: LmsUpload): ByteArray? = throw UnsupportedOperationException(
@@ -204,26 +189,8 @@ class CampusLmsApi(
      * 读不到就是空表（服务端侧也是这套语义），不是错误。
      */
     suspend fun dueHomeworks(): List<LmsDue> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.lmsLoadDue, baseUrl, duePath)
-        return data.arr("items").orEmpty().mapNotNull { element ->
-            val row = element as? JsonObject ?: return@mapNotNull null
-            LmsDue(
-                courseId = row["courseId"].safeInt(),
-                courseName = row["courseName"].safeString(),
-                activityId = row["activityId"].safeInt(),
-                title = row["title"].safeString(),
-                // 上游给的截止文本原样留（屏上自己按它排「接下来」的序，本层不编一个时刻）
-                deadline = row["deadline"].safeString(),
-                submitted = row["submitted"].safeBoolean(),
-                // 这一格是 ISO-8601；转不动就是 0（= 不知道什么时候拉的）
-                fetchedAt = row["fetchedAt"].safeString().trim().let { iso ->
-                    if (iso.isEmpty()) 0L
-                    else runCatching { Instant.parse(iso).toEpochMilliseconds() }.getOrDefault(0L)
-                },
-                exam = row["exam"].safeBoolean(),
-            )
-        }
+        return AppJson.decodeFromJsonElement<LmsDueData>(data).items.map { it.toDue() }
     }
 
     /**
@@ -236,7 +203,6 @@ class CampusLmsApi(
         courseName: String,
         teacher: String = "",
     ): LmsCourseSummary? {
-        requireServe()
         val data = client.serveData(
             NetworkStrings.current.lmsMatchCourses,
             baseUrl,
@@ -250,118 +216,7 @@ class CampusLmsApi(
         val course = data["course"] as? JsonObject ?: return null
         return runCatching { AppJson.decodeFromJsonElement<LmsCourseSummary>(course) }.getOrNull()
     }
-
-
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) {
-            serveOnly("lms", "$coursesPath + $activitiesPath + $activityPath + $duePath + $courseMatchPath")
-        }
-    }
-
 }
-
-// ── 投影（serve DTO → `:core` 模型）────────────────────────────────────
-
-/** 列表里的一条活动。 */
-private fun JsonObject.toBriefActivity() = LmsActivity(
-    id = this["id"].safeInt(),
-    courseId = this["courseId"].safeInt(),
-    type = LmsActivityType.fromString(this["type"].safeString()),
-    typeValue = this["type"].safeString(),
-    title = this["title"].safeString(),
-    // `moduleId` 那一类可空格用 `safeIntOrNull`：JSON null 与缺字段都是「不知道」，不是 0
-    moduleId = this["moduleId"].safeIntOrNull(),
-    startTime = this["startTime"].safeStringOrNull(),
-    visibleStartAt = this["visibleStartAt"].safeStringOrNull(),
-    endTime = this["endTime"].safeStringOrNull(),
-    deadline = this["deadline"].safeStringOrNull(),
-    submitByGroup = this["submitByGroup"].safeBoolean(),
-    published = this["published"].safeBoolean(),
-    createdAt = this["createdAt"].safeString(),
-    updatedAt = this["updatedAt"].safeString(),
-    isClosed = this["isClosed"].safeBoolean(),
-)
-
-/** 详情：通用格 + 三个按类型只出现一格的块（`homework` / `lesson` / `live`，另两块是 `null`）摊回 `:core` 那个扁平模型（`LmsActivity` 就是扁的）。 */
-private fun JsonObject.toDetailActivity(): LmsActivity {
-    val homework = obj("homework")
-    val lesson = obj("lesson")
-    val live = obj("live")
-    val uploads = arr("uploads").orEmpty().mapNotNull { element ->
-        val row = element as? JsonObject ?: return@mapNotNull null
-        // 附件只端元数据：三个地址与 referenceId/status 那些都不投影 ⇒ 留模型的默认值
-        LmsUpload(
-            id = row["id"].safeInt(),
-            name = row["name"].safeString(),
-            type = row["type"].safeString(),
-            size = row["size"].safeLong(),
-        )
-    }
-    return LmsActivity(
-        id = this["id"].safeInt(),
-        courseId = this["courseId"].safeInt(),
-        type = LmsActivityType.fromString(this["type"].safeString()),
-        typeValue = this["type"].safeString(),
-        title = this["title"].safeString(),
-        moduleId = this["moduleId"].safeIntOrNull(),
-        startTime = this["startTime"].safeStringOrNull(),
-        visibleStartAt = this["visibleStartAt"].safeStringOrNull(),
-        endTime = this["endTime"].safeStringOrNull(),
-        // 服务端并进来的那一个（见类 KDoc）：本端不自己并，也不拿 `endTime` 顶上
-        deadline = this["deadline"].safeStringOrNull(),
-        published = this["published"].safeBoolean(),
-        createdAt = this["createdAt"].safeString(),
-        updatedAt = this["updatedAt"].safeString(),
-        isClosed = this["isClosed"].safeBoolean(),
-        description = this["description"].safeStringOrNull(),
-        uploads = uploads,
-        // ── homework 块（不是作业时整块是 null ⇒ 这些格保持默认值）──
-        submitByGroup = this["submitByGroup"].safeBoolean(),
-        groupId = homework?.get("groupId").safeIntOrNull(),
-        groupSetName = homework?.get("groupSetName").safeStringOrNull(),
-        userSubmitCount = homework?.get("userSubmitCount").safeInt() ?: 0,
-        averageScore = homework?.get("averageScore").safeDoubleOrNull(),
-        highestScore = homework?.get("highestScore").safeDoubleOrNull(),
-        lowestScore = homework?.get("lowestScore").safeDoubleOrNull(),
-        hasScoreCount = homework?.get("hasScoreCount").safeIntOrNull(),
-        submitTimes = homework?.get("submitTimes").safeIntOrNull(),
-        nonSubmitTimes = homework?.get("nonSubmitTimes").safeBoolean() ?: false,
-        // ── lesson 块：只给条数，视频列表与地址不投影 ──
-        lessonStart = lesson?.get("lessonStart").safeStringOrNull(),
-        lessonEnd = lesson?.get("lessonEnd").safeStringOrNull(),
-        replayVideoCount = lesson?.get("replayVideoCount").safeInt() ?: 0,
-        // ── live 块：房间那几格是，流地址与回放列表不是 ──
-        liveRoomName = live?.get("liveRoomName").safeStringOrNull(),
-        liveRoomCode = live?.get("liveRoomCode").safeStringOrNull(),
-        liveStatus = live?.get("liveStatus").safeStringOrNull(),
-        externalLiveId = live?.get("externalLiveId").safeIntOrNull(),
-        viewLive = live?.get("viewLive").safeBoolean() ?: false,
-        viewRecord = live?.get("viewRecord").safeBoolean() ?: false,
-    )
-}
-
-/** 详情正文（HTML）转纯文本 —— serve 形态下的降级读法。 */
-private fun serveHtmlToPlainText(html: String): String {
-    // 先把「换行」标出来（用一个正文里不会出现的哨兵字符），免得后面的空白归一化把它吃掉
-    val marked = html
-        .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), NEWLINE_MARK)
-        .replace(Regex("</(p|div|li|h[1-6]|tr|blockquote)\\s*>", RegexOption.IGNORE_CASE), NEWLINE_MARK)
-    val stripped = marked.replace(Regex("<[^>]*>"), "")
-        .replace("&nbsp;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&")
-    return stripped.split(NEWLINE_MARK)
-        .joinToString("\n") { it.replace(Regex("[ \\t\\r\\n\\u00A0]+"), " ").trim() }
-        .replace(Regex("\n{3,}"), "\n\n")
-        .trim()
-}
-
-/** 见 [serveHtmlToPlainText]：标换行用的哨兵（HTML 正文里不会出现的控制字符）。 */
-private const val NEWLINE_MARK = "\u0000"
 
 private const val COURSE_ID_PARAM = "courseId"
 private const val ACTIVITY_ID_PARAM = "activityId"

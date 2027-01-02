@@ -21,7 +21,6 @@ import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
 private const val MAX_PAGE_BYTES = 16 * 1024 * 1024
-private val originals = Mutex()
 
 internal val textbookShelf: Jiaocai1ShelfStore by lazy {
     JsonJiaocai1ShelfStore(keyValueStore("jiaocai1_shelf"), requirePersistence = true)
@@ -31,18 +30,14 @@ internal val textbookShelf: Jiaocai1ShelfStore by lazy {
 @Serializable private data class PdfPageRequest(val id: String, val index: Int, val width: Int)
 
 private val pdfDirectory get() = "${Host.directory}/textbook-pdfs"
-private fun staged(token: String) = "$pdfDirectory/import-$token.pdf"
-private fun original(id: String) = "$pdfDirectory/$id.pdf"
-private suspend fun recoverOriginal(id: String, shelf: Jiaocai1ShelfStore = textbookShelf) {
-    val target = original(id)
-    val backup = "$target.removing"
-    if (access(backup, F_OK) != 0) return
-    if (access(target, F_OK) != 0 && shelf.get(LOCAL_PDF_PREFIX + id) != null) {
-        check(rename(backup, target) == 0) { "本地 PDF 恢复失败" }
-    } else {
-        unlink(backup)
-    }
-}
+private fun pathOf(name: String) = "$pdfDirectory/$name"
+private fun staged(token: String) = pathOf("import-$token.pdf")
+
+private val originals = LocalPdfOriginals(object : LocalPdfFiles {
+    override fun exists(name: String) = access(pathOf(name), F_OK) == 0
+    override fun move(from: String, to: String) = check(rename(pathOf(from), pathOf(to)) == 0) { "本地 PDF 改名失败" }
+    override fun delete(name: String) { unlink(pathOf(name)) }
+})
 
 internal suspend fun importLocalPdf(shelf: Jiaocai1ShelfStore): Jiaocai1ShelfRecord? {
     val token = Uuid.random().toString()
@@ -55,20 +50,8 @@ internal suspend fun importLocalPdf(shelf: Jiaocai1ShelfStore): Jiaocai1ShelfRec
         require(picked.pages > 0)
         currentCoroutineContext().ensureActive()
         return withContext(Dispatchers.Default + NonCancellable) {
-            originals.withLock {
-                recoverOriginal(id, shelf)
-                val target = original(id)
-                val created = access(target, F_OK) != 0
-                if (created) check(rename(staged(token), target) == 0) { "保存 PDF 失败" }
-                try {
-                    val record = localPdfShelfRecord(ssno, LocalPdfPolicy.titleOf(picked.name), picked.pages,
-                        Clock.System.now().toEpochMilliseconds(), shelf.get(ssno))
-                    shelf.upsert(record)
-                    record
-                } catch (failure: Throwable) {
-                    if (created && runCatching { shelf.get(ssno) == null }.getOrDefault(false)) unlink(target)
-                    throw failure
-                }
+            originals.add(id, picked.name, picked.pages, Clock.System.now().toEpochMilliseconds(), shelf) {
+                check(rename(staged(token), pathOf(LocalPdfOriginals.nameOf(id))) == 0) { "保存 PDF 失败" }
             }
         }
     } finally {
@@ -89,7 +72,7 @@ internal class HarmonyLocalPdfStore : LocalPdfBookStore {
 
     override suspend fun openBook(ssno: String): Jiaocai1BookHandle? {
         val id = LocalPdfPolicy.idOf(ssno) ?: return null
-        withContext(Dispatchers.Default) { originals.withLock { recoverOriginal(id) } }
+        withContext(Dispatchers.Default) { originals.recover(id, textbookShelf) }
         val count = Host.call("pdfPageCount", id).toIntOrNull()?.takeIf { it > 0 } ?: return null
         return LocalPdfPolicy.handle(ssno, count)
     }
@@ -149,21 +132,7 @@ internal class HarmonyLocalPdfStore : LocalPdfBookStore {
     override suspend fun removeBook(ssno: String, deleteRow: suspend () -> Unit): Boolean {
         val id = LocalPdfPolicy.idOf(ssno) ?: return false
         val removed = withContext(Dispatchers.Default + NonCancellable) {
-            originals.withLock {
-                recoverOriginal(id)
-                val source = original(id)
-                val backup = "$source.removing"
-                val exists = access(source, F_OK) == 0
-                if (exists && rename(source, backup) != 0) return@withLock false
-                try {
-                    deleteRow()
-                    if (exists) unlink(backup)
-                    true
-                } catch (failure: Throwable) {
-                    if (exists) rename(backup, source)
-                    throw failure
-                }
-            }
+            originals.remove(id, textbookShelf, deleteRow)
         }
         if (removed) withContext(NonCancellable) {
             try {

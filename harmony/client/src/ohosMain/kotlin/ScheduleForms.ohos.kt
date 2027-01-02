@@ -117,7 +117,7 @@ internal fun scheduleForm(name: String, owner: String?, at: Long, calendar: Form
             val prefs = browseStore(owner)
             val (day, offset) = prefs.withFreshSnapshot {
                 val savedDate = prefs.getString("date")?.let {
-                    runCatching { parseIsoDateToEpochDay(it) }.getOrNull()
+                    runCatching { LocalDate.parse(it).toEpochDays().toLong() }.getOrNull()
                 }
                 val delta = when (name) {
                     "ScheduleCard:prev" -> -1

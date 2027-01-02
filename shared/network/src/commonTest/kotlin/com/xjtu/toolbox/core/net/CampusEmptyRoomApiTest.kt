@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.core.net
 
 import com.xjtu.toolbox.emptyroom.NoDataException
-import com.xjtu.toolbox.emptyroom.RoomSource
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -11,7 +10,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 /** `CampusEmptyRoomApi`（Web 端的空闲教室取数）的测试。 */
@@ -74,46 +72,12 @@ class CampusEmptyRoomApiTest {
     }
 
     @Test
-    fun oneRequestPerDateAndFullCacheAfterwards() = runTest {
-        val recorder = Recorder()
-        val api = apiFor(payload, recorder)
-        api.rooms("兴庆校区", setOf("主楼A"), date, direct = false, force = false) { _, _ -> }
-        api.rooms("兴庆校区", setOf("中2"), date, direct = false, force = false) { _, _ -> }
-        assertEquals(1, recorder.calls, message = "同一日期第二次查楼不该再打一次请求")
-        // 下拉刷新（force）绕过缓存重新取
-        api.rooms("兴庆校区", setOf("主楼A"), date, direct = false, force = true) { _, _ -> }
-        assertEquals(2, recorder.calls)
-    }
-
-    @Test
-    fun staleFallbackUsesTheFetchedSnapshotAndItsTimestamp() = runTest {
-        val api = apiFor(payload)
-        assertNull(api.readStaleRooms("兴庆校区", setOf("主楼A"), date, direct = false), message = "还没拉过就没有兜底")
-        api.rooms("兴庆校区", setOf("主楼A"), date, direct = false, force = false) { _, _ -> }
-        val stale = api.readStaleRooms("兴庆校区", setOf("主楼A"), date, direct = false)
-        assertEquals(listOf("主楼A-101", "主楼A-102"), stale?.first?.map { it.name })
-        assertTrue((stale?.second ?: 0L) > 0L, message = "兜底要带上'什么时候拿到的'，屏上写'缓存于 HH:mm'")
-    }
-
-    @Test
     fun noDataDateIsNoDataNotARequestFailure() = runTest {
         // 与 :app 的 CDN 404 同义：这一天没数据（直接报错），而不是请求失败（那才回退缓存）
         val e = assertFailsWith<NoDataException> {
             apiFor(noDataPayload).rooms("兴庆校区", setOf("主楼A"), "2030-01-01", direct = false, force = false) { _, _ -> }
         }
         assertEquals("该日期暂无数据（CDN 404）", e.message)
-    }
-
-    @Test
-    fun webOnlyHasTheCdnTier() = runTest {
-        val api = apiFor(payload)
-        assertEquals(listOf(RoomSource.CDN), api.availableSources)
-        // 另两档不是"暂时失败"，是本端没有这条数据 ⇒ 报了也只会被屏用 availableSources 挡掉
-        assertFailsWith<RuntimeException> { api.liveSnapshot("兴庆校区", force = false) }
-        assertNull(api.readStaleLive("兴庆校区"))
-        assertFailsWith<RuntimeException> {
-            api.rooms("兴庆校区", setOf("主楼A"), date, direct = true, force = false) { _, _ -> }
-        }
     }
 
     @Test
@@ -136,7 +100,7 @@ class CampusEmptyRoomApiTest {
                 headers = headersOf(HttpHeaders.ContentType to listOf("application/json")),
             )
         }
-        return CampusEmptyRoomApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        return CampusEmptyRoomApi(createToolboxClient(engine = engine))
     }
 
     /** serve 形态：座位数走它自己那一条端点。 */
@@ -156,16 +120,5 @@ class CampusEmptyRoomApiTest {
     fun serveSeatCountMissingFieldIsAShapeError() = runTest {
         val api = seatCountApiFor("""{"code":0,"data":{"room":"主楼A-101"}}""")
         assertFailsWith<IllegalStateException> { api.seatCount("主楼A-101") }
-    }
-
-    /** campus-api 形态。 */
-    @Test
-    fun campusApiSeatCountStaysLocal() = runTest {
-        val recorder = Recorder()
-        val api = apiFor(payload, recorder)
-        assertNull(api.seatCount("主楼A-102"), "还没拉过当天那一份 ⇒ 查不到（屏上不画那一格）")
-        api.rooms("兴庆校区", setOf("主楼A"), date, direct = false, force = false) { _, _ -> }
-        assertEquals(96, api.seatCount("主楼A-102"), "拉过之后本地就能答")
-        assertEquals(1, recorder.calls, "座位数本身不发请求")
     }
 }

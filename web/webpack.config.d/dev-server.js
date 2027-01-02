@@ -6,9 +6,9 @@ config.devServer.host = '0.0.0.0';
 config.devServer.port = 8097;
 // 经 nginx / 隧道用 Host 头访问时，webpack-dev-server 默认会以 Invalid Host header 拒绝
 config.devServer.allowedHosts = 'all';
-// /api/* 同源代理到 campus-api：浏览器直连学校站点拿不到 CORS 头（生产由 nginx 反代）。
+// /api/* 转给本机的 :server（先 ./gradlew :server:run）；正式部署时页面由 :server 直接托管。
 config.devServer.proxy = [
-  { context: ['/api'], target: 'http://127.0.0.1:3099', changeOrigin: true }
+  { context: ['/api'], target: 'http://127.0.0.1:8123', changeOrigin: true }
 ];
 // 静态站 CSP 不放开 'unsafe-eval'；开发模式默认 eval-* devtool 会被 CSP 拦截，改用 source-map。
 if (config.mode === 'development') {

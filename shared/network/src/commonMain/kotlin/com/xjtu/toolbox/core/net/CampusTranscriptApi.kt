@@ -20,7 +20,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * 电子成绩单（`dzpz.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [TranscriptSource]。
+ * 电子成绩单（`dzpz.xjtu.edu.cn`）的网页端取数，走 `:server`（`docs/api-contract.md`），实现 [TranscriptSource]。
  *
  * serve 侧是**两段式**（成绩单只能「先建申请单、再出 PDF」）：
  *
@@ -39,18 +39,12 @@ import kotlinx.serialization.json.put
 class CampusTranscriptApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : TranscriptSource {
 
-    /**
-     * serve 形态下**整条链都走得通**（两段式 `submit` → `preview` → `download`）；
-     * campus-api 那一形态仍然只画得了「选类型」那一步（它没有写端点）。
-     */
-    override val canRunWorkflow: Boolean get() = mode == ApiMode.SERVE
+    /** 两段式：`submit` → `preview` → `download`。 */
+    override val canRunWorkflow: Boolean get() = true
 
     override suspend fun loadCreateForm(workflowId: Int): FormContext {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.transcriptLoadForm, baseUrl, TRANSCRIPT_PATH)
         // `workflowId` 不是请求参数（本端点只端成绩单，取 DzpzDocuments.TRANSCRIPT.workflowId）
         val served = data["workflowId"].safeIntOrNull()
@@ -93,7 +87,6 @@ class CampusTranscriptApi(
      *（它只画进度文案与结果卡）。空串 = 「这一端拿不到」，不是编出来的学号。
      */
     override suspend fun getLinkageData(ctx: FormContext, typeValue: Int): LinkageResult {
-        requireServe()
         return LinkageResult(studentId = "", enrollYear = "", templatePath = "", categoryName = "", workflowIdField = "")
     }
 
@@ -108,7 +101,6 @@ class CampusTranscriptApi(
         linkage: LinkageResult,
         typeValue: Int,
     ): SubmitResult {
-        requireServe()
         // `type` 省略 = 服务端取表单第一项；这里总是把屏上那一项原样发过去
         val outcome = client.serveAction(
             baseUrl,
@@ -128,7 +120,6 @@ class CampusTranscriptApi(
      * 这一发的结果先存在自己身上，[getDownloadInfo] 再交给屏（那两个步骤在这一端是同一发）。
      */
     override suspend fun generatePreviewPdf(workflowId: Int, typeValue: Int, requestId: Int) {
-        requireServe()
         val outcome = client.serveAction(baseUrl, PREVIEW_PATH, "{}")
         if (!outcome.ok) error(NetworkStrings.current.transcriptGenerateFailed(outcome.message))
         val data = outcome.data ?: error(NetworkStrings.current.transcriptGenerateMissingData)
@@ -149,7 +140,6 @@ class CampusTranscriptApi(
         firstResult: SubmitResult,
         typeValue: Int,
     ): SubmitResult {
-        requireServe()
         return firstResult
     }
 
@@ -164,7 +154,6 @@ class CampusTranscriptApi(
      * 不把一段 JSON 当成 PDF 交上去。
      */
     override suspend fun downloadPdf(url: String): ByteArray {
-        requireServe()
         val response = client.get(if (url.startsWith("http")) url else "$baseUrl$url")
         val type = response.contentType()
         // 不比整个 ContentType（它带 charset 参数），只看主/子类型
@@ -178,10 +167,6 @@ class CampusTranscriptApi(
 
     /** `preview` 那一发的结果（见 [generatePreviewPdf]）。 */
     private var previewInfo: DownloadInfo? = null
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("transcript", "$TRANSCRIPT_PATH + $SUBMIT_PATH + $PREVIEW_PATH + $DOWNLOAD_PATH")
-    }
 }
 
 /** 成绩单建单表单与两段式（一条只读 + 两条写）。 */

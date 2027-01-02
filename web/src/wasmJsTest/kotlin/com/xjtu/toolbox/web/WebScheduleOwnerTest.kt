@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.web
 
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CustomCourse
@@ -15,6 +14,7 @@ import com.xjtu.toolbox.util.Sha256
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,7 +44,7 @@ class WebScheduleOwnerTest {
         val events = listOf(ScheduleChangeEvent(kind = ScheduleChangeEvent.Kind.MOVED))
         var result = SourceSchedule(emptyList(), events)
         createToolboxClient(engine = MockEngine { error("不应联网") }).use { client ->
-            val source = object : JwxtScheduleSource by WebScheduleSource(client, ApiMode.SERVE) {
+            val source = object : JwxtScheduleSource by WebScheduleSource(client) {
                 override suspend fun schedule(term: String?) = result
             }
             reopen(alice).fetchSchedule(source, "A", false)
@@ -108,7 +108,7 @@ class WebScheduleOwnerTest {
     fun resolutionTimeoutLeavesCachedTimetableReadableAndCustomCoursesHidden() = runTest {
         val pending = async(start = CoroutineStart.UNDISPATCHED) { resolveScheduleOwner { awaitCancellation() } }
         createToolboxClient(engine = MockEngine { error("缓存模式不应联网") }).use { client ->
-            val host = WebScheduleHost(client, ApiMode.SERVE, cacheOnly = true)
+            val host = WebScheduleHost(client, cacheOnly = true)
             val cache = host.cache(null)
             val key = "test-web-identity-loading"
             try {
@@ -158,7 +158,7 @@ class WebScheduleOwnerTest {
                 headers = headersOf(HttpHeaders.ContentType, "application/json"))
         }
         createToolboxClient(engine = engine).use { client ->
-            fun source() = WebScheduleSource(client, ApiMode.SERVE, WebScheduleAccess(alice, { active }) { changes += it })
+            fun source() = WebScheduleSource(client, WebScheduleAccess(alice, { active }) { changes += it })
             assertFailsWith<CancellationException> { source().schedule("term") }
             assertEquals(0, calls)
             active = alice
@@ -198,13 +198,12 @@ class WebScheduleOwnerTest {
     }
 
     @Test
-    fun switchRefreshAndBackendChangesNeverShowAnotherOwnersRows() = runTest {
+    fun switchAndRefreshNeverShowAnotherOwnersRows() = runTest {
         var key = "alice"
         val engine = MockEngine { request ->
             val json = when (request.url.encodedPath) {
                 "/api/accounts" -> """{"code":0,"data":{"authenticated":true,"activeScheduleKey":"$key",
                     "accounts":[{"id":"same****mask","active":true}]}}"""
-                "/api/status" -> """{"authenticated":true,"username":"$key"}"""
                 else -> error("Unexpected path")
             }
             respond(json, headers = headersOf(HttpHeaders.ContentType, "application/json"))
@@ -213,8 +212,8 @@ class WebScheduleOwnerTest {
         storage.clear()
         try {
             createToolboxClient(engine = engine).use { client ->
-                suspend fun open(mode: ApiMode = ApiMode.SERVE): WebScheduleHost =
-                    WebScheduleHost(client, mode, assertNotNull(readScheduleOwner(client, mode)))
+                suspend fun open(): WebScheduleHost =
+                    WebScheduleHost(client, assertNotNull(readScheduleOwner(client)))
                 // 每次打开重新构造 Store，模拟本地表在浏览器刷新后重新读入。
                 suspend fun read(host: WebScheduleHost) =
                     KeyValueCustomCourseStore(storage).observeByTerm(host.login.accountId, "term").first().map { it.courseName }
@@ -231,18 +230,25 @@ class WebScheduleOwnerTest {
                 assertTrue(read(open()).isEmpty())
                 add(open(), "B")
                 assertEquals(listOf("B"), read(open()))
-                assertTrue(read(open(ApiMode.CAMPUS_API)).isEmpty())
-                add(open(ApiMode.CAMPUS_API), "Campus B")
                 key = "alice"
                 assertEquals(listOf("A"), read(open()))
-                assertTrue(read(open(ApiMode.CAMPUS_API)).isEmpty())
                 key = "bob"
-                assertEquals(listOf("Campus B"), read(open(ApiMode.CAMPUS_API)))
                 assertEquals(listOf("B"), read(open()))
             }
         } finally {
             storage.clear()
         }
+    }
+
+    /** 只认 `:server` 的状态接口；静态站点的 404 页、别的服务都要提示地址不对，不能当成已连上。 */
+    @Test
+    fun onlyServerStatusCountsAsConnected() = runTest {
+        suspend fun read(body: String, status: HttpStatusCode = HttpStatusCode.OK) =
+            createToolboxClient(engine = MockEngine { respond(body, status) }).use { readBackendStatus(it) }
+        assertTrue(isServerStatus(assertNotNull(read("""{"authenticated":false,"developerOptions":false}"""))))
+        assertFalse(isServerStatus(assertNotNull(read("<html>404</html>", HttpStatusCode.NotFound))))
+        assertFalse(isServerStatus(assertNotNull(read("""{"authenticated":true,"username":"x"}"""))))
+        assertNull(read("<html>502</html>", HttpStatusCode.BadGateway))
     }
 
     @Test
@@ -252,8 +258,8 @@ class WebScheduleOwnerTest {
                 headers = headersOf(HttpHeaders.ContentType, "application/json"))
         }
         createToolboxClient(engine = engine).use { client ->
-            assertNull(readScheduleOwner(client, ApiMode.SERVE))
-            val host = WebScheduleHost(client, ApiMode.SERVE)
+            assertNull(readScheduleOwner(client))
+            val host = WebScheduleHost(client)
             assertTrue(host.login.accountId.isNotBlank())
             assertFalse(ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored)
         }

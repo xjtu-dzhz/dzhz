@@ -351,6 +351,8 @@ class CampusSportsViewModel(
         } catch (e: Exception) { showFailure(FriendlyError.of(e, CampusStrings.current.sportsReleaseAction)) }
     }
 
+    val hasFitnessQrCode: Boolean get() = source.hasFitnessQrCode
+
     fun enterFitnessService(name: String, target: SportsDestination) {
         if (busy) return
         if (target == SportsDestination.Standards) { enter(target); return }

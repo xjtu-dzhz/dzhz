@@ -65,8 +65,6 @@ class ServeJwxtScheduleExtraEndpointsApiTest {
                 calls = calls,
             ),
         ),
-        "",
-        ApiMode.SERVE,
     )
 
     /** 三条端点各自的行形状：调停补课的十二格（`kind` 枚举名 / 周次数组 / 换到的那间教室）、考试的六格、教材的八格 + `hasTextbook`（占位 ISBN 原样透传，滤它是屏的事）。 */
@@ -125,25 +123,8 @@ class ServeJwxtScheduleExtraEndpointsApiTest {
             "/api/jwxt/changes" to
                 """{"code":502,"data":null,"message":"教务会话已失效，请重新登录","msg":"旧路的 msg 不该被读"}""",
         )
-        val api = CampusJwxtScheduleApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusJwxtScheduleApi(createToolboxClient(engine = engine))
         val e = assertFailsWith<IllegalStateException> { api.changes(null) }
         assertTrue(e.message?.contains("教务会话已失效") == true, "实际：${e.message}")
-    }
-
-    /** 非 serve 分支抛错而不是编一份空数据：这三条在 campus-api 里没有（那一头的字段名本端也不认） */
-    @Test
-    fun campusApiModeThrowsInsteadOfFakingEmptyData() = runTest {
-        val engine = engineFor(
-            "/api/jwxt/changes" to """{"code":0,"data":{"changes":[]}}""",
-            "/api/jwxt/exams" to """{"code":0,"data":{"exams":[]}}""",
-            "/api/jwxt/textbooks" to """{"code":0,"data":{"books":[]}}""",
-        )
-        // 注意：不传 mode（默认 = CAMPUS_API）
-        val api = CampusJwxtScheduleApi(createToolboxClient(engine = engine), "")
-        assertAllServeOnly {
-            row("jwxt.changes") { api.changes(null) }
-            row("jwxt.examSchedule") { api.examSchedule(null) }
-            row("jwxt.textbooks") { api.textbooks(null) }
-        }
     }
 }

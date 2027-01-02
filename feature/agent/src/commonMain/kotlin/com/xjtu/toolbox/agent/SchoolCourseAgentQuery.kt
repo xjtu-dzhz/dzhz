@@ -105,7 +105,7 @@ object SchoolCourseAgentQuery {
         if (course.department.isNotBlank()) append(" · ${course.department}")
         if (course.campus.isNotBlank()) append(" · ${course.campus}")
         if (course.scheduleLocation.isNotBlank()) append("\n  ${course.scheduleLocation}")
-        // 人数类字段可空（campus-api 不投影它们），只在有值时输出。
+        // 人数类字段可空，只在有值时输出。
         val capacity = course.capacity
         val enrolled = course.enrollCount
         val remaining = course.remaining

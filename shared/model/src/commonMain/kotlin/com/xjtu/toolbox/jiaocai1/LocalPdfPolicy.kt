@@ -18,10 +18,10 @@ object LocalPdfPolicy {
     fun idOf(ssno: String): String? = ssno.takeIf(::isLocalPdfSsno)
         ?.removePrefix(LOCAL_PDF_PREFIX)?.takeIf(localId::matches)
 
-    fun titleOf(name: String?): String {
+    fun titleOf(name: String?, fallback: String = "本地 PDF"): String {
         val cleaned = name.orEmpty().filterNot(Char::isISOControl).trim()
         val title = if (cleaned.endsWith(".pdf", ignoreCase = true)) cleaned.dropLast(4).trim() else cleaned
-        return title.ifBlank { "本地 PDF" }
+        return title.ifBlank { fallback }
     }
 
     fun handle(ssno: String, pages: Int): Jiaocai1BookHandle {

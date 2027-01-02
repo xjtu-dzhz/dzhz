@@ -1,6 +1,12 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.judge
 
+import io.ktor.http.URLBuilder
+import com.xjtu.toolbox.html.dom.HtmlElement
+import com.xjtu.toolbox.html.dom.HtmlDom
+import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.auth.SiteCall
+import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.util.isArray
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.jsonArray
@@ -9,18 +15,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import com.xjtu.toolbox.auth.GmisSession
-import com.xjtu.toolbox.auth.GsteSession
-import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.safeStringOrNull
-import okhttp3.FormBody
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Request
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.util.todayOnCampus
 
@@ -157,26 +155,28 @@ data class GraduateLessonInfo(
  * （gmis）的课程详情页和成绩页取。gmis 只有真正提交时才用得到，所以 [gmisProvider]
  * 到那时才调用（才去登录）——只看列表不多走一次 CAS、不多弹一次短信验证。
  * gste 只在校园网内可达，校外经 WebVPN。
+ *
+ * iOS、鸿蒙还没有登记这两个站点的登录，入口没开放。
  */
 class GraduateJudgeApi(
-    private val gste: SiteSession,
-    private val gmisProvider: suspend () -> SiteSession,
+    private val gste: SiteChannel,
+    private val gmisProvider: suspend () -> SiteChannel,
 ) {
     private val gmisLock = Mutex()
-    private var gmisSession: SiteSession? = null
+    private var gmisSession: SiteChannel? = null
 
-    private suspend fun gmis(): SiteSession =
+    private suspend fun gmis(): SiteChannel =
         gmisSession ?: gmisLock.withLock { gmisSession ?: gmisProvider().also { gmisSession = it } }
 
-    private suspend fun execute(site: SiteSession, request: Request): String =
-        site.executeWithReAuth(request).use { response ->
-            if (!response.isSuccessful) throw RuntimeException("${site.siteName} HTTP ${response.code}")
-            response.body?.string() ?: ""
-        }
+    private suspend fun execute(site: SiteChannel, request: CasRequest, call: SiteCall = SiteCall.READ): String {
+        val reply = site.send(request, call)
+        if (!reply.isSuccessful) throw RuntimeException("${site.siteName} HTTP ${reply.code}")
+        return reply.text
+    }
 
     /** 本学期全部问卷；已评 / 待评看 [GraduateQuestionnaire.finished]。 */
     suspend fun getQuestionnaires(): List<GraduateQuestionnaire> {
-        val body = execute(gste, Request.Builder().url(GsteSession.LIST_URL).get().build())
+        val body = execute(gste, CasRequest(LIST_URL))
         val array = runCatching { AppJson.parseToJsonElement(body).jsonArray }.getOrNull()
             ?: throw RuntimeException("评教问卷列表格式错误")
         return array.mapNotNull { el ->
@@ -195,26 +195,22 @@ class GraduateJudgeApi(
     }
 
     suspend fun getQuestionnaireData(q: GraduateQuestionnaire): GraduateQuestionnaireData {
-        val url = FORM_URL.toHttpUrl().newBuilder().apply {
-            q.params().forEach { (k, v) -> addQueryParameter(k, v) }
-        }.build()
-        val html = execute(gste, Request.Builder().url(url).get().build())
+        val url = URLBuilder(FORM_URL).apply {
+            q.params().forEach { (k, v) -> parameters.append(k, v) }
+        }.buildString()
+        val html = execute(gste, CasRequest(url))
         return parseForm(html) ?: throw RuntimeException("无法解析「${q.kcmc}」的评教问卷")
     }
 
     /** gmis 课程详情；学年按 9 月切换，与网页默认一致。 */
     suspend fun getLessonInfo(kcbh: String, today: LocalDate = todayOnCampus()): GraduateLessonInfo {
         val year = if (today.month.ordinal + 1 >= 9) today.year else today.year - 1
-        val html = execute(gmis(),
-            Request.Builder().url("https://gmis.xjtu.edu.cn/pyxx/pygl/kckk/view/new/$kcbh/$year").get().build()
-        )
-        return parseLessonInfo(Jsoup.parse(html))
+        return parseLessonInfo(execute(gmis(), CasRequest("https://gmis.xjtu.edu.cn/pyxx/pygl/kckk/view/new/$kcbh/$year")))
     }
 
     /** 成绩页「学位课程」表里的课程名，用来判断问卷的「选修情况」。 */
     suspend fun getDegreeCourseNames(): Set<String> {
-        val html = execute(gmis(), Request.Builder().url(GmisSession.SCORE_URL).get().build())
-        return parseDegreeCourseNames(Jsoup.parse(html))
+        return parseDegreeCourseNames(execute(gmis(), CasRequest(SCORE_URL)))
     }
 
     suspend fun submitQuestionnaire(q: GraduateQuestionnaire, data: GraduateQuestionnaireData) {
@@ -225,8 +221,8 @@ class GraduateJudgeApi(
             putAll(data.meta)
             putAll(data.answers)
         }
-        val form = FormBody.Builder().apply { fields.forEach { (k, v) -> add(k, v) } }.build()
-        val body = execute(gste, Request.Builder().url(SAVE_URL).post(form).build())
+        // 重复保存同一份结果一样：只在被登录拦下时补发
+        val body = execute(gste, CasRequest(SAVE_URL, form = fields.toList()), SiteCall.REPEATABLE)
             .ifEmpty { throw RuntimeException("空响应") }
         val root = body.safeParseJsonObject()
         if (!root.get("ok").safeBoolean()) {
@@ -243,6 +239,8 @@ class GraduateJudgeApi(
     }
 
     companion object {
+        const val LIST_URL = "http://gste.xjtu.edu.cn/app/sshd4Stu/list.do"
+        const val SCORE_URL = "https://gmis.xjtu.edu.cn/pyxx/pygl/xscjcx/index"
         private const val FORM_URL = "http://gste.xjtu.edu.cn/app/student/genForm.do"
         private const val SAVE_URL = "http://gste.xjtu.edu.cn/app/student/saveForm.do"
         const val DEFAULT_COMMENT = "老师授课认真，课程收益良多。"
@@ -385,30 +383,33 @@ class GraduateJudgeApi(
             }
         }
 
-        /** 课程详情页：`td.tdCaption` 是字段名，紧挨着的下一个 td 是值；教材在 `table#jcxx`。 */
-        internal fun parseLessonInfo(doc: Document): GraduateLessonInfo {
-            fun norm(s: String) = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
-            val captions = doc.select("td.tdCaption").associate { cap ->
-                norm(cap.text()).trimEnd('：', ':').trim() to norm(cap.nextElementSibling()?.text().orEmpty())
+        /** 课程详情页：`td.tdCaption` 是字段名，紧挨着的下一个单元格是值；教材在 `table#jcxx`。 */
+        internal fun parseLessonInfo(html: String): GraduateLessonInfo {
+            val doc = HtmlDom.parseDocument(html)
+            val captions = doc.elements().filter { it.tag == "td" && it.hasClass("tdCaption") }.associate { cap ->
+                val row = cap.parent?.children().orEmpty()
+                cap.cellText().trimEnd('：', ':').trim() to row.getOrNull(row.indexOf(cap) + 1)?.cellText().orEmpty()
             }
-            val textbook = doc.selectFirst("table#jcxx")?.let { table ->
-                if (table.select("tbody tr").any { "没有相关数据" in it.text() }) return@let null
-                val headers = table.select("thead th, thead td").map { norm(it.text()) }
-                val column = headers.indexOf("教程名称").takeIf { it >= 0 } ?: return@let null
-                table.select("tbody > tr")
-                    .map { tr -> tr.select("> td").map { norm(it.text()) } }
-                    .firstOrNull { cells -> cells.any { it.isNotEmpty() } }
-                    ?.getOrNull(column)
+            val textbook = doc.elements().firstOrNull { it.tag == "table" && it.attr("id") == "jcxx" }?.let { table ->
+                val (head, rows) = table.elements().filter { it.tag == "tr" }.toList().partition { it.parent?.tag == "thead" }
+                if (rows.any { "没有相关数据" in it.text() }) return@let null
+                val column = head.flatMap { it.cells() }.indexOf("教程名称").takeIf { it >= 0 } ?: return@let null
+                rows.map { it.cells() }.firstOrNull { cells -> cells.any { it.isNotEmpty() } }?.getOrNull(column)
             }
             return GraduateLessonInfo(textbook = textbook, teachingLanguage = captions["授课语言"].orEmpty())
         }
 
         /** 成绩页有三张 `table#sample-table-1`，依次是 学位课程 / 选修课程 / 必修环节。 */
-        internal fun parseDegreeCourseNames(doc: Document): Set<String> =
-            doc.select("table#sample-table-1").firstOrNull()
-                ?.select("tr")?.drop(1)
-                ?.mapNotNull { tr -> tr.selectFirst("> td")?.text()?.trim()?.takeIf { it.isNotEmpty() } }
+        internal fun parseDegreeCourseNames(html: String): Set<String> =
+            HtmlDom.parseDocument(html).elements()
+                .firstOrNull { it.tag == "table" && it.attr("id") == "sample-table-1" }
+                ?.elements()?.filter { it.tag == "tr" }?.drop(1)
+                ?.mapNotNull { tr -> tr.children().firstOrNull { it.tag == "td" }?.cellText()?.takeIf { it.isNotEmpty() } }
                 ?.toSet()
                 .orEmpty()
+
+        private fun HtmlElement.cells(): List<String> = children().filter { it.tag == "td" || it.tag == "th" }.map { it.cellText() }
+
+        private fun HtmlElement.cellText(): String = text().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
     }
 }

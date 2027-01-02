@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.campus
 
+import io.ktor.http.Url
+import com.xjtu.toolbox.notification.SiteClientIds
+import com.xjtu.toolbox.notification.NOTICE_USER_AGENT
+import com.xjtu.toolbox.notification.KtorNoticePages
 import com.xjtu.toolbox.degree.collectDegreeCurrentCourses
 import com.xjtu.toolbox.degree.AppDegreeSource
 import com.xjtu.toolbox.lms.LmsApi
@@ -111,9 +115,14 @@ fun iosSchoolCalendar(): SchoolCalendarSource = SchoolCalendarSourceCore { url -
 
 private const val CALENDAR_FILE_LIMIT = 8L * 1024 * 1024
 
-/** 教务处的校历页与原图。[referer] 取图时要带上所在的页面。 */
+/** 教务处的校历页：和通知站同一套人机验证，过了之后取图也放行。 */
+suspend fun schoolCalendarPage(url: String): String = KtorNoticePages(IosPublicHttp.client).page(url)
+
+/** 校历原图。[referer] 是图所在的页面，要先用 [schoolCalendarPage] 取过。 */
 suspend fun schoolCalendarBytes(url: String, referer: String? = null): ByteArray =
     IosPublicHttp.client.prepareGet(url) {
+        header(HttpHeaders.UserAgent, NOTICE_USER_AGENT)
+        SiteClientIds.cookie(Url(url).host)?.let { header(HttpHeaders.Cookie, it) }
         referer?.let { header(HttpHeaders.Referrer, it) }
         // 原图有几兆，校外网络下二十秒不一定够
         timeout { requestTimeoutMillis = 60_000 }

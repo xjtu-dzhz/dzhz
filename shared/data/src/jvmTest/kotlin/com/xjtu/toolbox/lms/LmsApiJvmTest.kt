@@ -152,7 +152,7 @@ class LmsApiJvmTest {
             val out = ByteArrayOutputStream()
             val result = runBlocking {
                 val upload = LmsUpload(id = CLOSED_UPLOAD_ID, name = "已结束.pdf", type = UPLOAD_TYPE)
-                files.copy(checkNotNull(lmsUploadContentUrl(upload, allowPreview = false)), out)
+                files.copy(checkNotNull(lmsUploadContentUrl(upload, allowPreview = false)), out, upload.name, upload.type)
             }
             assertEquals(LmsDownloadResult.Forbidden, result)
             assertEquals(0, out.size())

@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusVenueApi
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.venue.VenueScreen
@@ -26,7 +25,7 @@ internal fun venuePayTarget(loginUrl: String, then: String): String? = when {
     else -> null
 }
 
-/** serve 形态下页顶那一行说明（campus-api 形态不画）。 */
+/** 页顶那一行说明。 */
 private val PAY_HOP_NOTE: String get() = WebStrings.current.venuePayHopNote
 
 /** 真到了「两个地址都空」那一档才会出现的一句（见 [venuePayTarget]：不许静默什么都不做）。 */
@@ -36,7 +35,6 @@ private val NO_PAY_TARGET_NOTE: String get() = WebStrings.current.venueNoPayTarg
 @Composable
 internal fun WebVenueScreen(
     client: HttpClient,
-    mode: ApiMode,
     onBack: () -> Unit,
 ) {
     // 「功能说明弹过了没」在 Web 存 localStorage（`:app` 存 feature_hints 那个 SharedPreferences），
@@ -47,11 +45,11 @@ internal fun WebVenueScreen(
     var payGap by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        if (mode == ApiMode.SERVE) WebGapNote(PAY_HOP_NOTE)
+        WebGapNote(PAY_HOP_NOTE)
         payGap?.let { WebGapNote(it) }
         Box(Modifier.weight(1f)) {
             VenueScreen(
-                source = remember(client, mode) { CampusVenueApi(client, API_BASE, mode) },
+                source = remember(client) { CampusVenueApi(client, API_BASE) },
                 onBack = onBack,
                 onOpenBrowser = { loginUrl, then ->
                     when (val target = venuePayTarget(loginUrl, then)) {
@@ -59,7 +57,7 @@ internal fun WebVenueScreen(
                         else -> openSameOriginInNewTab(target)
                     }
                 },
-                // 滑块宿主槽位（serve 模式下下单要它；campus-api 的 canBook=false ⇒ 验证码弹窗不出现）。
+                // 滑块宿主槽位（下单要它）。
                 captchaHost = remember { VenueSlideCaptchaHost },
                 // 「去支付」是新标签页，不保证直接落成能付款的一页（见 PAY_HOP_NOTE）。
                 payHint = WebStrings.current.venuePayHint,

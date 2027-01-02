@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.ProfileLogoutDialogState
 import com.xjtu.toolbox.account.l10n.AccountStrings
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.demo.*
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.legal.EulaScreen
@@ -66,14 +65,14 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     val serveSession = remember { WebServeSession(client, serveToken) }
     if (demo == null) WebMfaHost(serveSession)
     val backendState = rememberWebBackend(client, serveSession)
-    val mode = backendState.mode
+    val connected = backendState.connected
     val shellSettings = remember { SettingsStore() }
     val agentEnabled = shellSettings.agentEnabled
     val agentTarget = WebTarget.App(AppRoute.Agent)
     var firstSession by remember { mutableStateOf(true) }
     var target: WebTarget by remember(demo) {
         val start = when {
-            demo == null && openServeAfterDemo && mode == ApiMode.SERVE -> WebTarget.Serve
+            demo == null && openServeAfterDemo && connected -> WebTarget.Serve
             firstSession -> initialWebTarget()
             else -> webStartTarget(SettingsStore().defaultTab)
         }
@@ -111,10 +110,10 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         BriefMessages.sink = { brief -> scope.launch { banner.show(brief) } }
         onDispose { BriefMessages.sink = null }
     }
-    DisposableEffect(mode, demo) {
+    DisposableEffect(connected, demo) {
         WebAuthEvents.onUnauthorized = {
             serveAuthorized = false
-            if (!options.demo && mode == ApiMode.SERVE && target != WebTarget.Serve) {
+            if (!options.demo && connected && target != WebTarget.Serve) {
                 afterLogin = target
                 target = WebTarget.Serve
                 showBriefMessage(WebStrings.current.appReloginRequired)
@@ -123,8 +122,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         onDispose { WebAuthEvents.onUnauthorized = null }
     }
     val checkingSession = demo == null || target == WebTarget.App(AppRoute.Accounts)
-    LaunchedEffect(mode, demo, checkingSession) {
-        if (!checkingSession || mode != ApiMode.SERVE) return@LaunchedEffect
+    LaunchedEffect(connected, demo, checkingSession) {
+        if (!checkingSession || !connected) return@LaunchedEffect
         val revision = serveSession.tokenRevision
         val authorized = serveSession.sessionState().isSuccess
         if (options.demo != (demo != null) || revision != serveSession.tokenRevision) return@LaunchedEffect
@@ -144,8 +143,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         return
     }
 
-    val backend = mode
-    val forced = if (backend == null) false else backendState.developerOptions
+    val forced = if (!connected) false else backendState.developerOptions
     var guestSettingsFromAccounts by remember(demo) { mutableStateOf(false) }
     val openGuestSettings = {
         guestSettingsFromAccounts = guestRoute == AppRoute.Accounts
@@ -156,7 +154,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         guestRoute = if (guestRoute == AppRoute.Settings && guestSettingsFromAccounts) AppRoute.Accounts else null
     }
     val guestDataPrivacySection: (@Composable () -> Unit)? =
-        if (backend != null && demo == null && !(backend == ApiMode.SERVE && !serveAuthorized)) {
+        if (connected && demo == null && serveAuthorized) {
             { WebDataPrivacySection(archiveActions, allowCredentials = false) }
         } else null
     val guestSettings = rememberGuestSettingsHost(
@@ -165,13 +163,13 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         dataPrivacySection = guestDataPrivacySection,
     )
     val accountsState = rememberWebAccounts(
-        client, backend, options, serveAuthorized,
+        client, connected, options, serveAuthorized,
         guestRoute == AppRoute.Accounts || target == WebTarget.App(AppRoute.Accounts) || target == WebTarget.Profile,
     )
-    val webOptions = remember(options, backend, accountsState.real) {
+    val webOptions = remember(options, connected, accountsState.real) {
         object : DemoAccountSettings by options {
             private fun clearScheduleAfterDemo(wasSelected: Boolean) {
-                if (wasSelected && backend != ApiMode.CAMPUS_API) clearServeAccountCaches()
+                if (wasSelected) clearServeAccountCaches()
             }
 
             override fun leave(): Boolean {
@@ -183,14 +181,14 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                 val wasSelected = options.demo
                 if (!options.remove()) return false
                 clearScheduleAfterDemo(wasSelected)
-                if (wasSelected && backend == ApiMode.SERVE && accountsState.real?.activeAccountId == null) {
+                if (wasSelected && connected && accountsState.real?.activeAccountId == null) {
                     openServeAfterDemo = true
                 }
                 return true
             }
         }
     }
-    if (demo == null && (guestRoute != null || backend == null)) {
+    if (demo == null && (guestRoute != null || !connected)) {
         WebLocalPage(
             guestRoute, accountsState, shellSettings,
             guestSettings.withDeveloperOptions(options, forced),
@@ -198,18 +196,15 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         )
         return
     }
-    val pageMode = backend ?: ApiMode.SERVE
-    val visibleRouteIds = remember(pageMode, demo, agentEnabled) {
-        val routes = WebSupport.visibleRouteIds(pageMode == ApiMode.SERVE, demo != null)
-        if (agentEnabled) routes else routes - AppRoute.Agent.id
+    val visibleRouteIds = remember(agentEnabled) {
+        if (agentEnabled) WebSupport.openableRouteIds else WebSupport.openableRouteIds - AppRoute.Agent.id
     }
     val changelog by produceState(emptyList<ChangelogEntry>()) { value = loadChangelog() }
-    val settingsHost = remember(guestSettings, pageMode, serveAuthorized, forced, options, demo, client, changelog) {
-        val host = if (demo == null && pageMode == ApiMode.SERVE && !serveAuthorized) guestSettings
+    val settingsHost = remember(guestSettings, serveAuthorized, forced, options, demo, client, changelog) {
+        val host = if (demo == null && !serveAuthorized) guestSettings
         else WebSettingsHost(
             notifyShellAppearance,
             archiveActions,
-            serveMode = pageMode == ApiMode.SERVE,
             apiClient = client.takeIf { demo == null },
             demo = demo != null,
             changelog = changelog,
@@ -218,7 +213,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
 
     val navState = ShellNavState(
-        tabs = webTabs(serveMode = agentEnabled && pageMode != ApiMode.CAMPUS_API),
+        tabs = webTabs(withAgent = agentEnabled),
         target = target.toShell(),
         onSelect = { tab -> tab.target.toWeb()?.let(navigate) },
     )
@@ -226,10 +221,10 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         val sessionKey = demo ?: accountsState.real?.activeAccountId
         AccountPageScope(sessionKey, demo != null) {
             val agent = rememberWebAgent(client, demo != null, serveIdentityGeneration)
-            val source = remember(client, pageMode, serveIdentityGeneration) {
-                ShellProactiveSource(WebScheduleHost(client, pageMode), null)
+            val source = remember(client, serveIdentityGeneration) {
+                ShellProactiveSource(WebScheduleHost(client), null)
             }
-            val hasPidai = agentEnabled && pageMode == ApiMode.SERVE && (demo != null || serveAuthorized) &&
+            val hasPidai = agentEnabled && (demo != null || serveAuthorized) &&
                 (target is WebTarget.App || target == WebTarget.Services || target == WebTarget.Profile)
             AdaptiveRailShell(
                 nav = navState,
@@ -237,7 +232,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                 demo = demo != null,
                 messageClearance = messageClearance,
                 onOpenRoute = { navigate(WebTarget.App(it)) },
-                requestAgentSettings = pageMode == ApiMode.SERVE,
+                requestAgentSettings = true,
                 extraLocals = arrayOf(LocalReportToPidaiEnabled provides false),
                 proactiveSource = if (hasPidai) source else null,
                 proactiveAccount = serveIdentityGeneration,
@@ -251,10 +246,9 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                     is ShellTarget.App -> insets.ProvideBottomPadding(t.route) {
                         // 每次重组都是新对象，不能拿来当键，否则数据源跟着重建
                         val accountsNow by rememberUpdatedState(accountsState)
-                        val ports = remember(client, pageMode, serveAuthorized, demo, visibleRouteIds, session, agent, shellSettings, settingsHost, webOptions, navigate) {
+                        val ports = remember(client, serveAuthorized, demo, visibleRouteIds, session, agent, shellSettings, settingsHost, webOptions, navigate) {
                             WebAppCorePorts(
                                 client = client,
-                                mode = pageMode,
                                 serveAuthorized = serveAuthorized,
                                 demo = demo,
                                 visibleRouteIds = visibleRouteIds,
@@ -274,18 +268,17 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                         AppCoreRouteContent(t.route, insets, ports)
                     }
                     ShellTarget.AllPages -> insets.ProvideBottomPadding(null) {
-                        WebServicesScreen(serveMode = pageMode == ApiMode.SERVE, visibleRouteIds = visibleRouteIds, onNavigate = navigate)
+                        WebServicesScreen(visibleRouteIds = visibleRouteIds, onNavigate = navigate)
                     }
                     is ShellTarget.Custom -> insets.ProvideBottomPadding(null) {
                         WebCustomPage(
                             id = t.id,
                             settings = shellSettings,
-                            serveMode = pageMode == ApiMode.SERVE,
                             serveAuthorized = serveAuthorized,
                             accounts = accountsState,
                             demo = demo?.student,
-                            feedbackSource = remember(client, pageMode, demo) {
-                                if (demo == null && pageMode == ApiMode.SERVE) com.xjtu.toolbox.core.net.CampusFeedbackApi(client, API_BASE, pageMode) else null
+                            feedbackSource = remember(client, demo) {
+                                if (demo == null) com.xjtu.toolbox.core.net.CampusFeedbackApi(client, API_BASE) else null
                             },
                             bottomPadding = insets.bottomBarReserve,
                             visibleRouteIds = visibleRouteIds,
@@ -336,7 +329,6 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
 private fun WebCustomPage(
     id: String,
     settings: SettingsStore,
-    serveMode: Boolean,
     serveAuthorized: Boolean,
     accounts: WebAccountPages,
     demo: DemoStudent?,
@@ -351,10 +343,10 @@ private fun WebCustomPage(
         WebRoutes.PROBE -> ProbeScreen()
         WebRoutes.EULA -> EulaScreen(onAccept = { onNavigate(webStartTarget(settings.defaultTab)) })
         WebRoutes.SERVE -> servePage()
-        WebRoutes.SERVICES -> WebServicesScreen(serveMode, onNavigate, visibleRouteIds)
+        WebRoutes.SERVICES -> WebServicesScreen(onNavigate, visibleRouteIds)
         WebRoutes.PROFILE -> {
             val accountStrings = AccountStrings.current
-            val available = accounts.available?.takeIf { serveMode && serveAuthorized }
+            val available = accounts.available?.takeIf { serveAuthorized }
             val activeId = demo?.studentId ?: available?.activeAccountId.orEmpty()
             val isLoggedIn = demo != null || activeId.isNotEmpty()
             val accountCount = (available?.accountList()?.size ?: 0) + if (demo != null) 1 else 0
@@ -364,10 +356,8 @@ private fun WebCustomPage(
                     activeId.takeIf { it != displayName },
                     demo?.major?.takeIf { it.isNotBlank() },
                 ).joinToString("\n")
-            } else if (serveMode) {
-                accountStrings.heroLoginPrompt
             } else {
-                accountStrings.profileOpenSettings
+                accountStrings.heroLoginPrompt
             }
             val heroTags = if (demo != null) {
                 listOfNotNull(
@@ -376,7 +366,7 @@ private fun WebCustomPage(
                 )
             } else emptyList()
             val logout = if (demo != null) accountStrings.profileExitDemo else accountStrings.profileUnifiedLogout
-            val canLogout = isLoggedIn && (demo != null || (serveMode && serveAuthorized))
+            val canLogout = isLoggedIn && (demo != null || serveAuthorized)
             ShellProfilePage(
                 isLoggedIn = isLoggedIn,
                 name = displayName,
@@ -384,15 +374,14 @@ private fun WebCustomPage(
                 tags = heroTags,
                 onNavigate = { route -> onNavigate(WebTarget.App(route)) },
                 onHeroClick = {
-                    val route = if (demo != null || serveMode) AppRoute.Accounts else AppRoute.Settings
-                    onNavigate(WebTarget.App(route))
+                    onNavigate(WebTarget.App(AppRoute.Accounts))
                 },
                 accountCount = accountCount,
-                showAccounts = demo != null || serveMode,
-                showDownloads = demo == null && serveMode,
+                showAccounts = true,
+                showDownloads = demo == null,
                 showPlugins = false,
                 showTips = true,
-                showFeedback = demo != null || serveMode,
+                showFeedback = true,
                 newFeedbackReplies = com.xjtu.toolbox.feedback.rememberNewFeedbackReplies(feedbackSource),
                 showCommunity = demo == null,
                 showSettings = true,
@@ -485,9 +474,9 @@ private fun WebRouteHistory(
 }
 
 private class WebBackendState {
-    var mode by mutableStateOf<ApiMode?>(null)
+    var connected by mutableStateOf(false)
     var developerOptions by mutableStateOf<Boolean?>(null)
-    var failed by mutableStateOf(false)
+    var failure by mutableStateOf<WebBackendFailure?>(null)
     var attempt by mutableIntStateOf(0)
 }
 
@@ -495,22 +484,23 @@ private class WebBackendState {
 private fun rememberWebBackend(client: HttpClient, session: WebServeSession): WebBackendState {
     val state = remember(client) { WebBackendState() }
     LaunchedEffect(state.attempt) {
-        if (state.mode != null) return@LaunchedEffect
+        if (state.connected) return@LaunchedEffect
         if (state.attempt == 0) {
             browserSearchParam("token")?.let {
                 session.setToken(it)
                 browserStripTokenParam()
             }
         }
-        state.failed = false
-        val mode = withTimeoutOrNull(BACKEND_DETECT_TIMEOUT_MS) { detectApiMode(client) }
-        state.failed = mode == null
-        if (mode == ApiMode.SERVE) {
-            state.developerOptions = withTimeoutOrNull(BACKEND_DETECT_TIMEOUT_MS) {
-                readBackendStatus(client)?.get("developerOptions").toString() == "true"
-            } == true
+        state.failure = null
+        val status = withTimeoutOrNull(BACKEND_DETECT_TIMEOUT_MS) { readBackendStatus(client) }
+        when {
+            status == null -> state.failure = WebBackendFailure.UNREACHABLE
+            !isServerStatus(status) -> state.failure = WebBackendFailure.NOT_SERVER
+            else -> {
+                state.developerOptions = status["developerOptions"].toString() == "true"
+                state.connected = true
+            }
         }
-        state.mode = mode
     }
     return state
 }
@@ -532,7 +522,7 @@ private fun WebLocalPage(
             when {
                 route == AppRoute.Settings -> SettingsScreen(settings, settingsHost, onOpenAccounts = onOpenAccounts, onBack = onBack)
                 route == AppRoute.Accounts -> accounts.Content(onBack, onOpenSettings)
-                else -> WebConnectionScreen(backend.failed, onRetry = { backend.attempt++ }, onOpenSettings, onOpenAccounts)
+                else -> WebConnectionScreen(backend.failure, onRetry = { backend.attempt++ }, onOpenSettings, onOpenAccounts)
             }
             BannerHost(banner, bottomPadding = 24.dp)
         }

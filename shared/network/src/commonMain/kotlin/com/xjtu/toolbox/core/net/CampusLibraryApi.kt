@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.core.net
 
+import kotlinx.serialization.json.decodeFromJsonElement
+import com.xjtu.toolbox.library.MyBookingData
+import com.xjtu.toolbox.library.LibrarySeatsData
+import com.xjtu.toolbox.library.LibraryAreaRow
+import com.xjtu.toolbox.library.LibraryAreasData
+import com.xjtu.toolbox.library.LibraryCampusData
 import com.xjtu.toolbox.library.BOOKING_ACTION_CODES
 import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.library.AreaStats
@@ -13,15 +19,7 @@ import com.xjtu.toolbox.library.SeatInfo
 import com.xjtu.toolbox.library.SeatLayout
 import com.xjtu.toolbox.library.SeatResult
 import com.xjtu.toolbox.util.AppJson
-import com.xjtu.toolbox.util.arr
-import com.xjtu.toolbox.util.isNull
-import com.xjtu.toolbox.util.safeBoolean
-import com.xjtu.toolbox.util.safeInt
-import com.xjtu.toolbox.util.safeString
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
-import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,12 +29,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.JsonObject
 
-/** 图书馆座位的 campus-api 版取数：给 Web 端用（Android 端走 `:app` 的 `AppLibrarySource`）。 */
+/** 图书馆座位的网页端取数，走 `:server`（`docs/api-contract.md`）（Android 端走 `:app` 的 `AppLibrarySource`）。 */
 class CampusLibraryApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api 形状，serve 模式读 serve 契约的形状。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : LibrarySource {
 
     /** serve 的 `/api/library/campus` 报的两个能力开关（拉到响应后才更新）。 */
@@ -58,89 +54,47 @@ class CampusLibraryApi(
     // ─── 读 ────────────────────────────────────────────────────
 
     override suspend fun campus(): LibraryCampus? {
-        val data = getData("/api/library/campus")
-        // serve把两个能力开关放在同一个响应里（见 canBook / hasSeatPlan）：拉到就更新。
-        // campus-api 不投影这两项 ⇒ safeBoolean 给 false，与旧行为一致。
-        serveCanBook = data["canBook"].safeBoolean()
-        serveHasSeatPlan = data["hasSeatPlan"].safeBoolean()
-        val code = (data["current"] as? JsonObject)?.get("code").safeString().trim()
-        return LibraryCampus.byId(code)
+        val data = AppJson.decodeFromJsonElement<LibraryCampusData>(getData("/api/library/campus"))
+        serveCanBook = data.canBook
+        serveHasSeatPlan = data.hasSeatPlan
+        return LibraryCampus.byId(data.current?.code?.trim())
     }
 
     override suspend fun areas(floorCode: String): Map<String, String> {
-        val data = getData("/api/library/areas", "floor" to floorCode)
-        val result = LinkedHashMap<String, String>()
-        data.arr("areas").orEmpty().forEach { element ->
-            val row = element as? JsonObject ?: return@forEach
-            val code = row["code"].safeString().trim()
-            val name = row["name"].safeString().trim()
-            // 与 :app 的 getFloorAreas 同一个判据：空白码/空白名跳过
-            if (code.isEmpty() || name.isEmpty()) return@forEach
-            result[code] = name
-            rememberArea(row, floorCode)
-        }
-        return result
+        val data = AppJson.decodeFromJsonElement<LibraryAreasData>(getData("/api/library/areas", "floor" to floorCode))
+        // 与 :app 的 getFloorAreas 同一个判据：空白码/空白名跳过
+        val rows = data.areas.filter { it.code.isNotBlank() && it.name.isNotBlank() }
+        rows.forEach { rememberArea(it, floorCode) }
+        return rows.associate { it.code to it.name }
     }
 
     override suspend fun seats(areaCode: String): SeatResult {
-        val data = getData("/api/library/seats", "area" to areaCode)
-        val seats = data.arr("seats").orEmpty().mapNotNull { element ->
-            val row = element as? JsonObject ?: return@mapNotNull null
-            // serve的行叫 `seatId`，campus-api 的行叫 `id`（同一件事）
-            val id = row[if (mode == ApiMode.SERVE) "seatId" else "id"].safeString().trim()
-            if (id.isEmpty()) return@mapNotNull null
-            SeatInfo(seatId = id, available = row["available"].safeBoolean())
-        }.sortedWith(SEAT_ORDER)
-        // 附带的就是本端已经学到的那份区域统计（见类 KDoc：不为它多打一枪）
+        val data = AppJson.decodeFromJsonElement<LibrarySeatsData>(getData("/api/library/seats", "area" to areaCode))
+        val seats = data.seats.filter { it.seatId.isNotBlank() }
+            .map { SeatInfo(seatId = it.seatId, available = it.available) }
+            .sortedWith(SEAT_ORDER)
+        // 附带的就是本端已经学到的那份区域统计，不为它多打一枪
         return SeatResult.Success(seats, areaStats())
     }
 
-    /** 没有布局端点（见类 KDoc [hasSeatPlan]）；屏与 ViewModel 都不会走到这里。 */
+    /** 没有布局端点（见 [hasSeatPlan]）；屏与 ViewModel 都不会走到这里。 */
     override suspend fun seatLayout(areaCode: String): SeatLayout = noEndpoint(NetworkStrings.current.libraryFeatureSeatLayout)
 
-    /** 没有平面图图片端点（见类 KDoc [hasSeatPlan]）；屏与 ViewModel 都不会走到这里。 */
+    /** 没有平面图图片端点（见 [hasSeatPlan]）；屏与 ViewModel 都不会走到这里。 */
     override suspend fun planBase(areaCode: String): ByteArray? = noEndpoint(NetworkStrings.current.libraryFeaturePlanBase)
 
     /** 同上。 */
     override suspend fun planTiles(areaCode: String): Map<Int, ByteArray> = noEndpoint(NetworkStrings.current.libraryFeaturePlanTiles)
 
     override suspend fun myBooking(): Result<MyBookingInfo?> {
-        if (mode == ApiMode.SERVE) return serveMyBooking()
-        val data = getData("/api/library/my")
-        return when (val state = data["state"].safeString().trim()) {
-            "none" -> Result.success(null)
-            "booked" -> {
-                val seatId = blankToNull(data["seatId"].safeString())
-                Result.success(
-                    MyBookingInfo(
-                        seatId = seatId,
-                        // 见类 KDoc：区域名要从 seatLine 反推（上游没有这个字段）
-                        area = areaFromSeatLine(data["seatLine"].safeString(), seatId),
-                        statusText = blankToNull(data["statusText"].safeString()),
-                        // 见类 KDoc：上游只给按钮文案、不给地址 ⇒ 留空；本端也不能执行
-                        actionUrls = emptyMap(),
-                    )
-                )
-            }
-            // 认不出就失败：不装作「没有预约」（与 :app 的 fetchMyBooking 同一条规矩）
-            else -> Result.failure(IllegalStateException(NetworkStrings.current.libraryUnrecognizedReservationPage(state)))
-        }
-    }
-    /** serve 模式：`{my:{seatId,area,statusText,actionUrls}|null}`。 */
-    private suspend fun serveMyBooking(): Result<MyBookingInfo?> {
-        val data = getData("/api/library/my")
-        val my = data["my"] as? JsonObject ?: return Result.success(null)
-        val rawActions = (my["actionUrls"] as? JsonObject)?.mapValues { (_, v) -> v.safeString() }
-            ?: emptyMap()
-        serveUrlToLabel = rawActions.mapNotNull { (label, url) ->
-            url.trim().takeIf { it.isNotEmpty() }?.let { it to label }
-        }.toMap()
+        val my = AppJson.decodeFromJsonElement<MyBookingData>(getData("/api/library/my")).my ?: return Result.success(null)
+        serveUrlToLabel = my.actionUrls.entries.filter { it.value.isNotBlank() }.associate { (label, url) -> url.trim() to label }
         return Result.success(
             MyBookingInfo(
-                seatId = blankToNull(my["seatId"].safeString()),
-                area = blankToNull(my["area"].safeString()),
-                statusText = blankToNull(my["statusText"].safeString()),
-                actionUrls = rawActions,
+                seatId = blankToNull(my.seatId),
+                area = blankToNull(my.area),
+                statusText = blankToNull(my.statusText),
+                actionUrls = my.actionUrls,
             ),
         )
     }
@@ -170,15 +124,12 @@ class CampusLibraryApi(
     private var campusWarmed = false
 
     override suspend fun warmCampusAreas(campus: LibraryCampus) {
-        // 见类 KDoc：一次请求就是全校区那一份（区域名 + 楼层 + 空座统计）
-        val data = getData("/api/library/areas")
+        // 一次请求就是全校区那一份（区域名 + 楼层 + 空座统计）
+        val data = AppJson.decodeFromJsonElement<LibraryAreasData>(getData("/api/library/areas"))
         // 整表替换，不往旧表里追加：上一个校区的区域留着，判外校区时会被当成本校区的
         forgetAreas()
-        data.arr("areas").orEmpty().forEach { element ->
-            (element as? JsonObject)?.let { rememberArea(it, null) }
-        }
-        // campus-api 形状没有这个字段，缺省当完整；serve 形状有楼层没拉到时是 false
-        campusWarmed = (data["complete"] as? JsonPrimitive)?.booleanOrNull ?: true
+        data.areas.forEach { rememberArea(it, null) }
+        campusWarmed = data.complete
     }
 
     private fun forgetAreas() {
@@ -188,16 +139,13 @@ class CampusLibraryApi(
         campusWarmed = false
     }
 
-
-
-    // ─── 写（只读端一律抛，见类 KDoc）──────────────────────────
+    // ─── 写──────────────────────────
 
     /**
      * serve 回 409 是确定没切（返回 false）；其它失败（502 提交出错等）学校可能已经切了，抛出交给调用方按结果不明处理。
      * 切了或可能切了，学到的区域都作废，等下一次预热。
      */
     override suspend fun switchCampus(campus: LibraryCampus): Boolean {
-        if (mode != ApiMode.SERVE) return readOnly()
         val outcome = client.serveAction(baseUrl, LIBRARY_ACTION_PATH, actionBody("switch_campus", "campus" to campus.id))
         if (outcome.ok) {
             forgetAreas()
@@ -208,17 +156,14 @@ class CampusLibraryApi(
         throw IllegalStateException(outcome.message.ifBlank { NetworkStrings.current.librarySwitchCampusUnconfirmed })
     }
 
-    override suspend fun bookSeat(seatId: String, areaCode: String, autoSwap: Boolean): BookResult {
-        if (mode != ApiMode.SERVE) return readOnly()
-        return postAction("seat", "seatId" to seatId, "area" to areaCode, "autoSwap" to autoSwap.toString())
-    }
-    override suspend fun swapSeat(seatId: String, areaCode: String): BookResult {
-        if (mode != ApiMode.SERVE) return readOnly()
-        return postAction("change", "seatId" to seatId, "area" to areaCode)
-    }
+    override suspend fun bookSeat(seatId: String, areaCode: String, autoSwap: Boolean): BookResult =
+        postAction("seat", "seatId" to seatId, "area" to areaCode, "autoSwap" to autoSwap.toString())
+
+    override suspend fun swapSeat(seatId: String, areaCode: String): BookResult =
+        postAction("change", "seatId" to seatId, "area" to areaCode)
+
     override suspend fun action(actionUrl: String): BookResult {
-        if (mode != ApiMode.SERVE) return readOnly()
-        // 地址 → 标签 → 动作码：地址必须是「我的预约」刚报出来的那一条（反表见 [serveMyBooking]），
+        // 地址 → 标签 → 动作码：地址必须是「我的预约」刚报出来的那一条（反表见 [myBooking]），
         // 标签在这四个里才有人画这个按钮（`/api/library/action` 的动作表）。
         val label = serveUrlToLabel[actionUrl]
             ?: throw IllegalStateException(NetworkStrings.current.libraryUnexpectedActionUrl(actionUrl))
@@ -226,17 +171,14 @@ class CampusLibraryApi(
             ?: throw IllegalStateException(NetworkStrings.current.libraryUnknownAction(label)))
     }
 
-
     /** 离开本页时把账号校区切回去（[restoreCampus] 的约定见 `LibrarySource`）。 */
     override fun restoreCampus(campus: LibraryCampus, onRestored: () -> Unit) {
-        if (mode != ApiMode.SERVE) return
         restoreScope.launch {
             if (runCatching { switchCampus(campus) }.getOrDefault(false)) onRestored()
         }
     }
 
     // ─── 内部 ──────────────────────────────────────────────────
-
 
     // 下面三张表在请求协程里写、在界面上读（areaStats() 还会被拷走）。commonMain 带 wasm 目标用不了
     // java.util.concurrent，于是每次写都换一张新的只读表：读的一方拿到的永远是完整快照，不会边遍历边被改。
@@ -250,28 +192,23 @@ class CampusLibraryApi(
     /** 区域码 → 空座/总数（`:app` 的 `cachedAreaStats`）。 */
     private var areaStats: Map<String, AreaStats> = emptyMap()
 
-    /** 把一行 `areas[]` 记进「学到的表」。`floorCode` 是行里 `floor` 为空时的兜底（就是请求的那一层）。 */
-    private fun rememberArea(row: JsonObject, floorCode: String?) {
-        val code = row["code"].safeString().trim()
-        if (code.isEmpty()) return
-        val name = row["name"].safeString().trim()
-        if (name.isNotEmpty()) areaNames = areaNames + (code to name)
-        val floor = blankToNull(row["floor"].safeString()) ?: floorCode
+    /** 把一行 `areas[]` 记进「学到的表」。[floorCode] 是行里 `floor` 为空时的兜底（就是请求的那一层）。 */
+    private fun rememberArea(row: LibraryAreaRow, floorCode: String?) {
+        val code = row.code
+        if (code.isBlank()) return
+        if (row.name.isNotBlank()) areaNames = areaNames + (code to row.name)
+        val floor = blankToNull(row.floor) ?: floorCode
         if (floor != null) areaFloors = areaFloors + (code to floor)
-        // 见类 KDoc：total/available 缺一个就当上游没有这个区域的统计，不进表
-        val total = row["total"]
-        val available = row["available"]
-        if (total.isNull || available.isNull) return
-        areaStats = areaStats + (code to AreaStats(available = available.safeInt(), total = total.safeInt()))
+        // total/available 缺一个就当上游没有这个区域的统计，不进表
+        val total = row.total ?: return
+        val available = row.available ?: return
+        areaStats = areaStats + (code to AreaStats(available = available, total = total))
     }
-
-    private fun readOnly(): Nothing =
-        throw RuntimeException(NetworkStrings.current.libraryReadonly)
 
     private fun noEndpoint(what: String): Nothing =
         throw RuntimeException(NetworkStrings.current.libraryNoEndpoint(what))
 
-    private fun blankToNull(value: String): String? = value.trim().takeIf { it.isNotEmpty() }
+    private fun blankToNull(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() }
 
     /** 打一发 `/api/library/action`，请求体手拼。 */
     private suspend fun postAction(action: String, vararg extra: Pair<String, String>): BookResult {
@@ -291,30 +228,8 @@ class CampusLibraryApi(
             append('}')
         }
 
-    /** `seatLine`（形如「北楼四层西南侧 056」）→ 区域名：座位号在行尾，抠掉剩下的就是区域名。 */
-    private fun areaFromSeatLine(seatLine: String, seatId: String?): String? {
-        if (seatLine.isBlank() || seatId.isNullOrBlank()) return null
-        val line = seatLine.trim()
-        if (!line.endsWith(seatId)) return null
-        return line.removeSuffix(seatId).trim().ifBlank { null }
-    }
-
-    /** 拆 `{code,data}` 信封；`code!=0` 按场馆/校园卡那套报法显式失败。 */
-    private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject {
-        // serve 契约的信封见 ApiMode / serveData：code == HTTP 状态码、失败文案在 message
-        if (mode == ApiMode.SERVE) return client.serveData(NetworkStrings.current.libraryModuleName, baseUrl, path, query.toList())
-        val text = client.get("$baseUrl$path") {
-            query.forEach { (k, v) -> parameter(k, v) }
-        }.bodyAsText()
-        val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.libraryModuleName))
-        if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
-            // 会话掉了也照实报错：Web 端没有 CAS 会话可重登，抛 SessionExpiredFailure 只会让屏白白退页。
-            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.libraryModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
-        }
-        return envelope["data"] as? JsonObject
-            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.libraryModuleName, text.take(120)))
-    }
+    private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject =
+        client.serveData(NetworkStrings.current.libraryModuleName, baseUrl, path, query.toList())
 
     private companion object {
         /** serve 契约里 library 写端点的路径。 */
@@ -322,7 +237,6 @@ class CampusLibraryApi(
 
         /** serve 契约里有没有座位布局 / 平面图端点。 */
         const val SERVE_PLAN_ENDPOINTS_READY = false
-
 
         // 收藏的存储名/键名搬去 LibraryFavorites 了（同一个名字，见类 KDoc）。
 

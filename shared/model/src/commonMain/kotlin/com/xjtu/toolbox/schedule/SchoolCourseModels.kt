@@ -60,7 +60,7 @@ data class SchoolCourse(
     val teacher: String,             // SKJS - 上课教师
     val department: String,          // KKDWDM_DISPLAY - 开课单位
     val credit: Double,              // XF - 学分
-    /** XS - 总学时。campus-api 不给 ⇒ Web 端为 null */
+    /** XS - 总学时，来源没给就是 null */
     val totalHours: Double? = null,
     /** SKXS - 授课学时。同上 */
     val lectureHours: Double? = null,
@@ -68,22 +68,22 @@ data class SchoolCourse(
     val labHours: Double? = null,
     /** SJXS - 实践学时。同上 */
     val practiceHours: Double? = null,
-    /** XKZRS - 选课人数。campus-api 不给（人数类字段刻意不投影） */
+    /** XKZRS - 选课人数，来源没给就是 null */
     val enrollCount: Int? = null,
     /** KRL - 课容量。同上 */
     val capacity: Int? = null,
     val className: String = "",      // SKBJ - 上课班级
-    /** YPSJDD - 已排时间地点（上游预拼好的一串）。campus-api 给的是原始列，两端形状不同 ⇒ Web 端为空 */
+    /** YPSJDD - 已排时间地点（上游预拼好的一串） */
     val scheduleLocation: String = "",
     val campus: String = "",         // XXXQDM_DISPLAY - 校区
     val isPublicElective: Boolean = false, // SFXGXK - 是否校公选课
-    /** XGXKLBDM_DISPLAY - 校公选课类别。campus-api 给的是 `courseKind`（同一个语义的另一列） */
+    /** XGXKLBDM_DISPLAY - 校公选课类别 */
     val electiveCategory: String = "",
-    /** KNZXS - 周学时。campus-api 不给 */
+    /** KNZXS - 周学时，来源没给就是 null */
     val weeklyHours: Double? = null,
-    /** NSXKRS - 男生选课人数。campus-api 不给 */
+    /** NSXKRS - 男生选课人数，来源没给就是 null */
     val maleEnrollCount: Int? = null,
-    /** NVSXKRS - 女生选课人数。campus-api 不给 */
+    /** NVSXKRS - 女生选课人数，来源没给就是 null */
     val femaleEnrollCount: Int? = null,
     val teachingClassId: String = "", // JXBID - 教学班ID
     val termCode: String = ""        // XNXQDM - 学年学期

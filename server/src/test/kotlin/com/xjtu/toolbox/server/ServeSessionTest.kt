@@ -307,7 +307,7 @@ class ServeSessionTest {
     }
 
     private fun startServe(): Serve {
-        // 端口 0 = 系统挑（绝不抢 8123：那上面可能正跑着用户在用的 serve-same-origin.py）
+        // 端口 0 = 系统挑（绝不抢 8123：那上面可能正跑着用户在用的服务）
         val token = AccessToken.newToken()
         val session = ServeSession()
         val config = ServeConfig(port = 0, distDir = Files.createTempDirectory("xjtu-serve-dist").toFile())

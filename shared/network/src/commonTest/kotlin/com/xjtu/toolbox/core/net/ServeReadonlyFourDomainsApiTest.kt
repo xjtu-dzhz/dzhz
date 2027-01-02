@@ -9,7 +9,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -41,8 +40,6 @@ class ServeReadonlyFourDomainsApiTest {
         """.trimIndent()
         val api = CampusTranscriptApi(
             createToolboxClient(engine = engineFor("/api/dzpz/transcript" to body)),
-            "",
-            ApiMode.SERVE,
         )
 
         val form = api.loadCreateForm(29)
@@ -109,7 +106,7 @@ class ServeReadonlyFourDomainsApiTest {
             }
             respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType to listOf("application/json")))
         }
-        val api = CampusAttendanceApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusAttendanceApi(createToolboxClient(engine = engine))
 
         val term = api.getTermList().single()
         assertEquals("646", term.bh)
@@ -205,7 +202,7 @@ class ServeReadonlyFourDomainsApiTest {
             }
             respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType to listOf("application/json")))
         }
-        val api = CampusCouponApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusCouponApi(createToolboxClient(engine = engine))
 
         val page = api.queryCoupons(CouponFilter.AVAILABLE, 1, 20)
         assertEquals(1, page.total)
@@ -229,24 +226,5 @@ class ServeReadonlyFourDomainsApiTest {
         assertEquals("/api/coupon/activate", paths.last(), "第三发是领券那一条路径")
         assertEquals(1, activateBodies.size, "领券真发了一枪")
         assertEquals("""{"showCardId":"C1"}""", activateBodies.single(), "body 只有契约那一格")
-    }
-
-
-    /** 这四个域在 campus-api 里没有端点（它们是 `:app` / 桌面直接走 `:data` 的 okhttp 抓的）。 */
-    @Test
-    fun campusApiModeThrowsInsteadOfFakingEmptyData() = runTest {
-        val engine = engineFor("/api/dzpz/transcript" to """{"code":0,"data":{}}""")
-        // 注意：不传 mode（默认 = CAMPUS_API）
-        assertAllServeOnly {
-            row("transcript.loadCreateForm") {
-                CampusTranscriptApi(createToolboxClient(engine = engine), "").loadCreateForm(29)
-            }
-            row("attendance.getTermList") {
-                CampusAttendanceApi(createToolboxClient(engine = engine), "").getTermList()
-            }
-            row("coupon.queryCoupons") {
-                CampusCouponApi(createToolboxClient(engine = engine), "").queryCoupons(CouponFilter.USABLE, 1, 20)
-            }
-        }
     }
 }

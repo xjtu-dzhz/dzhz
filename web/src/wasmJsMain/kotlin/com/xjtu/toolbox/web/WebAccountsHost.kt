@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import com.xjtu.toolbox.account.AccountManagerScreen
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.demo.DemoAccountSettings
 import com.xjtu.toolbox.demo.accounts
 import io.ktor.client.HttpClient
@@ -237,11 +236,11 @@ internal class WebAccountPages(
 
 @Composable
 internal fun rememberWebAccounts(
-    client: HttpClient, mode: ApiMode?, options: DemoAccountSettings,
+    client: HttpClient, connected: Boolean, options: DemoAccountSettings,
     authorized: Boolean, load: Boolean,
 ): WebAccountPages {
-    val real = remember(client, mode) {
-        if (mode == ApiMode.SERVE) WebAccountsController(CampusAccountsApi(client, API_BASE, mode)) else null
+    val real = remember(client, connected) {
+        if (connected) WebAccountsController(CampusAccountsApi(client, API_BASE)) else null
     }
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(real, load, authorized, attempt) {

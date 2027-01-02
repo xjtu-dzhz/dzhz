@@ -69,6 +69,7 @@ internal fun Route.serveEndpointRoutes(
     infoRoutes(yellowpage, faculty)
     busRoutes()
     fitnessRoutes(session)
+    sportsRoutes(session)
     notificationRoutes(notification)
     inboxRoutes(session)
     emptyRoomRoutes(session)
@@ -571,6 +572,8 @@ internal data class InboxItemDto(
     val time: String?,
     val route: String?,
     val expiresAt: String?,
+    /** 办完以后改叫什么；空串 = 沿用 `title`。 */
+    val doneTitle: String,
 )
 
 /** [FinishedTodo] 的线上形状。 */
@@ -586,6 +589,7 @@ private fun InboxItem.toDto() = InboxItemDto(
     time = isoTime(time),
     route = route,
     expiresAt = isoTime(expiresAt),
+    doneTitle = doneTitle,
 )
 
 private fun FinishedTodo.toDto() = FinishedTodoDto(item.toDto(), isoTime(at) ?: "", ignored)
@@ -724,7 +728,7 @@ private suspend fun ApplicationCall.respondRoomRows(
     )
 }
 
-/** 没有数据（CDN 那天没文件 / 直查校区不认识）——照旧 campus-api 的形状：`noData:true` + `note`，`rooms` 空。 */
+/** 没有数据（CDN 那天没文件 / 直查校区不认识）：`noData:true` + `note`，`rooms` 空。 */
 private suspend fun ApplicationCall.respondRoomNoData(
     session: ServeSession,
     campus: String,
@@ -841,7 +845,7 @@ private fun queriedBuildings(campus: String, raw: String?): List<String> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** 取数失败 → 信封：`401` = 需要先登录 / 登录态失效（重发没意义），`502` = 上游或网络的故障（稍后重试可能就成）。 */
-private suspend fun ApplicationCall.respondFetchError(e: Throwable, action: String) {
+internal suspend fun ApplicationCall.respondFetchError(e: Throwable, action: String) {
     if (e is CancellationException) throw e
     val message = FriendlyError.of(e, action, ResolvedLanguage.ZH_CN)
     val needsLogin = FriendlyError.isAuthFailure(e) || "登录" in message // l10n-ignore

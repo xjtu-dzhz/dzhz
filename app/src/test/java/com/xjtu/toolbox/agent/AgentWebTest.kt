@@ -38,9 +38,9 @@ class AgentWebTest {
 
     @Test
     fun looksLikeCaptcha_challengePage() {
-        assertTrue(AgentWeb.looksLikeCaptcha("<html>请完成验证 geetest</html>"))
-        assertTrue(AgentWeb.looksLikeCaptcha("<html>sogou.com/antispider 访问过于频繁</html>"))
-        assertFalse(AgentWeb.looksLikeCaptcha("<html><h1>西安交通大学</h1></html>"))
+        assertTrue(AgentWebPolicy.looksLikeCaptcha("<html>请完成验证 geetest</html>"))
+        assertTrue(AgentWebPolicy.looksLikeCaptcha("<html>sogou.com/antispider 访问过于频繁</html>"))
+        assertFalse(AgentWebPolicy.looksLikeCaptcha("<html><h1>西安交通大学</h1></html>"))
     }
 
     @Test
@@ -62,44 +62,44 @@ class AgentWebTest {
 
     @Test
     fun weChatUrl_matchesHostExactly() {
-        assertTrue(AgentWeb.isWeChatUrl("https://mp.weixin.qq.com/s/abc"))
-        assertTrue(AgentWeb.isWeChatUrl("https://MP.WEIXIN.QQ.COM/s?__biz=x"))
-        assertFalse(AgentWeb.isWeChatUrl("https://mp.weixin.qq.com.evil.net/s/abc"))
-        assertFalse(AgentWeb.isWeChatUrl("https://evilmp.weixin.qq.com/s/abc"))
-        assertFalse(AgentWeb.isWeChatUrl("https://evil.net/mp.weixin.qq.com/s/abc"))
+        assertTrue(AgentWebPolicy.isWeChatUrl("https://mp.weixin.qq.com/s/abc"))
+        assertTrue(AgentWebPolicy.isWeChatUrl("https://MP.WEIXIN.QQ.COM/s?__biz=x"))
+        assertFalse(AgentWebPolicy.isWeChatUrl("https://mp.weixin.qq.com.evil.net/s/abc"))
+        assertFalse(AgentWebPolicy.isWeChatUrl("https://evilmp.weixin.qq.com/s/abc"))
+        assertFalse(AgentWebPolicy.isWeChatUrl("https://evil.net/mp.weixin.qq.com/s/abc"))
     }
 
     @Test
     fun sogouJumpUrl_matchesHostOrSubdomain() {
-        assertTrue(AgentWeb.isSogouJumpUrl("https://weixin.sogou.com/link?url=abc"))
-        assertTrue(AgentWeb.isSogouJumpUrl("https://sogou.com/link?url=abc"))
-        assertFalse(AgentWeb.isSogouJumpUrl("https://sogou.com.evil.net/link?url=abc"))
-        assertFalse(AgentWeb.isSogouJumpUrl("https://evilsogou.com/link?url=abc"))
-        assertFalse(AgentWeb.isSogouJumpUrl("https://weixin.sogou.com/weixin?type=2&query=x"))
+        assertTrue(AgentWebPolicy.isSogouJumpUrl("https://weixin.sogou.com/link?url=abc"))
+        assertTrue(AgentWebPolicy.isSogouJumpUrl("https://sogou.com/link?url=abc"))
+        assertFalse(AgentWebPolicy.isSogouJumpUrl("https://sogou.com.evil.net/link?url=abc"))
+        assertFalse(AgentWebPolicy.isSogouJumpUrl("https://evilsogou.com/link?url=abc"))
+        assertFalse(AgentWebPolicy.isSogouJumpUrl("https://weixin.sogou.com/weixin?type=2&query=x"))
     }
 
     @Test
     fun sogouClickParams_appendsKH() {
         val url = "https://weixin.sogou.com/link?url=" + "x".repeat(40)
-        val out = AgentWeb.withSogouClickParams(url, k = 3, extraOffset = 15)
+        val out = AgentWebPolicy.withSogouClickParams(url, k = 3, extraOffset = 15)
         assertTrue(out.contains("&k=3&h="))
-        assertEquals(out, AgentWeb.withSogouClickParams(out, k = 3))
+        assertEquals(out, AgentWebPolicy.withSogouClickParams(out, k = 3))
     }
 
     @Test
     fun wechatBlock_emptyJsContent() {
-        assertTrue(AgentWeb.looksLikeWeChatBlock("<html>环境异常</html>"))
+        assertTrue(AgentWebPolicy.looksLikeWeChatBlock("<html>环境异常</html>"))
         assertTrue(
-            AgentWeb.looksLikeWeChatBlock(
+            AgentWebPolicy.looksLikeWeChatBlock(
                 """<div id="js_content"></div>""",
             ),
         )
-        assertFalse(AgentWeb.looksLikeWeChatBlock("<html><p>普通网页</p></html>"))
+        assertFalse(AgentWebPolicy.looksLikeWeChatBlock("<html><p>普通网页</p></html>"))
     }
 
     @Test
     fun truncateMarkdown_appendsMarker() {
-        val cut = AgentWeb.truncateMarkdown("abcd", 2)
+        val cut = AgentWebPolicy.truncateMarkdown("abcd", 2)
         assertTrue(cut.startsWith("ab"))
         assertTrue(cut.contains("truncated"))
     }

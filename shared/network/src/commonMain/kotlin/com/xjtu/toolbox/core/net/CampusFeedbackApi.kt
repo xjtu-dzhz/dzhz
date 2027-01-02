@@ -12,12 +12,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 反馈的 serve 版取数：给 `:web` 用，实现 [FeedbackSource]。 */
+/** 反馈的网页端取数，走 `:server`（`docs/api-contract.md`），实现 [FeedbackSource]。 */
 class CampusFeedbackApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : FeedbackSource {
 
     /** 见类 KDoc：端点在这份契约里有（编译期定死）；「凭据配没配」是服务端运行期的事。 */
@@ -27,7 +25,6 @@ class CampusFeedbackApi(
     override val canSubmit: Boolean get() = true
 
     override suspend fun replies(tickets: List<String>): Map<String, FeedbackReply> {
-        requireServe()
         val asked = tickets.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (asked.isEmpty()) return emptyMap()
         // 端点一批最多 [MAX_TICKETS] 个：分批查完再合起来。任一批失败就整个抛出，调用方保留旧缓存——
@@ -58,7 +55,6 @@ class CampusFeedbackApi(
     }
 
     override suspend fun publicQa(): List<FeedbackPublicQa> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.feedbackLoadPublicQa, baseUrl, PUBLIC_QA_PATH)
         return data.arr("items").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
@@ -79,7 +75,6 @@ class CampusFeedbackApi(
         anonId: String,
         version: String?,
     ) {
-        requireServe()
         // `version` 不进请求体（见类 KDoc）—— 留空时由 `:data` 用宿主注入的 config 那三格顶上：
         // 这里显式丢掉它，免得下一个读的人以为「传了就会发出去」—— 端点不收这一格。
         val body = buildJsonObject {
@@ -93,10 +88,6 @@ class CampusFeedbackApi(
         // 400（形状不对）与 502（凭据没配全 / 上游故障）都是「这一枪没成」⇒ 抛出去，
         // 由屏上那条降级文案接（与两端同一档）；成功就是 200 + `data.ticket`。
         if (!outcome.ok) error(NetworkStrings.current.feedbackSubmitFailed(outcome.message))
-    }
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("feedback", "$REPLIES_PATH + $PUBLIC_QA_PATH + $SUBMIT_PATH")
     }
 }
 

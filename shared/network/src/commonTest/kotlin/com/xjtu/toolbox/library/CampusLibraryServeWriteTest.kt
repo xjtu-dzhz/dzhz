@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.library
 
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusLibraryApi
 import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.util.AppJson
@@ -21,7 +20,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** `CampusLibraryApi` 的 serve 模式（`ApiMode.SERVE`）写路径测试。 */
+/** `CampusLibraryApi` 写路径测试。 */
 class CampusLibraryServeWriteTest {
 
     /** 一个会把「打出去的动作请求体」记下来的假 serve 后端。 */
@@ -53,7 +52,7 @@ class CampusLibraryServeWriteTest {
     @Test
     fun serveModeCanBookTurnsOnAndProjectsActionUrls() = runTest {
         val mock = ServeMock()
-        val api = CampusLibraryApi(mock.client, mode = ApiMode.SERVE)
+        val api = CampusLibraryApi(mock.client)
 
         // canBook 翻 true：campus() 拉到服务端的开关后，两件事的「与」为 true
         assertEquals(LibraryCampus.XINGQING, api.campus())
@@ -76,9 +75,8 @@ class CampusLibraryServeWriteTest {
     @Test
     fun writesPostTheRightActionCode() = runTest {
         val mock = ServeMock()
-        val api = CampusLibraryApi(mock.client, mode = ApiMode.SERVE)
+        val api = CampusLibraryApi(mock.client)
         api.campus()
-
 
         // 屏上的顺序：先拉过一次「我的预约」才有按钮地址可认（actionUrl 反表来自那一发）
         api.myBooking()
@@ -108,7 +106,7 @@ class CampusLibraryServeWriteTest {
     @Test
     fun businessRejectionBecomesBookResultFalseAndForeignUrlThrows() = runTest {
         val mock = ServeMock()
-        val api = CampusLibraryApi(mock.client, mode = ApiMode.SERVE)
+        val api = CampusLibraryApi(mock.client)
         api.campus()
 
         // 座位被占（409 + 中文短句）：BookResult(false, 原文)，不是异常 —— 屏上的横幅要显示这句

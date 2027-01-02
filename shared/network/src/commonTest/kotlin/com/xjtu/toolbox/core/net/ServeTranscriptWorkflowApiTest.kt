@@ -10,7 +10,6 @@ import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
@@ -61,8 +60,8 @@ class ServeTranscriptWorkflowApiTest {
         }
     }
 
-    private fun api(engine: MockEngine, mode: ApiMode = ApiMode.SERVE) =
-        CampusTranscriptApi(createToolboxClient(engine = engine), "", mode)
+    private fun api(engine: MockEngine) =
+        CampusTranscriptApi(createToolboxClient(engine = engine))
 
     private val formBody = """
         {"code":0,"data":{"workflowId":29,"typeOptions":[{"name":"本科生中文成绩单","value":0}],
@@ -168,21 +167,6 @@ class ServeTranscriptWorkflowApiTest {
             api.submitCreate(form, api.getLinkageData(form, 0), 0)
         }
         assertTrue(error.message.orEmpty().contains("还在处理中"), "实际：${error.message}")
-    }
-
-    @Test
-    fun `campus-api 形态：canRunWorkflow 为 false，写那几步一律 serveOnly`() = runTest {
-        val api = api(engineFor(), mode = ApiMode.CAMPUS_API)
-        assertFalse(api.canRunWorkflow, "campus-api 那一形态只画得了「选类型」那一步")
-        for (block in listOf<suspend () -> Unit>(
-            { api.getLinkageData(formContext(), 0) },
-            { api.submitCreate(formContext(), linkageResult(), 0) },
-            { api.generatePreviewPdf(29, 0, 1) },
-            { api.downloadPdf("/api/dzpz/transcript/download?ticket=x") },
-        )) {
-            val error = assertFailsWith<UnsupportedOperationException> { block() }
-            assertTrue(error.message.orEmpty().contains("serve"), "要说清「只在 serve 模式下有」：${error.message}")
-        }
     }
 
     private fun formContext() = com.xjtu.toolbox.dzpz.FormContext(
