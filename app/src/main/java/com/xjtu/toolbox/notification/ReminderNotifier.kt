@@ -240,9 +240,9 @@ internal object ReminderNotifier {
     /** 自建待办快截止。一条待办一个通知 id，同一条重复提醒时覆盖上一条而不是堆叠。 */
     fun notifyTodo(context: Context, todoId: String, title: String, detail: String): Boolean = post(
         context = context,
-        id = ("self_todo:$todoId").hashCode(),
+        id = "self_todo:$todoId".hashCode(),
         // 与通知 id 一致：几条同时在通知栏里时，各开各的
-        requestCode = ("self_todo:$todoId").hashCode(),
+        requestCode = "self_todo:$todoId".hashCode(),
         channel = AppNotificationChannels.CHANNEL_APP,
         icon = R.drawable.ic_notification_app,
         title = title,

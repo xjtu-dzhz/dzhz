@@ -98,6 +98,8 @@ class MainActivity : AppWindowActivity() {
         val recipient: String? = null,
         /** 这次启动是校园链接「默认打开」时置下的抑制凭据；结清 / 撤销都交回它。 */
         val hold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold? = null,
+        /** 通知、小组件给的完整地址，带着停在哪一处；真要打开时才用，等登录、等跑步结束都不会过期。 */
+        val address: String? = null,
     )
 
     /** 登录恢复完成（首帧已画出）后为 true，SplashScreen 据此消失。 */
@@ -141,6 +143,7 @@ class MainActivity : AppWindowActivity() {
                 initialLmsRecipient = request?.recipient,
                 launchOwner = request,
                 schoolLinkHold = request?.hold,
+                launchAddress = request?.address,
                 onInitialRouteConsumed = { consumed ->
                     // 只消费自己那条：IO 上结清期间来的新启动（新对象）不能被旧启动的恢复清掉
                     launchRequest.value = launchRequestAfterConsumed(launchRequest.value, consumed)
@@ -233,8 +236,7 @@ class MainActivity : AppWindowActivity() {
         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()
         val extras = intent?.takeIf(::isInternalLaunchIntent)
         val route = deepLink?.route ?: target
-        com.xjtu.toolbox.nav.PageSpot.request(if (deepLink == null) internalRoute else null)
-        launchRequest.value = LaunchRequest(route = route, recipient = recipient, hold = hold)
+        launchRequest.value = LaunchRequest(route = route, recipient = recipient, hold = hold, address = internalRoute.takeIf { deepLink == null })
         // 从系统通知点进来：收纳里同一件事一并算看过，不然通知点了、收纳的红点还在
         // 学堂消息等登录恢复并核实收件人后再确认收纳。
         route?.takeIf { recipient == null && extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->
