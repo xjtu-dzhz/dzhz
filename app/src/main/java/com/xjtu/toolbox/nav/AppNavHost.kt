@@ -327,11 +327,9 @@ private class PageEnv(
                 router.open(AppRoute.Agent)
             },
             onForwardToAgent = router.forwardToPidai(),
-            termStart = androidx.compose.runtime.produceState<kotlinx.datetime.LocalDate?>(null, inboxContext) {
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching {
-                        com.xjtu.toolbox.schedule.ScheduleCache.readCurrentTermSchedule(com.xjtu.toolbox.data.DataCache(inboxContext))?.start
-                    }.getOrNull()
+            agenda = androidx.compose.runtime.produceState<com.xjtu.toolbox.schedule.TermAgenda?>(null, inboxContext, loginState.accountId) {
+                value = if (demo != null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.xjtu.toolbox.schedule.LocalAgenda.load(inboxContext, rememberCourseNames = false)
                 }
             }.value,
         )

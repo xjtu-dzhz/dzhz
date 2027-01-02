@@ -135,6 +135,8 @@ internal fun SystemCalendarEventSheet(
                 CalendarEventOrigin.SYSTEM -> event.calendarName.ifBlank { null }?.let { strings.calendarFromSystem(it) }
                 CalendarEventOrigin.VENUE -> strings.calendarVenueBooking
                 CalendarEventOrigin.BUS -> strings.calendarBusTrip
+                // 待办有自己的详情，不进这张
+                CalendarEventOrigin.TODO -> null
             }
             if (source != null) FactRow(Icons.Default.Event, source)
         }
@@ -142,7 +144,7 @@ internal fun SystemCalendarEventSheet(
         // 去系统日历：页面马上要换走，不演收起
         PillButton(
             text = when (event.origin) {
-                CalendarEventOrigin.SYSTEM -> strings.calendarActionOpenSystem
+                CalendarEventOrigin.SYSTEM, CalendarEventOrigin.TODO -> strings.calendarActionOpenSystem
                 CalendarEventOrigin.VENUE -> strings.calendarActionOpenVenue
                 CalendarEventOrigin.BUS -> strings.calendarActionOpenBus
             },

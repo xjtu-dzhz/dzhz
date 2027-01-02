@@ -88,6 +88,7 @@
   "head_configure_hero": "设置首页头图",
   "head_todo_prefix": "待办",
   "head_todo_overdue": "已逾期",
+  "head_overdue_count": "{count, plural, other {# 件逾期}}",
   "head_todo_due_tonight": "今晚截止",
   "head_todo_due_today": "今天截止",
   "head_todo_due_on": "{date}截止",
