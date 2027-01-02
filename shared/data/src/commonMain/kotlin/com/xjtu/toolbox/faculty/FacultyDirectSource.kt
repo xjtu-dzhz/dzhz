@@ -2,6 +2,8 @@
 package com.xjtu.toolbox.faculty
 
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.error.PageUnrecognizedException
+import com.xjtu.toolbox.error.SchoolPage
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
@@ -248,6 +250,10 @@ class FacultyDirectSource(
         val profile = recovering { FacultyHtml.parseHomepage(html, url) }.getOrElse {
             Log.e(TAG, "主页解析失败", it)
             return@withContext HomepageResult.Error(FriendlyError.of(it, "解析主页"))
+        }
+        // 字段和栏目导航一样都没有，就是认不出来
+        if (profile.fields.isEmpty() && profile.columns.isEmpty()) {
+            return@withContext HomepageResult.Error(FriendlyError.of(PageUnrecognizedException(SchoolPage.FACULTY_HOME)))
         }
         // 挑出的栏目并行抓正文，系统列表栏目顺带数一下有几条（多半是 0）；单个失败只是少一段，不影响整页
         coroutineScope {

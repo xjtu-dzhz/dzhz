@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.ui.components.pageChangeAction
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.surface.SolidCard
@@ -207,6 +208,7 @@ fun CourseLinkSections(
             subtitle = it,
             onClick = null,
         )
+        pageChangeAction(it)?.invoke()
     }
 
     if (hasBook) {

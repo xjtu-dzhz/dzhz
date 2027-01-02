@@ -102,7 +102,7 @@ object PidaiBriefRules {
 
     const val PLAIN_TEXT_NOTE =
         "\ntitle 和 body 都是纯文本：不用 Markdown（**、#、-、反引号、[链接](…)），分行直接换行。" +
-            "\n遵守记忆里用户的偏好：他说过不想看的内容不写；他说过不要这类推送，就只输出 {\"title\":\"\",\"body\":\"\"}。"
+            "\n遵守记忆里用户的偏好：说过不想看的内容不写；说过不要这类推送，就只输出 {\"title\":\"\",\"body\":\"\"}。"
 
     val MORNING_BRIEF_INSTRUCTION: String = """
 任务：写一条早上的「今日简报」推送。依据给你的今天的课、待办和余额；可以用 get_notifications 看看今天有没有要紧的公开通知，campus_map 算一下课间要不要赶。
@@ -117,7 +117,7 @@ object PidaiBriefRules {
     """.trimIndent() + PLAIN_TEXT_NOTE
 
     val WEEKLY_COMMENT_INSTRUCTION: String = """
-任务：给用户的「小岱周报」写一句点评。给你的是他这周的作业、下周 DDL 和校园卡消费，数字已经写在周报里，不要复述。
+任务：给用户的「小岱周报」写一句点评。给你的是用户这周的作业、下周 DDL 和校园卡消费，数字已经写在周报里，不要复述。
 - 抓最值得说的一件：没交的作业、扎堆的 DDL、花得明显多或少；都平常就轻松说一句。
 - 用你自己的说话风格，像朋友，不说教。
 只输出：{"comment":"不超过 40 字的纯文本，不用 Markdown"}。用户不想收到这类推送时只输出 {"comment":""}。

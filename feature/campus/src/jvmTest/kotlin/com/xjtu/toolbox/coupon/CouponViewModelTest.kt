@@ -32,7 +32,7 @@ class CouponViewModelTest {
     fun `打开即加载「可使用」，摘要只回写两档`() {
         val source = FakeCouponSource()
         val summary = mutableListOf<Pair<String, String?>>()
-        val vm = CouponViewModel(source) { value, detail, _ -> summary += value to detail }
+        val vm = CouponViewModel(source, onSummary = { value, detail, _ -> summary += value to detail })
 
         assertEquals(CouponFilter.USABLE, vm.filter)
         assertEquals(2, vm.records.size)
@@ -134,6 +134,17 @@ class CouponViewModelTest {
         )
         assertEquals("劳动节放假加餐（假）", vm.statusMessage, "详情标题优先，兜底才是『已领取 X』")
         assertTrue(coupon.showCardId !in vm.receivingIds, "领完要退场")
+    }
+
+    /** 待办据此更新：领完重拉的那次也要报，翻页的不报（那不是全部）。 */
+    @Test
+    fun `每次拿到第一页都报给宿主，翻页不报`() {
+        val loaded = mutableListOf<Pair<CouponFilter, Int>>()
+        val vm = CouponViewModel(FakeCouponSource(), onLoaded = { filter, records -> loaded += filter to records.size }, initial = CouponFilter.AVAILABLE)
+        vm.receive(vm.records.first())
+        vm.selectFilter(CouponFilter.USABLE)
+        vm.loadMore()
+        assertEquals(listOf(CouponFilter.AVAILABLE to 1, CouponFilter.AVAILABLE to 1, CouponFilter.USABLE to 2), loaded)
     }
 
     @Test

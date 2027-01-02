@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.OnPageSpot
+import com.xjtu.toolbox.nav.PageSpot
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -260,8 +263,16 @@ fun InboxScreen(
             if (item.category == InboxCategories.SCHEDULE && item.id.startsWith("schedule:")) {
                 com.xjtu.toolbox.schedule.ScheduleChangeFocus.request(item.id)
             }
+            PageSpot.request(route)
             onOpen(route)
         }
+    }
+
+    // 自建待办的提醒点进来：打开那一条
+    OnPageSpot(AppRoute.Inbox) { spot ->
+        tab = 0
+        InboxRules.todos(InboxStore.load(), Clock.System.now().toEpochMilliseconds())
+            .firstOrNull { SelfTodoRules.todoIdOf(it.id) == spot }?.let { open(it) }
     }
 
     val settling = io.github.dzhz.ui.page.LocalPageSettling.current

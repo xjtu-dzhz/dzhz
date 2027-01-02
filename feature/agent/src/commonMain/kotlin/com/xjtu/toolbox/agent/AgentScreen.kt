@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.page.rememberPageLevel
+import io.github.dzhz.ui.page.PageLevelContent
 import io.github.dzhz.ui.surface.bleed
 import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.overlay.RoundSheet
@@ -15,12 +17,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.platform.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -233,12 +229,8 @@ fun AgentScreen(
     // 小岱的列表于是只能下滑。
     val effectiveScrollBehavior = scrollBehavior
     // 历史对话菜单是弹窗，返回键它自己收
-    BackHandler(enabled = showConfig || showContextExhaustedDialog || panel == null && fromHome && !home) {
-        when {
-            showContextExhaustedDialog -> showContextExhaustedDialog = false
-            showConfig -> showConfig = false
-            else -> atHome = true
-        }
+    BackHandler(enabled = showContextExhaustedDialog || !showConfig && panel == null && fromHome && !home) {
+        if (showContextExhaustedDialog) showContextExhaustedDialog = false else atHome = true
     }
     fun leaveHome() {
         if (home) fromHome = true
@@ -305,15 +297,11 @@ fun AgentScreen(
     }
 
     // 全屏层：设置二级页。
+    val configLevel = rememberPageLevel(showConfig)
     val overlayContent: @Composable () -> Unit = {
-        Box(Modifier.fillMaxSize()) {
-            AnimatedVisibility(
-                visible = showConfig,
-                enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(200)),
-                exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180)),
-            ) {
-              // 设置页自己铺实底盖住聊天，看不到壁纸：不按壁纸页画白标题
-              io.github.dzhz.ui.background.OpaquePageOverWallpaper {
+        PageLevelContent(configLevel, onBack = { showConfig = false }) {
+            // 设置页自己铺实底盖住聊天，看不到壁纸：不按壁纸页画白标题
+            io.github.dzhz.ui.background.OpaquePageOverWallpaper {
                 AgentSettingsPage(
                     config = config,
                     host = host,
@@ -331,7 +319,6 @@ fun AgentScreen(
                         )
                     },
                 )
-              }
             }
         }
     }

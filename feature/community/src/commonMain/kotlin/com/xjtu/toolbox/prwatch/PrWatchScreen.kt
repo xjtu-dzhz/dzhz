@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.prwatch
 
+import androidx.compose.runtime.key
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.page.underPageLevel
+import io.github.dzhz.ui.page.rememberPageLevel
+import io.github.dzhz.ui.page.PageLevelContent
 import com.xjtu.toolbox.community.l10n.CommunityStrings
 
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -24,7 +29,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +48,6 @@ import com.xjtu.toolbox.community.LocalCommunityBarScroll
 import com.xjtu.toolbox.community.communityTime
 import com.xjtu.toolbox.community.navigationBarBottom
 import com.xjtu.toolbox.error.FriendlyError
-import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.feedback.DropRefresh
@@ -91,18 +94,44 @@ fun PrWatchScreen(
     var opened by remember { mutableStateOf<PullRequest?>(null) }
     var tracked by remember { mutableIntStateOf(store.tracked) }
     LaunchedEffect(login) { if (login != null) signingIn = false }
-    // 列表放在这一层：点进某个 PR 再回来不重查，不登录时一小时只有 60 次；滚动位置也留着
+    // 点进某个 PR 再回来不重查，不登录时一小时只有 60 次
     val list = remember { PullListState() }
     LaunchedEffect(list.round, login) { list.load(source, signedIn = login != null, tracked = tracked) }
-    val pages = rememberSaveableStateHolder()
+    // 退场滑出时 opened 已经清掉，画的仍是刚才那个
+    var shown by remember { mutableStateOf<PullRequest?>(null) }
+    opened?.let { shown = it }
+    val pullLevel = rememberPageLevel(opened != null)
+    val signInLevel = rememberPageLevel(signingIn)
 
     // 确认框要在某个 Scaffold 底下才画得出来
     AppPageScaffold {
         val strings = CommunityStrings.current
-        val pull = opened
-        when {
-            signingIn -> {
-                BackHandler { signingIn = false }
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().underPageLevel(pullLevel, signInLevel)) {
+                PullListPage(account, login, list, tracked, onOpen = { opened = it }, onSignIn = { signingIn = true }, onBack = onBack)
+            }
+            PageLevelContent(pullLevel, onBack = { opened = null }) {
+                Box(Modifier.fillMaxSize().underPageLevel(signInLevel)) {
+                    shown?.let { pull ->
+                        key(pull.number) {
+                            PullPage(
+                                first = pull,
+                                source = source,
+                                host = host,
+                                signedIn = login != null,
+                                tracked = tracked == pull.number,
+                                onTrack = { on ->
+                                    store.tracked = if (on) pull.number else 0
+                                    tracked = store.tracked
+                                },
+                                onSignIn = { signingIn = true },
+                                onBack = { opened = null },
+                            )
+                        }
+                    }
+                }
+            }
+            PageLevelContent(signInLevel, onBack = { signingIn = false }) {
                 GithubLoginScreen(
                     account = account,
                     auth = deviceAuth,
@@ -111,28 +140,6 @@ fun PrWatchScreen(
                     heading = strings.signInGithubHeading,
                     intro = strings.prSignInIntro,
                 )
-            }
-            pull != null -> {
-                BackHandler { opened = null }
-                PullPage(
-                    first = pull,
-                    source = source,
-                    host = host,
-                    signedIn = login != null,
-                    tracked = tracked == pull.number,
-                    onTrack = { on ->
-                        store.tracked = if (on) pull.number else 0
-                        tracked = store.tracked
-                    },
-                    onSignIn = { signingIn = true },
-                    onBack = { opened = null },
-                )
-            }
-            else -> {
-                BackHandler(onBack = onBack)
-                pages.SaveableStateProvider("list") {
-                    PullListPage(account, login, list, tracked, onOpen = { opened = it }, onSignIn = { signingIn = true }, onBack = onBack)
-                }
             }
         }
     }

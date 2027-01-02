@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.tips
 
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.page.underPageLevel
+import io.github.dzhz.ui.page.rememberPageLevel
+import io.github.dzhz.ui.page.PageLevelContent
 import io.github.dzhz.ui.surface.bleed
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -124,11 +128,26 @@ fun TipsScreen(
     history: BulletinHistorySource? = null,
 ) {
     var showingHistory by rememberSaveable { mutableStateOf(false) }
-    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
-    if (history != null && showingHistory) {
-        BulletinHistoryScreen(history, onBack = { showingHistory = false }, onRoute)
-        return
+    val historyLevel = rememberPageLevel(history != null && showingHistory)
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().underPageLevel(historyLevel)) {
+            TipsList(onBack, onRoute, openableRouteIds, onHistory = if (history == null) null else ({ showingHistory = true }))
+        }
+        if (history != null) PageLevelContent(historyLevel, onBack = { showingHistory = false }) {
+            BulletinHistoryScreen(history, onBack = { showingHistory = false }, onRoute)
+        }
     }
+}
+
+@Composable
+private fun TipsList(
+    onBack: () -> Unit,
+    onRoute: (AppRoute) -> Unit,
+    openableRouteIds: Set<String>?,
+    /** 打开往期公告；null 就不列这一项。 */
+    onHistory: (() -> Unit)?,
+) {
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val strings = HomeStrings.current
     val agentEnabled = com.xjtu.toolbox.settings.SettingsStore().agentEnabled
     val revision = TipsStore.revision
@@ -203,10 +222,10 @@ fun TipsScreen(
                     ArrowPreference(title = strings.tipsRestoreDismissed(dismissed), onClick = TipsStore::restore)
                 }
             }
-            if (history != null) {
+            if (onHistory != null) {
                 Spacer(Modifier.height(12.dp))
                 SettingsCard {
-                    ArrowPreference(title = strings.bulletinHistoryTitle, summary = strings.tipsHistorySummary, onClick = { showingHistory = true })
+                    ArrowPreference(title = strings.bulletinHistoryTitle, summary = strings.tipsHistorySummary, onClick = onHistory)
                 }
             }
             TipKind.entries.forEach { kind ->

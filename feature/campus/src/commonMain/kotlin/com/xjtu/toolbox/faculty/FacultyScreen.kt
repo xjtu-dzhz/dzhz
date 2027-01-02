@@ -3,6 +3,7 @@
 package com.xjtu.toolbox.faculty
 
 
+import com.xjtu.toolbox.ui.components.pageChangeAction
 import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.ui.components.SearchFromTop
 import io.github.dzhz.ui.lists.ListRow
@@ -719,7 +720,10 @@ private fun FacultyDetailBody(
                 null -> Box(Modifier.fillMaxWidth().padding(top = 16.dp)) { LoadingState(strings.facultyHomepageLoading) }
                 is HomepageResult.Unavailable -> HintText(strings.facultyHomepageUnavailable)
                 is HomepageResult.External -> HintText(strings.facultyHomepageExternal)
-                is HomepageResult.Error -> HintText(strings.facultyHomepageError(result.message))
+                is HomepageResult.Error -> {
+                    HintText(strings.facultyHomepageError(result.message))
+                    pageChangeAction(result.message)?.invoke()
+                }
                 is HomepageResult.Success -> Unit
             }
 

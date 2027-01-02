@@ -23,10 +23,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.l10n.CommonStrings
-import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SettingsCard
-import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberReportedScrollState
@@ -103,7 +101,6 @@ internal fun BulletinHistoryScreen(source: BulletinHistorySource, onBack: () -> 
     }
     val strings = HomeStrings.current
     val common = CommonStrings.current
-    BackHandler(enabled = LocalPageVisible.current.value, onBack = onBack)
     PageScaffold(title = strings.bulletinHistoryTitle, onBack = onBack, scrollBehavior = scroll) { page ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberReportedScrollState(scroll))) {
             Spacer(Modifier.height(page.top))
