@@ -20,7 +20,7 @@ import com.xjtu.toolbox.util.PhoneRest
 import com.xjtu.toolbox.util.AppUsage
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.campusEpochMsOf
-import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.util.JournalClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
@@ -45,11 +45,11 @@ object YearReportSchedule {
     fun unlockDate(year: Int) = LocalDate(year, UNLOCK_MONTH, UNLOCK_DAY)
 
     /** 现在能看哪一年的（北京时间）。 */
-    fun availableYear(today: LocalDate = todayOnCampus()): Int =
+    fun availableYear(today: LocalDate = JournalClock.today()): Int =
         if (today >= unlockDate(today.year)) today.year else today.year - 1
 
     /** 统计到哪天：当年的到今天，往年的到 12 月 31 日。 */
-    fun until(year: Int, today: LocalDate = todayOnCampus()): LocalDate =
+    fun until(year: Int, today: LocalDate = JournalClock.today()): LocalDate =
         minOf(today, LocalDate(year, 12, 31))
 }
 
@@ -78,7 +78,7 @@ object YearReportReminder {
     }
 
     /** 该发就返回那条提醒；发出去之后调 commit 记下，没发出去下一轮再试。 */
-    fun notificationIfDue(account: String?, today: LocalDate = todayOnCampus()): ReportReminder? {
+    fun notificationIfDue(account: String?, today: LocalDate = JournalClock.today()): ReportReminder? {
         // 关了记录就看不了，不提醒
         if (!SettingsStore().yearRecords) return null
         fun key(y: Int) = "notified:${account.orEmpty()}:$y"
@@ -359,6 +359,17 @@ internal fun festivals(year: Int): List<Pair<String, LocalDate>> {
 /** [until]：流水**完整覆盖**到哪天（抓取当天还没过完，不算）。 */
 @Serializable
 internal data class YearCardCache(val until: String, val txs: List<Transaction>) {
+    /**
+     * 接着上次从哪天补起，往前多拉一周，免得那天下午的几笔漏掉。[until] 是照手机时间记的，调到年底看过一眼就会偏晚，
+     * 所以最多信到最后一笔流水。
+     */
+    fun resumeFrom(year: Int): LocalDate {
+        val first = LocalDate(year, 1, 1)
+        val last = txs.mapNotNull { dateOf(it.time) }.maxOrNull() ?: return first
+        val covered = runCatching { LocalDate.parse(until) }.getOrNull() ?: return first
+        return minOf(covered, last).minus(7, DateTimeUnit.DAY).coerceAtLeast(first)
+    }
+
     /** 从年初到 [end] 都拉齐了，最多差最后两周。没拉齐时拼起来的流水中间可能缺几个月，说不了「再没去过」「去得最多」。 */
     fun covers(end: LocalDate): Boolean = until >= end.minus(14, DateTimeUnit.DAY).toString()
 }
@@ -380,7 +391,7 @@ private suspend fun yearTransactions(env: TermReportEnv, account: String?, year:
         .sortedBy { it.time }
 }
 
-suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: Boolean = true, today: LocalDate = todayOnCampus()): YearReport =
+suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: Boolean = true, today: LocalDate = JournalClock.today()): YearReport =
     withContext(Dispatchers.IO) {
         val account = AccountContext.activeAccountId
         val from = LocalDate(year, 1, 1)

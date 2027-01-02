@@ -7,7 +7,6 @@ import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.settings.SettingsStore
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 
@@ -67,7 +66,7 @@ class DailyCounters(private val storeName: String, private val perAccount: Boole
     }
 
     /** 在后台写时，[account] 要在排队之前取好，免得排队期间切了账号记到别人名下。 */
-    fun add(item: String, amount: Long = 1, date: LocalDate = todayOnCampus(), account: String? = AccountContext.activeAccountId) {
+    fun add(item: String, amount: Long = 1, date: LocalDate = JournalClock.today(), account: String? = AccountContext.activeAccountId) {
         if (amount <= 0) return
         if (perAccount && account != null) {
             // 先把没认出账号时另放的并给当前账号，拖久了说不清是谁的
@@ -77,7 +76,7 @@ class DailyCounters(private val storeName: String, private val perAccount: Boole
         if (!SettingsStore().yearRecords) return
         synchronizedBlock(lock) {
             val own = storeOf(account)
-            val oldest = date.minus(UsageLog.KEEP_DAYS, DateTimeUnit.DAY).toString()
+            val oldest = JournalClock.keepSince()?.toString().orEmpty()
             val map = read(own).filterKeys { it.substringBefore('|') >= oldest }.toMutableMap()
             val key = "$date|$item"
             map[key] = (map[key] ?: 0L) + amount

@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.util.DailyCounters
-import com.xjtu.toolbox.util.nowOnCampus
+import com.xjtu.toolbox.util.JournalClock
 import kotlinx.datetime.LocalDate
 
 /**
@@ -14,7 +14,7 @@ object AgentUsage {
     fun message(newChat: Boolean) {
         counters.add("msg")
         if (newChat) counters.add("chat")
-        counters.add("hour:${nowOnCampus().hour}")
+        counters.add("hour:${JournalClock.now().hour}")
     }
 
     fun tool(name: String) = counters.add("tool:$name")

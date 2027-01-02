@@ -18,7 +18,7 @@ import io.github.dzhz.ui.controls.TextLink
 import kotlinx.coroutines.IO
 import kotlin.time.Clock
 import androidx.compose.ui.input.pointer.pointerInput
-import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.util.JournalClock
 import com.xjtu.toolbox.platform.keyValueStore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.List
@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -146,7 +147,8 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
     var saved by remember { mutableStateOf(TermReportStore.codes(env)) }
     var savedYears by remember { mutableStateOf(YearReportStore.years(env)) }
     /** 现在能看哪一年的年度总结（北京时间 12 月 26 日起是当年的）。 */
-    val reportYear = remember { YearReportSchedule.availableYear() }
+    val clockChecks by JournalClock.checks.collectAsState()
+    val reportYear = remember(clockChecks) { YearReportSchedule.availableYear() }
     val settings = remember { SettingsStore() }
     var metas by remember { mutableStateOf<Map<String, TermReportMeta>>(emptyMap()) }
     val account = AccountContext.activeAccountId
@@ -492,7 +494,7 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                 }
 
                 // 年度手账揭晓前一个月：先放一张预告卡（只画过去了几个月，不剧透内容）
-                val today = remember { todayOnCampus() }
+                val today = remember(clockChecks) { JournalClock.today() }
                 val yearDaysLeft = (YearReportSchedule.unlockDate(today.year).toEpochDays() - today.toEpochDays()).toInt()
                 if (!settings.yearRecords) YearRecordsOff { settings.yearRecords = true }
                 else if (today.year >= FIRST_REPORT_YEAR && yearDaysLeft in 1..TEASER_DAYS) {
@@ -613,8 +615,8 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                             val demo = demoYearReport()
                             display(Viewing(demo.toHtml(htmlTopInset, htmlBottomInset, host.logoDataUri()), null, null, emptyList(), archive = false, year = demo.year))
                         }
-                        Pill("${todayOnCampus().year} 年度真实数据（调试）", filled = false, enabled = !busy) {
-                            showYear(todayOnCampus().year, archive = false)
+                        Pill("${JournalClock.today().year} 年度真实数据（调试）", filled = false, enabled = !busy) {
+                            showYear(JournalClock.today().year, archive = false)
                         }
                     }
                 }

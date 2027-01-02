@@ -14,12 +14,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.agent.PidaiAppearanceHost
+import com.xjtu.toolbox.network.checkJournalClock
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.util.AppSession
 import com.xjtu.toolbox.util.AppUsage
 import com.xjtu.toolbox.util.DailyCounters
+import com.xjtu.toolbox.util.JournalClock
 import com.xjtu.toolbox.util.UsageLog
-import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -28,9 +29,10 @@ import kotlinx.coroutines.withContext
 val GamePlaytime = DailyCounters("game_playtime", perAccount = true)
 
 /** 回到前台时调，[session] 是刚开始的那一段。 */
-fun recordAppLaunch(session: AppSession) {
+suspend fun recordAppLaunch(session: AppSession) {
+    checkJournalClock()
     AppUsage.add("launch")
-    AppUsage.add("hour:${nowOnCampus().hour}")
+    AppUsage.add("hour:${JournalClock.now().hour}")
     session.record()
 }
 

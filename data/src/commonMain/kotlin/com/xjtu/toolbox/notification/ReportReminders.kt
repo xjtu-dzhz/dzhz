@@ -7,12 +7,12 @@ import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.termreport.ReportReminder
 import com.xjtu.toolbox.termreport.TermReportGrades
 import com.xjtu.toolbox.termreport.YearReportReminder
-import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.JournalClock
+import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.toLocalDateTime
 
 /**
  * 手账提醒：学期手账写好了、成绩出齐了、年度手账写好了。什么时候发、发过没有都在这里，各端只管取成绩和送达。
@@ -26,7 +26,7 @@ class ReportReminders(
     private val clock: () -> Instant = { Clock.System.now() },
     private val deliver: suspend (ReminderMessage) -> Boolean,
 ) {
-    private val today: LocalDate get() = clock().toLocalDateTime(CampusTimeZone).date
+    private val today: LocalDate get() = campusDateTimeOf(JournalClock.nowMs(clock().toEpochMilliseconds())).date
 
     /**
      * 后台查完成绩后调：记下各学期哪些课已出分（只记出没出，不存分数），再看学期手账该不该提醒。
