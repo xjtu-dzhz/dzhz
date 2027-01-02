@@ -141,7 +141,12 @@ fun CampusCardScreen(
     val common = CommonStrings.current
     val owner = CardPageOwner()
     val vm: CampusCardViewModel = viewModel(key = owner.key) {
-        CampusCardViewModel(source, savedState(), onBalanceChanged, owner = owner)
+        val enrollment = com.xjtu.toolbox.hello.StudentEnrollment.held(owner.accountId)
+        CampusCardViewModel(
+            source, savedState(), onBalanceChanged, owner = owner,
+            rangeYears = enrollment?.cardRangeYears(todayOnCampus()) ?: 1,
+            keepSince = enrollment?.keepCardSince,
+        )
     }
     if (!owner.isCurrent()) return
     val cardInfo = vm.cardInfo?.let { if (cachedBalance == null) it else it.copy(balance = cachedBalance) }
@@ -223,7 +228,7 @@ fun CampusCardScreen(
                     onExpandedChange = { showRangeMenu = it },
                     icon = { Icon(Icons.Default.DateRange, contentDescription = strings.cardMenuRangeDesc(menuRangeLabel)) },
                 ) {
-                    TimeRange.entries.filter { it != TimeRange.CUSTOM }.forEach { range ->
+                    vm.ranges.forEach { range ->
                         option(strings.cardRangeRecent(range.localizedLabel(strings)), selected = range == vm.timeRange) { vm.selectRange(range) }
                     }
                     divider()

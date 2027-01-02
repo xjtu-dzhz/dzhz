@@ -154,5 +154,5 @@ fun reloadPersonalSettings() {
     UsualCampus.reload()
 }
 
-/** 称呼和常用校区存在一起。名字不能改。 */
+/** 称呼、常用校区和入学年份学制存在一起。名字不能改。 */
 internal const val PERSONAL_STORE = "personal"

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.profile.StudentInfoCache
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.hello.HelloProfile
+import com.xjtu.toolbox.hello.StudentEnrollment
 import com.xjtu.toolbox.profile.StudentFieldLevel
 import com.xjtu.toolbox.profile.StudentInfoDoc
 import kotlinx.coroutines.CancellationException
@@ -222,9 +223,10 @@ fun cachedStudentYears(
     return years.takeIf { isCurrent() }
 }
 
-/** 年级和学制：先看个人资料，没有再看智慧社区档案里的公开字段。 */
+/** 年级和学制：先看长期存着的，再看个人资料，没有再看智慧社区档案里的公开字段。 */
 internal fun KtorAccounts.studentYearsFor(epoch: Long, account: String): StudentYears? {
     if (account.isBlank() || !ownsSession(epoch, account)) return null
+    StudentEnrollment.held(account)?.let { return StudentYears(it.year, it.schoolingYears) }
     return cachedStudentYears(profileFor(epoch, account)?.value, { ownsSession(epoch, account) }) {
         StudentInfoCache.cachedPublic(KeyValueScheduleCacheStore(StudentInfoCache.publicStore(account)))
     }

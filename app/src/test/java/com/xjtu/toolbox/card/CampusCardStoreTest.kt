@@ -58,6 +58,28 @@ class CampusCardStoreTest {
     }
 
     @Test
+    fun shorterRangeKeepsLongerHistoryAndPastRangeExtendsIt() = runBlocking {
+        val store = appCampusCardStore(RuntimeEnvironment.getApplication())
+        val account = "student-c"
+        val today = todayOnCampus()
+        fun tx(daysAgo: Int) = Transaction(time = "${today.minus(daysAgo, DateTimeUnit.DAY)} 12:00:00", amount = -8.0)
+        val monthAgo = today.minus(30, DateTimeUnit.DAY)
+        store.persist(CardInfo(balance = 50.0), listOf(tx(0), tx(20)), monthAgo, today, account)
+        store.persist(CardInfo(balance = 42.0), listOf(tx(0)), today.minus(6, DateTimeUnit.DAY), today, account)
+
+        val kept = requireNotNull(store.load(account))
+        assertEquals(42.0, kept.cardInfo.balance, 0.0)
+        assertEquals(monthAgo.toString(), kept.rangeStart)
+        assertEquals(listOf(tx(0), tx(20)), kept.transactions)
+
+        store.persist(CardInfo(balance = 42.0), listOf(tx(40)), today.minus(60, DateTimeUnit.DAY), today.minus(31, DateTimeUnit.DAY), account)
+        val longer = requireNotNull(store.load(account))
+        assertEquals(today.minus(60, DateTimeUnit.DAY).toString(), longer.rangeStart)
+        assertEquals(today.toString(), longer.rangeEnd)
+        assertEquals(listOf(tx(0), tx(20), tx(40)), longer.transactions)
+    }
+
+    @Test
     fun noSnapshotStillUpdatesSpendingWithoutInventingABalance() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val store = appCampusCardStore(context)
