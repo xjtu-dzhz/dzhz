@@ -56,11 +56,14 @@ internal val yellowPageClient: HttpClient by lazy { createToolboxClient() }
 /** `./gradlew :desktop:run` —— 真窗口。参数见 [DesktopActivation.parse]：`--quit`、`xjtu://…`。 */
 fun main(args: Array<String>) = runDesktop(args, ::launchDesktop)
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal fun runDesktop(args: Array<String>, launch: (AppRoute?, Boolean) -> Unit) {
     // 第二个进程（点通知、安装器 --quit、协议拉起）：交给正在运行的那个实例，自己不碰任何存储。
     val command = DesktopActivation.parse(args)
     if (command != null && DesktopActivation.submit(command)) exitProcess(0)
     if (command is ActivationCommand.Quit) exitProcess(0) // 没人在跑，也就没什么可退的
+    // 避开多列瀑布流滚动时的崩溃（#1628），原因和移除条件见安卓的 XjtuApp.onCreate
+    androidx.compose.foundation.ComposeFoundationFlags.isUsingCacheWindowInStaggeredGrids = false
     com.xjtu.toolbox.ui.connectUiStore()
     val deepLink: AppRoute? = (command as? ActivationCommand.Open)?.route
     // 安装器写的开机自启命令带 `--background`：开机时最小化启动，不弹到用户脸上（#1014）

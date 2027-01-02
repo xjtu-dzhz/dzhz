@@ -45,7 +45,10 @@ object IosEntry {
     var observeBrowser: ((WKWebView, IosBrowserEvents) -> IosBrowserObservation)? = null
 
     /** 启动时调一次，早于第一帧。后台刷新、通知的登记只有这时候做才有效。 */
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     fun didFinishLaunching() {
+        // 避开多列瀑布流滚动时的崩溃（#1628），原因和移除条件见安卓的 XjtuApp.onCreate
+        androidx.compose.foundation.ComposeFoundationFlags.isUsingCacheWindowInStaggeredGrids = false
         com.xjtu.toolbox.ui.connectUiStore()
         IosNetwork.start()
         installIosServices()
