@@ -2,6 +2,7 @@ package com.xjtu.toolbox.feedback
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -99,6 +100,7 @@ fun joinUsPageOf(source: FeedbackSource): (@Composable () -> Unit)? = if (source
  * 「加入我们」的申请表，外壳、顶栏和滚动由打开它的页面给：设置的「关于」和反馈中心的「提反馈」，填到一半的内容两边通用。
  * 申请当一条工单交给反馈后端，不公开；联系方式单独一格，不写进正文，本机也不留。回复在「我的反馈」里看。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun JoinUsForm(source: FeedbackSource) {
     val strings = CommunityStrings.current
