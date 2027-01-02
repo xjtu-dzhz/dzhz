@@ -21,11 +21,6 @@ import kotlin.test.assertTrue
  * Verifies the shared disk-backed KV persistence contract for `home_stats_snapshot`,
  * `home_stat_*`, and `score_all_terms` (the exact keys now routed to `PrivateScheduleStorage`
  * in `:feature:schedule`).
- *
- * Note: `PrivateScheduleStorage.kt` and `KeyValueScheduleCacheStore.kt` are not synced into
- * `harmony/tests/build.gradle.kts`, so this test exercises the identical `keyValueStore`
- * namespace, timestamp framing, eviction, and `clearAccount` semantics together with
- * `StoreJwappScoreCache`.
  */
 class MainCachePersistenceTest {
     private val homeSnapshotKey = "home_stats_snapshot"

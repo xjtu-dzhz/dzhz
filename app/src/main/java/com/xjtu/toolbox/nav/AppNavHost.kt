@@ -185,6 +185,7 @@ class AppPageDeps(
  * 只有 [appPageEntries] 注册过 entry 的页面才行；`Main` 是栈底、`PaymentCode` 是 AppRoot 的覆盖层，都不算。
  */
 fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
+    in com.xjtu.toolbox.main.ongoingRoutes -> false
     is AppRoute.Main, is AppRoute.PaymentCode, is AppRoute.Schedule, is AppRoute.Agent, is AppRoute.Zyxf -> false
     is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail,
     is AppRoute.DownloadManager, is AppRoute.CampusMap, is AppRoute.OfficialServices -> true
@@ -817,6 +818,7 @@ private class PageEnv(
                 initialPlace = route.place,
                 onBack = back,
                 locate = { com.xjtu.toolbox.agent.AgentLocation.current(mapContext) },
+                cacheRoot = { mapContext.cacheDir.path },
             )
         }
         page<AppRoute.CampusBus> {

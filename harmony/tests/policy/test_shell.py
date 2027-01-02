@@ -530,13 +530,7 @@ override fun Surface(modifier: Modifier) {
                         if rel == 'harmony/tools/ui-deps.sh' and mod == 'miuix-squircle':
                             continue
                         self.assertNotIn(mod, text, str(path))
-                    # Only harmony/tests/build.gradle.kts may reference miuix-nav for compose-dzhz-ui PageRoute : NavKey.
-                    if rel == 'harmony/tests/build.gradle.kts':
-                        for line in text.splitlines():
-                            if miuix_pkg in line:
-                                self.assertIn('miuix-nav', line, str(path))
-                    else:
-                        self.assertNotIn(miuix_pkg, text, str(path))
+                    self.assertNotIn(miuix_pkg, text, str(path))
 
     def test_harmony_shell_excludes_deleted_business_and_ui_files(self):
         kotlin = ROOT / 'client/src/ohosMain/kotlin'

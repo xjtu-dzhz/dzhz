@@ -68,7 +68,7 @@ class AppRouter(
     var pidaiOverlay: (() -> Boolean)? = null
 
     /**
-     * 这个 router 不在主界面上（安卓一镜到底的独立页）时由宿主接上：底栏格、切 tab、回主界面这些只在主界面成立，
+     * 这个 router 不在主界面上（安卓一镜到底的独立页）时由宿主接上：底栏格、切 tab、回主界面、[ongoingRoutes] 只在主界面成立，
      * 交给它（宿主关掉独立页、让主界面去做，见 [MainHandoff]）。null = 就是主界面。
      */
     var offMain: ((MainHandoff.Request) -> Unit)? = null
@@ -113,7 +113,7 @@ class AppRouter(
     private fun takenOver(route: AppRoute, asPage: Boolean): Boolean {
         if (route is AppRoute.Agent && pidaiOverlay?.invoke() == true) return true
         val handOff = offMain ?: return false
-        if (route != AppRoute.Main && (asPage || !landsOnBar(route))) return false
+        if (route != AppRoute.Main && route !in ongoingRoutes && (asPage || !landsOnBar(route))) return false
         handOff(MainHandoff.Request.Route(route))
         return true
     }

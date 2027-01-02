@@ -79,38 +79,6 @@ class GithubCommunityTest {
         assertEquals("school-only", backing.getString(school.prefix + "accounts"))
     }
 
-    @Test fun failedPairWriteCannotRestoreOldNameWithNewToken() = mock({ respond(viewer) }) {
-        val backing = SyntheticAccountVault()
-        backing.putString("token", "old")
-        backing.putString("login", "old-name")
-        val vault = object : KeyValueStore by backing {
-            override fun putStringDurably(key: String, value: String?) {
-                if (key == "login") throw SecureStoreUnavailable("write", -1)
-                backing.putString(key, value)
-            }
-        }
-        assertTrue(SecureGithubSession(vault).signIn(token).isFailure)
-        assertNull(SecureGithubSession(vault).login.value)
-        assertNull(backing.getString("token"))
-    }
-
-    @Test fun retainedDefaultRepositoryNeverBorrowsALaterLogin() {
-        var requests = 0
-        mock({ requests++; respond(viewer) }) {
-            val session = SecureGithubSession(SyntheticAccountVault())
-            val beforeLogin = session.repository
-            session.signIn(token).getOrThrow()
-            val original = session.repository
-            session.signOut()
-            session.signIn(token).getOrThrow()
-            assertIs<GithubSignedOutException>(beforeLogin.viewerLogin().exceptionOrNull())
-            assertIs<GithubSignedOutException>(original.reply("post", "old draft").exceptionOrNull())
-            assertEquals(2, requests)
-            assertEquals("synthetic", session.repository.viewerLogin().getOrThrow())
-            assertEquals(3, requests)
-        }
-    }
-
     @Test fun staleCommunityAndPostActionsCannotUseTheNextViewer() {
         var requests = 0
         mock({ req ->

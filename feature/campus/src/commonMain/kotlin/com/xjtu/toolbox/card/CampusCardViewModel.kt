@@ -245,7 +245,7 @@ internal class CampusCardViewModel(
             hourly = hourly,
             dailyRate = dailySpendRate(all),
             weekdayWeekend = analyzeWeekdayVsWeekend(all),
-            mealReport = MealReport.build(all) { categoryOf(it) == "餐饮" }, // l10n-ignore
+            mealReport = MealReport.build(all),
             tags = CampusCardAnalysis.personaTags(
                 food, meals, days, hourly, slotRegular(all),
                 // 家乡口味：生源地从学号推（见 ProvinceCode），和手账星盘页同一份判据（HometownTaste）

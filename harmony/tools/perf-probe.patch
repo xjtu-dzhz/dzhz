@@ -24,7 +24,7 @@
 +}
 --- a/harmony/client/build.gradle.kts
 +++ b/harmony/client/build.gradle.kts
-@@ -183,4 +183,40 @@
+@@ -134,4 +134,40 @@
              }
          }
 +    }
@@ -65,7 +65,7 @@
 +        """)
      }
  }
-@@ -227,5 +263,7 @@
+@@ -179,5 +215,7 @@
      sourceSets {
          commonMain {
 -            for (module in listOf("ui", "markdown", "rive")) kotlin.srcDir(uiRoot.resolve("$module/src/commonMain/kotlin"))
@@ -73,7 +73,7 @@
 +            kotlin.srcDir(uiRoot.resolve("markdown/src/commonMain/kotlin"))
 +            kotlin.srcDir(uiRoot.resolve("rive/src/commonMain/kotlin"))
              kotlin.srcDir(uiRoot.resolve("markdown/src/ohosMain/kotlin"))
-             val modules = listOf("shared/model", "shared/designsystem", "shared/network", "shared/navigation",
+             modules.sources("commonMain").forEach { kotlin.srcDir(it) }
 --- a/harmony/client/src/ohosMain/kotlin/LocalTextbooks.ohos.kt
 +++ b/harmony/client/src/ohosMain/kotlin/LocalTextbooks.ohos.kt
 @@ -180,5 +180,8 @@
@@ -117,8 +117,8 @@
 +    com.xjtu.toolbox.harmony.perfSample("agenda_reload")
      files.reloadExternal()
      val cache = KeyValueScheduleCacheStore(FileStore(), timetable = files)
---- a/harmony/client/src/ohosMain/kotlin/CommunityImages.ohos.kt
-+++ b/harmony/client/src/ohosMain/kotlin/CommunityImages.ohos.kt
+--- a/harmony/client/src/ohosMain/kotlin/CommunityPictures.ohos.kt
++++ b/harmony/client/src/ohosMain/kotlin/CommunityPictures.ohos.kt
 @@ -1,5 +1,8 @@
  package com.xjtu.toolbox.community
 

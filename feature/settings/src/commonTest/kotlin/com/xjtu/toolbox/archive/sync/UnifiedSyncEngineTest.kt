@@ -297,8 +297,11 @@ class UnifiedSyncEngineTest {
         assertEquals(StoreValue.S("classic"), phone.store("app_settings")?.keys?.get("home_layout"))
         assertEquals(StoreValue.S("a,b"), phone.store("app_settings")?.keys?.get("bottom_bar_tabs"))
         assertTrue(phoneEngine.canUndoLastSync())
+        assertIs<SyncOutcome.Synced>(phoneEngine.syncNow(SyncTrigger.MANUAL_SYNC))
 
         phoneEngine.undoLastAutoSync().getOrThrow()
+        // 复制布局是用户自己在本机改的，撤销后同步出去，不会又变回复制来的
+        assertIs<SyncOutcome.Synced>(phoneEngine.syncNow(SyncTrigger.MANUAL_SYNC))
         assertEquals(StoreValue.S("cards"), phone.store("app_settings")?.keys?.get("home_layout"))
         assertEquals(null, phone.store("app_settings")?.keys?.get("bottom_bar_tabs"))
     }
@@ -426,7 +429,7 @@ class UnifiedSyncEngineTest {
     }
 
     @Test
-    fun `undoLastAutoSync 保留基线，使撤回的远端新增在下一次同步中被视作删除`() = runTest {
+    fun `撤回的远端新增不会从云端删掉，下次同步重新取回`() = runTest {
         val transport = FakeSyncTransport()
         val phone = FakeHost(listOf(account)).apply {
             seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))))
@@ -442,8 +445,8 @@ class UnifiedSyncEngineTest {
         assertEquals(null, tablet.store("app_settings")?.keys?.get("dark_mode"))
 
         val afterUndo = assertIs<SyncOutcome.Synced>(tabletEngine.syncNow(SyncTrigger.MANUAL_SYNC))
-        assertTrue(afterUndo.uploaded)
-        assertEquals(null, tablet.store("app_settings")?.keys?.get("dark_mode"))
+        assertFalse(afterUndo.uploaded)
+        assertEquals(StoreValue.S("dark"), tablet.store("app_settings")?.keys?.get("dark_mode"))
     }
 
     @Test
@@ -465,7 +468,8 @@ class UnifiedSyncEngineTest {
         hostA.seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))))
         assertIs<SyncOutcome.Synced>(engineA.syncNow(SyncTrigger.MANUAL_SYNC))
 
-        assertIs<SyncOutcome.Failed>(engineB.syncNow(SyncTrigger.MANUAL_SYNC))
+        val failed = assertIs<SyncOutcome.Failed>(engineB.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertTrue(failed.changedLocal)
         assertEquals(revBeforeDelete, baselineB.load(destKey)!!.rev)
     }
 
@@ -786,7 +790,8 @@ class UnifiedSyncEngineTest {
         assertEquals(1, read("1")?.schemaVersion)
         assertEquals(2, read("""{"major":2}""")?.schemaVersion)
         assertEquals(null, read("2"))
-        assertEquals(null, read("""{"major":3}"""))
+        assertEquals(3, read("""{"major":3}""")?.schemaVersion)
+        assertEquals(null, read("""{"major":4}"""))
     }
 
     private fun legacyRowHashes(): Map<String, String> {
@@ -960,6 +965,23 @@ class UnifiedSyncEngineTest {
         // partition 为 null 的端不校验
         host.partitionOf = { null }
         assertIs<SyncOutcome.Synced>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
+    }
+
+    @Test
+    fun `撤销因为换了账号被拒绝时，基线不动`() = runTest {
+        val transport = FakeSyncTransport()
+        val shelf = com.xjtu.toolbox.archive.ArchiveRowFamilies.JIAOCAI_SHELF_REL
+        val other = FakeHost(listOf(account)).apply { seedFile("", shelf, """[{"ssno":"1001","title":"高数"}]""") }
+        assertIs<SyncOutcome.Synced>(engineFor(transport, other, DeviceFormFactor.TABLET_WIDE, "other").syncNow(SyncTrigger.MANUAL_SYNC))
+        val host = FakeHost(listOf(account)).apply { partitionOf = { "甲" } }
+        val baselines = MemoryBaselineStorage()
+        val engine = engineFor(transport, host, DeviceFormFactor.MOBILE_COMPACT, "phone", baselines)
+        assertIs<SyncOutcome.Synced>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val saved = baselines.load(baselines.destinations().single())
+
+        host.partitionOf = { "乙" }
+        assertTrue(engine.undoLastAutoSync().isFailure)
+        assertEquals(saved, baselines.load(baselines.destinations().single()))
     }
 
     @Test

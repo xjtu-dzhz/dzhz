@@ -36,7 +36,6 @@ import com.xjtu.toolbox.archive.ArchiveSyncZipCodec
 import com.xjtu.toolbox.archive.FileSyncBaselineStorage
 import com.xjtu.toolbox.archive.FileSyncRollbackStorage
 import com.xjtu.toolbox.archive.sync.SyncOptions
-import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
 import com.xjtu.toolbox.archive.sync.SyncSourceSnapshot
 import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
@@ -55,6 +54,7 @@ import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRoot
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.ui.PrivateThings
 import java.io.File
 import kotlin.time.Clock
@@ -253,7 +253,7 @@ object DesktopArchiveHost {
             baselineStorage = FileSyncBaselineStorage(File(root, BASELINE_FILE)) { StoreWriteGate.allowsWrites },
             rollbackStorage = FileSyncRollbackStorage(File(root, ROLLBACK_PATH)) { StoreWriteGate.allowsWrites },
             // 同步直接改存储，隐藏开关要重读
-            onOutcome = { if (it is SyncOutcome.Synced && it.changedLocal) PrivateThings.reload() },
+            onOutcome = { if (it.changedLocal) PrivateThings.reload() },
         )
     }
 
@@ -345,6 +345,9 @@ object DesktopArchiveHost {
         override fun readFiles(): List<ArchiveFile> = snapshot(includeSessions = true).files
 
         override fun readBinaryFiles(): List<ArchiveBinaryFile> = emptyList()
+
+        override val unreadableCourses: String?
+            get() = KeyValueCustomCourseStore.discardedRows(secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE))
 
         override fun importTarget(): ArchiveImportTarget {
             // 钉住只对刚取过快照的这一轮同步有效；撤销 / 单独预览等没有快照的调用按当下账号绑定。
