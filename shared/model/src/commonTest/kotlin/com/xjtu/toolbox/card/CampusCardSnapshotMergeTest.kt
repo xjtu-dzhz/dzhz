@@ -120,6 +120,17 @@ class CampusCardSnapshotMergeTest {
     }
 
     @Test
+    fun transactionTheSchoolGivesBackIsNotErasedByTheOtherDevice() {
+        val without = listOf(tx(day(19)), tx(day(10)))
+        val other = held.withTransactions(without, day(10), day(21), now = 1_000L)
+        val mine = other.withTransactions(listOf(tx(day(20))) + without, day(10), day(21), now = 2_000L)
+        val merged = mine.mergedWith(other)
+        assertEquals(1, merged.transactions.count { it == tx(day(20)) })
+        assertEquals(merged, other.mergedWith(mine))
+        assertEquals(merged, merged.mergedWith(other), "不来回改")
+    }
+
+    @Test
     fun sameSavedAtPicksTheSameCardOnBothDevices() {
         val a = held.copy(cardInfo = CardInfo(balance = 1.0))
         val b = held.copy(cardInfo = CardInfo(balance = 2.0))

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.card
 
 import com.xjtu.toolbox.account.AccountContext
+import kotlin.time.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -65,6 +66,7 @@ fun CampusCardSnapshot.withTransactions(
     transactions: List<Transaction>,
     from: LocalDate,
     to: LocalDate,
+    now: Long = Clock.System.now().toEpochMilliseconds(),
 ): CampusCardSnapshot {
     val held = heldRange()?.takeIf { from <= it.endInclusive && to >= it.start.minus(1, DateTimeUnit.DAY) }
         ?: return copy(
@@ -81,7 +83,10 @@ fun CampusCardSnapshot.withTransactions(
         transactions = (transactions + kept).sortedWith(NEWEST_FIRST),
         rangeStart = minOf(from, held.start).toString(),
         rangeEnd = maxOf(to, held.endInclusive).toString(),
-        replaced = (replaced + dropped).filter { it !in fetched }.latest(),
+        replaced = (
+            replaced.mapValues { (key, was) -> if (!was.back && key in fetched) ReplacedAt(now, back = true) else was } +
+                dropped.associateWith { ReplacedAt(now) }
+            ).latest(),
     )
 }
 
@@ -120,7 +125,7 @@ fun CampusCardSnapshot.mergedWith(other: CampusCardSnapshot): CampusCardSnapshot
                 transactions = early.unionWith(late),
                 rangeStart = minOf(lateRange.start, earlyRange.start).toString(),
                 rangeEnd = (if (lateRange.start <= earlyRange.endInclusive) lateRange else earlyRange).endInclusive.toString(),
-                replaced = (early.replaced + late.replaced).latest(),
+                replaced = early.replacedWith(late),
             )
         }
     }
@@ -129,12 +134,18 @@ fun CampusCardSnapshot.mergedWith(other: CampusCardSnapshot): CampusCardSnapshot
 
 /** 两边的流水合在一起，哪台见过学校换掉了的那几笔就去掉。只有一边有、没说换掉的，可能是另一台没取到，留着。 */
 private fun CampusCardSnapshot.unionWith(other: CampusCardSnapshot): List<Transaction> {
-    val gone = (replaced + other.replaced).toHashSet()
-    return (transactions + other.transactions).filter { it.uniqueKey() !in gone }.distinctBy { it.uniqueKey() }.sortedWith(NEWEST_FIRST)
+    val known = replacedWith(other)
+    return (transactions + other.transactions).filter { known[it.uniqueKey()]?.back != false }.distinctBy { it.uniqueKey() }.sortedWith(NEWEST_FIRST)
 }
 
 /** 键以时间开头，按它排就是按时间。只留最近几百笔，更早的各台早就同步过了。 */
-private fun List<String>.latest(): List<String> = distinct().sorted().takeLast(500)
+private fun Map<String, ReplacedAt>.latest(): Map<String, ReplacedAt> = entries.sortedBy { it.key }.takeLast(500).associate { it.key to it.value }
+
+/** 两台说法不一时听后发现的；同时的当作还在，误删比多一笔更糟。 */
+private fun CampusCardSnapshot.replacedWith(other: CampusCardSnapshot): Map<String, ReplacedAt> =
+    (replaced.keys + other.replaced.keys).associateWith { key ->
+        listOfNotNull(replaced[key], other.replaced[key]).maxWith(compareBy<ReplacedAt>({ it.at }, { it.back }))
+    }.latest()
 
 /** 旧区间不能用来算今日消费和近 30 天日均，也不能覆盖首页和下次进屏所读的近期流水。 */
 fun coversCurrentCardPeriod(to: LocalDate, today: LocalDate = com.xjtu.toolbox.util.todayOnCampus()) =

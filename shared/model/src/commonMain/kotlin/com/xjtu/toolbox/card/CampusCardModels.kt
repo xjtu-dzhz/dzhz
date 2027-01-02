@@ -124,9 +124,13 @@ data class CampusCardSnapshot(
     val savedAt: Long = 0L,
     /** 旧版本可能缓存截断流水，缺少标记时必须完整重新拉取。 */
     val transactionsComplete: Boolean = false,
-    /** 存过、后来被学校更正或撤销的那几笔（[uniqueKey]）：别的设备可能还存着，合并时要去掉。 */
-    val replaced: List<String> = emptyList(),
+    /** 存过、后来被学校更正或撤销的那几笔，键是 [uniqueKey]：别的设备可能还存着，合并时要去掉。 */
+    val replaced: Map<String, ReplacedAt> = emptyMap(),
 )
+
+/** 什么时候发现被换掉的；之后学校又给了这一笔，[back] 为真、时刻是又给的那次。 */
+@kotlinx.serialization.Serializable
+data class ReplacedAt(val at: Long, val back: Boolean = false)
 
 private val UTILITY_KEYS = listOf("电控", "水控", "能源", "电量", "电费", "水费")
 
