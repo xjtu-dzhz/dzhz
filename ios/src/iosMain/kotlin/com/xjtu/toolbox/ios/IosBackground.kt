@@ -119,7 +119,7 @@ private fun ReminderMessage.toNotice() = IosNotice(
     title = title,
     body = lines.ifEmpty { listOf(text) }.joinToString("\n", limit = 6),
     // 带课程编号的学堂链接不能公开传，统一到学堂首页
-    link = XjtuDeepLink.linkFor(if (route is AppRoute.Lms) AppRoute.Lms() else route) ?: "xjtu://inbox",
+    link = XjtuDeepLink.linkFor(if (route is AppRoute.Lms) AppRoute.Lms() else route, spot) ?: "xjtu://inbox",
     thread = tag,
 )
 

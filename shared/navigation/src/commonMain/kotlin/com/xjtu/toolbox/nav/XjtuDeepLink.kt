@@ -10,8 +10,8 @@ import com.xjtu.toolbox.plugin.PLUGIN_ID_PATTERN
  */
 object XjtuDeepLink {
 
-    /** [prompt] 只有 `agent` 带；只是预填，不自动发送。 */
-    data class Target(val route: AppRoute, val prompt: String? = null)
+    /** [prompt] 只有 `agent` 带；只是预填，不自动发送。[address] 连停在哪一处一起带上，打开前交给 [PageSpot.request]。 */
+    data class Target(val route: AppRoute, val prompt: String? = null, val address: String = route.id)
 
     private const val SCHEME = "xjtu"
     private const val MAX_LENGTH = 2048
@@ -25,7 +25,8 @@ object XjtuDeepLink {
         val host = rest.substringBefore('?').substringBefore('/').lowercase()
         if (host.isEmpty() || '@' in host || ':' in host) return null
         val query = queryOf(rest.substringAfter('?', ""))
-        return resolveSimpleHost(host) ?: resolveParameterizedHost(host, rest, query)
+        return resolveSimpleHost(host)?.let { it.copy(address = PageSpot.address(it.route, query[PageSpot.PARAM])) }
+            ?: resolveParameterizedHost(host, rest, query)
     }
 
     private fun resolveSimpleHost(host: String): Target? = when (host) {
@@ -72,7 +73,7 @@ object XjtuDeepLink {
      * 带参数的 [AppRoute.Lms]（指向某份作业）不生成：`parse` 只认 `xjtu://lms` 这一种形态，
      * 生成出来会静默丢参数、把用户带到学堂首页 —— 宁可让调用方拿不到链接、退回普通提示。
      */
-    fun linkFor(route: AppRoute): String? {
+    fun linkFor(route: AppRoute, spot: String? = null): String? {
         if (route is AppRoute.Plugin) return pluginLinkFor(route)
         val host = when (route) {
             AppRoute.Schedule -> "schedule"
@@ -93,7 +94,7 @@ object XjtuDeepLink {
                 return "$SCHEME://notice_detail?id=${percentEncode(route.noticeId)}"
             else -> return null
         }
-        return "$SCHEME://$host"
+        return "$SCHEME://$host" + if (spot.isNullOrEmpty()) "" else "?${PageSpot.PARAM}=${percentEncode(spot)}"
     }
 
     private fun pluginLinkFor(route: AppRoute.Plugin): String? {

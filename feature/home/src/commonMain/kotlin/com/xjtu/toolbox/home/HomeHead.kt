@@ -2,6 +2,7 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.nav.PageSpot
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.inbox.InboxItem
@@ -431,6 +432,7 @@ private fun HomeHost.openTodo(todo: HeadItem.Todo) {
     val target = todo.item.route?.let(::appRouteOf)
         ?.takeIf { openableRouteIds?.contains(it.id) != false }
         ?.takeUnless { it == AppRoute.Agent && !agentEnabled }
+    PageSpot.request(todo.item.route.takeIf { target != null })
     onRoute(target ?: AppRoute.Inbox)
 }
 

@@ -132,6 +132,11 @@ open class FeedbackStore(private val preferencesName: String) {
         store.putString(K_REPLY_CACHE, obj.toString())
     }
 
+    /** 上次替「我的」页查回复的时刻。 */
+    var repliesCheckedAt: Long
+        get() = store.getString(K_REPLIES_CHECKED)?.toLongOrNull() ?: 0L
+        set(value) = store.putString(K_REPLIES_CHECKED, value.toString())
+
     fun cachedPublicQa(): List<FeedbackPublicQa> {
         val raw = store.getString(K_PUBLIC_QA) ?: return emptyList()
         val arr = runCatching { AppJson.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
@@ -239,6 +244,7 @@ open class FeedbackStore(private val preferencesName: String) {
         private const val K_PROMPT_AT = "prompt_last_at"
         private const val K_PROMPT_DONE = "prompt_done_version"
         private const val K_REPLY_CACHE = "reply_cache"
+        private const val K_REPLIES_CHECKED = "replies_checked_at"
         private const val K_PUBLIC_QA = "public_qa"
         private const val K_DRAFT = "draft"
         private const val K_SCOPE_CLOSED = "scope_notice_closed"

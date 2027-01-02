@@ -430,6 +430,9 @@ private class PageEnv(
                 cache = if (demo == null) remember(scoreContext, loginState.accountId) {
                     appJwappScoreCache(scoreContext, loginState.accountId)
                 } else null,
+                newGrades = if (demo == null) remember(loginState.accountId) {
+                    com.xjtu.toolbox.notification.CursorNewGradeMarks(loginState.accountId)
+                } else null,
             )
         }
         page<AppRoute.Judge> {
@@ -540,10 +543,21 @@ private class PageEnv(
         page<AppRoute.Coupon> {
             val couponContext = LocalContext.current
             WithSite("coupon") { site ->
+                // 记下进页时的账号：查询途中切了号，结果也只写回发起它的那个账号
+                val account = remember(site) { com.xjtu.toolbox.account.AccountContext.activeAccountId }
                 CouponScreen(
                     source = remember(site) { CouponApi(site) },
                     onBack = back,
                     onSummary = HomeStats.store(couponContext)::publishCoupons,
+                    onLoaded = { filter, records ->
+                        // 要落盘，别占着主线程；离页了也写完
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                            runCatching { com.xjtu.toolbox.home.CouponStatus.publish(filter, records, account) }.onSuccess { left ->
+                                // 小岱还没说出口的那句跟着改
+                                if (com.xjtu.toolbox.home.HomeSignals.couponAlert != null) com.xjtu.toolbox.home.HomeSignals.couponAlert = left
+                            }
+                        }
+                    },
                 )
             }
         }

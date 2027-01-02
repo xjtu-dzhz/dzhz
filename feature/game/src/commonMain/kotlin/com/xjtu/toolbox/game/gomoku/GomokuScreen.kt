@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.gomoku
 
+import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -293,7 +294,7 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                         var choosing by remember { mutableStateOf(false) }
                         Box {
                             AppFilterChip(choosing, { choosing = true }, "难度：${difficulty.label}", opensMenu = true)
-                            AppDropdownMenu(choosing, { choosing = false }) { GomokuDifficulty.entries.forEach { one -> option(one.label, selected = one == difficulty) { difficulty = one } } }
+                            AppDropdownMenu(choosing, { choosing = false }, morph = MenuMorph.FromTab) { GomokuDifficulty.entries.forEach { one -> option(one.label, selected = one == difficulty) { difficulty = one } } }
                         }
                         PillButton(if (playerIsXjtu) "执西交，先手" else "执上交，后手", { playerIsXjtu = !playerIsXjtu }, small = true)
                     }

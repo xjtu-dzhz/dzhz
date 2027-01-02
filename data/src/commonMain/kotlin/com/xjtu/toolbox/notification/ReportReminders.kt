@@ -57,6 +57,6 @@ class ReportReminders(
         } catch (_: Exception) {
             null
         } ?: return
-        if (isCurrent() && deliver(ReminderMessage(tag, reminder.title, reminder.text, AppRoute.TermReport))) reminder.commit()
+        if (isCurrent() && deliver(ReminderMessage(tag, reminder.title, reminder.text, AppRoute.TermReport, spot = reminder.spot))) reminder.commit()
     }
 }

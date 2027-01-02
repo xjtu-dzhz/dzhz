@@ -350,6 +350,8 @@ fun appRouteOf(id: String): AppRoute? {
         .firstOrNull { it.substringBefore('=') == name }
         ?.substringAfter('=', missingDelimiterValue = "")
         ?.let { raw -> decodeUrlComponentOrNull(raw) ?: raw }
+    // 停在哪一处由 [PageSpot] 管，这里只认是哪一页
+    if (query.startsWith("${PageSpot.PARAM}=")) simpleRoutes[path]?.let { return it }
     return when {
         // `lms_new` 是并存期「新思源」的 id：旧快捷方式、通知、待办里存着的照样打开思源学堂
         path == "lms" || path == "lms_new" -> {

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.nav.OnPageSpot
 import com.xjtu.toolbox.ui.components.pageChangeAction
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.controls.StripDay
@@ -168,6 +169,7 @@ fun VenueScreen(
         selectedTab = index
         if (index == 1) vm.loadOrdersOnce()
     }
+    OnPageSpot(AppRoute.Venue) { spot -> if (spot == VENUE_ORDERS_SPOT) onSelectTab(1) }
     val navigateBack: () -> Unit = {
         when {
             selectedTab == 1 -> selectedTab = 0

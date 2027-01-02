@@ -256,6 +256,8 @@ object ArchiveRegistry {
             }
         }
         if (base == "feedback" && key in feedbackDeviceLocalKeys) return SyncClass.DEVICE_LOCAL
+        // 本机什么时候查过回复、哪几门新成绩还没看，各台各算
+        if (base == "feedback" && key == "replies_checked_at" || base == "score_cursor" && key == "new_grade_keys") return SyncClass.DEVICE_LOCAL
         return entryFor(base).syncClass
     }
 

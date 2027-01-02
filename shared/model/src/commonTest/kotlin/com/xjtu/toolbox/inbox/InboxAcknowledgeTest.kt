@@ -63,4 +63,14 @@ class InboxAcknowledgeTest {
         val data = InboxData(messages = listOf(msg("a", "x", now - hour, InboxCategories.GRADE)), readAt = mapOf("a" to 5L))
         assertEquals(5L, InboxRules.acknowledge(data, listOf("a"), InboxCategories.GRADE, now).readAt["a"])
     }
+
+    /** 办完以后换个说法：打了勾还写着「没领」，看着像没办。忽略的不算办完，照原样。 */
+    @Test
+    fun finishedTodosAreReworded() {
+        val at = 1_800_000_000_000L
+        fun item(id: String, done: String) = InboxItem(id, InboxCategories.COUPON, "加餐券", "有 2 张加餐券没领", time = at, doneTitle = done)
+        val data = InboxRules.replaceTodos(InboxData(), InboxCategories.COUPON, listOf(item("a", "已领取 2 张加餐券"), item("b", ""), item("c", "已领取 2 张加餐券")), at)
+        val left = InboxRules.replaceTodos(InboxRules.ignore(data, "c", at), InboxCategories.COUPON, emptyList(), at + 1)
+        assertEquals(mapOf("a" to "已领取 2 张加餐券", "b" to "有 2 张加餐券没领", "c" to "有 2 张加餐券没领"), left.finished.associate { it.item.id to it.item.title })
+    }
 }

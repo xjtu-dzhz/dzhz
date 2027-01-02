@@ -343,6 +343,7 @@ internal fun ProfileTab(
         // #857：个人档案是独立功能页，这里只留入口；#720：在读证明收进首页「证明材料」，这里不再单列
         showStudentInfo = true,
         studentInfoSubtitle = AppStrings.current.profileStudentInfoSubtitle,
+        newFeedbackReplies = com.xjtu.toolbox.feedback.rememberNewFeedbackReplies(com.xjtu.toolbox.feedback.AppFeedbackSource.takeIf { demo == null }),
         showDownloads = true,
         showPlugins = true,
         pluginsTitle = AppStrings.current.profilePluginsTitle,
