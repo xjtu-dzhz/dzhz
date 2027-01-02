@@ -27,6 +27,29 @@ jpackage 产物在 `desktop/build/compose/binaries/main-release/`（`.dmg` 在 `
 - 图标在 `desktop/icons/`。`windows.ico` 必须含 256×256 尺寸；`macos.icns` 由 `gen-macos-icon.py` 生成。
 - ProGuard 只裁剪、不改名，规则在 `gradle/proguard-common.pro` 和 `desktop/proguard-rules.pro`。打包时移除其他平台的 JNA 原生库，JAR 不压缩，由安装包统一压缩。
 
+## 本地运行
+
+| 命令 | 作用 |
+|---|---|
+| `./gradlew :desktop:run` | 编译并打开窗口，不需要打安装包 |
+| `./gradlew :desktop:hotRun --auto` | 热重载：保存后自动编译并替换正在运行的界面代码 |
+
+- 两个命令都把 `desktop/.dev-data` 当用户目录，与装好的正式版互不影响，可以同时打开。登录状态保留在其中，删除该目录即恢复为全新安装。保存到「下载」的文件也在其中。
+- 热重载由 Compose 插件自带，需要 JetBrains Runtime，没有时由 Gradle 下载。修改 `main`、存储格式或依赖后要重新运行。
+
+## 窗口
+
+- 默认 1080×760，按屏幕可用区域缩小，最小 360×520。
+- macOS 打开 `skiko.rendering.macos.metalSynchronousLiveResize`，拖动边缘时内容与窗口同步重画。Compose 将其改为默认后可以删除。
+- Hyprland、sway 等平铺桌面不给窗口加标题栏，启动时为 AWT 设置 `_JAVA_AWT_WM_NONREPARENTING`，否则内容停在初始尺寸。识别范围见 `DesktopWindow.kt`，其他同类桌面可自行设置该环境变量。
+
+## Windows 启动加速
+
+- 桌面端把 C2 编译的门槛提到默认的四倍（`Tier4*` 参数），启动时基本只用 C1。不使用 `-XX:TieredStopAtLevel=1`：关闭 C2 后 AES-GCM 解密约慢一百倍，影响大文件下载。
+- Windows 安装版另外使用 JVM 的类数据共享（CDS）归档。归档记录 jar 的绝对路径和修改时间，只能在用户电脑上生成：`prepareStartupImage` 在打包时试运行一次，得到类清单 `app/startup.classlist`；应用第一次打开 30 秒后，由 `DesktopStartupArchive` 在后台生成 `app/startup.jsa`（约 55 MB），从下一次启动起生效。
+- 更新、重装后自动重新生成。归档缺失、过期或损坏时照常启动，只是不加速。
+- `prepareStartupImage` 需要能打开窗口的桌面会话。
+
 ## Windows 安装程序
 
 源码在 `desktop/installer/`：`engine.iss` 是 Inno Setup 静默引擎，负责复制、快捷方式、注册表和卸载；`ui/` 是 WPF 界面（.NET Framework 4.8）。`packageInstaller` 将引擎嵌入界面，生成单个 exe；不含引擎的同一界面即安装目录中的 `uninstall.exe`。
@@ -53,7 +76,7 @@ jpackage 产物在 `desktop/build/compose/binaries/main-release/`（`.dmg` 在 `
 
 ## CI
 
-`desktop-linux.yml`、`desktop-windows.yml`、`desktop-macos.yml` 在 PR 修改打包配置、图标、凭据存储或版本目录时构建安装包（macOS 还包括 `desktop/src/`）；发正式版时由 `build.yml` 调用，将安装包附到同一个 Release。
+`desktop-linux.yml`、`desktop-windows.yml`、`desktop-macos.yml` 在 PR 修改打包配置、图标、凭据存储或版本目录时构建安装包（macOS 还包括 `desktop/src/`，Windows 还包括 `desktop/src/main/`）；发正式版时由 `build.yml` 调用，将安装包附到同一个 Release。
 
 - **Windows**：运行 DPAPI 测试，并用 `smoke-test.ps1` 静默安装、卸载一遍。
 - **macOS**：运行钥匙串测试和 `:desktop:test`，核对 `.dmg` 的标识、版本、架构和签名，并启动一次。发正式版时用仓库密钥 `SPARKLE_ED_PRIVATE_KEY` 生成并上传 `appcast.xml`。

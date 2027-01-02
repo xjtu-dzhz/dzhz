@@ -10,6 +10,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Properties
+import java.util.concurrent.TimeUnit
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -18,6 +19,7 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 import org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask
 import org.gradle.api.tasks.Exec
+import org.gradle.work.DisableCachingByDefault
 
 // :desktop —— 桌面端（Linux / Windows / macOS），Compose Desktop 原生窗口；离屏渲染证据在 test 源集（依赖 `:testkit`，不能进交付物）。
 /**
@@ -100,6 +102,7 @@ kotlin {
 dependencies {
     implementation(project(":core"))
     implementation(project(":data"))
+    implementation(libs.jna.platform)
     implementation(project(":feature:agent-rive"))
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutines.core)
@@ -123,6 +126,16 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.xjtu.toolbox.desktop.MainKt"
+        // 重编译（C2）的门槛提到默认的四倍：启动时先只用轻量编译（C1），CPU 占用低得多。
+        // 不能直接关掉 C2：没有它 AES-GCM 只有约 40 MB/s（有则 4 GB/s 以上），HTTPS 大文件下载会占满一个核
+        jvmArgs(
+            "-XX:Tier4InvocationThreshold=20000",
+            "-XX:Tier4MinInvocationThreshold=2400",
+            "-XX:Tier4CompileThreshold=60000",
+            "-XX:Tier4BackEdgeThreshold=160000",
+        )
+        // macOS 拖动窗口边缘时跟着重画。默认是异步画，尺寸对不上的帧会被丢掉，旧画面停在左上角，其余露出底色
+        jvmArgs("-Dskiko.rendering.macos.metalSynchronousLiveResize=true")
         buildTypes.release.proguard {
             // ProGuard 7.8.0（CMP 1.13 默认）带的 kotlin-metadata-jvm 2.2.0 读不了 Kotlin 2.4 元数据；7.10.0 带 2.4.0。
             version.set("7.10.0")
@@ -252,6 +265,17 @@ tasks.withType<AbstractProguardTask>().configureEach {
     }
 }
 
+/**
+ * 本地运行（`run`、热重载的 `hotRun`）用 `desktop/.dev-data` 当用户目录：不和装好的正式版抢单实例锁，也碰不到真实数据。
+ * 登录状态留在里面，删掉这个目录就是全新安装。
+ */
+tasks.withType<JavaExec>().matching { it.name == "run" || it.name.startsWith("hotRun") || it.name.startsWith("hotDev") }.configureEach {
+    val home = layout.projectDirectory.dir(".dev-data").asFile
+    systemProperty("user.home", home.path)
+    // 系统里设了它的话，缓存目录不跟着 user.home 走
+    environment("XDG_CACHE_HOME", File(home, ".cache").path)
+}
+
 /** `./gradlew :desktop:renderScreens` —— 离屏把 :core 的屏渲染成 PNG。 */
 tasks.register<JavaExec>("renderScreens") {
     group = "verification"
@@ -319,6 +343,65 @@ tasks.register<org.gradle.api.tasks.bundling.Tar>("packageTarGz") {
 }
 
 /**
+ * 给 Windows 的免安装目录配上启动加速：试运行一次，把启动用到的类记成 `startup.classlist`，并在启动参数里写上归档的位置。
+ * 归档本身由装好的应用在用户电脑上生成，见 `DesktopStartupArchive`。
+ *
+ * 试运行用独立的空数据目录、用演示账号打开首页和日程，不联网。需要能开窗口的桌面会话。
+ */
+@DisableCachingByDefault(because = "要真的运行一次应用")
+abstract class PrepareStartupImage : DefaultTask() {
+    @get:InputDirectory abstract val appImage: DirectoryProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+    @get:Inject abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun run() {
+        files.sync { from(appImage); into(output) }
+        val image = output.get().asFile
+        val launcher = image.listFiles { file -> file.extension == "exe" }.orEmpty().single()
+        val app = File(image, "app")
+        val home = File(temporaryDir, "home").apply { deleteRecursively() }
+        val data = File(home, ".local/share/xjtu-dzhz").apply { mkdirs() }
+        File(data, "app_settings.properties").writeText("eula_accepted_version=9999\ndefault_tab=HOME\n")
+        File(data, "demo_account.properties").writeText("selection=active\n")
+        val noHosts = File(temporaryDir, "hosts").apply { writeText("") }
+        val list = File(temporaryDir, "startup.classlist").apply { delete() }
+        fun launch(log: String, vararg args: String, options: String = "") = ProcessBuilder(listOf(launcher.path) + args).directory(image)
+            .redirectErrorStream(true).redirectOutput(File(temporaryDir, log))
+            .apply { environment()["JAVA_TOOL_OPTIONS"] = "-Duser.home=\"$home\" -Djdk.net.hosts.file=\"$noHosts\" $options" }.start()
+
+        val main = launch("run.log", options = "-XX:DumpLoadedClassList=\"$list\"")
+        try {
+            Thread.sleep(TRAIN_MS)
+            // 默认落在日程页，也有人改成首页，两页的类都要
+            launch("open.log", "xjtu://schedule").waitFor(30, TimeUnit.SECONDS)
+            Thread.sleep(PAGE_MS)
+            check(main.isAlive) { "试运行提前退出（${main.exitValue()}），见 ${File(temporaryDir, "run.log")}" }
+            // 类清单在进程正常退出时才写完
+            launch("quit.log", "--quit").waitFor(30, TimeUnit.SECONDS)
+            check(main.waitFor(60, TimeUnit.SECONDS)) { "试运行没有按要求退出" }
+        } finally {
+            (main.descendants().toList() + main.toHandle()).forEach { it.destroyForcibly() }
+        }
+        val names = list.takeIf { it.isFile }?.readLines().orEmpty()
+        // 停在协议页或登录页的话，这两页要用的类就没记进去
+        for (page in listOf("com/xjtu/toolbox/home/HomeScreenKt", "com/xjtu/toolbox/schedule/ScheduleScreenKt")) {
+            check(names.any { it.startsWith(page) }) { "试运行没有打开 $page，共 ${names.size} 行" }
+        }
+        list.copyTo(File(app, list.name), overwrite = true)
+        val cfg = app.listFiles { file -> file.extension == "cfg" }.orEmpty().single()
+        cfg.writeText(cfg.readText().trimEnd() + "\r\njava-options=-XX:SharedArchiveFile=\$APPDIR\\startup.jsa\r\n")
+        logger.lifecycle("启动类清单 ${names.size} 行")
+    }
+
+    private companion object {
+        /** 留足 CI 机器冷启动、软件渲染的时间。 */
+        const val TRAIN_MS = 40_000L
+        const val PAGE_MS = 15_000L
+    }
+}
+
+/**
  * Windows 安装程序：卸载程序（不带安装内容的界面）→ Inno 静默引擎 → 把引擎嵌进界面，得到单个 exe。
  */
 abstract class PackageInstaller : DefaultTask() {
@@ -368,11 +451,17 @@ abstract class PackageInstaller : DefaultTask() {
 }
 
 if (isWindowsHost) {
+    val prepareStartupImage = tasks.register<PrepareStartupImage>("prepareStartupImage") {
+        description = "记下启动用到的类，供装好的应用生成启动归档"
+        dependsOn("createReleaseDistributable")
+        appImage.set(layout.buildDirectory.dir("compose/binaries/main-release/app/岱宗盒子"))
+        // 目录名只用 ASCII：非中文系统上，Java 启动器在带中文的目录里找不到自带的运行时
+        output.set(layout.buildDirectory.dir("compose/binaries/main-release/startup"))
+    }
     tasks.register<PackageInstaller>("packageInstaller") {
         group = "distribution"
         description = "打 Windows 安装程序（需要 Inno Setup 6 与 .NET SDK）"
-        dependsOn("createReleaseDistributable")
-        appImage.set(layout.buildDirectory.dir("compose/binaries/main-release/app/岱宗盒子"))
+        appImage.set(prepareStartupImage.flatMap { it.output })
         sources.set(layout.projectDirectory.dir("installer"))
         icons.set(layout.projectDirectory.dir("icons"))
         version.set(desktopPackageVersion)

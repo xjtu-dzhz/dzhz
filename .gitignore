@@ -17,6 +17,9 @@ build_output.txt
 __pycache__/
 *.pyc
 
+# 桌面端本地运行的用户目录
+/desktop/.dev-data/
+
 # ── IDE 与系统 ──
 *.iml
 /.idea/

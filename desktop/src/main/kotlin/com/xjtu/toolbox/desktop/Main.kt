@@ -9,8 +9,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.awt.ComposeWindow
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
@@ -25,7 +23,6 @@ import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import java.awt.Dimension
-import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import androidx.lifecycle.ViewModelStore
@@ -64,6 +61,7 @@ internal fun runDesktop(args: Array<String>, launch: (AppRoute?, Boolean) -> Uni
     val command = DesktopActivation.parse(args)
     if (command != null && DesktopActivation.submit(command)) exitProcess(0)
     if (command is ActivationCommand.Quit) exitProcess(0) // 没人在跑，也就没什么可退的
+    prepareLinuxWindowing()
     // 避开多列瀑布流滚动时的崩溃（#1628），原因和移除条件见安卓的 XjtuApp.onCreate
     androidx.compose.foundation.ComposeFoundationFlags.isUsingCacheWindowInStaggeredGrids = false
     com.xjtu.toolbox.ui.connectUiStore()
@@ -112,6 +110,7 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
             onOpen = { pendingRoute = it },
         )
         DesktopReminderService(auth, appScope).start()
+        DesktopStartupArchive.startIn(appScope)
         DesktopAutoSyncService(appScope)
     } else {
         null
@@ -159,7 +158,7 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     com.xjtu.toolbox.game.board.LeaderboardApi.install(com.xjtu.toolbox.game.board.LeaderboardApi.DEFAULT_BASE_URL)
     com.xjtu.toolbox.agent.rive.installPidaiRive()
     com.xjtu.toolbox.agent.PidaiAppearanceHost.load() // 首帧前读入，免得先闪默认形象
-    val initialSize = initialWindowSize()
+    val initialSize = initialWindowSize(usableScreen())
 
     application {
         val coroutineScope = rememberCoroutineScope()
@@ -273,16 +272,6 @@ private fun ComposeWindow.registerGraphics() {
     }
     onRenderApiChanged(::sync)
     sync()
-}
-
-private const val MIN_WINDOW_WIDTH = 360
-private const val MIN_WINDOW_HEIGHT = 520
-
-/** 默认 520×900，但不超过屏幕可用区域（768p、高缩放的屏上 900 会把底栏挤出屏幕）。 */
-private fun initialWindowSize(): DpSize {
-    val usable = runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull()
-    val height = usable?.height?.minus(16)?.coerceIn(MIN_WINDOW_HEIGHT, 900) ?: 900
-    return DpSize(520.dp, height.dp)
 }
 
 /** 用系统浏览器打开外链；AWT 打不开就换系统命令，再不行把链接放进剪贴板并说一句。 */
