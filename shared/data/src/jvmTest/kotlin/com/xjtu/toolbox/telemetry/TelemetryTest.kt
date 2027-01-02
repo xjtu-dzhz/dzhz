@@ -155,6 +155,11 @@ class TelemetryTest {
         store.notePreviousVersion("6.7.0", "6.7.0")
         assertNull(store.previousVersion())
 
+        // 没报上去又装回原来的版本，等于没更新过
+        store.notePreviousVersion("6.6.9", "6.7.0")
+        store.notePreviousVersion("6.7.0", "6.6.9")
+        assertNull(store.previousVersion())
+
         // 还没问过同意就先记在本机，同意后才发；中间又更新过一次也留最早的
         store.notePreviousVersion("4.5.3", "6.7.0")
         store.notePreviousVersion("6.7.0", "6.7.1")

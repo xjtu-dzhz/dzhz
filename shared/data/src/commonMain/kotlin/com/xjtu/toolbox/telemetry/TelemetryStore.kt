@@ -58,9 +58,10 @@ class TelemetryStore(
 
     /**
      * 更新后第一次启动时记下从哪个版本来的，随下一条活跃上报。[previous] 是上次运行的版本，全新安装为 null。
-     * 没报上去又更新了的，留最早那个；选了暂不开启就不留。
+     * 没报上去又更新了的，留最早那个；又装回那个版本的就不算更新过。选了暂不开启就不留。
      */
     fun notePreviousVersion(previous: String?, current: String) {
+        if (previousVersion() == current) return clearPreviousVersion()
         val name = previous?.trim().orEmpty()
         if (name.isEmpty() || name == current || name.length > MAX_VERSION_LENGTH) return
         if (consent() == TelemetryConsent.DISABLED || previousVersion() != null) return
