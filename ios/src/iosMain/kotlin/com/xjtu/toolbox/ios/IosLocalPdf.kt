@@ -1,15 +1,15 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.jiaocai1.LocalPdfOriginals
+import com.xjtu.toolbox.jiaocai1.LocalPdfFiles
 import com.xjtu.toolbox.campus.iosCachesDirectory
 import com.xjtu.toolbox.jiaocai1.Jiaocai1BookHandle
 import com.xjtu.toolbox.jiaocai1.Jiaocai1Page
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfRecord
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfStore
 import com.xjtu.toolbox.jiaocai1.JsonJiaocai1ShelfStore
-import com.xjtu.toolbox.jiaocai1.LOCAL_PDF_PREFIX
 import com.xjtu.toolbox.jiaocai1.LocalPdfBookStore
 import com.xjtu.toolbox.jiaocai1.LocalPdfPolicy
-import com.xjtu.toolbox.jiaocai1.localPdfShelfRecord
 import com.xjtu.toolbox.jiaocai1.LocalPdfPrefetch
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlin.coroutines.resume
@@ -91,28 +91,19 @@ internal val iosTextbookShelf: Jiaocai1ShelfStore by lazy {
 /** 能直接给用户看的导入失败原因。 */
 internal class IosPdfException(message: String) : Exception(message)
 
-/** 导入、删除原件串行做，两边同时动同一份不会一个删、一个以为还在。 */
-private val originals = Mutex()
-
 /** 导入的 PDF 取不回来，放在会进备份的 Application Support。 */
 private val pdfDirectory: Path by lazy {
     val base = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).firstOrNull() as? String
     Path(checkNotNull(base) { IosStrings.current.pdfAppDirUnavailable }, "textbook-pdfs")
 }
 
-private fun originalOf(id: String) = Path(pdfDirectory, "$id.pdf")
-private fun removingOf(id: String) = Path(pdfDirectory, "$id.pdf.removing")
+private fun originalOf(id: String) = Path(pdfDirectory, LocalPdfOriginals.nameOf(id))
 
-/** 上次删到一半 App 被关掉：书架上还有这本就把原件放回来，没有就删干净。 */
-private suspend fun recoverOriginal(id: String) {
-    val removing = removingOf(id)
-    if (!SystemFileSystem.exists(removing)) return
-    if (!SystemFileSystem.exists(originalOf(id)) && iosTextbookShelf.get(LOCAL_PDF_PREFIX + id) != null) {
-        SystemFileSystem.atomicMove(removing, originalOf(id))
-    } else {
-        SystemFileSystem.delete(removing, mustExist = false)
-    }
-}
+private val originals = LocalPdfOriginals(object : LocalPdfFiles {
+    override fun exists(name: String) = SystemFileSystem.exists(Path(pdfDirectory, name))
+    override fun move(from: String, to: String) = SystemFileSystem.atomicMove(Path(pdfDirectory, from), Path(pdfDirectory, to))
+    override fun delete(name: String) = SystemFileSystem.delete(Path(pdfDirectory, name), mustExist = false)
+})
 
 private class IosPdfPicker(private val onResult: (NSURL?) -> Unit) : NSObject(), UIDocumentPickerDelegateProtocol {
     override fun documentPicker(controller: UIDocumentPickerViewController, didPickDocumentsAtURLs: List<*>) =
@@ -157,30 +148,15 @@ internal suspend fun importIosPdf(shelf: Jiaocai1ShelfStore): Jiaocai1ShelfRecor
             if (pages <= 0) throw IosPdfException(IosStrings.current.pdfEmpty)
             val id = fileHash(picked).take(16)
             currentCoroutineContext().ensureActive()
-            withContext(NonCancellable) { originals.withLock { addOriginal(shelf, id, picked, pages) } }
+            withContext(NonCancellable) {
+                originals.add(id, picked.name, pages, Clock.System.now().toEpochMilliseconds(), shelf) {
+                    SystemFileSystem.createDirectories(pdfDirectory)
+                    SystemFileSystem.atomicMove(picked, originalOf(id))
+                }
+            }
         } finally {
             withContext(NonCancellable) { runCatching { SystemFileSystem.delete(picked, mustExist = false) } }
         }
-    }
-}
-
-private suspend fun addOriginal(shelf: Jiaocai1ShelfStore, id: String, picked: Path, pages: Int): Jiaocai1ShelfRecord {
-    SystemFileSystem.createDirectories(pdfDirectory)
-    recoverOriginal(id)
-    val target = originalOf(id)
-    val created = !SystemFileSystem.exists(target)
-    if (created) SystemFileSystem.atomicMove(picked, target)
-    val ssno = LOCAL_PDF_PREFIX + id
-    try {
-        val record = localPdfShelfRecord(
-            ssno, LocalPdfPolicy.titleOf(picked.name), pages, Clock.System.now().toEpochMilliseconds(), shelf.get(ssno),
-        )
-        shelf.upsert(record)
-        return record
-    } catch (failure: Throwable) {
-        // 书架没记上就别留一份找不到的原件
-        if (created) SystemFileSystem.delete(target, mustExist = false)
-        throw failure
     }
 }
 
@@ -270,7 +246,7 @@ internal class IosLocalPdfStore : LocalPdfBookStore {
     override suspend fun openBook(ssno: String): Jiaocai1BookHandle? {
         val id = LocalPdfPolicy.idOf(ssno) ?: return null
         val pages = withContext(Dispatchers.IO) {
-            originals.withLock { recoverOriginal(id) }
+            originals.recover(id, iosTextbookShelf)
             withPdf(originalOf(id).toString()) { CGPDFDocumentGetNumberOfPages(it).toInt() }
         }
         return pages?.takeIf { it > 0 }?.let { LocalPdfPolicy.handle(ssno, it) }
@@ -304,27 +280,11 @@ internal class IosLocalPdfStore : LocalPdfBookStore {
         }
     }
 
-    /** 先把原件挪开再删书架那一行，哪一步没成都能退回来。 */
     override suspend fun removeBook(ssno: String, deleteRow: suspend () -> Unit): Boolean {
         val id = LocalPdfPolicy.idOf(ssno) ?: return false
-        withContext(NonCancellable + Dispatchers.IO) {
-            originals.withLock {
-                recoverOriginal(id)
-                val source = originalOf(id)
-                val removing = removingOf(id)
-                val exists = SystemFileSystem.exists(source)
-                if (exists) SystemFileSystem.atomicMove(source, removing)
-                try {
-                    deleteRow()
-                } catch (failure: Throwable) {
-                    if (exists) SystemFileSystem.atomicMove(removing, source)
-                    throw failure
-                }
-                SystemFileSystem.delete(removing, mustExist = false)
-            }
-            evictBook(ssno)
+        return withContext(NonCancellable + Dispatchers.IO) {
+            originals.remove(id, iosTextbookShelf, deleteRow).also { if (it) evictBook(ssno) }
         }
-        return true
     }
 
     override fun closePages() = prefetch.close()

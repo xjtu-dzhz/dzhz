@@ -33,7 +33,6 @@
   "jiaocai_pdf_too_large": "PDF exceeds 512 MB and can't be imported",
   "jiaocai_pdf_unreadable": "PDF can't be opened (corrupted or password-protected)",
   "jiaocai_pdf_empty": "PDF has no readable pages",
-  "jiaocai_local_pdf": "Local PDF",
   "jiaocai_save_pdf_failed": "Failed to save PDF",
   "jiaocai_page_image_failed": "Couldn't load the current page image; please try again",
   "jiaocai_page_image_label": "Textbook page",

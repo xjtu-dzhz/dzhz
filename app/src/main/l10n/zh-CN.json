@@ -33,7 +33,6 @@
   "jiaocai_pdf_too_large": "PDF 超过 512 MB，无法导入",
   "jiaocai_pdf_unreadable": "PDF 无法打开（可能已损坏或受密码保护）",
   "jiaocai_pdf_empty": "PDF 没有可读页面",
-  "jiaocai_local_pdf": "本地 PDF",
   "jiaocai_save_pdf_failed": "保存 PDF 失败",
   "jiaocai_page_image_failed": "当前页图读取失败，请稍后重试",
   "jiaocai_page_image_label": "教材页图",
