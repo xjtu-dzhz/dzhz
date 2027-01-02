@@ -11,6 +11,8 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.RankRow
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.AppIconButton
@@ -21,9 +23,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +42,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -211,19 +215,19 @@ private fun RankingSheet(sheet: Leaderboard.Sheet.Ranking) {
         loading = false
     }
 
-    RoundSheet(
-        show = true, halfFirst = false, sideMargin = 8.dp,
-        onDismissRequest = { Leaderboard.dismiss() },
-        title = "$title 全服榜",
-        summary = snapshot?.let { if (it.total > 0) "共 ${it.total} 人上榜" else null },
-    ) {
-        val muted = DzhzTheme.colors.muted
+    // 连标题约占七成高，留着后面的游戏；读榜时就占好，榜单到了不再长一截
+    val tall = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.62f
+    RoundSheet(show = true, halfFirst = false, sideMargin = 8.dp, onDismissRequest = { Leaderboard.dismiss() }) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("$title 全服榜", Modifier.weight(1f).semantics { heading() }, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold)
+            snapshot?.let { if (it.total > 0) Text("${it.total} 人上榜", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted) }
+        }
         when {
-            loading -> LoadingState(message = null, compact = true)
+            loading -> Box(Modifier.fillMaxWidth().height(tall), Alignment.Center) { LoadingState(message = null, compact = true) }
 
             error != null -> ErrorState(error.orEmpty(), onRetry = { reload++ }, compact = true)
 
-            else -> Column {
+            else -> Column(Modifier.heightIn(max = tall)) {
                 val board = snapshot
                 val mine = board?.me
                 if (board == null || board.rows.isEmpty()) {
@@ -232,27 +236,15 @@ private fun RankingSheet(sheet: Leaderboard.Sheet.Ranking) {
                     // 前三名站台子，够三个人才摆
                     val podium = board.rows.takeIf { it.size >= 3 }?.take(3).orEmpty()
                     LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                        if (podium.isNotEmpty()) item { Podium(podium.map { PodiumPlace(it.name, "${it.score}") }, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
+                        if (podium.isNotEmpty()) item { Podium(podium.map { PodiumPlace(it.name, "${it.score}") }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) }
                         items(board.rows.drop(podium.size)) { row -> BoardRowView(row, isMe = row.rank == mine?.rank) }
                     }
                 }
                 // 自己那一行固定在底部：名次（百名开外也看得见）+ 改名入口。
                 // 在榜内时上面已经高亮过一行，这里再列一次是有意的——改名按钮得有个固定位置。
-                if (mine != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "你的名次",
-                            style = DzhzTheme.type.note,
-                            color = muted,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextLink("改名", { Leaderboard.startRename(sheet.game, mine.name, mine.score) })
-                    }
-                    BoardRowView(mine, isMe = true)
+                if (mine != null) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BoardRowView(mine, isMe = true, Modifier.weight(1f))
+                    TextLink("改名", { Leaderboard.startRename(sheet.game, mine.name, mine.score) }, Modifier.padding(horizontal = 12.dp))
                 }
             }
         }
@@ -342,9 +334,9 @@ private fun RenameDialog(
 }
 
 @Composable
-private fun BoardRowView(row: BoardRow, isMe: Boolean) = RankRow(
+private fun BoardRowView(row: BoardRow, isMe: Boolean, modifier: Modifier = Modifier) = RankRow(
     row.rank, row.name, "${row.score}",
     // 读屏一句念完，不拆成名次、名字、分数三段
-    Modifier.clearAndSetSemantics { contentDescription = "第 ${row.rank} 名，${row.name}，${row.score} 分" },
+    modifier.clearAndSetSemantics { contentDescription = "第 ${row.rank} 名，${row.name}，${row.score} 分" },
     mine = isMe,
 )
