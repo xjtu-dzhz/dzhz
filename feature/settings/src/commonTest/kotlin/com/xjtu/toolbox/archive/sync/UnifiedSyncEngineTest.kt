@@ -127,6 +127,8 @@ class UnifiedSyncEngineTest {
         val mobileBaseline = baselines.load(destKey)!!
         assertEquals(DeviceFormFactor.MOBILE_COMPACT.slotId, mobileBaseline.profileFormFactor)
         assertTrue(mobileBaseline.profileKeys.containsKey("home_layout"))
+        val preTabletObjects = transport.objects.toMap()
+        assertTrue(preTabletObjects.keys.none { it.contains(DeviceFormFactor.TABLET_WIDE.slotId) })
 
         // Simulate switching to tablet-wide where no tablet-wide profile exists yet on the remote.
         var activeSlot = DeviceFormFactor.TABLET_WIDE
@@ -151,7 +153,11 @@ class UnifiedSyncEngineTest {
         assertEquals(StoreValue.S("home,schedule,me"), afterTablet["bottom_bar_tabs"])
         assertEquals(DeviceFormFactor.TABLET_WIDE.slotId, baselines.load(destKey)!!.profileFormFactor)
 
-        // Simulate a legacy HarmonyOS baseline whose profileFormFactor was never recorded.
+        // Simulate a legacy HarmonyOS baseline whose profileFormFactor was never recorded,
+        // with remote still at the pre-tablet snapshot (no tablet-wide profile present).
+        transport.objects.clear()
+        transport.objects.putAll(preTabletObjects)
+        assertTrue(transport.objects.keys.none { it.contains(DeviceFormFactor.TABLET_WIDE.slotId) })
         baselines.save(destKey, mobileBaseline.copy(profileFormFactor = ""))
         assertIs<SyncOutcome.Synced>(tabletEngine.syncNow(SyncTrigger.MANUAL_SYNC))
         val afterLegacy = host.readStores().first { it.rawName == "app_settings" }.keys
