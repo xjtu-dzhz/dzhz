@@ -19,6 +19,9 @@ internal class HarmonyGameAudioPolicy {
     private var activePages: Int = 0
     private var appForeground: Boolean = true
 
+    val canPrepare: Boolean
+        get() = activePages > 0
+
     val canPlay: Boolean
         get() = activePages > 0 && appForeground
 

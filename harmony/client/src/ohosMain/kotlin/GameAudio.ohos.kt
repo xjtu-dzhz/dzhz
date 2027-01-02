@@ -109,7 +109,8 @@ internal object OhosGameAudio : GameAudio {
     fun detach() = apply(policy.detach())
 
     override fun prepare() {
-        if (policy.canPlay && bank == null) {
+        // Preload whenever a game route holds a lease, even if the page is not yet RESUMED during push.
+        if (policy.canPrepare && bank == null) {
             bank = worker.async { Sfx.entries.associateWith { ensureActive(); Synth.make(it) } }
         }
     }
