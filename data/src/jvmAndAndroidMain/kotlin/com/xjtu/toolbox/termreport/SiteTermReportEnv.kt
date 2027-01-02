@@ -6,6 +6,7 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.CampusCardSource
+import com.xjtu.toolbox.card.CampusCardStore
 import com.xjtu.toolbox.fitness.FitnessApi
 import com.xjtu.toolbox.fitness.FitnessSource
 import com.xjtu.toolbox.jwapp.CjcxApi
@@ -30,6 +31,9 @@ abstract class SiteTermReportEnv : TermReportEnv {
 
     abstract suspend fun manager(): SessionManager?
 
+    /** 校园卡流水存在哪；没有存的端是 null，每次现取。 */
+    open val cardStore: CampusCardStore? get() = null
+
     override fun reports(account: String?): ReportFiles = DirReportFiles(reportsDir(account))
 
     override suspend fun jwxt(): JwxtScheduleSource? = site(LoginType.JWXT)?.let { JwxtScheduleApi(it) }
@@ -46,7 +50,7 @@ abstract class SiteTermReportEnv : TermReportEnv {
         return JwappApi(site).getGrade().withPreciseScores(precise)
     }
 
-    override suspend fun campusCard(): CampusCardSource? = site(LoginType.CAMPUS_CARD)?.let { AppCampusCardSource(it) }
+    override suspend fun campusCard(): CampusCardSource? = site(LoginType.CAMPUS_CARD)?.let { AppCampusCardSource(it, cardStore) }
 
     override suspend fun fitnessSource(): FitnessSource? = site(LoginType.FITNESS)?.let { FitnessApi(it) }
 }

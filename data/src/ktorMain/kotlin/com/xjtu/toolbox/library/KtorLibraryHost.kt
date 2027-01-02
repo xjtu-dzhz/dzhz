@@ -115,7 +115,16 @@ internal class KtorLibraryHost(
     fun publishBooking(booking: MyBookingInfo?, desk: Boolean, askedAt: Long) {
         accounts.withIdentityLock {
             val now = Clock.System.now().toEpochMilliseconds()
-            if (!isCurrent() || !LibraryBookingOrder.accepts(askedAt, acceptedAt, actedAt, now)) return@withIdentityLock
+            if (!isCurrent()) return@withIdentityLock
+            if (!LibraryBookingOrder.accepts(askedAt, acceptedAt, actedAt, now)) {
+                // 更晚的结果先到了，但人在座位前是扫码时确认的，只有这一份知道：记着的还是这个座位就补上
+                val last = LibraryLog.readMarks(account).lastOrNull()
+                if (desk && booking != null && last != null && last.status != LibraryLog.ENDED && last.seat == booking.seatId && LibraryBookingOrder.accepts(askedAt, 0L, actedAt, now)) {
+                    LibraryLog.recordStatus(account, last.area, last.seat, last.status, desk = true)
+                    onDeskBookingConfirmed(account, booking, askedAt)
+                }
+                return@withIdentityLock
+            }
             acceptedAt = askedAt
             history.refreshed()
             LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText, desk)

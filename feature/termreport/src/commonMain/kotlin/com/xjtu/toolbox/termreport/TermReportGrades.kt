@@ -165,7 +165,7 @@ object TermReportGrades {
 
     private fun markNotified(account: String?, code: String, state: Notified) = store.putString(notifiedKey(account, code), state.name)
 
-    /** 这个账号在本机从哪天开始有手账提醒；没记过就记成今天。打开 App 时就要记，后台第一次查成绩可能晚很多天。 */
+    /** 这个账号在本机从哪天开始有札记提醒；没记过就记成今天。打开 App 时就要记，后台第一次查成绩可能晚很多天。 */
     fun startedOn(account: String?, today: LocalDate = todayOnCampus()): LocalDate {
         val key = "since:${account.orEmpty()}"
         store.getString(key)?.let { saved -> runCatching { LocalDate.parse(saved) }.getOrNull() }?.let { return it }
@@ -183,11 +183,11 @@ object TermReportGrades {
     internal fun decide(state: Notified, termName: String, complete: Boolean, expectedEmpty: Boolean, missing: Int): Triple<Notified, String, String>? =
         when (state) {
             Notified.NONE -> when {
-                complete -> Triple(Notified.COMPLETE, "学期手账写好了", "${termName}的成绩都出齐了，坐下来翻翻这学期吧")
-                expectedEmpty -> Triple(Notified.READY, "学期手账写好了", "${termName}告一段落，坐下来翻翻这学期吧")
-                else -> Triple(Notified.READY, "学期手账写好了", "${termName}结束了，还有 $missing 门成绩没出，出齐了再喊你")
+                complete -> Triple(Notified.COMPLETE, "学期札记写好了", "${termName}的成绩都出齐了，坐下来翻翻这学期吧")
+                expectedEmpty -> Triple(Notified.READY, "学期札记写好了", "${termName}告一段落，坐下来翻翻这学期吧")
+                else -> Triple(Notified.READY, "学期札记写好了", "${termName}结束了，还有 $missing 门成绩没出，出齐了再喊你")
             }
-            Notified.READY -> if (complete) Triple(Notified.COMPLETE, "成绩出齐了", "${termName}的成绩都到齐了，打开学期手账就是完整的一份") else null
+            Notified.READY -> if (complete) Triple(Notified.COMPLETE, "成绩出齐了", "${termName}的成绩都到齐了，打开学期札记就是完整的一份") else null
             Notified.COMPLETE -> null
         }
 
@@ -196,7 +196,7 @@ object TermReportGrades {
      * （通知没权限、中途切了账号，就不记，下一轮再试）。
      * 只看最近结束的**正常学期**：小学期结束不发，也不会把春季学期「成绩出齐了」那条挤掉。学期结束太久才第一次检查的，不补发第一条。
      *
-     * [skipEnded]：这一端原先没有手账提醒。开始有提醒那天（[startedOn]）之前就结束了的学期不补发第一条，
+     * [skipEnded]：这一端原先没有札记提醒。开始有提醒那天（[startedOn]）之前就结束了的学期不补发第一条，
      * 那时成绩还没出齐的，出齐时照常告诉一声。
      */
     suspend fun notificationAfterGrades(

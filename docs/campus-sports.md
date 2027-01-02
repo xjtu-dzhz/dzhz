@@ -1,6 +1,6 @@
 # 校园体育
 
-「校园体育」：体育课程、乐跑、体质测试。Android、桌面、iOS 和鸿蒙用同一套页面，沿用 `AppRoute.Fitness` 和 `fitness` 业务会话；首页体测摘要、小岱查询和学期手账仍走原来的 `FitnessSource`。实时乐跑只有 Android 和鸿蒙有。Web 只有体测成绩页，没有写入入口。
+「校园体育」：体育课程、乐跑、体质测试。Android、桌面、iOS 和鸿蒙用同一套页面，沿用 `AppRoute.Fitness` 和 `fitness` 业务会话；首页体测摘要、小岱查询和学期札记仍走原来的 `FitnessSource`。实时乐跑只有 Android 和鸿蒙有。Web 只有体测成绩页，没有写入入口。
 
 ## 范围
 

@@ -97,7 +97,7 @@ internal class NoticeReadStore(private val preferences: KeyValueStore) {
     }
 }
 
-/** 不论从哪儿打开了 [url]：是通知来源站点的网页就记为看过，并给手账记下是哪个来源。 */
+/** 不论从哪儿打开了 [url]：是通知来源站点的网页就记为看过，并给札记记下是哪个来源。 */
 fun recordNoticeOpened(url: String) {
     val source = NotificationSource.entries.firstOrNull { siteOf(it.baseUrl) == siteOf(url) } ?: return
     UsageLog.add(UsageLog.NOTICES, source.name)

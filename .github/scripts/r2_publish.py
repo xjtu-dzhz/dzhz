@@ -269,7 +269,7 @@ def main() -> int:
     p_dev = sub.add_parser("dev", help="从标准输入读取 GitHub releases，仅上传 dev.json")
     p_dev.add_argument("--tag", required=True)
 
-    # 其它不带版本的 JSON（如学期手账的 project_story.json）：原样传到桶根目录，不缓存
+    # 其它不带版本的 JSON（如学期札记的 project_story.json）：原样传到桶根目录，不缓存
     p_json = sub.add_parser("json")
     p_json.add_argument("--src", required=True)
     p_json.add_argument("--key", required=True)

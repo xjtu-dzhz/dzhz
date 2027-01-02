@@ -87,7 +87,7 @@ R2（`https://dl.dzhz.top`）是默认更新渠道，由 [`r2_publish.py`](../.g
 | `apk/<版本>/app-release.apk` | 正式版安装包 |
 | `apk/preview/<版本>/app-preview.apk` | 测试版安装包，保留 5 个 |
 | `apk/latest/app-release.apk` | 最新正式版的固定地址，官网和二维码使用 |
-| `project_story.json` | 学期手账「关于岱宗盒子」的数据 |
+| `project_story.json` | 学期札记「关于岱宗盒子」的数据 |
 
 - R2 清单里的更新说明来自 `changelog.json`，GitHub Release 的说明按 PR 自动生成。
 - 凭据在仓库 secrets 的 `R2_*`，API Token 只授予桶 `dzhz-releases` 的对象读写权限。

@@ -16,7 +16,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":shared:data"))
             api(project(":core"))
-            // 学期手账的统计、网页和页面；联网取数那半（SiteTermReportEnv）在本模块
+            // 学期札记的统计、网页和页面；联网取数那半（SiteTermReportEnv）在本模块
             api(project(":feature:termreport"))
         }
         jvmAndAndroidMain.dependencies {

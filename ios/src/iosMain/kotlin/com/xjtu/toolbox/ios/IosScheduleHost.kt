@@ -176,7 +176,7 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
     override fun onSystemCalendarChanged() = IosSignals.scheduleChanged()
 }
 
-/** 缺哪学期（[term] 为空是本学期）的课表就补哪学期；[studentId] 给了才补教材。小岱、手账和首页共用。 */
+/** 缺哪学期（[term] 为空是本学期）的课表就补哪学期；[studentId] 给了才补教材。小岱、札记和首页共用。 */
 internal suspend fun ensureIosSchedule(
     workspace: IosWorkspace,
     session: IosCampusSession,

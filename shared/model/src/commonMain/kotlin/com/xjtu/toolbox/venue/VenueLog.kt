@@ -15,7 +15,7 @@ import kotlinx.serialization.Serializable
 data class VenueVisit(val date: String, val slot: String, val venue: String, val area: String)
 
 /**
- * 场馆预约的本机记录，给年度手账用。订单缓存只有第一页，更新应用又会清掉，所以每次看「我的订单」时另记一份。
+ * 场馆预约的本机记录，给年度札记用。订单缓存只有第一页，更新应用又会清掉，所以每次看「我的订单」时另记一份。
  * 一个订单一条，键为订单号，几台设备记下的是同一份内容。取消的不留。
  */
 object VenueLog {
@@ -44,7 +44,7 @@ object VenueLog {
         }
     }
 
-    /** 随手账记录一起清空。留下空的条目而不删键，理由见 [UsageLog]；清空过的日子，之后再看到那些订单也不会记回来。 */
+    /** 随札记记录一起清空。留下空的条目而不删键，理由见 [UsageLog]；清空过的日子，之后再看到那些订单也不会记回来。 */
     internal fun clear(account: String) = synchronizedBlock(lock) {
         val store = store(account)
         store.keys().forEach { store.putString(it, "[]") }

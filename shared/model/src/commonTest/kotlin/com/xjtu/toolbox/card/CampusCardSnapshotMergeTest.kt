@@ -4,7 +4,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import com.xjtu.toolbox.util.JournalClock
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 
 /** 学校更正过的以学校为准，学校清掉的本机留着，缺了一截的绝不能当成整段都有。 */
 class CampusCardSnapshotMergeTest {
@@ -129,6 +133,19 @@ class CampusCardSnapshotMergeTest {
         assertEquals(1, merged.transactions.count { it == tx(day(20)) })
         assertEquals(merged, other.mergedWith(mine))
         assertEquals(merged, merged.mergedWith(other), "不来回改")
+    }
+
+    /** 手机时间调到了几个月后：只能算存到最后一笔，调回来以后中间才会去补。 */
+    @Test
+    fun fastPhoneClockDoesNotClaimDaysThatHaveNotHappened() {
+        val today = JournalClock.today()
+        val from = today.minus(40, DateTimeUnit.DAY)
+        val last = today.minus(3, DateTimeUnit.DAY)
+        val future = today.plus(200, DateTimeUnit.DAY)
+        val saved = CampusCardSnapshot(CardInfo()).withTransactions(listOf(tx(last)), from, future)
+        assertEquals(today.toString(), saved.rangeEnd)
+        // 旧版已经写成未来的
+        assertEquals(last, saved.copy(rangeEnd = future.toString()).heldRange()?.endInclusive)
     }
 
     @Test

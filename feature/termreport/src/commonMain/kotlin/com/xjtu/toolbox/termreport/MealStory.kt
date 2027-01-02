@@ -7,7 +7,7 @@ import com.xjtu.toolbox.card.mealSlotOf
 import kotlinx.datetime.LocalDate
 
 /**
- * 手账里吃饭的几页：猜哪家去得最多、每个月的窗口、口味换了、一般几点吃、食堂小票。年度和学期共用。
+ * 札记里吃饭的几页：猜哪家去得最多、每个月的窗口、口味换了、一般几点吃、食堂小票。年度和学期共用。
  * 都从校园卡流水里算，次数不够的那一样就没有，不硬挑一个出来。
  */
 data class MealStory(
@@ -67,7 +67,7 @@ private fun visitsOf(meals: List<Transaction>): List<MealVisit> = meals.mapNotNu
     MealVisit(date, mealSlotOf(hour) ?: "$hour 点", minute, place, canteenOf(place))
 }.sortedWith(compareBy({ it.date }, { it.minute })).distinctBy { Triple(it.date, it.slot, it.place) }
 
-/** [days] 是这份手账一共多少天；前后两半比口味时，[split] 那天起算后一半。 */
+/** [days] 是这份札记一共多少天；前后两半比口味时，[split] 那天起算后一半。 */
 internal fun mealStory(txs: List<Transaction>, days: Int, split: LocalDate): MealStory? {
     val visits = mealVisits(txs)
     if (visits.isEmpty()) return null
@@ -85,7 +85,7 @@ internal fun mealStory(txs: List<Transaction>, days: Int, split: LocalDate): Mea
     )
 }
 
-/** 按一年定的门槛，日子短的手账跟着往下折，最多折一半；三百天以上算一整年。 */
+/** 按一年定的门槛，日子短的札记跟着往下折，最多折一半；三百天以上算一整年。 */
 internal fun scaled(yearly: Int, days: Int): Int = (yearly * (days / 300.0).coerceIn(0.5, 1.0)).toInt()
 
 /** 一顿饭跑了同一个食堂的几个窗口，也只算去了一次。 */

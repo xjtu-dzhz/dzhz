@@ -1,4 +1,4 @@
-// :feature:termreport —— 学期手账、年度手账：统计、文案、网页和页面。
+// :feature:termreport —— 学期札记、年度札记：统计、文案、网页和页面。
 // 报告要把校园卡、小游戏、小岱、首页几处的数据放在一起算，所以依赖那几个功能模块，这是「功能模块互不依赖」的例外（见 CONTRIBUTING.md §4）。
 // 没有 wasmJs：取数在 :shared:data，那边没有网页目标。
 plugins {

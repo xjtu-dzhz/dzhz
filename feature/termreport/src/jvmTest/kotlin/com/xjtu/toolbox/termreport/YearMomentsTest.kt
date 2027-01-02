@@ -7,7 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** 年度手账「那一刻」的几页：只说本机真记下的，说不准的宁可不说。 */
+/** 年度札记「那一刻」的几页：只说本机真记下的，说不准的宁可不说。 */
 class YearMomentsTest {
     private fun tx(d: LocalDate, hm: String, where: String, amount: Double = -12.0) =
         Transaction(time = "$d $hm:00", merchant = where, amount = amount)

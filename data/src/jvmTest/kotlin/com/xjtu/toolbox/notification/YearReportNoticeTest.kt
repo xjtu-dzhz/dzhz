@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 
-/** 年度手账提醒只发给有年度手账页的那一端。 */
+/** 年度札记提醒只发给有年度札记页的那一端。 */
 class YearReportNoticeTest {
 
     private class Host(override val account: String?, override val supportsYearReport: Boolean) : ReminderHost {

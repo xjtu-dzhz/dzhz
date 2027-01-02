@@ -1,4 +1,4 @@
-/* 两份手账共用的几样颜色：这里是深色的，纸色的在 year.css */
+/* 两份札记共用的几样颜色：这里是深色的，纸色的在 year.css */
 :root{--ink:#fff;--ink2:rgba(255,255,255,.62);--line:rgba(255,255,255,.18);--sheet:rgba(255,255,255,.07);--dot:#1B1A26}
 html,body{margin:0;height:100%;background:#0E1122;color:#fff;font-family:-apple-system,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 main{height:100%;overflow-y:scroll;scroll-snap-type:y mandatory;scroll-behavior:smooth;overscroll-behavior-y:contain}
@@ -313,7 +313,7 @@ section{padding-top:max(env(safe-area-inset-top),var(--safe-top,48px));padding-b
 body.sharing .pbar,body.sharing .chev,body.sharing .drawer{display:none!important}
 @media (prefers-reduced-motion:reduce){#intro{display:none}.pz-orb{transform:scale(1);opacity:.85}.pz-kw{opacity:.22!important;transform:none!important}.pz-card,.pz-title,.pz-why,.pz-meta,.pz-hl li{opacity:1!important;transform:none!important;filter:none!important}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.r{opacity:1!important;transform:none!important}section .vbars .bar{height:calc(var(--v) * 80px)}section .hbar .fill{width:calc(var(--v) * 100%)}section .seg i{width:var(--w)}section .hrs i{height:calc(var(--v) * 100%)}section .heat rect{opacity:1}}
-/* ── 两份手账共用的几页 ── */
+/* ── 两份札记共用的几页 ── */
 /* 页脚小注 */
 .fnote{margin-top:16px;padding-top:7px;border-top:1px solid var(--line);font-size:11px;line-height:1.6;color:var(--ink2)}
 /* 先猜再翻：没翻开时只有名字；分享、导出时直接翻开 */
@@ -335,7 +335,7 @@ body.sharing .pbar,body.sharing .chev,body.sharing .drawer{display:none!importan
 .mc-x i{position:absolute;top:-4px;width:8px;height:8px;margin-left:-5px;border-radius:50%;box-sizing:content-box;border:1px solid var(--a);background:var(--dot)}
 .mc-x i.u{top:-7px;width:14px;height:14px;margin-left:-8px;background:var(--a)}
 .mc-l{display:flex;justify-content:space-between;font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums}
-/* 食堂小票：两份手账里都是一张白纸 */
+/* 食堂小票：两份札记里都是一张白纸 */
 .rc{position:relative;width:min(100%,300px);margin:0 auto 8px;box-sizing:border-box;padding:22px 20px 20px;background:#FFFEFB;color:#2B2622;font-family:"Courier New","Noto Sans Mono CJK SC",monospace;box-shadow:0 10px 26px rgba(80,60,30,.14)}
 .rc::before,.rc::after{content:"";position:absolute;left:0;right:0;height:6px;background:linear-gradient(135deg,#FFFEFB 4px,transparent 0),linear-gradient(225deg,#FFFEFB 4px,transparent 0);background-size:8px 8px}
 .rc::before{top:-6px;transform:scaleY(-1)}.rc::after{bottom:-6px}

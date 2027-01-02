@@ -66,7 +66,7 @@ interface MobilePageHost {
  */
 val LocalAppNavBack = staticCompositionLocalOf<() -> Unit> { error(CoreStrings.current.errorNavBackMissing) }
 
-/** 横向手势归页面自己用的（翻页、网页横滚、小游戏、手账）：关掉页内右滑返回，屏幕边缘的系统返回照常。 */
+/** 横向手势归页面自己用的（翻页、网页横滚、小游戏、札记）：关掉页内右滑返回，屏幕边缘的系统返回照常。 */
 private val noSwipeBack: Set<KClass<out AppRoute>> = setOf(
     AppRoute.Jiaocai1Reader::class, AppRoute.Browser::class, AppRoute.TermReport::class,
     AppRoute.GameMerge::class, AppRoute.GameBlocks::class, AppRoute.GameHop::class,

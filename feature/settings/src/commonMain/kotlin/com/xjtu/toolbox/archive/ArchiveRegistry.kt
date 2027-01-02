@@ -39,10 +39,10 @@ object ArchiveRegistry {
     const val WEBDAV_SYNC_STORE = "webdav_sync"
     const val WRITTEN_AT_STORE = "archive_written_at"
 
-    /** 手账计数的旧数据在这台设备上并过没有（见 `DailyCounters`），带到别的设备上就不对了。 */
+    /** 札记计数的旧数据在这台设备上并过没有（见 `DailyCounters`），带到别的设备上就不对了。 */
     const val COUNTERS_MOVED_STORE = "daily_counters_moved"
 
-    /** 这台设备在手账记录里的编号（见 `UsageLog`），带到别的设备上，两台会写同一份；还有每台手机单独打开的熄屏记录。 */
+    /** 这台设备在札记记录里的编号（见 `UsageLog`），带到别的设备上，两台会写同一份；还有每台手机单独打开的熄屏记录。 */
     const val USAGE_DEVICE_STORE = "usage_device"
 
     /** 端内私有、永不进档案的前缀（与 `WrittenAtKeys.kt` 保持一致）。 */
@@ -133,7 +133,7 @@ object ArchiveRegistry {
         "reminder_watch" to setOf("seen_exam_*", "cursor_lms*"),
     )
 
-    /** 分设备之前的手账计数：一份 JSON 存着这台设备的累计，两台设备整份互相覆盖只会算错，不自动同步。新的记在 `usage_log`。 */
+    /** 分设备之前的札记计数：一份 JSON 存着这台设备的累计，两台设备整份互相覆盖只会算错，不自动同步。新的记在 `usage_log`。 */
     val usageCounters = setOf("app_usage", "game_playtime", "zyxf_usage", "room_queries")
 
     private val table: Map<String, Entry> = buildMap {
@@ -209,7 +209,7 @@ object ArchiveRegistry {
         for (name in usageCounters) {
             put(name, Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
         }
-        // 手账的按天记录：每台设备一个月一份，各写各的，可以同步；这两天的还没并进去，只留在本机
+        // 札记的按天记录：每台设备一个月一份，各写各的，可以同步；这两天的还没并进去，只留在本机
         put("usage_log", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         // 订过的场馆（一个订单一条）、留给年底的自己的一句话（一年一条）
         put("venue_log", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))

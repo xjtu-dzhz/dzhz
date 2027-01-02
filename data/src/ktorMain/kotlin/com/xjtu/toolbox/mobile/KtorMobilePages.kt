@@ -134,6 +134,7 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.faculty.FacultyDirectSource
 import com.xjtu.toolbox.faculty.FacultyKtor
 import com.xjtu.toolbox.faculty.FacultyScreen
+import com.xjtu.toolbox.faculty.InitialsFacultyPhoto
 import com.xjtu.toolbox.feedback.BulletinFeedbackPolls
 import com.xjtu.toolbox.feedback.FeedbackScreen
 import com.xjtu.toolbox.feedback.FeedbackStore
@@ -150,6 +151,8 @@ import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
 import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
 import com.xjtu.toolbox.home.HomeStat
+import com.xjtu.toolbox.home.requeryBooking
+import com.xjtu.toolbox.home.requeryHomework
 import com.xjtu.toolbox.home.HomeStatStore
 import com.xjtu.toolbox.home.couponEntry
 import com.xjtu.toolbox.home.publishCoupons
@@ -1145,7 +1148,7 @@ private fun KtorDegreePage(context: KtorPageContext) {
         DegreeScreen(source = demo.degree, onBack = context.back)
         return
     }
-    KtorSiteGate(context, LoginType.JWXT) { workspace ->
+    KtorSiteGate(context, LoginType.JWXT, loginFirst = false) { workspace ->
         DegreeScreen(
             source = remember(workspace) {
                 workspace.accounts.degree(workspace.epoch, workspace.accounts.timetable(workspace.epoch, interactive = true), workspace.cache)
@@ -1476,7 +1479,7 @@ private fun KtorYellowPagePage(context: KtorPageContext) {
     YellowPageScreen(
         api = remember(context.workspace) { mobileYellowPageApi(ktorCampusPublicClient, context.workspace.cache) },
         onBack = context.back,
-        errorText = { it.message ?: s.ktorYellowPageLoadFailed },
+        errorText = { FriendlyError.of(it, s.ktorYellowPageLoadAction) },
     )
 }
 
@@ -1516,7 +1519,7 @@ private fun KtorFacultyPage(context: KtorPageContext) {
                         null
                     }
                 }
-                bmp?.let { Image(it, contentDescription = null, modifier = modifier) }
+                bmp?.let { Image(it, contentDescription = null, modifier = modifier) } ?: InitialsFacultyPhoto(member, modifier)
             }
         },
     )
@@ -1578,6 +1581,8 @@ private fun KtorInboxPage(context: KtorPageContext) {
                 workspace.accountId,
                 silent = false,
                 online = { workspace.platform.isOnline() != false },
+                requeryLibraryBooking = { workspace.requeryBooking() },
+                requeryHomework = { workspace.requeryHomework() },
             )
         }
     }
@@ -1620,7 +1625,7 @@ private fun KtorLmsPage(context: KtorPageContext, route: AppRoute.Lms) {
         )
         return
     }
-    KtorSiteGate(context, LoginType.LMS) { workspace ->
+    KtorSiteGate(context, LoginType.LMS, loginFirst = false) { workspace ->
         val source = workspace.foregroundLms ?: return@KtorSiteGate
         val hints = remember { keyValueStore("feature_hints") }
         val lmsScope = rememberCoroutineScope()

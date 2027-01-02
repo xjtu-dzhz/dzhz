@@ -646,6 +646,8 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             return object : KtorNoticeDeliveryHandle {
                 override val campus: KtorCampusSwitchesHandle = object : KtorCampusSwitchesHandle {
                     override val switches: StateFlow<Set<ReminderKind>?> get() = switchesFlow.asStateFlow()
+                    /** 系统不保证后台何时运行，赶不上开课前那几分钟，没刷卡提醒做不了。 */
+                    override val supported get() = super.supported - ReminderKind.SWIPE
                     override suspend fun reconcile(kind: ReminderKind?, enabled: Boolean?) {
                         if (kind != null && enabled != null) {
                             reminders.setEnabled(kind, enabled)
@@ -664,6 +666,10 @@ internal object IosMobilePlatform : KtorMobilePlatform {
                     IosSignals.scheduleChanged()
                 }
                 override suspend fun requestPermission(result: (Boolean) -> Unit) = result(IosNotify.request())
+                override suspend fun allowed(): Boolean = IosNotify.refreshStatus()
+                override suspend fun fixPermission() {
+                    if (IosNotify.denied) openInSafari(platform.UIKit.UIApplicationOpenNotificationSettingsURLString) else IosNotify.request()
+                }
                 override fun subscribe(kind: CommunityActivityKind, enabled: Boolean) {
                     val rk = if (kind == CommunityActivityKind.REPLY) ReminderKind.COMMUNITY_REPLY else ReminderKind.COMMUNITY_MENTION
                     reminders.setEnabled(rk, enabled)
@@ -672,8 +678,10 @@ internal object IosMobilePlatform : KtorMobilePlatform {
                     }
                 }
                 override fun handleIntent(text: String, open: (AppRoute) -> Unit, forwardToAgent: (AgentForward) -> Unit): Boolean = false
-                /** 新通知由后台检查取，首页只读存下的。 */
-                override suspend fun refreshHomeNotices(owner: String, isCurrent: () -> Boolean) = Unit
+                /** 后台要等系统叫醒，没给通知权限时还不查，所以在前台也查；和后台用同一份间隔，不重复。 */
+                override suspend fun refreshHomeNotices(owner: String, isCurrent: () -> Boolean) {
+                    if (isCurrent()) IosRefreshRound.schoolNotices(iosAccounts.session())
+                }
             }
         }
 

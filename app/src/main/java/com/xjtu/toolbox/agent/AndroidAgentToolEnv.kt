@@ -16,7 +16,7 @@ import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.card.appCampusCardStore
 import com.xjtu.toolbox.data.AppDatabase
 import com.xjtu.toolbox.data.DataCache
-import com.xjtu.toolbox.emptyroom.EmptyRoomCache
+import com.xjtu.toolbox.emptyroom.KeyValueRoomStore
 import com.xjtu.toolbox.emptyroom.EmptyRoomStore
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.lms.LmsDownloadStore
@@ -54,7 +54,7 @@ class AndroidAgentToolEnv(
 
     override val cardStore: CampusCardStore get() = appCampusCardStore(context)
 
-    override val emptyRoomStore: EmptyRoomStore get() = EmptyRoomCache(context)
+    override val emptyRoomStore: EmptyRoomStore get() = KeyValueRoomStore()
 
     override fun yellowPage(): YellowPageSource = appYellowPageApi(context)
 
