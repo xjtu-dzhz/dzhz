@@ -58,6 +58,7 @@
 | `feature/campus/.../card/CampusCardScreen.kt` | 顶栏菜单（`actions`）、多列表页 |
 
 - 页面使用 [`PageScaffold`](https://xjtu-dzhz.github.io/compose-dzhz-ui/components/page-scaffold)，主列表使用 [`PageList`](https://xjtu-dzhz.github.io/compose-dzhz-ui/components/page-list)。自行使用 `LazyColumn`、`LazyVerticalGrid` 时，须调用 `ReportScrollPosition`，由 `ScrollReportGuardTest` 检查。
+- 页面里自己管的下一级（二级设置、列表点进详情），用组件库的 [`PageLevelContent`](https://xjtu-dzhz.github.io/compose-dzhz-ui/components/page-level)、`SharedAnimatedContent`，逐层进入的分类和文件夹用 [`AppDrillContent`](https://xjtu-dzhz.github.io/compose-dzhz-ui/components/switch-content)。**不要**用开关直接换掉整页，否则打开时没有滑动，返回手势也不跟手，由 `PageSwitchGuardTest` 检查。下一级里不再另写 `BackHandler`，它会拦下返回手势。视频和网页占满整屏的除外。
 - 固定在顶栏下方的搜索框、分类条和切换条放入 `bottomContent`，否则滚动时会被顶栏的模糊遮住。正文全部位于顶栏下方、不会滚到顶栏后面的页面，用 `BelowTopBar` 包住。
 - 边输入边显示结果、搜索框不随列表滚动的页面，在列表前调用 `SearchFromTop`：更换搜索词后从顶部开始显示，同一搜索词的结果更新时不改变用户的滚动位置。
 - 本地过滤名称、标题等短字段用 `String.matchesSearch`，支持拼音和首字母；正文和描述用 `contains`。需要按匹配程度排序时用 `searchRanked`。两者对空查询都返回无结果，由调用方决定显示内容。匹配规则来自 [kmp-pinyin](https://github.com/xjtu-dzhz/kmp-pinyin)，修改须先提交到该仓库。

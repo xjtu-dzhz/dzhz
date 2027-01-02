@@ -1,6 +1,12 @@
 // l10n-ignore-file (developer-only options menu)
 package com.xjtu.toolbox.dev
 
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.page.underPageLevel
+import io.github.dzhz.ui.page.rememberPageLevel
+import io.github.dzhz.ui.page.PageLevelContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,20 +33,22 @@ import com.xjtu.toolbox.update.PrBuild
 internal fun DeveloperOptionsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var watching by rememberSaveable { mutableStateOf(false) }
-    if (watching) {
-        PrWatch(onBack = { watching = false })
-        return
-    }
-    DeveloperOptions(remember(context) { DemoOptions.settings(context) }, forced = DemoOptions.ALWAYS_ON, onBack = onBack) {
-        // 正式版和测试版不列：装 PR 测试包、盯 CI 是 Dev 应用的事
-        if (DemoOptions.ALWAYS_ON) SettingsCard {
-            ArrowPreference(
-                title = "PR 与 CI",
-                summary = "看检查过没过，装某个 PR 的测试包",
-                onClick = { watching = true },
-            )
+    val watchLevel = rememberPageLevel(watching)
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().underPageLevel(watchLevel)) {
+            DeveloperOptions(remember(context) { DemoOptions.settings(context) }, forced = DemoOptions.ALWAYS_ON, onBack = onBack) {
+                // 正式版和测试版不列：装 PR 测试包、盯 CI 是 Dev 应用的事
+                if (DemoOptions.ALWAYS_ON) SettingsCard {
+                    ArrowPreference(
+                        title = "PR 与 CI",
+                        summary = "看检查过没过，装某个 PR 的测试包",
+                        onClick = { watching = true },
+                    )
+                }
+                DemoNotificationScriptCard()
+            }
         }
-        DemoNotificationScriptCard()
+        PageLevelContent(watchLevel, onBack = { watching = false }) { PrWatch(onBack = { watching = false }) }
     }
 }
 

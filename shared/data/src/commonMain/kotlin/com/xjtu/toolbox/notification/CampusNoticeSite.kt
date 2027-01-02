@@ -1,6 +1,7 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.error.saysEmpty
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.html.dom.HtmlElement
 import com.xjtu.toolbox.html.dom.HtmlText
@@ -230,6 +231,10 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         val notices = items.mapNotNull { parseListItem(it, url) }.distinctBy { Triple(it.title, it.link, it.source) }
             .settleUndated()
         val next = findNextAbsUrl(doc, url)
+        // 到这里备选路径都试过了。还能往下翻的照常翻；翻到后面才空的是翻完了
+        if (page == 1 && notices.isEmpty() && next == null && !saysEmpty(doc.text())) {
+            return NotificationPage(emptyList(), hasMore = false, failed = true, unrecognized = true)
+        }
         cursor.value = Cursor(page, next, first)
         return NotificationPage(notices, next != null)
     }

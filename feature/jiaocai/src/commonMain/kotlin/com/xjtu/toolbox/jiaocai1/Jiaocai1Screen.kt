@@ -651,9 +651,8 @@ private fun CategoryTab(
     val strings = JiaocaiStrings.current
     // 上次失败的留给用户点重试：每次切过来都自动重来，会反复登录学校
     LaunchedEffect(vm, active) { if (active && vm.categoryErrorText == null) vm.loadCategories() }
-    BackHandler(enabled = vm.categoryPath.isNotEmpty()) {
-        vm.categoryPath = vm.categoryPath.dropLast(1)
-    }
+    val goUp = { vm.categoryPath = vm.categoryPath.dropLast(1) }
+    BackHandler(enabled = vm.categoryPath.isNotEmpty(), onBack = goUp)
 
     Column(Modifier.fillMaxSize()) {
         when {
@@ -676,6 +675,7 @@ private fun CategoryTab(
                     contentKey = { path -> path.joinToString("/") { it.id } },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     label = "jiaocai1Category",
+                    onBack = goUp.takeIf { vm.categoryPath.isNotEmpty() },
                 ) { path ->
                     CategoryLevel(
                         path = path,
