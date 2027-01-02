@@ -4,6 +4,7 @@ import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.bulletin.BulletinStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.settings.SettingsStore
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,11 +22,15 @@ class LaunchBulletinsPollTest {
     private val feed = """{"bulletins":[{"id":"p1","title":"晚饭吃什么","body":"选一个","options":["面","饭"]}]}"""
 
     @BeforeTest
-    fun clear() = keyValueStore("bulletin_store").clear()
+    fun clear() {
+        keyValueStore("bulletin_store").clear()
+        keyValueStore(SettingsStore.APP_SETTINGS_FILE).clear()
+    }
 
     private fun launch(
         vote: suspend (String, List<String>) -> Unit = { _, _ -> },
         votesOf: (suspend (List<String>) -> Map<String, List<String>>)? = null,
+        feed: String = this.feed,
     ) = LaunchBulletins(
         versionName = "6.7.0", versionCode = 120, scope = CoroutineScope(Dispatchers.Unconfined),
         updates = object : LaunchUpdateHost {
@@ -69,5 +74,19 @@ class LaunchBulletinsPollTest {
         repeat(2) { bulletins.present(bulletins.refresh()) }
         assertEquals(listOf("p1"), bulletins.hero.map { it.id })
         assertEquals(2, asked)
+    }
+
+    @Test
+    fun `开了不弹出投票，投票只留在首页，重要公告照弹`() = runBlocking {
+        val popup = """{"id":"p1","title":"晚饭吃什么","body":"选一个","block":true,"options":["面","饭"]}"""
+        val critical = """{"id":"c1","level":"critical","title":"今晚维护","body":"无法登录"}"""
+        suspend fun shown(vararg rows: String) = launch(feed = """{"bulletins":[${rows.joinToString()}]}""").let { it.present(it.refresh()); it.dialog?.id to it.hero.map { row -> row.id } }
+
+        assertEquals("p1" to listOf("p1"), shown(popup))
+        SettingsStore().skipPollPopups = true
+        assertEquals(null to listOf("p1"), shown(popup))
+        assertEquals("c1" to listOf("c1", "p1"), shown(popup, critical))
+        // 投票排在前面也不能挡住后面的重要公告
+        assertEquals("c1", shown(popup.replace("\"block\":true", "\"level\":\"force_update\""), critical).first)
     }
 }

@@ -10,6 +10,7 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.stableLazyListKeys
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.motion.SegmentedBar
 import io.github.dzhz.ui.lists.LegendItem
@@ -38,7 +39,7 @@ import androidx.compose.foundation.lazy.items
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.adaptive.readableWidth
-import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
@@ -161,6 +162,12 @@ fun SchoolCourseScreen(
         }
 
         val listState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
+        // 列表和键取自同一份结果：网格里再读 vm.result 会先于重组拿到新列表，和旧键对不上就越界
+        val result = vm.result
+        // 教务可能把同一个教学班返回几行，都留着
+        val courseKeys = remember(result) {
+            result?.courses.orEmpty().stableLazyListKeys { it.teachingClassId.ifBlank { "${it.courseCode}_${it.sectionNumber}" } }
+        }
 
         // 宽屏：学期和搜索条件限宽居中，课程卡分两三列（见 AdaptiveCardGrid）。
         // 以前一列卡片横跨整个平板宽度，课程名在最左、上课时间在最右。
@@ -406,14 +413,14 @@ fun SchoolCourseScreen(
             }
 
             // ── 课程列表 ──
-            vm.result?.let { r ->
+            result?.let { r ->
                 if (r.courses.isEmpty() && !vm.isSearching) {
                     fullLineItem(key = "empty") {
                         EmptyState(strings.scEmptyTitle, strings.scEmptySubtitle, Icons.Default.SearchOff)
                     }
                 }
 
-                items(r.courses, key = { it.teachingClassId.ifBlank { "${it.courseCode}_${it.sectionNumber}" } }) { course ->
+                itemsIndexed(r.courses, key = { index, _ -> courseKeys[index] }) { _, course ->
                     CourseCard(course = course, onClick = { detailCourse = course })
                 }
 

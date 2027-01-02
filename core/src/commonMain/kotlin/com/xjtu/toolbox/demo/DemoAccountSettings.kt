@@ -84,7 +84,7 @@ fun rememberGuestSettingsHost(
     return remember(version, uri, dataPrivacySection) {
         object : SettingsHost {
             override val versionText = version
-            override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.DYNAMIC_COLOR, SettingsRow.NAV_STYLE)
+            override val honoredRows = setOf(SettingsRow.POLL_POPUPS, SettingsRow.DARK_MODE, SettingsRow.DYNAMIC_COLOR, SettingsRow.NAV_STYLE)
             override val changelog = emptyList<ChangelogEntry>()
             override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
             override val noticeSection = null
@@ -151,5 +151,6 @@ fun SettingsHost.withDemoCapabilities(): SettingsHost = object : SettingsHost by
     override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
     override val noticeSection = null
     override val dataPrivacySection = null
+    override val joinUsPage = null
     override val onNetworkModeChanged = null
 }
