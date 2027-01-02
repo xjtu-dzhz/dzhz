@@ -90,6 +90,7 @@ internal fun serviceRow(service: AppService, color: Color?, click: TileClicks): 
     onSeamlessClick = click.openFrom,
     // 插件页没有状态可给：大字放页面标题，小字放插件名
     heroIsTitle = service.pluginPage,
+    art = HomeIcons.art(service.route, service.iconName),
 )
 
 // ── 顶栏折叠进度 ──

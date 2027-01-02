@@ -32,10 +32,10 @@ private val VIVID_PALETTE: Map<String, VividPair> = mapOf(
 
     // ── 校园生活 ──
     AppRoute.CampusCard.id to VividPair(Color(0xFF16A34A), Color(0xFF4ADE80), Color(0xFF15803D)),
-    AppRoute.PaymentCode.id to VividPair(Color(0xFF0D9488), Color(0xFF2DD4BF), Color(0xFF0F766E)),
+    AppRoute.PaymentCode.id to VividPair(Color(0xFF0EA5E9), Color(0xFF38BDF8), Color(0xFF0369A1)),
     AppRoute.Coupon.id to VividPair(Color(0xFFEA580C), Color(0xFFFB923C), Color(0xFFC2410C)),
     AppRoute.Notification.id to VividPair(Color(0xFFEF4444), Color(0xFFF87171), Color(0xFFDC2626)),
-    AppRoute.CampusMap().id to VividPair(Color(0xFF0F9D8A), Color(0xFF45C9B5), Color(0xFF0B7668)),
+    AppRoute.CampusMap().id to VividPair(Color(0xFFE0508F), Color(0xFFF78FB8), Color(0xFFA8285F)),
     AppRoute.CampusBus.id to VividPair(Color(0xFF2563EB), Color(0xFF60A5FA), Color(0xFF1D4ED8)),
     AppRoute.SchoolCalendar.id to VividPair(Color(0xFFD946EF), Color(0xFFE879F9), Color(0xFFA21CAF)),
     AppRoute.Venue.id to VividPair(Color(0xFF4F46E5), Color(0xFF818CF8), Color(0xFF4338CA)),
@@ -56,7 +56,7 @@ private val VIVID_PALETTE: Map<String, VividPair> = mapOf(
     AppRoute.GameXiangqi.id to VividPair(Color(0xFFDC2626), Color(0xFFF87171), Color(0xFFB91C1C)),
 )
 
-/** 卡片着色与水印用色。内置路由取色板；插件声明的颜色原样保留（深色下提亮）。 */
+/** 卡片着色与角上图标的用色。内置路由取色板；插件声明的颜色原样保留（深色下提亮）。 */
 internal fun homeCardVividColor(key: String, fallback: Color, dark: Boolean): Color {
     skinTileColor(key, dark)?.let { return it }
     val preset = VIVID_PALETTE[key] ?: return if (dark) lerp(fallback, Color.White, 0.22f) else fallback

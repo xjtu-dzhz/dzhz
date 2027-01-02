@@ -2,49 +2,6 @@ package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DirectionsBus
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.TravelExplore
-import androidx.compose.material.icons.filled.Celebration
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.automirrored.filled.DirectionsRun
-import androidx.compose.material.icons.automirrored.filled.EventNote
-import androidx.compose.material.icons.automirrored.filled.FactCheck
-import androidx.compose.material.icons.automirrored.filled.ManageSearch
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Badge
-import androidx.compose.material.icons.filled.AutoStories
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.ContactPhone
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.FolderSpecial
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Leaderboard
-import androidx.compose.material.icons.filled.LocalLibrary
-import androidx.compose.material.icons.filled.MeetingRoom
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PersonSearch
-import androidx.compose.material.icons.filled.QrCode
-import androidx.compose.material.icons.filled.RateReview
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.Stadium
-import androidx.compose.material.icons.filled.Timeline
-import androidx.compose.material.icons.filled.GridOn
-import androidx.compose.material.icons.filled.Grain
-import androidx.compose.material.icons.filled.Widgets
-import androidx.compose.material.icons.filled.SportsGymnastics
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Casino
-import androidx.compose.material.icons.filled.VpnKey
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -54,8 +11,6 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DirectionsBus
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.EventSeat
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Notifications
@@ -117,63 +72,65 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.nav.AppRoute
+import io.github.dzhz.ui.controls.SoftIcon
+import io.github.dzhz.ui.controls.SoftIcons
 
 /** 首页「哪个功能配哪个图标」的那张表（目录里没有图标字段）。 */
 object HomeIcons {
 
     /** 主题画了这个功能就用主题的，没画到的用下面的默认图标。 */
     fun of(route: AppRoute): ImageVector =
-        AppSkins.icon(route.id) ?: default(route)
+        AppSkins.icon(route.id) ?: default(route).duo
 
-    private fun default(route: AppRoute): ImageVector = when (route) {
-        AppRoute.Schedule -> Icons.Default.CalendarMonth
-        AppRoute.EmptyRoom -> Icons.Default.MeetingRoom
-        is AppRoute.Lms -> Icons.Default.School
-        AppRoute.SchoolCourse -> Icons.AutoMirrored.Filled.ManageSearch
-        AppRoute.Attendance -> Icons.AutoMirrored.Filled.FactCheck
-        AppRoute.Iclassface -> Icons.Default.ReceiptLong
-        AppRoute.JwappScore -> Icons.Default.Leaderboard
-        AppRoute.Judge -> Icons.Default.RateReview
-        AppRoute.SsActivity -> Icons.Default.Celebration
-        AppRoute.TermReport -> Icons.Default.AutoAwesome
-        AppRoute.Jiaocai -> Icons.AutoMirrored.Filled.MenuBook
-        AppRoute.Jiaocai1 -> Icons.Default.FolderSpecial
-        AppRoute.Library -> Icons.Default.LocalLibrary
-        AppRoute.Zyxf -> Icons.Default.AutoStories
-        AppRoute.Transcript -> Icons.Default.WorkspacePremium
-        AppRoute.Certificates -> Icons.Default.Description
-        AppRoute.StudentInfo -> Icons.Default.Badge
-        AppRoute.Notification -> Icons.Default.Notifications
-        AppRoute.Faculty -> Icons.Default.PersonSearch
-        AppRoute.CampusCard -> Icons.Default.CreditCard
-        AppRoute.PaymentCode -> Icons.Default.QrCode
-        AppRoute.Coupon -> Icons.Default.Restaurant
-        AppRoute.SchoolCalendar -> Icons.AutoMirrored.Filled.EventNote
-        AppRoute.Venue -> Icons.Default.Stadium
-        AppRoute.Fitness -> Icons.AutoMirrored.Filled.DirectionsRun
-        AppRoute.YellowPage -> Icons.Default.ContactPhone
-        AppRoute.CampusBus -> Icons.Default.DirectionsBus
-        is AppRoute.CampusMap -> Icons.Default.Map
-        AppRoute.DegreeProgress -> Icons.Default.Timeline
-        AppRoute.WebVpnConverter -> Icons.Default.VpnKey
-        AppServices.XJTU_LINKS -> Icons.Default.TravelExplore
-        AppRoute.SchoolLinks -> Icons.Outlined.Language
-        AppRoute.Agent -> Icons.Default.SmartToy
-        AppRoute.Community -> Icons.Default.Forum
-        AppRoute.Games -> Icons.Default.SportsEsports
-        AppRoute.Game2048 -> Icons.Default.GridOn
-        AppRoute.GameMerge -> Icons.Default.Grain
-        AppRoute.GameBlocks -> Icons.Default.Widgets
-        AppRoute.GameHop -> Icons.Default.SportsGymnastics
-        AppRoute.GameGomoku -> Icons.Default.Dashboard
-        AppRoute.GameGo -> Icons.Default.Casino
-        AppRoute.GameXiangqi -> Icons.Default.Extension
-        AppRoute.Match -> Icons.Default.Groups
+    private fun default(route: AppRoute): SoftIcon = when (route) {
+        AppRoute.Schedule -> SoftIcons.Calendar
+        AppRoute.EmptyRoom -> SoftIcons.Door
+        is AppRoute.Lms -> SoftIcons.School
+        AppRoute.SchoolCourse -> SoftIcons.Checklist
+        AppRoute.Attendance -> SoftIcons.ClipboardCheck
+        AppRoute.Iclassface -> SoftIcons.Receipt
+        AppRoute.JwappScore -> SoftIcons.Chart
+        AppRoute.Judge -> SoftIcons.Comment
+        AppRoute.SsActivity -> SoftIcons.Party
+        AppRoute.TermReport -> SoftIcons.Spark
+        AppRoute.Jiaocai -> SoftIcons.Book
+        AppRoute.Jiaocai1 -> SoftIcons.Folder
+        AppRoute.Library -> SoftIcons.Library
+        AppRoute.Zyxf -> SoftIcons.Read
+        AppRoute.Transcript -> SoftIcons.Medal
+        AppRoute.Certificates -> SoftIcons.FileText
+        AppRoute.StudentInfo -> SoftIcons.IdCard
+        AppRoute.Notification -> SoftIcons.Bell
+        AppRoute.Faculty -> SoftIcons.PersonSearch
+        AppRoute.CampusCard -> SoftIcons.Card
+        AppRoute.PaymentCode -> SoftIcons.QrCode
+        AppRoute.Coupon -> SoftIcons.Meal
+        AppRoute.SchoolCalendar -> SoftIcons.CalendarNote
+        AppRoute.Venue -> SoftIcons.Ball
+        AppRoute.Fitness -> SoftIcons.Run
+        AppRoute.YellowPage -> SoftIcons.Phone
+        AppRoute.CampusBus -> SoftIcons.Bus
+        is AppRoute.CampusMap -> SoftIcons.Map
+        AppRoute.DegreeProgress -> SoftIcons.Pie
+        AppRoute.WebVpnConverter -> SoftIcons.Key
+        AppServices.XJTU_LINKS -> SoftIcons.Compass
+        AppRoute.SchoolLinks -> SoftIcons.Globe
+        AppRoute.Agent -> SoftIcons.Robot
+        AppRoute.Community -> SoftIcons.Chats
+        AppRoute.Games -> SoftIcons.Gamepad
+        AppRoute.Game2048 -> SoftIcons.Grid
+        AppRoute.GameMerge -> SoftIcons.Layers
+        AppRoute.GameBlocks -> SoftIcons.Widgets
+        AppRoute.GameHop -> SoftIcons.Box
+        AppRoute.GameGomoku -> SoftIcons.Dashboard
+        AppRoute.GameGo -> SoftIcons.Dice
+        AppRoute.GameXiangqi -> SoftIcons.Puzzle
+        AppRoute.Match -> SoftIcons.People
         // 插件公开页：dex 插件是一个个页面，web 插件就是一个网址。
         // 插件不做图标（2026-11），所以这一类没有「按插件区分」的图标可用。
-        is AppRoute.Plugin -> Icons.Outlined.Extension
-        is AppRoute.PluginWeb -> Icons.Outlined.Language
-        else -> Icons.Default.Apps
+        is AppRoute.Plugin -> SoftIcons.Puzzle
+        is AppRoute.PluginWeb -> SoftIcons.Globe
+        else -> SoftIcons.Widgets
     }
 
     /**
@@ -181,6 +138,10 @@ object HomeIcons {
      * 认不出来或没写就按路由取默认。
      */
     fun of(route: AppRoute, iconName: String): ImageVector = semantic(iconName) ?: of(route)
+
+    /** 和 [of] 同一枚图标的 [SoftIcon]，卡片角上的双层图标用；图标来自主题或插件声明时没有。 */
+    fun art(route: AppRoute, iconName: String): SoftIcon? =
+        if (semantic(iconName) == null && AppSkins.icon(route.id) == null) default(route) else null
 
     /**
      * 插件图标白名单：语义名 → 宿主图标。
@@ -264,11 +225,11 @@ object HomeIcons {
 
     /** 分类卡的图标。 */
     fun category(category: ServiceCategory): ImageVector = when (category) {
-        ServiceCategory.CLASS -> Icons.Default.School
-        ServiceCategory.STUDY -> Icons.Default.Leaderboard
-        ServiceCategory.LIFE -> Icons.Default.Restaurant
-        ServiceCategory.TOOL -> Icons.Default.SmartToy
-        ServiceCategory.PLAY -> Icons.Default.SportsEsports
+        ServiceCategory.CLASS -> SoftIcons.School.duo
+        ServiceCategory.STUDY -> SoftIcons.Chart.duo
+        ServiceCategory.LIFE -> SoftIcons.Meal.duo
+        ServiceCategory.TOOL -> SoftIcons.Robot.duo
+        ServiceCategory.PLAY -> SoftIcons.Gamepad.duo
     }
 
     /** 分类借用的配色键（= 该分类里那个代表性功能的 [AppRoute.id]）。 */
