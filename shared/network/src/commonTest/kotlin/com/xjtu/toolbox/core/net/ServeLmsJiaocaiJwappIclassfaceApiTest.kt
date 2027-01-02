@@ -115,7 +115,7 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
               "deadline":"2026-10-10T15:59:00Z","published":true,"createdAt":"2026-09-18T02:00:00Z",
               "updatedAt":"2026-09-19T02:00:00Z","isClosed":false,
               "uploads":[{"id":77,"name":"题目.pdf","type":"application/pdf","size":2048}],
-              "homework":{"submitByGroup":false,"groupId":null,"groupSetName":null,"userSubmitCount":2,
+              "homework":{"submitByGroup":true,"groupId":null,"groupSetName":null,"userSubmitCount":2,
                 "averageScore":88.5,"highestScore":95.0,"lowestScore":70.0,"hasScoreCount":30,
                 "submitTimes":3,"nonSubmitTimes":false},
               "lesson":null,"live":null}}
@@ -132,6 +132,7 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
         assertEquals(mapOf("courseId" to "101", "activityId" to "9001"), calls.single().second, "详情那一发两个参数都要带")
         assertEquals(LmsActivityType.HOMEWORK, detail.type)
         assertEquals("2026-10-10T15:59:00Z", detail.deadline, "服务端并进来的那个 deadline（本端不自己并）")
+        assertTrue(detail.submitByGroup, "小组作业的标记在 homework 块里")
         assertEquals(2, detail.userSubmitCount)
         assertEquals(88.5, detail.averageScore)
         assertEquals(3, detail.submitTimes)
@@ -170,7 +171,7 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
         assertTrue(e.message?.contains("courseId") == true, "理由要写在错误里，实际：${e.message}")
     }
 
-    /** 正文那半：契约刻意不端 `htmlToPlainText` 这个纯函数（`:data` 那份用 jsoup，wasm 编不过） ⇒ 本端自己去掉标签。 */
+    /** 正文转纯文本和各端用同一份，不走接口。 */
     @Test
     fun serveLmsHtmlToPlainTextKeepsTheFourPinnedShapes() = runTest {
         val api = CampusLmsApi(createToolboxClient(engine = engineFor("unused" to "{}")), "", ApiMode.SERVE)

@@ -1,16 +1,20 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.lms.toDto
+import com.xjtu.toolbox.lms.toDetailDto
+import com.xjtu.toolbox.lms.toBriefDto
+import com.xjtu.toolbox.lms.LmsCategoryDto
+import com.xjtu.toolbox.lms.LmsOutlineData
+import com.xjtu.toolbox.lms.LmsActivitiesData
+import com.xjtu.toolbox.lms.LmsDueData
 import com.xjtu.toolbox.server.l10n.ServerStrings
 
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.lms.AppLmsSource
 import com.xjtu.toolbox.lms.LmsAcademicYear
-import com.xjtu.toolbox.lms.LmsActivity
-import com.xjtu.toolbox.lms.LmsActivityType
 import com.xjtu.toolbox.lms.LmsApi
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsCourseAttributes
@@ -261,45 +265,6 @@ internal data class LmsCourseDto(
     val courseAttributes: LmsCourseAttributes,
 )
 
-/** `GET /api/lms/due` 的 `data`：日程页「接下来」那一栏（未提交 + 有截止）。 */
-@Serializable
-internal data class LmsDueData(val count: Int, val items: List<LmsDueDto>)
-
-/** 一条作业截止（`:model` 的 [LmsDue] 的线上形状；作业标题/课程名不是个人数据）。 */
-@Serializable
-internal data class LmsDueDto(
-    val courseId: Int,
-    val courseName: String,
-    val activityId: Int,
-    val title: String,
-    /** 上游给的截止文本，原样留（`:model` 的 `LmsDue.deadline`）。 */
-    val deadline: String,
-    val submitted: Boolean,
-    /** 学堂的「测试」：只进待办，不进日程。 */
-    val exam: Boolean,
-    /** 这一条是什么时候拉到的（ISO-8601；0 ⇒ null）。 */
-    val fetchedAt: String?,
-)
-
-internal fun LmsDue.toDto(): LmsDueDto = LmsDueDto(
-    courseId = courseId,
-    courseName = courseName,
-    activityId = activityId,
-    title = title,
-    deadline = deadline,
-    submitted = submitted,
-    exam = exam,
-    fetchedAt = fetchedAt.takeIf { it > 0L }?.let { java.time.Instant.ofEpochMilli(it).toString() },
-)
-/** `GET /api/lms/activities` 的 `data`。 */
-@Serializable
-internal data class LmsActivitiesData(
-    /** 请求里那个课程 id，原样回。 */
-    val courseId: Int,
-    val count: Int,
-    val activities: List<LmsActivityBriefDto>,
-)
-
 @Serializable
 internal data class LmsNotificationsData(val notifications: List<LmsNotification>)
 
@@ -387,104 +352,6 @@ private suspend fun io.ktor.server.application.ApplicationCall.respondRead(ok: B
         ApiEnvelope<LmsReadData>(ApiErrors.UPSTREAM_FAILED, LmsReadData(false), ServerStrings.current.lmsMarkReadRejected(what)),
     )
 
-/** 一门课的活动加分栏；[homeworkSubmitted] 的键是作业 id（JSON 对象键只能是字符串）。 */
-@Serializable
-internal data class LmsOutlineData(
-    val courseId: Int,
-    val activities: List<LmsActivityBriefDto>,
-    val categories: List<LmsCategoryDto>,
-    val homeworkSubmitted: Map<String, Boolean>,
-)
-
-/** 一栏：新站栏目名（`courseware`、`homework`…）与成员活动 id。 */
-@Serializable
-internal data class LmsCategoryDto(val key: String, val activityIds: List<Int>)
-
-/** 列表里的一条活动（`:core` 的 [LmsActivity] 在列表接口里能给出来的那些格）。 */
-@Serializable
-internal data class LmsActivityBriefDto(
-    val id: Int,
-    val courseId: Int,
-    val type: String,
-    val title: String,
-    val moduleId: Int?,
-    val startTime: String?,
-    val visibleStartAt: String?,
-    val endTime: String?,
-    /** 截止时间：**只有列表接口给**（详情里没有），见文件头 KDoc 与 [LmsActivity.deadline]。 */
-    val deadline: String?,
-    val submitByGroup: Boolean,
-    val published: Boolean,
-    val createdAt: String,
-    val updatedAt: String,
-    /** 活动是否已结束（学堂关掉后附件 `/blob` 会 403）。 */
-    val isClosed: Boolean,
-)
-
-/** `GET /api/lms/activity` 的 `data`。 */
-@Serializable
-internal data class LmsActivityData(
-    val id: Int,
-    val courseId: Int,
-    val type: String,
-    val title: String,
-    /** 正文原文（HTML）：作业/课件在 `data.description`，页面型在 `data.content`（`:data` 挑好的那个）。 */
-    val description: String?,
-    val moduleId: Int?,
-    val startTime: String?,
-    val visibleStartAt: String?,
-    val endTime: String?,
-    val deadline: String?,
-    val published: Boolean,
-    val createdAt: String,
-    val updatedAt: String,
-    val isClosed: Boolean,
-    /** 附件**元数据**；三个下载/预览地址不投影（见文件头 KDoc）。 */
-    val uploads: List<LmsUploadDto>,
-    /** `type == "homework"` 时的那一块。 */
-    val homework: LmsHomeworkDto?,
-    /** `type == "lesson"` 时的那一块。 */
-    val lesson: LmsLessonDto?,
-    /** `type == "lecture_live"` 时的那一块。 */
-    val live: LmsLiveDto?,
-)
-
-/** 一份附件的元数据（`{id, name, type, size}`，**没有地址**）。 */
-@Serializable
-internal data class LmsUploadDto(val id: Int, val name: String, val type: String, val size: Long)
-
-/** 作业专有格。 */
-@Serializable
-internal data class LmsHomeworkDto(
-    val submitByGroup: Boolean,
-    val groupId: Int?,
-    val groupSetName: String?,
-    val userSubmitCount: Int,
-    val averageScore: Double?,
-    val highestScore: Double?,
-    val lowestScore: Double?,
-    /** 已批阅人数。 */
-    val hasScoreCount: Int?,
-    /** 允许提交次数；[nonSubmitTimes] 为 true 表示不限次。 */
-    val submitTimes: Int?,
-    val nonSubmitTimes: Boolean,
-)
-
-/** 课堂专有格。视频列表与地址不投影（见文件头 KDoc），只给条数。 */
-@Serializable
-internal data class LmsLessonDto(val lessonStart: String?, val lessonEnd: String?, val replayVideoCount: Int)
-
-/** 直播专有格。流地址与回放列表不投影（见文件头 KDoc）。 */
-@Serializable
-internal data class LmsLiveDto(
-    val liveRoomName: String?,
-    val liveRoomCode: String?,
-    val liveStatus: String?,
-    val externalLiveId: Int?,
-    val viewLive: Boolean,
-    val viewRecord: Boolean,
-)
-
 // ── 投影 helpers ─────────────────────────────────────────────────────
 
 private fun LmsCourseSummary.toDto() = LmsCourseDto(
@@ -500,75 +367,6 @@ private fun LmsCourseSummary.toDto() = LmsCourseDto(
     semester = semester,
     department = department,
     courseAttributes = courseAttributes,
-)
-
-private fun LmsActivity.toBriefDto() = LmsActivityBriefDto(
-    id = id,
-    courseId = courseId,
-    // 学校的原始类型串：认不出的新类型也照传，客户端据此分栏、显示
-    type = typeValue.ifEmpty { type.value },
-    title = title,
-    moduleId = moduleId,
-    startTime = startTime,
-    visibleStartAt = visibleStartAt,
-    endTime = endTime,
-    deadline = deadline,
-    submitByGroup = submitByGroup,
-    published = published,
-    createdAt = createdAt,
-    updatedAt = updatedAt,
-    isClosed = isClosed,
-)
-
-private fun LmsActivity.toDetailDto() = LmsActivityData(
-    id = id,
-    courseId = courseId,
-    type = type.value,
-    title = title,
-    description = description,
-    moduleId = moduleId,
-    startTime = startTime,
-    visibleStartAt = visibleStartAt,
-    endTime = endTime,
-    deadline = deadline,
-    published = published,
-    createdAt = createdAt,
-    updatedAt = updatedAt,
-    isClosed = isClosed,
-    uploads = uploads.map { LmsUploadDto(id = it.id, name = it.name, type = it.type, size = it.size) },
-    homework = if (type == LmsActivityType.HOMEWORK) {
-        LmsHomeworkDto(
-            submitByGroup = submitByGroup,
-            groupId = groupId,
-            groupSetName = groupSetName,
-            userSubmitCount = userSubmitCount,
-            averageScore = averageScore,
-            highestScore = highestScore,
-            lowestScore = lowestScore,
-            hasScoreCount = hasScoreCount,
-            submitTimes = submitTimes,
-            nonSubmitTimes = nonSubmitTimes,
-        )
-    } else {
-        null
-    },
-    lesson = if (type == LmsActivityType.LESSON) {
-        LmsLessonDto(lessonStart = lessonStart, lessonEnd = lessonEnd, replayVideoCount = replayVideoCount)
-    } else {
-        null
-    },
-    live = if (type == LmsActivityType.LECTURE_LIVE) {
-        LmsLiveDto(
-            liveRoomName = liveRoomName,
-            liveRoomCode = liveRoomCode,
-            liveStatus = liveStatus,
-            externalLiveId = externalLiveId,
-            viewLive = viewLive,
-            viewRecord = viewRecord,
-        )
-    } else {
-        null
-    },
 )
 
 // ── 常量 ─────────────────────────────────────────────────────────────
