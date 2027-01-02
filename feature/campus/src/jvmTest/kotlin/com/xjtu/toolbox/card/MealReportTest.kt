@@ -54,6 +54,11 @@ class MealReportTest {
     }
 
     @Test
+    fun `十点多吃的也算早饭，和分析页一致`() {
+        assertEquals(3, MealReport.build(sample + tx("2026-03-05 10:30:00", "康桥苑一楼包子", -4.0))!!.breakfastDays)
+    }
+
+    @Test
     fun `没写商户名的是一顿饭，但不是一家档口`() {
         val unnamed = (5..9).map { tx("2026-03-0$it 12:00:00", "电子账户", -12.0) }
         val r = MealReport.build(sample + unnamed)!!

@@ -1,5 +1,6 @@
 body.paper .tocbtn{background:rgba(255,253,248,.85);color:#2B2622;border-color:rgba(43,38,34,.15)}
 body.paper,body.paper main{background:#F6F0E4;color:#2B2622}
+body.paper{--ink:#2B2622;--ink2:rgba(43,38,34,.58);--line:rgba(43,38,34,.16);--sheet:#FFFDF8;--dot:#FBF7EE}
 body.paper .bg::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(180deg,transparent 0 31px,rgba(43,38,34,.035) 31px 32px)}
 body.paper .glow{opacity:.2}
 body.paper .kicker{background:rgba(43,38,34,.06);border-color:rgba(43,38,34,.1);color:#4A423B}
@@ -112,3 +113,12 @@ body.paper .cta{background:rgba(43,38,34,.04);color:#2B2622;border-color:rgba(43
 body.paper .pj-num span{color:rgba(43,38,34,.55)}
 body.paper .credits li{color:rgba(43,38,34,.85)}
 .yr-stripe{display:flex;gap:3px;margin:-8px 0 14px}.yr-stripe i{flex:1;height:6px;border-radius:3px}
+
+/* 扉页题词的出处 */
+.yr-epigraph span{display:block;margin-top:4px;font-size:13px;color:rgba(43,38,34,.55);text-align:right}
+/* 每个月一家 */
+.mp{list-style:none;margin:10px 0 0;padding:0}
+.mp li{display:flex;align-items:baseline;gap:12px;padding:7px 0;border-bottom:1px dashed rgba(43,38,34,.14);font-size:15px;color:#2B2622}
+.mp b{flex:none;width:46px;font-size:13px;color:var(--c)}
+.mp span{flex:1;min-width:0;overflow-wrap:anywhere}
+.mp em{flex:none;font-style:normal;font-size:13px;color:rgba(43,38,34,.58);font-variant-numeric:tabular-nums}
