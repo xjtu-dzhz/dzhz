@@ -4,7 +4,7 @@
 
 推送 `feat/harmony` 或 `feat/harmony/**` 分支会触发 [HarmonyOS Packaging](../.github/workflows/harmonyos.yml)，修改鸿蒙端或公共代码的 PR 也会触发。测试覆盖包名、版本、设备、Profile、发布条件和模拟提审。构建还会校验华为签名工具的 SHA-256，编译签名入口。此流程不使用正式密钥，不创建 GitHub Release，不请求华为发布接口。
 
-在同一次运行的 Artifacts 中分别下载 `dzhz-harmony-arm64-v8a-unsigned-*` 和 `dzhz-appgallery-unsigned-*`，各自解压并运行 `sha256sum -c SHA256SUMS.sha256`。App Pack 由同一个 HAP 打包，打包时逐文件核对内容。两份包的包名均为 `com.xjtu.toolbox.hm`。
+在 Release 模式运行（如分支推送、`workflow_call` 或 `build_mode=release` 的手动运行）的 Artifacts 中分别下载 `dzhz-harmony-arm64-v8a-unsigned-*` 和 `dzhz-appgallery-unsigned-*`，各自解压并运行 `sha256sum -c SHA256SUMS.sha256`。PR 运行（以及未开启 `publish_hapstore` 且 `build_mode=debug` 的手动运行）仅产出未签名的 Debug HAP，跳过 App Pack；可通过解压后 `source.txt` 中的 `build_type` 与 `hvigor_mode` 核对构建模式。App Pack 由同一个 HAP 打包，打包时逐文件核对内容。两份包的包名均为 `com.xjtu.toolbox.hm`。
 
 ## 配置上游环境
 
