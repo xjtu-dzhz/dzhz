@@ -151,30 +151,59 @@ class ReviewedAcademicToolsTest {
         )
         assertEquals("ok", AgentRunner(tools(true), wire).run(transcript(), AgentConfig()))
         assertEquals(4, wire.bodies.size)
-        assertEquals(listOf("synthetic-get_schedule", "synthetic-get_schedule\n\nsynthetic-grade"), asked)
-
-        val refused = Wire("get_grades")
-        assertFailsWith<CancellationException> { AgentRunner(tools(false), refused).run(transcript(), AgentConfig()) }
-        assertEquals(1, refused.bodies.size)
+        assertEquals(2, asked.size)
+        assertContains(asked[0], "synthetic-get_schedule")
+        assertFalse("synthetic-grade" in asked[0])
+        assertContains(asked[1], "synthetic-get_schedule")
+        assertContains(asked[1], "synthetic-grade")
+        for (text in asked) assertFalse("search_campus_guide" in text, text)
     }
 
-    /** 经 call_tool 转一道的、来历不明的结果都照样审。 */
-    @Test fun wrappedAndUnknownResultsAreStillReviewed() = runBlocking {
+    /** 拒绝以后那份结果不留在历史里：接着聊别的不再拿它来问，也发不出去。 */
+    @Test fun refusedResultsLeaveTheConversation() = runBlocking {
+        var asked = 0
+        val tools = CompositeAgentTools(
+            readOnlyAcademicTools(queries) { true },
+            listOf(personalAcademicTools(queries, { true }) { asked++; false }),
+        )
+        val history = transcript()
+        val refused = Wire("get_grades")
+        assertFailsWith<CancellationException> { AgentRunner(tools, refused).run(history, AgentConfig()) }
+        assertEquals(1, refused.bodies.size)
+        assertFalse("synthetic-grade" in history.toString())
+        history += buildJsonObject { put("role", "user"); put("content", "换个问题") }
+        val next = Wire()
+        assertEquals("ok", AgentRunner(tools, next).run(history, AgentConfig()))
+        assertEquals(1, asked)
+        assertFalse("synthetic-grade" in next.bodies.single().toString())
+    }
+
+    /** 转一道的、编号重复或为空的、来历不明的结果都照样审；只有认得出是别家工具的才略过。 */
+    @Test fun wrappedRepeatedAndUnknownResultsAreStillReviewed() = runBlocking {
         val asked = mutableListOf<String>()
         val tools = personalAcademicTools(queries, { true }) { asked += it; true } as ToolResultReview
-        fun call(id: String, name: String, arguments: String) = buildJsonObject {
+        fun calls(vararg calls: Triple<String, String, String>) = buildJsonObject {
             put("role", "assistant")
             putJsonArray("tool_calls") {
-                addJsonObject { put("id", id); putJsonObject("function") { put("name", name); put("arguments", arguments) } }
+                for ((id, name, arguments) in calls) addJsonObject {
+                    put("id", id)
+                    putJsonObject("function") { put("name", name); put("arguments", arguments) }
+                }
             }
         }
         fun result(id: String, text: String) = buildJsonObject { put("role", "tool"); put("tool_call_id", id); put("content", text) }
         tools.beforeSend(listOf(
-            call("a", "call_tool", """{"name":"get_grades","input":{}}"""), result("a", "wrapped"),
-            call("b", "web_search", """{"query":"成绩"}"""), result("b", "public"),
-            result("c", "unknown"),
+            calls(Triple("0", "web_search", """{"query":"成绩"}""")), result("0", "public"),
+            // 每次回复都从头编号
+            calls(Triple("0", "get_grades", "{}")), result("0", "same id"),
+            calls(Triple("1", "call_tool", """{"name":" get_grades","input":{}}""")), result("1", "padded name"),
+            calls(Triple("2", "call_tool", """{"name":"get\u005fgrades","input":{}}""")), result("2", "escaped name"),
+            calls(Triple("3", "call_tool", "not json")), result("3", "unreadable"),
+            calls(Triple("", "web_search", "{}"), Triple("", "get_grades", "{}")), result("", "blank 1"), result("", "blank 2"),
+            calls(Triple("4", "call_tool", """{"name":"get_campus_bus","input":{}}""")), result("4", "bus"),
+            result("9", "unknown"),
         ))
-        assertEquals(listOf("wrapped\n\nunknown"), asked)
+        assertEquals(listOf("same id", "padded name", "escaped name", "unreadable", "blank 1", "blank 2", "unknown"), asked.single().split("\n\n"))
     }
 
     private val profile = HelloProfile(

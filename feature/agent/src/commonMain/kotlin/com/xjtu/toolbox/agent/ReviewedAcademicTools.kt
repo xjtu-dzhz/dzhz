@@ -196,14 +196,15 @@ class AcademicQueries(
 private val publicAcademicReads = setOf(
     "get_calendar", "get_notifications", "get_empty_rooms", "search_yellow_page",
     "search_school_courses", "find_faculty", "search_campus_guide", "calculate",
+    "list_zyxf", "app_guide",
 )
 
 // Only built-in queries with read-only dispatch are eligible. New tools must opt in here.
 private val reviewedAcademicReads = publicAcademicReads + setOf(
     "get_schedule", "get_exam_schedule", "get_grades", "get_textbooks",
     "get_attendance", "get_fitness_score", "get_coupons", "get_library", "get_card_info",
-    "list_zyxf", "read_zyxf_file", "advisor_contact", PublicStudentInfoQuery.NAME,
-    "todo", "activity", "get_lms", "get_lms_activity", "app_guide",
+    "read_zyxf_file", "advisor_contact", PublicStudentInfoQuery.NAME,
+    "todo", "activity", "get_lms", "get_lms_activity",
 )
 
 // 聊天里要逐次确认的个人查询。学籍资料另有按字段确认的那一件
@@ -326,31 +327,45 @@ internal class ReviewedAcademicTools private constructor(
         return text
     }
 
-    /** 能确定不是这里查的那些调用；经 `call_tool` 转一道的看参数里的工具名，认不出来的照样审。 */
-    private fun otherCalls(history: List<JsonElement>): Set<String> = history
-        .flatMap { it.jsonObject["tool_calls"] as? JsonArray ?: JsonArray(emptyList()) }
-        .mapNotNull { element ->
-            val call = element.jsonObject
-            val function = call["function"]?.jsonObject ?: return@mapNotNull null
-            val name = function["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
-            val arguments = function["arguments"]?.jsonPrimitive?.content.orEmpty()
-            call["id"]?.jsonPrimitive?.content?.takeIf { name !in exposed && exposed.none { "\"$it\"" in arguments } }
-        }.toSet()
+    /**
+     * 历史里要给用户过目的工具结果的下标。和别的工具并用时，能确定是别家查的才略过：
+     * 结果只和紧挨着的那条调用消息配对，编号为空、重复、对不上的都算自己的（有的服务商每次从头编号）。
+     */
+    private fun resultsToReview(history: List<JsonElement>): List<Int> {
+        var others = emptySet<String>()
+        return history.mapIndexedNotNull { index, element ->
+            val message = element.jsonObject
+            if (message["role"]?.jsonPrimitive?.content != "tool") {
+                others = if (reviewsOwnResultsOnly) otherCalls(message) else emptySet()
+                return@mapIndexedNotNull null
+            }
+            index.takeIf { message["tool_call_id"]?.jsonPrimitive?.content !in others && message.resultText() != ToolReply.WITHHELD }
+        }
+    }
+
+    private fun JsonObject.resultText() = getValue("content").jsonPrimitive.content
+
+    private fun otherCalls(message: JsonObject): Set<String> = (message["tool_calls"] as? JsonArray).orEmpty()
+        .groupBy { it.jsonObject["id"]?.jsonPrimitive?.content.orEmpty() }
+        .filter { (id, calls) -> id.isNotBlank() && calls.size == 1 && calledTool(calls.single().jsonObject)?.let { it !in exposed } == true }
+        .keys
+
+    /** 实际调的是哪件工具，口径同调度循环；经 `call_tool` 转一道、看不出来的是 null。 */
+    private fun calledTool(call: JsonObject): String? {
+        val function = call["function"] as? JsonObject ?: return null
+        val name = function["name"]?.jsonPrimitive?.content ?: return null
+        if (name != AgentToolDeck.CALL) return name
+        return AgentSchemaCheck.parseObject(function["arguments"]?.jsonPrimitive?.content.orEmpty())?.argStr("name")?.trim()
+    }
 
     override suspend fun beforeSend(history: List<JsonElement>) {
         checkOwner()
-        val others = if (reviewsOwnResultsOnly) otherCalls(history) else emptySet()
-        val results = history.mapNotNull { element ->
-            val message = element.jsonObject
-            if (message["role"]?.jsonPrimitive?.content != "tool") return@mapNotNull null
-            if (reviewsOwnResultsOnly && message["tool_call_id"]?.jsonPrimitive?.content in others) return@mapNotNull null
-            message.getValue("content").jsonPrimitive.content
-        }
-        if (results.isEmpty()) return
+        val pending = resultsToReview(history)
+        if (pending.isEmpty()) return
         academic.checkResults()
         checkOwner()
         val review = approve ?: return // The public-only catalog still runs ownership guards above.
-        if (!review(results.joinToString("\n\n"))) throw CancellationException("已取消发送查询结果")
+        if (!review(pending.joinToString("\n\n") { history[it].jsonObject.resultText() })) throw ResultsWithheld(pending.toSet())
         checkOwner()
         academic.checkResults()
         checkOwner()

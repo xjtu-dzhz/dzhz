@@ -384,7 +384,15 @@ class AgentRunner(
                 }
             }
 
-            (tools as? ToolResultReview)?.beforeSend(messages)
+            try {
+                (tools as? ToolResultReview)?.beforeSend(messages)
+            } catch (withheld: ResultsWithheld) {
+                // 不留在历史里：否则接着聊别的，又会把同一份结果拿出来问
+                for (index in withheld.messages) {
+                    messages[index] = JsonObject(messages[index].jsonObject + ("content" to JsonPrimitive(ToolReply.WITHHELD)))
+                }
+                throw withheld
+            }
             com.xjtu.toolbox.auth.checkSessionGuard()
             val partialContent = StringBuilder()
             val response = try {
