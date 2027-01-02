@@ -38,6 +38,6 @@ private val FRAMELESS_DESKTOPS = setOf("hyprland", "sway", "niri", "river", "dwm
 internal fun prepareLinuxWindowing() {
     if (!System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)) return
     if (!isFramelessLinuxDesktop(System.getenv())) return
-    runCatching { Function.getFunction("c", "setenv").invokeInt(arrayOf("_JAVA_AWT_WM_NONREPARENTING", "1", 0)) }
+    runCatching { Function.getFunction("c", "setenv").invokeInt(arrayOf<Any>("_JAVA_AWT_WM_NONREPARENTING", "1", 0)) }
         .onFailure { Log.w("DesktopWindow", "没能设置平铺桌面的窗口参数", it) } // l10n-ignore
 }
