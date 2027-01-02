@@ -25,8 +25,10 @@ import kotlinx.coroutines.flow.first
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -148,6 +150,8 @@ import com.xjtu.toolbox.webvpn.WebVpnConverterScreen
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import com.xjtu.toolbox.yellowpage.appYellowPageApi
+import com.xjtu.toolbox.officialservices.CampusOnlyServices
+import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1297,6 +1301,17 @@ private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, 
     val thenUrl = remember(browser.then, viaGateway, deferred) {
         browserEntryUrl(browser.then, viaGateway, deferred)
     }
+    // 移动交大里只能校内访问的服务，校外点开要改走网关（#1207）：哪些是，看「官方服务」存下的目录
+    val appContext = LocalContext.current.applicationContext
+    val offCampus = manager?.currentAccessMode?.collectAsState()?.value == com.xjtu.toolbox.auth.AccessMode.WEBVPN
+    val campusOnly by produceState<CampusOnlyServices?>(null, browser.url, manager, offCampus, demo) {
+        value = if (!offCampus || demo != null || !CampusOnlyServices.isSuperapp(browser.url)) null else withContext(Dispatchers.IO) {
+            val raw = com.xjtu.toolbox.data.DataCache(appContext).getStale(OfficialServicesQuery.CACHE_KEY)
+            raw?.let { runCatching { OfficialServicesQuery.parse(it) }.getOrNull() }
+                ?.let { groups -> CampusOnlyServices(groups) { manager?.currentAccessMode?.value == com.xjtu.toolbox.auth.AccessMode.WEBVPN } }
+                ?.takeUnless { it.isEmpty }
+        }
+    }
     BrowserScreen(
         initialUrl = url,
         thenUrl = thenUrl,
@@ -1312,6 +1327,8 @@ private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, 
         classroom = classroom,
         allowedOrigins = if (classroom) listOf("https://xjtu.edu.cn") else emptyList(),
         allowSubdomains = classroom,
+        campusOnly = campusOnly,
+        gatewayClient = { loginState.webVpnClientOrNull },
         onAskAgent = router.forwardToPidai(),
         onBack = back,
     )

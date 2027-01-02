@@ -12,7 +12,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.toPath
+import androidx.core.graphics.withTranslation
 import com.xjtu.toolbox.R
+import kotlin.math.roundToInt
 
 private const val ICON_PX = 432
 
@@ -46,22 +48,36 @@ internal fun shortcutIcon(context: Context, glyph: ImageVector): Icon {
     canvas.save()
     canvas.translate(center - side / 2f, center - side / 2f)
     canvas.scale(side / glyph.viewportWidth, side / glyph.viewportHeight)
-    paint.color = android.graphics.Color.WHITE
-    drawGroup(canvas, glyph.root, paint)
+    drawGroup(canvas, glyph.root)
     canvas.restore()
     return Icon.createWithAdaptiveBitmap(bitmap)
 }
 
-/** Material 图标只有路径，不带组变换，这里直接按路径填充。 */
-private fun drawGroup(canvas: Canvas, group: VectorGroup, paint: Paint) {
+/** 组件库的图标有描边、半透明的填充、平移和裁剪，都按白色画；没有用到旋转和缩放。 */
+private fun drawGroup(canvas: Canvas, group: VectorGroup): Unit = canvas.withTranslation(group.translationX, group.translationY) {
+    if (group.clipPathData.isNotEmpty()) clipPath(group.clipPathData.toPath().asAndroidPath())
     for (node in group) {
         when (node) {
-            is VectorGroup -> drawGroup(canvas, node, paint)
-            is VectorPath -> {
-                val path = node.pathData.toPath().asAndroidPath()
-                path.fillType = if (node.pathFillType == PathFillType.EvenOdd) Path.FillType.EVEN_ODD else Path.FillType.WINDING
-                canvas.drawPath(path, paint)
-            }
+            is VectorGroup -> drawGroup(this, node)
+            is VectorPath -> drawWhite(this, node)
         }
+    }
+}
+
+private fun drawWhite(canvas: Canvas, node: VectorPath) {
+    val path = node.pathData.toPath().asAndroidPath()
+    path.fillType = if (node.pathFillType == PathFillType.EvenOdd) Path.FillType.EVEN_ODD else Path.FillType.WINDING
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+    if (node.fill != null) {
+        paint.alpha = (node.fillAlpha * 255).roundToInt()
+        canvas.drawPath(path, paint)
+    }
+    if (node.stroke != null) {
+        paint.alpha = (node.strokeAlpha * 255).roundToInt()
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = node.strokeLineWidth
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        canvas.drawPath(path, paint)
     }
 }
