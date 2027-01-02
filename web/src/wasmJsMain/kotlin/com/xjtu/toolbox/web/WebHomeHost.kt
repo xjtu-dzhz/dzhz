@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.shell.ShellHomeScreen
+import com.xjtu.toolbox.search.campusDirectories
+import com.xjtu.toolbox.main.MobileSearchHost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
@@ -21,7 +24,6 @@ import com.xjtu.toolbox.home.HomeWeatherDay
 import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeSchedule
-import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.homeDateLabel
 import com.xjtu.toolbox.inbox.InboxStore
@@ -53,6 +55,7 @@ internal fun WebHomeScreen(
     demo: DemoScheduleHost? = null,
     insets: ShellPageInsets,
     visibleRouteIds: Set<String> = WebSupport.openableRouteIds,
+    audience: AccountType = AccountType.UNDERGRADUATE,
     onNavigate: (WebTarget) -> Unit,
 ) {
     // 课表族那一份缓存：与日程屏**同一个宿主实现、同一组键**（`schedule_cache` 命名空间）。
@@ -92,9 +95,10 @@ internal fun WebHomeScreen(
     }
 
     val settings = remember { SettingsStore() }
-    HomeScreen(
+    ShellHomeScreen(
         host = WebHomeHost(
             openableRouteIds = visibleRouteIds,
+            audience = audience,
             state = state,
             fullName = demo?.student?.name.orEmpty(),
             showsCampusWeather = demo == null,
@@ -104,6 +108,8 @@ internal fun WebHomeScreen(
             today = { todayOnCampus() },
             onNavigate = onNavigate,
         ),
+        search = MobileSearchHost(accountType = audience, directories = remember { campusDirectories(null, null) }),
+        onOpenUrl = { url -> sanitizeExternalUrl(url)?.let(::openInNewTab) },
         // 底栏浮在内容之上（壳的 `ShellPageInsets.bottomBarReserve`），页面末尾得自己留出来。
         // 玻璃顶栏那一段本端恒为 0（`glassStyle = false`），所以 `contentTopPadding` 跟着壳走。
         extraBottomPadding = insets.bottomBarReserve,
@@ -156,6 +162,8 @@ internal class WebHomeHost(
     private val onNavigate: (WebTarget) -> Unit,
     override val fullName: String = "",
     override val showsCampusWeather: Boolean = false,
+    /** 目录按当前账号的身份筛：研究生不显示只有本科能用的。 */
+    override val audience: AccountType = AccountType.UNDERGRADUATE,
     private val sheetDay: @Composable () -> HomeWeatherDay? = { null },
 ) : HomeHost {
     @Composable
@@ -180,9 +188,6 @@ internal class WebHomeHost(
      * 不列 QUICK_ACTIONS（常用功能）：那是丁批要做的事，做完这句自然过时——与其手改文案，不如不说。
      */
     override val gapNote: String get() = WebStrings.current.homeGapNote
-
-    /** 目录按本科生那一份筛。 */
-    override val audience: AccountType = AccountType.UNDERGRADUATE
 
     /** 问候里不写名字：本端没有账号与昵称这回事（`:app` 那一位来自登录态）。 */
 

@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.shell.forwardToPidai
+import com.xjtu.toolbox.shell.askPidaiAbout
+import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.sports.sportsScheduleTerm
 import com.xjtu.toolbox.sports.SportsWriteStore
@@ -101,8 +105,13 @@ internal class WebAppCorePorts(
     private val accountsPage: @Composable () -> Unit,
     private val settingsPage: @Composable () -> Unit,
     private val onNavigateTarget: (WebTarget) -> Unit,
+    /** 服务端当前账号的身份；还没读到、没登录按本科生算。 */
+    private val accountType: () -> AccountType,
 ) : AppCorePorts {
-    override val onBack: () -> Unit = { onNavigateTarget(WebTarget.App(AppRoute.Schedule)) }
+    /** 有上一页就走浏览器的后退，直接打开的那一页没有上一页，回日程。 */
+    override val onBack: () -> Unit = {
+        if (browserRouteIndex() > 0) browserGo(-1) else onNavigateTarget(WebTarget.App(AppRoute.Schedule))
+    }
     override val onNavigate: (AppRoute) -> Unit = { onNavigateTarget(WebTarget.App(it)) }
     override val onGoHome: () -> Unit = { onNavigateTarget(WebTarget.App(AppRoute.Schedule)) }
     override fun openExternalUrl(url: String) = openInNewTab(url)
@@ -132,7 +141,10 @@ internal class WebAppCorePorts(
                 r.url.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let(::openInNewTab)
             } else onNavigateTarget(WebTarget.App(r))
         },
+        onAskAgent = askAgent(),
     )
+    /** 小岱要登录服务端才能用，打不开时页面上不给入口。 */
+    private fun askAgent() = if (AppRoute.Agent.id in visibleRouteIds) forwardToPidai(onNavigate) else null
     override fun communityConfig() = CommunityPortConfig(
         session = session,
         deviceAuth = WebGithubDeviceAuth(session),
@@ -182,6 +194,7 @@ internal class WebAppCorePorts(
                 demo = demo,
                 insets = insets,
                 visibleRouteIds = visibleRouteIds,
+                audience = accountType(),
                 onNavigate = onNavigateTarget,
             )
             AppRoute.Agent -> {
@@ -211,7 +224,12 @@ internal class WebAppCorePorts(
                 source = demo?.student?.schoolCourses ?: remember(client) { CampusSchoolCourseApi(client, API_BASE) },
                 onBack = onBack,
             )
-            AppRoute.Judge -> WebJudgeScreen(client, onBack = onBack)
+            AppRoute.Judge -> if (accountType() == AccountType.POSTGRADUATE) {
+                // 服务端只接了本科的评教系统
+                WebUnavailableScreen(title = strings.judgeTitle, why = strings.judgePostgraduateWhy) {
+                    PillButton(text = CommonStrings.current.back, onClick = onBack, primary = true)
+                }
+            } else WebJudgeScreen(client, onBack = onBack)
             AppRoute.Inbox -> InboxScreen(
                 source = remember(client) { CampusInboxApi(client, API_BASE) },
                 onBack = onBack,
@@ -222,10 +240,15 @@ internal class WebAppCorePorts(
                         else -> onNavigateTarget(WebTarget.App(r))
                     }
                 },
+                onAskPidai = if (AppRoute.Agent.id in visibleRouteIds) askPidaiAbout(onNavigate) else null,
+                onForwardToAgent = askAgent(),
             )
             AppRoute.CampusCard -> CampusCardScreen(
                 source = demo?.student?.campusCard ?: remember(client) { CampusCardNetApi(client, API_BASE) },
                 onBack = onBack,
+                onOpenCoupon = { onNavigate(AppRoute.Coupon) },
+                // 网页没有加餐券的本机摘要，入口照给，不带数字
+                couponStat = if (demo == null) ({ null }) else null,
             )
             AppRoute.Venue -> WebVenueScreen(client = client, onBack = onBack)
             AppRoute.Library -> {
@@ -252,7 +275,7 @@ internal class WebAppCorePorts(
                     AttendanceScreen(
                         source = demo?.student?.attendance ?: remember(client) { CampusAttendanceApi(client, API_BASE) },
                         onBack = onBack,
-                        onOpenIclassface = null,
+                        onOpenIclassface = if (demo == null) ({ onNavigate(AppRoute.Iclassface) }) else null,
                     )
                 }
             }
@@ -261,7 +284,7 @@ internal class WebAppCorePorts(
                     CouponScreen(source = remember(client) { CampusCouponApi(client, API_BASE) }, onBack = onBack)
                 }
             }
-            is AppRoute.Lms -> WebLmsPage(route, client, demo, onBack)
+            is AppRoute.Lms -> WebLmsPage(route, client, demo, onBack, askAgent())
             AppRoute.Jiaocai -> if (demo != null) {
                 val textbooks = remember(demo) { DemoTextbooks(demo) }
                 TextbookScreen(
@@ -314,7 +337,7 @@ internal class WebAppCorePorts(
                     JwappScoreScreen(
                         source = demo?.student?.scores ?: scoreSource,
                         onBack = onBack,
-                        onOpenTranscript = null,
+                        onOpenTranscript = if (demo == null && accountType() == AccountType.UNDERGRADUATE) ({ onNavigate(AppRoute.Transcript) }) else null,
                         jwxt = if (demo != null) remember(demo) { DemoScoreSupplement(demo.student) } else scoreSource,
                         sampleReport = demo != null,
                         cache = null,
@@ -324,7 +347,7 @@ internal class WebAppCorePorts(
             AppRoute.DegreeProgress -> if (demo != null) {
                 DegreeScreen(source = demo.degree, onBack = onBack)
             } else {
-                DegreeScreen(source = remember(client) { CampusDegreeApi(client, API_BASE) }, onBack = onBack)
+                DegreeScreen(source = remember(client) { CampusDegreeApi(client, API_BASE) }, onBack = onBack, onAskAgent = askAgent())
             }
             AppRoute.Iclassface -> Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
@@ -388,6 +411,7 @@ private fun WebLmsPage(
     client: HttpClient,
     demo: DemoScheduleHost?,
     back: () -> Unit,
+    onAskAgent: ((AgentForward) -> Unit)?,
 ) {
     if (demo != null) {
         LmsScreen(
@@ -413,6 +437,7 @@ private fun WebLmsPage(
                     showFirstUseHint = !hintPrefs.getBoolean("lms_hint_shown", false),
                     onFirstUseHintRead = { hintPrefs.putBoolean("lms_hint_shown", true) },
                     videoPlayer = null,
+                    onAskAgent = onAskAgent,
                     onOpenUrl = { url -> navigateSameTab(url) },
                 )
             }

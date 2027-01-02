@@ -217,6 +217,11 @@ internal class WebAccountPages(
     val retryLoad: () -> Unit,
 ) {
     val available get() = real?.takeIf { authorized && it.errorMessage == null }
+
+    /** 当前账号的身份。演示账号、没登录和还没读到都按本科生算。 */
+    val activeType: AccountType
+        get() = available?.takeIf { !options.demo }?.let { own -> own.accountList().firstOrNull { it.accountId == own.activeAccountId }?.accountType }
+            ?: AccountType.UNDERGRADUATE
     val retry get() = retryLoad.takeIf { authorized && real?.errorMessage != null }
     val notice get() = real?.takeIf { authorized }?.let {
         it.errorMessage ?: if (it.loading) WebStrings.current.accountsLoadingReal else it.gapNote().takeIf(String::isNotBlank)

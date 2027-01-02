@@ -164,7 +164,9 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     )
     val accountsState = rememberWebAccounts(
         client, connected, options, serveAuthorized,
-        guestRoute == AppRoute.Accounts || target == WebTarget.App(AppRoute.Accounts) || target == WebTarget.Profile,
+        guestRoute == AppRoute.Accounts || target == WebTarget.App(AppRoute.Accounts) || target == WebTarget.Profile ||
+            // 首页、评教和成绩要按本科还是研究生来显示
+            target in AUDIENCE_TARGETS,
     )
     val webOptions = remember(options, connected, accountsState.real) {
         object : DemoAccountSettings by options {
@@ -263,6 +265,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                                 },
                                 settingsPage = { SettingsScreen(shellSettings, settingsHost, onBack = { navigate(WebTarget.Profile) }) },
                                 onNavigateTarget = navigate,
+                                accountType = { accountsNow.activeType },
                             )
                         }
                         AppCoreRouteContent(t.route, insets, ports)
@@ -569,3 +572,5 @@ internal fun WebTarget.routeParam(): String = when (this) {
     WebTarget.Services -> WebRoutes.SERVICES
     WebTarget.Profile -> WebRoutes.PROFILE
 }
+
+private val AUDIENCE_TARGETS = setOf(AppRoute.Main, AppRoute.Judge, AppRoute.JwappScore).map { WebTarget.App(it) }
