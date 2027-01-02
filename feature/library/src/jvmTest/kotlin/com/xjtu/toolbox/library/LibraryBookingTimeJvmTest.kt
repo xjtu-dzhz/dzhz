@@ -47,9 +47,14 @@ class LibraryBookingTimeJvmTest {
     @Test
     fun refreshingIsNotAnActionButLeavingIs() {
         val waiting = booking.copy(statusText = "已预约", actionUrls = mapOf("中途离开" to "leave"))
+        var running: () -> String? = { null }
+        var shownWhileActing: String? = null
         val source = object : LibrarySource by demo {
             override suspend fun myBooking(): Result<MyBookingInfo?> = Result.success(waiting)
-            override suspend fun action(actionUrl: String) = BookResult(true, "ok")
+            override suspend fun action(actionUrl: String): BookResult {
+                shownWhileActing = running()
+                return BookResult(true, "ok")
+            }
         }
         withViewModel(source) { vm, actedAt ->
             snapshotFlow { vm.myBookingKnown && !vm.isLoading }.first { it }
@@ -59,9 +64,10 @@ class LibraryBookingTimeJvmTest {
             snapshotFlow { vm.myBookingAt }.first { it > first }
             assertEquals(emptyList(), actedAt)
 
+            running = { vm.runningAction }
             vm.executeAction("中途离开", "leave")
-            assertEquals("中途离开", vm.runningAction)
             snapshotFlow { vm.isBooking }.first { !it }
+            assertEquals("中途离开", shownWhileActing, "「提交中」要显示在点的那个按钮上")
             assertEquals(null, vm.runningAction)
             val acted = actedAt.single()
             // 操作之后页面自己查到的那份不能被刚记下的操作时刻挡掉
