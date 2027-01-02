@@ -24,7 +24,7 @@ import com.xjtu.toolbox.app.l10n.AppStrings
  * Widget 自己不发请求，只渲染缓存。
  *
  * 版式：标题行（名称 + 更新时间），下面最近几条通知一行一条，左边是发布日期（今天 / 昨天 / 9/28）；
- * 放几行按卡片高度算，整体按卡片大小放大（[WidgetScale]）。没有通知时显示一句说明，点击进通知页。
+ * 放不下时可以上下滑，整体按卡片大小放大（[WidgetScale]）。没有通知时显示一句说明，点击进通知页。
  */
 object NoticeWidgetUpdater {
     internal fun publish(context: Context, entries: List<com.xjtu.toolbox.notification.NoticeCard.Entry>) {
@@ -91,19 +91,21 @@ object NoticeWidgetUpdater {
                     WidgetScale.apply(context, views, R.layout.widget_notice, scale)
                     views.setTextViewText(R.id.widget_notice_update_time, timeText)
                     val rows = WidgetScale.rows(context, R.layout.widget_notice, R.id.widget_notice_list, w, h, scale)
-                    // 桌面在旧视图上 reapply，不清空的话新行接在旧行后面
-                    views.removeAllViews(R.id.widget_notice_list)
-                    entries.take(rows).forEachIndexed { i, entry ->
-                        val row = RemoteViews(context.packageName, R.layout.widget_notice_row)
-                        WidgetScale.apply(context, row, R.layout.widget_notice_row, scale)
-                        row.setTextViewText(R.id.widget_notice_date, dayLabel(entry.day, today))
-                        row.setTextViewText(R.id.widget_notice_title, entry.shortLabel(campusToday))
-                        // 点哪条进哪条的正文（#138），没有链接的行走整卡的通知列表
-                        entry.link?.let { row.setOnClickPendingIntent(R.id.widget_notice_row, rowIntent(context, i, AppRoute.Browser(it).id)) }
-                        views.addView(R.id.widget_notice_list, row)
-                    }
+                    WidgetRowList.bind(
+                        context, views, R.id.widget_notice_list, R.id.widget_notice_scroll, R.id.widget_notice_row,
+                        entries, rows, WidgetRowList.OPEN_NOTICE, RequestCodes.NOTICE_WIDGET_SCROLL,
+                        key = { it.link.orEmpty() },
+                        row = { i, entry, scrolling ->
+                            val row = RemoteViews(context.packageName, R.layout.widget_notice_row)
+                            WidgetScale.apply(context, row, R.layout.widget_notice_row, scale)
+                            row.setTextViewText(R.id.widget_notice_date, dayLabel(entry.day, today))
+                            row.setTextViewText(R.id.widget_notice_title, entry.shortLabel(campusToday))
+                            // 点哪条进哪条的正文（#138），没有链接的行走整卡的通知列表
+                            if (!scrolling) entry.link?.let { row.setOnClickPendingIntent(R.id.widget_notice_row, rowIntent(context, i, AppRoute.Browser(it).id)) }
+                            row
+                        },
+                    )
                     val empty = entries.isEmpty()
-                    views.setViewVisibility(R.id.widget_notice_list, if (empty) View.GONE else View.VISIBLE)
                     views.setViewVisibility(R.id.widget_notice_empty, if (empty) View.VISIBLE else View.GONE)
                     if (empty) {
                         views.setTextViewText(R.id.widget_notice_empty_title, if (noSource) AppStrings.current.widgetNoticeNoSourceTitle else AppStrings.current.widgetNoticeEmptyTitle)

@@ -47,6 +47,19 @@
         android:layout_weight="1"
         android:orientation="vertical" />
 
+    <!-- 放不下时换成这个，能上下滑（WidgetRowList） -->
+    <ListView
+        android:id="@+id/widget_notice_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="4dp"
+        android:layout_weight="1"
+        android:divider="@null"
+        android:dividerHeight="0dp"
+        android:fastScrollEnabled="false"
+        android:scrollbars="none"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/widget_notice_empty"
         android:layout_width="match_parent"
