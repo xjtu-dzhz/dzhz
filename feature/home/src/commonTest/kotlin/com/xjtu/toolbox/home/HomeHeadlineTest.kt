@@ -209,6 +209,17 @@ class HomeHeadlineTest {
     }
 
     @Test
+    fun `逾期的待办不占小行，只计件数；没有别的才露出来`() {
+        val late = todo("逾期", LocalDateTime(2026, 10, 11, 9, 0))
+        val head = of(todos = listOf(late, todo("今早", LocalDateTime(2026, 10, 12, 9, 0)), todo("周五交", LocalDateTime(2026, 10, 16, 12, 0))))
+        assertEquals("周五交", assertIs<HeadItem.Todo>(head.line).item.id)
+        assertEquals(2 to 2, head.overdue to head.more)
+        val only = of(todos = listOf(late))
+        assertEquals("逾期", assertIs<HeadItem.Todo>(only.line).item.id)
+        assertEquals(0, only.overdue, "已经露在小行上的不再计")
+    }
+
+    @Test
     fun `右侧时间的说法`() {
         assertEquals("今天 23:59", HomeHeadlines.whenText(LocalDateTime(2026, 10, 12, 23, 59), now))
         assertEquals("明天 08:05", HomeHeadlines.whenText(LocalDateTime(2026, 10, 13, 8, 5), now))

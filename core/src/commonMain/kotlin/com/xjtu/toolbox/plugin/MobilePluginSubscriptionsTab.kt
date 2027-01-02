@@ -820,6 +820,8 @@ private fun AddSubscriptionDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AddSubscriptionDialogBody(
+                // 先给按钮留出位置，剩下的才归这一段
+                modifier = Modifier.weight(1f, fill = false),
                 url = url,
                 onUrlChange = {
                     url = it
@@ -859,10 +861,11 @@ private fun AddSubscriptionDialogBody(
     previewError: String?,
     preview: SubscriptionPreview?,
     onPreviewClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val strings = CoreStrings.current
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(max = 360.dp)
             .verticalScroll(rememberScrollState()),

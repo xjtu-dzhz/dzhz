@@ -319,6 +319,7 @@ private fun DesktopShellPage(
                 pluginsSubtitle = strings.profilePluginsSummary,
                 showTips = true,
                 showFeedback = true,
+                newFeedbackReplies = com.xjtu.toolbox.feedback.rememberNewFeedbackReplies(com.xjtu.toolbox.feedback.AppFeedbackSource.takeIf { demoStudent == null }),
                 showCommunity = true,
                 showSettings = true,
                 showSponsor = demoStudent == null,

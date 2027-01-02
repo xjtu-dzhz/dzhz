@@ -123,6 +123,8 @@ fun ProfileScreen(
     pluginsSubtitle: String? = null,
     showTips: Boolean = true,
     showFeedback: Boolean = true,
+    /** 有几条反馈有没看过的回复。 */
+    newFeedbackReplies: Int = 0,
     showCommunity: Boolean = false,
     showSettings: Boolean = false,
     showSponsor: Boolean = false,
@@ -173,7 +175,7 @@ fun ProfileScreen(
                     }
                     if (showFeedback) {
                         Spacer(Modifier.height(PROFILE_GAP))
-                        ProfileMenuGroup(Modifier.enterOnce()) { ProfileFeedbackRow(PROFILE_TINT_BLUE, onNavigate) }
+                        ProfileMenuGroup(Modifier.enterOnce()) { ProfileFeedbackRow(PROFILE_TINT_BLUE, newFeedbackReplies, onNavigate) }
                     }
                 } else {
                     var hasPrev = false
@@ -193,7 +195,7 @@ fun ProfileScreen(
                     if (showFeedback || showCommunity) {
                         if (hasPrev) Spacer(Modifier.height(PROFILE_GAP))
                         ProfileMenuGroup(Modifier.enterOnce()) {
-                            if (showFeedback) ProfileFeedbackRow(PROFILE_TINT_BLUE, onNavigate)
+                            if (showFeedback) ProfileFeedbackRow(PROFILE_TINT_BLUE, newFeedbackReplies, onNavigate)
                             if (showCommunity) {
                                 ProfileMenuRow(
                                     Icons.Default.Forum, PROFILE_TINT_TEAL, strings.menuCommunityTitle,
@@ -253,7 +255,7 @@ fun ProfileScreen(
                 if (showFeedback || showCommunity) {
                     if (hasPrev) Spacer(Modifier.height(PROFILE_GAP))
                     ProfileMenuGroup(Modifier.enterOnce()) {
-                        if (showFeedback) ProfileFeedbackRow(PROFILE_TINT_BLUE, onNavigate)
+                        if (showFeedback) ProfileFeedbackRow(PROFILE_TINT_BLUE, newFeedbackReplies, onNavigate)
                         if (showCommunity) {
                             ProfileMenuRow(
                                 Icons.Default.Forum, PROFILE_TINT_TEAL, strings.menuCommunityTitle,
