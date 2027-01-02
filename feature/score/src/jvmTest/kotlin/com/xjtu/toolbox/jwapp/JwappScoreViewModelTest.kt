@@ -87,6 +87,41 @@ class JwappScoreViewModelTest {
         assertNull(source.lastTermCode, "整表拉取就是 termCode = null（搬迁前的 body 也是 *）")
     }
 
+    /** 教务补上课程号后标识就变了，和提醒那边对不上。 */
+    @Test
+    fun `页面露出来才认新成绩，用移动教务原样的那份，看完离开再回来就不标`() {
+        val asked = mutableListOf<List<TermScore>>()
+        val marks = NewGradeMarks { terms -> asked += terms; if (asked.size == 1) setOf("SCORE-1") else emptySet() }
+        val vm = JwappScoreViewModel(
+            FakeJwappScoreSource(grades = listOf(coarseGrade)), FakeJwxtScoreSupplement(precise = precise),
+            FakeJwappScoreCache(stored = listOf(coarseGrade)), marks,
+        )
+        assertTrue(awaitIdle(vm))
+        assertEquals("MATH1001", vm.allTermScores.single().scoreList.single().courseCode)
+        vm.onPageVisible(false)
+        assertTrue(asked.isEmpty(), "放在底栏还没点开，不算看过")
+        vm.onPageVisible(true)
+        assertEquals(listOf(listOf(coarseGrade)), asked)
+        assertEquals(setOf("SCORE-1"), vm.newCourses)
+        vm.load(silent = true)
+        assertTrue(awaitIdle(vm))
+        vm.onPageVisible(true)
+        assertEquals(setOf("SCORE-1"), vm.newCourses, "还在看的时候下拉刷新，标记不消失")
+        vm.onPageVisible(false)
+        vm.onPageVisible(true)
+        assertTrue(vm.newCourses.isEmpty())
+    }
+
+    @Test
+    fun `加载途中离开，回来时照样标出来`() {
+        val vm = JwappScoreViewModel(FakeJwappScoreSource(grades = listOf(coarseGrade)), null, null, NewGradeMarks { setOf("SCORE-1") })
+        vm.onPageVisible(false)
+        assertTrue(awaitIdle(vm))
+        assertTrue(vm.newCourses.isEmpty())
+        vm.onPageVisible(true)
+        assertEquals(setOf("SCORE-1"), vm.newCourses)
+    }
+
     @Test
     fun `成绩缓存写完后才展示新成绩`() {
         val writeStarted = CompletableDeferred<Unit>()

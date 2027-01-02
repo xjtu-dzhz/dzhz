@@ -27,7 +27,7 @@ object JudgeStatus {
     /** 还有没评的就留一条待办，评完了就撤掉（收纳把它挪进「已完成」）。 */
     fun publishTodo(todo: Int, account: String?) {
         val strings = DataStrings.current
-        val item = OwnInbox.todo(InboxCategories.JUDGE, "judge", strings.judgeShortTitle, strings.judgeInboxPending(todo), AppRoute.Judge.id)
+        val item = OwnInbox.todo(InboxCategories.JUDGE, "judge", strings.judgeShortTitle, strings.judgeInboxPending(todo), AppRoute.Judge.id, doneTitle = strings.judgeInboxDone)
         InboxStore.setTodos(InboxCategories.JUDGE, listOfNotNull(item.takeIf { todo > 0 }), account)
     }
 

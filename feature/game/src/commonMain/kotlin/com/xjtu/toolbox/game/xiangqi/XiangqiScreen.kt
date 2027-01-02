@@ -2,7 +2,6 @@ package com.xjtu.toolbox.game.xiangqi
 
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.PillButton
@@ -300,46 +299,36 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
         RoundDialog(
             show = resultDialogOpen && status is XiangqiStatus.Over,
             title = "对局结束",
+            summary = (status as? XiangqiStatus.Over)?.let { describeResult(it) },
             onDismissRequest = { resultDialogOpen = false },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    (status as? XiangqiStatus.Over)?.let { describeResult(it) }.orEmpty(),
-                    style = DzhzTheme.type.body,
-                )
-                DialogButtons(
-                    "再来一局",
-                    {
-                        resultDialogOpen = false
-                        restart()
-                    },
-                    cancel = "查看棋盘",
-                    onCancel = { resultDialogOpen = false },
-                )
-            }
+            DialogButtons(
+                "再来一局",
+                {
+                    resultDialogOpen = false
+                    restart()
+                },
+                cancel = "查看棋盘",
+                onCancel = { resultDialogOpen = false },
+            )
         }
 
         RoundDialog(
             show = pendingDraw,
             title = "提和",
+            summary = "${sideName(snapshot.sideToMove)}提出和棋，对方同意吗？",
             onDismissRequest = { pendingDraw = false },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "${sideName(snapshot.sideToMove)}提出和棋，对方同意吗？",
-                    style = DzhzTheme.type.body,
-                )
-                DialogButtons(
-                    "同意",
-                    {
-                        pendingDraw = false
-                        game.agreeDraw()
-                        bump()
-                    },
-                    cancel = "不同意",
-                    onCancel = { pendingDraw = false },
-                )
-            }
+            DialogButtons(
+                "同意",
+                {
+                    pendingDraw = false
+                    game.agreeDraw()
+                    bump()
+                },
+                cancel = "不同意",
+                onCancel = { pendingDraw = false },
+            )
         }
     }
 }

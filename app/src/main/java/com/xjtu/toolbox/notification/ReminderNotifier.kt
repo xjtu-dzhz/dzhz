@@ -113,6 +113,7 @@ internal object ReminderNotifier {
             title = item.title,
             text = item.text,
             route = if (bus) AppRoute.CampusBus else AppRoute.Venue,
+            spot = if (bus) null else com.xjtu.toolbox.venue.VENUE_ORDERS_SPOT,
             alertOnce = false,
             owner = owner,
         )
@@ -239,13 +240,15 @@ internal object ReminderNotifier {
     /** 自建待办快截止。一条待办一个通知 id，同一条重复提醒时覆盖上一条而不是堆叠。 */
     fun notifyTodo(context: Context, todoId: String, title: String, detail: String): Boolean = post(
         context = context,
-        id = ("self_todo:$todoId").hashCode(),
-        requestCode = RequestCodes.REMINDER_TODO,
+        id = "self_todo:$todoId".hashCode(),
+        // 与通知 id 一致：几条同时在通知栏里时，各开各的
+        requestCode = "self_todo:$todoId".hashCode(),
         channel = AppNotificationChannels.CHANNEL_APP,
         icon = R.drawable.ic_notification_app,
         title = title,
         text = detail,
         route = AppRoute.Inbox,
+        spot = todoId,
     )
 
     /** 屁岱的简报或定时任务结果。[key] 区分是哪一份，同一份覆盖不堆叠；[pushAt] 非空时点开定位到「推送记录」里那条（#194）。 */
@@ -282,12 +285,13 @@ internal object ReminderNotifier {
     private fun postExam(context: Context, owner: String, notice: ExamReminderPlan.Notice, alertOnce: Boolean): Boolean = post(
         context = context,
         id = examId(notice),
-        requestCode = RequestCodes.REMINDER_EXAM,
+        requestCode = examId(notice),
         channel = AppNotificationChannels.CHANNEL_APP,
         icon = R.drawable.ic_notification_app,
         title = notice.message.title,
         text = examText(notice),
         route = AppRoute.Schedule,
+        spot = notice.message.spot,
         alertOnce = alertOnce,
         owner = owner,
         until = notice.until,
@@ -322,11 +326,12 @@ internal object ReminderNotifier {
             title = AppStrings.current.notifExamChanged,
             text = changes.first(),
             route = AppRoute.Schedule,
+            spot = com.xjtu.toolbox.schedule.ScheduleSpot.EXAMS,
             style = inbox,
         )
     }
 
-    fun notifyLmsDeadlines(context: Context, items: List<String>, demoScript: Boolean = false): Boolean {
+    fun notifyLmsDeadlines(context: Context, items: List<String>, route: AppRoute = AppRoute.Lms(), demoScript: Boolean = false): Boolean {
         if (items.isEmpty()) return false
         val inbox = NotificationCompat.InboxStyle()
         items.take(5).forEach { inbox.addLine(it) }
@@ -338,7 +343,7 @@ internal object ReminderNotifier {
             icon = R.drawable.ic_notification_app,
             title = if (items.size == 1) AppStrings.current.notifHomeworkDueOne else AppStrings.current.notifHomeworkDueMany(items.size),
             text = items.first(),
-            route = AppRoute.Lms(),
+            route = route,
             style = inbox,
             demoScript = demoScript,
         )
@@ -400,7 +405,7 @@ internal object ReminderNotifier {
     )
 
     /** 学期总结：学期结束后「好了」一次，成绩出齐再「出齐了」一次；[year] 为年度总结（12 月 26 日）。点开去总结页。 */
-    fun notifyTermReport(context: Context, title: String, text: String, year: Boolean = false): Boolean {
+    fun notifyTermReport(context: Context, title: String, text: String, spot: String?, year: Boolean = false): Boolean {
         // 用户关了这个渠道，系统会静默丢掉通知：不算送达，免得把提醒记成已发
         if (!channelShown(context, AppNotificationChannels.CHANNEL_APP)) return false
         return post(
@@ -412,6 +417,7 @@ internal object ReminderNotifier {
         title = title,
         text = text,
         route = AppRoute.TermReport,
+        spot = spot,
         // 「好了」和「成绩出齐了」是两件事：第一条还在通知栏时，第二条也要响一下
         alertOnce = false,
         )
@@ -439,6 +445,8 @@ internal object ReminderNotifier {
         title: String,
         text: String,
         route: AppRoute,
+        /** 点开后停在哪一处，见 [com.xjtu.toolbox.nav.PageSpot]。 */
+        spot: String? = null,
         style: NotificationCompat.Style? = null,
         actions: List<NotificationCompat.Action> = emptyList(),
         extras: Map<String, Long> = emptyMap(),
@@ -456,7 +464,7 @@ internal object ReminderNotifier {
         val generation = options.generation
         // 真实通知只在非演示时发，剧本通知只在演示时发
         if (options.isActive() != demoScript || !canPost(context)) return false
-        val launch = MainActivity.internalLaunchIntent(context, route.id).apply {
+        val launch = MainActivity.internalLaunchIntent(context, com.xjtu.toolbox.nav.PageSpot.address(route, spot)).apply {
             extras.forEach { (k, v) -> putExtra(k, v) }
             if (lmsRecipient != null) {
                 // 通知栏仍按组替换，点击令牌则每次投递独立。action 参与 Intent 匹配，不含账号或目标。

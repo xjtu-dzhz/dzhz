@@ -25,6 +25,8 @@ data class ReminderMessage(
     val inboxId: String? = null,
     val inboxIds: List<String> = emptyList(),
     val recipient: String? = null,
+    /** 点开 [route] 后停在哪一处，见 [com.xjtu.toolbox.nav.PageSpot]。 */
+    val spot: String? = null,
 ) {
     companion object {
         const val SCHEDULE = "schedule"

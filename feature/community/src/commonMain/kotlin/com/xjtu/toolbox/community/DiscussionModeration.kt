@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -92,7 +93,7 @@ fun MoreMenu(actions: List<MenuAction>) {
     var open by remember { mutableStateOf(false) }
     Box {
         AppIconButton({ open = true }) { Icon(Icons.Outlined.MoreHoriz, contentDescription = CommonStrings.current.more) }
-        AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, morph = MenuMorph.FromTab) {
             menuActions(actions)
         }
     }

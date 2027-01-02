@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.emptyroom.StudySeatRules
@@ -193,7 +195,7 @@ private object IosTodoReminders {
             val at = if (before != null && (before <= now || entry.deadlineMs <= now + SOON_MS)) before
                 else maxOf(entry.deadlineMs, now + SOON_MS)
             next[key] = at
-            if (at <= now) null else IosNotice("todo:${entry.todoId}", entry.title, entry.text, "xjtu://inbox", at, "todo")
+            if (at <= now) null else IosNotice("todo:${entry.todoId}", entry.title, entry.text, XjtuDeepLink.linkFor(AppRoute.Inbox, entry.todoId) ?: "xjtu://inbox", at, "todo")
         }
         if (next != planned) store.putString(PLANNED, next.entries.joinToString("\n") { "${it.key}\t${it.value}" })
         return notices

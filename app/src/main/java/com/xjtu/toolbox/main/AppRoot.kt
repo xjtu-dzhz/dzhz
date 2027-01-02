@@ -90,6 +90,8 @@ internal fun AppRoot(
     initialLmsRecipient: String? = null,
     launchOwner: Any? = null,
     schoolLinkHold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold? = null,
+    /** [initialRoute] 的完整地址，带着停在哪一处（见 [com.xjtu.toolbox.nav.PageSpot]）；没写是 null。 */
+    launchAddress: String? = null,
     onInitialRouteConsumed: (Any?) -> Unit,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
@@ -109,7 +111,7 @@ internal fun AppRoot(
     val session = demo ?: loginState.accountId
     AccountPageScope(session, demo != null) {
         AppSessionContent(
-            viewModel, demo, notices, initialRoute, initialLmsRecipient, launchOwner, schoolLinkHold, onInitialRouteConsumed,
+            viewModel, demo, notices, initialRoute, initialLmsRecipient, launchOwner, schoolLinkHold, launchAddress, onInitialRouteConsumed,
             initialTab, onInitialTabConsumed, onReady,
         )
     }
@@ -124,6 +126,7 @@ private fun AppSessionContent(
     initialLmsRecipient: String?,
     launchOwner: Any?,
     schoolLinkHold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold?,
+    launchAddress: String?,
     onInitialRouteConsumed: (Any?) -> Unit,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
@@ -180,7 +183,7 @@ private fun AppSessionContent(
     )
     SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed, closePidai = pidaiStage::giveWay)
     LaunchRouteEffect(
-        initialRoute, launchOwner, schoolLinkHold, restore.gateReady, router, tabs, onInitialRouteConsumed,
+        initialRoute, launchOwner, schoolLinkHold, launchAddress, restore.gateReady, router, tabs, onInitialRouteConsumed,
         initialLmsRecipient, loginState.accountId.takeIf { demo == null },
         closePidai = pidaiStage::giveWay,
     )
@@ -438,6 +441,7 @@ private fun LaunchRouteEffect(
     initialRoute: AppRoute?,
     launchOwner: Any?,
     schoolLinkHold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold?,
+    launchAddress: String?,
     gateReady: Boolean,
     router: AppRouter,
     tabs: MainTabState,
@@ -464,6 +468,7 @@ private fun LaunchRouteEffect(
         }
         // 正在跑步、核验时先记着，请求还没消费，这期间来了新的就换成新的
         awaitOngoingPage()
+        com.xjtu.toolbox.nav.PageSpot.request(launchAddress)
         val opened = openLaunchRoute(
             initialRoute, lmsRecipient, sessionAccount,
             activeAccount = { com.xjtu.toolbox.account.AccountContext.activeAccountId },

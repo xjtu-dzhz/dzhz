@@ -93,6 +93,27 @@ class GradeReminderTest {
         assertEquals("物理 · 目前共 1 门", InboxStore.load(first).messages.single().body)
     }
 
+    /** 成绩页的标记跟着提醒走：提醒说的那几门，看过一次就不再标；各账号互不影响。 */
+    @Test fun theScorePageMarksWhatTheReminderAnnouncedOnce() {
+        fun rows(vararg names: String) = listOf(TermScore(termCode = "2026-2027-1", scoreList = names.map { ScoreItem(id = "id-$it", courseName = it, score = "97") }))
+        assertNull(reminder.check(rows("数学"), first))
+        assertNotNull(reminder.check(rows("数学", "物理", "化学"), first))
+        assertEquals(emptySet(), GradeCursorStore.takeUnviewed(rows("数学"), first), "还没显示出来的留着")
+        assertEquals(setOf("id-物理", "id-化学"), GradeCursorStore.takeUnviewed(rows("数学", "物理", "化学"), first))
+        assertEquals(emptySet(), GradeCursorStore.takeUnviewed(rows("数学", "物理", "化学"), first))
+        assertEquals(emptySet(), GradeCursorStore.takeUnviewed(rows("数学", "物理"), second), "第一次只建基线，不全标成新的")
+    }
+
+    @Test fun whatTheScorePageSawFirstIsMarkedButNotAnnouncedAgain() {
+        fun rows(vararg names: String) = listOf(TermScore(termCode = "2026-2027-1", scoreList = names.map { ScoreItem(id = "id-$it", courseName = it, score = "97") }))
+        assertEquals(emptySet(), GradeCursorStore.takeUnviewed(rows(), first))
+        assertEquals(emptySet(), GradeCursorStore.takeUnviewed(rows("数学"), first), "取到空的那次不能当基线")
+        GradeCursorStore.setPending(2, first)
+        assertEquals(setOf("id-物理"), GradeCursorStore.takeUnviewed(rows("数学", "物理"), first))
+        assertEquals(0, GradeCursorStore.pending(first))
+        assertNull(reminder.check(rows("数学", "物理"), first))
+    }
+
     @Test fun homeAndBackgroundClaimEachNewGradeOnlyOnce() {
         assertEquals(0, publishGradeChange(base, first))
         assertNotNull(reminder.check(changed, first))

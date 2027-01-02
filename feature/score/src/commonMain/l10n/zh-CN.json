@@ -234,6 +234,7 @@
   "score_term_summary": "{count, plural, other {# 门}} · {credits} 学分",
   "score_report_button": "报表",
   "score_tag_from_report": "报表补全",
+  "score_tag_new": "新出",
   "score_tag_hidden": "看不到成绩",
   "score_report_no_detail": "教务暂不显示这门成绩（多为未评教），这里的分数取自成绩报表，没有分项。",
   "score_no_detail": "这门课没有分项成绩",

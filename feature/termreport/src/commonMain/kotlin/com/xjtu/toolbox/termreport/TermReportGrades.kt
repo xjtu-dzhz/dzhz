@@ -233,9 +233,9 @@ object TermReportGrades {
             return null
         }
         val (next, title, text) = decide(state, term.name, p.complete, p.expected.isEmpty(), p.missing.size) ?: return null
-        return ReportReminder(title, text) { markNotified(account, term.code, next) }
+        return ReportReminder(title, text, term.code) { markNotified(account, term.code, next) }
     }
 }
 
-/** 一条待发的总结提醒：发出去之后调 [commit] 记下「已提醒」。 */
-class ReportReminder(val title: String, val text: String, val commit: () -> Unit)
+/** 一条待发的总结提醒：发出去之后调 [commit] 记下「已提醒」。[spot] 是哪一份：学期码，年度的是 [YEAR_SPOT]。 */
+class ReportReminder(val title: String, val text: String, val spot: String, val commit: () -> Unit)

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.OnPageSpot
+import com.xjtu.toolbox.nav.PageSpot
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -73,9 +76,6 @@ import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.controls.CountBadge
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.glass.PageScaffold
@@ -260,8 +260,16 @@ fun InboxScreen(
             if (item.category == InboxCategories.SCHEDULE && item.id.startsWith("schedule:")) {
                 com.xjtu.toolbox.schedule.ScheduleChangeFocus.request(item.id)
             }
+            PageSpot.request(route)
             onOpen(route)
         }
+    }
+
+    // 自建待办的提醒点进来：打开那一条
+    OnPageSpot(AppRoute.Inbox) { spot ->
+        tab = 0
+        InboxRules.todos(InboxStore.load(), Clock.System.now().toEpochMilliseconds())
+            .firstOrNull { SelfTodoRules.todoIdOf(it.id) == spot }?.let { open(it) }
     }
 
     val settling = io.github.dzhz.ui.page.LocalPageSettling.current
@@ -824,9 +832,6 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
         onDismissRequest = onDismiss,
     ) {
         val school = InboxStore.schoolCategories(data).map { InboxCategory(it, InboxCategories.schoolLabel(it)) }
-        // 小白条留白放进滚动内容末尾，内容才能滚过小白条；读原始 navigationBars，
-        // 外层 PageScaffold 已 consumeWindowInsets，navigationBarsPadding() 在这里会拿到 0（#978）
-        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
             SettingsGroup(strings.tabTodo, InboxCategories.todos, data)
             SettingsGroup(strings.tabMessages, InboxCategories.messages, data)
@@ -844,7 +849,6 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
                 color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 12.dp),
             )
-            Spacer(Modifier.height(navBottom))
         }
     }
 }

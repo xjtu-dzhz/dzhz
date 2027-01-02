@@ -68,6 +68,7 @@ import io.github.dzhz.ui.input.copyOnLongPress
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.nav.RecedingBody
+import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.surface.AppInsetColor
@@ -458,7 +459,7 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
                     icon = Icons.Default.Call,
                     onLongClick = { copy(shownPhone) },
                 )
-                AppDropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                AppDropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, morph = MenuMorph.FromTab) {
                     numbers.forEach { number ->
                         option(strings.profileDialNumber(number)) { dial(number) }
                     }

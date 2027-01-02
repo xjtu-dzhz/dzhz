@@ -42,6 +42,7 @@ import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.overScrollVertical
 import io.github.dzhz.ui.lists.ReorderRows
+import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.overlay.DialogButtons
@@ -343,7 +344,7 @@ private fun FavoriteSeatMenu(
         AppIconButton(onClick = { expanded = true }) {
             Icon(Icons.Default.MoreHoriz, strings.favoriteSeatActions)
         }
-        AppDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+        AppDropdownMenu(expanded, onDismissRequest = { expanded = false }, morph = MenuMorph.FromTab) {
             if (onLink != null) option(strings.linkLegacySeat, onClick = onLink)
             if (categories.isNotEmpty()) submenu(strings.moveFavoriteSeat, summary = selected ?: strings.uncategorizedSeats) {
                 option(strings.uncategorizedSeats, selected = selected == null) { onCategory(null) }
