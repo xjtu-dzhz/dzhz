@@ -2,6 +2,7 @@ package com.xjtu.toolbox.web
 
 import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.util.GameRecordKeys
 import com.xjtu.toolbox.web.testsources.WebSourceSnapshot
 import kotlinx.browser.localStorage
 import kotlin.test.Test
@@ -50,18 +51,23 @@ class WebGameMergeTest {
     /** App 侧那份记录的落盘键。 */
     private val appBestKey = "xjtu-toolbox.games.best_${GameIds.MERGE}"
 
+    private val clearedKey = "xjtu-toolbox.games.${GameRecordKeys.clearedKey("best_${GameIds.MERGE}")}"
+
     private fun withCleanScoreKeys(body: () -> Unit) {
-        val savedApp = localStorage.getItem(appBestKey)
+        // 清除过就换了一代键名，连同各代的一起还原
+        val appKeys = { (0 until localStorage.length).mapNotNull { localStorage.key(it) }.filter { it.startsWith(appBestKey) || it == clearedKey } }
+        val savedApp = appKeys().associateWith { localStorage.getItem(it)!! }
         val savedPage = localStorage.getItem(MERGE_GAME_HIGHSCORE_KEY)
         val savedReset = localStorage.getItem(MERGE_GAME_RESET_KEY)
-        localStorage.removeItem(appBestKey)
+        savedApp.keys.forEach { localStorage.removeItem(it) }
         localStorage.removeItem(MERGE_GAME_HIGHSCORE_KEY)
         localStorage.removeItem(MERGE_GAME_RESET_KEY)
         try {
             body()
         } finally {
+            appKeys().forEach { localStorage.removeItem(it) }
+            savedApp.forEach { (key, value) -> localStorage.setItem(key, value) }
             listOfNotNull(
-                appBestKey to savedApp,
                 MERGE_GAME_HIGHSCORE_KEY to savedPage,
                 MERGE_GAME_RESET_KEY to savedReset,
             ).forEach { (key, value) ->
@@ -85,6 +91,20 @@ class WebGameMergeTest {
         localStorage.setItem(MERGE_GAME_HIGHSCORE_KEY, "900")
         MergeGameScoreBridge.collectPageBestIntoApp()
         assertEquals(900, GameStore.bestScore(GameIds.MERGE), "游戏页打出的成绩没收回 App 侧")
+    }
+
+    @Test
+    fun `别的设备清除过，再进再出游戏页旧分不回来`() = withCleanScoreKeys {
+        GameStore.submitScore(GameIds.MERGE, 500)
+        MergeGameScoreBridge.mirrorAppBestToPage()
+        MergeGameScoreBridge.collectPageBestIntoApp()
+
+        // 同步带来了清除：换到第 1 代
+        localStorage.setItem(clearedKey, "1")
+        MergeGameScoreBridge.mirrorAppBestToPage()
+        MergeGameScoreBridge.collectPageBestIntoApp()
+
+        assertEquals(0, GameStore.bestScore(GameIds.MERGE))
     }
 
     @Test

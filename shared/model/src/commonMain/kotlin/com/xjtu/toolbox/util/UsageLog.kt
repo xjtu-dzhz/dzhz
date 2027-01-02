@@ -184,11 +184,14 @@ object UsageLog {
 
     private fun encode(days: Map<String, Map<String, Long>>): String = AppJson.encodeToString(days)
 
-    /** 这台设备的编号，随机生成，不进存档：带到别的设备上，两台就会写同一份。 */
+    /** 这台设备的编号，随机生成，不进存档：带到别的设备上，两台就会写同一份。小游戏的战绩也按它分开记。 */
     @OptIn(ExperimentalUuidApi::class)
-    private fun deviceId(): String {
+    fun deviceId(): String {
         val store = keyValueStore(DEVICE_STORE)
-        return store.getString(DEVICE_ID) ?: Uuid.random().toHexString().take(8).also { store.putStringDurably(DEVICE_ID, it) }
+        return store.getString(DEVICE_ID) ?: Uuid.random().toHexString().take(8).also { id ->
+            // 只读运行（数据目录被另一个实例占着）时写不了盘，先在内存里用着
+            runCatching { store.putStringDurably(DEVICE_ID, id) }.onFailure { store.putString(DEVICE_ID, id) }
+        }
     }
 
     private const val MONTH_LENGTH = 7

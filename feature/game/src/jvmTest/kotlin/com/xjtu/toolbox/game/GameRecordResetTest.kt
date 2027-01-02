@@ -100,4 +100,49 @@ class GameRecordResetTest {
         GameStore.restoreBestScores(previous)
         assertEquals(255, GameStore.bestScore(ultra))
     }
+
+    @Test
+    fun resultsFromBeforeAndFromOtherDevicesAddUp() = withRecords {
+        val persisted = keyValueStore("games")
+        // 分设备之前的累计是两台共同的底数，另一台之后赢了两局
+        persisted.putInt("gomoku_win_easy", 10)
+        persisted.putInt("gomoku_win_easy|g0|another1", 2)
+
+        GameStore.recordResult(GameIds.GOMOKU, "easy", GameResult.WIN)
+
+        assertEquals(13, GameStore.wins(GameIds.GOMOKU, "easy"))
+        assertEquals(10, persisted.getInt("gomoku_win_easy", 0), "底数不能再改，改了两台会互相覆盖")
+        assertEquals(2, persisted.getInt("gomoku_win_easy|g0|another1", 0))
+        assertEquals(0, GameStore.wins(GameIds.GOMOKU, "hard"))
+        assertEquals("13 胜 · 0 负 · 0 和", GameStore.summary(AppRoute.GameGomoku.id))
+    }
+
+    @Test
+    fun clearedRecordsStayClearedWhenAnotherDeviceBringsThemBack() = withRecords {
+        val persisted = keyValueStore("games")
+        persisted.putInt("best_hop", 90)
+        persisted.putInt("gomoku_win_easy", 10)
+        GameStore.recordResult(GameIds.GOMOKU, "easy", GameResult.WIN)
+
+        GameStore.clearRecord(LocalGameRecord.HOP)
+        GameStore.clearRecord(LocalGameRecord.GOMOKU_AI)
+        assertFalse(persisted.contains("best_hop"), "还没升级的设备要靠删掉的键知道清过")
+
+        // 一直没联网的设备把清除之前的成绩同步了回来
+        persisted.putInt("best_hop", 120)
+        persisted.putInt("gomoku_win_easy", 12)
+        persisted.putInt("gomoku_win_easy|g0|another1", 3)
+        persisted.putInt("gomoku_loss_hell|g0|another1", 1)
+        assertEquals(0, GameStore.bestScore(GameIds.HOP))
+        assertFalse(GameStore.hasRecord(LocalGameRecord.HOP))
+        assertFalse(GameStore.hasRecord(LocalGameRecord.GOMOKU_AI))
+
+        GameStore.submitScore(GameIds.HOP, 30)
+        GameStore.recordResult(GameIds.GOMOKU, "easy", GameResult.WIN)
+        assertEquals(30, GameStore.bestScore(GameIds.HOP))
+        assertEquals(1, GameStore.wins(GameIds.GOMOKU, "easy"))
+
+        GameStore.clearRecord(LocalGameRecord.GOMOKU_AI)
+        assertEquals(0, GameStore.wins(GameIds.GOMOKU, "easy"))
+    }
 }
