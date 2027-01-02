@@ -23,7 +23,7 @@ import com.xjtu.toolbox.ui.components.BuildNotice
 import com.xjtu.toolbox.ui.components.LocalBuildNotices
 
 // ══════════════════════════════════════════
-//  用户协议弹窗
+//  首次打开时的用户协议页
 // ══════════════════════════════════════════
 
 @Composable
@@ -53,7 +53,7 @@ fun EulaScreen(onAccept: () -> Unit) {
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     PageScaffold(
-        title = strings.eulaScreenTitle,
+        title = strings.eulaTitle,
         scrollBehavior = scrollBehavior,
     ) { page ->
         // 宽屏上一行正文横跨整个平板宽度没法读，限宽居中；手机窄于 720dp，布局不变。
@@ -83,7 +83,7 @@ fun EulaScreen(onAccept: () -> Unit) {
             )
             Spacer(Modifier.height(16.dp))
 
-            com.xjtu.toolbox.legal.Eula.Body()
+            LegalSummary()
 
             Spacer(Modifier.height(16.dp))
 

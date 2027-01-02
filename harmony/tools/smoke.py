@@ -591,7 +591,7 @@ def main(argv=None):
     ui.stop()
     ui.start()
     if args.first_launch:
-        ui.find('用户协议与免责声明')
+        ui.find('用户协议与隐私政策')
         if not ui.android:
             ui.snapshot('eula')
         print('PASS first launch. Review the agreement on the emulator before continuing.')

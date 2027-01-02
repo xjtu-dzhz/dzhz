@@ -2,6 +2,7 @@
 // 参考：miuix-ref/example/web 与 J1900 上已跑通的 campus-web。
 
 import io.github.dzhz.ui.glass.glassBarSupported
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -10,6 +11,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import com.xjtu.toolbox.agent.PidaiAppearanceHost
 import com.xjtu.toolbox.agent.rive.installPidaiRive
+import com.xjtu.toolbox.legal.LocalSignsInThroughServer
 import com.xjtu.toolbox.settings.SettingsStore
 import io.github.dzhz.ui.glass.GlassWindow
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
@@ -37,7 +39,9 @@ fun main() {
             customDarkColorHex = remember(appearanceTick) { settings.themeSeedHex(dark = true) },
             content = {
                 GlassWindow(glass = glassBarSupported, reducedEffects = remember(appearanceTick) { settings.reducedEffects }) {
-                    ToolboxWebApp(onAppearanceChanged = { appearanceTick++ })
+                    CompositionLocalProvider(LocalSignsInThroughServer provides true) {
+                        ToolboxWebApp(onAppearanceChanged = { appearanceTick++ })
+                    }
                 }
             },
         )

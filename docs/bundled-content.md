@@ -5,6 +5,7 @@
 | 文件 | 内容 | 使用位置 | 格式检查 |
 |---|---|---|---|
 | `campus-guide.md` | 校园指南，格式见文件开头 | 小岱的 `search_campus_guide` | `CampusGuideTest` |
+| `terms-of-service.md`、`privacy-policy.md` | 用户服务协议与隐私政策全文，只有中文。改正文时更新开头的日期，并核对首次打开页的要点（`LegalDocuments.kt`）；需要老用户重新确认时递增协议版本号 | 首次打开页、设置 → 关于 | `LegalDocumentsTest` |
 | `changelog.json` | 更新日志 | 应用内更新日志、更新清单、发版脚本 | `ChangelogSourceTest`、`AppChangelogTest` |
 | `library-plans.json` | 图书馆平面图，由 `tools/gen-library-plan.py build` 生成，见 [library-plan.md](library-plan.md) | `feature/library` 的 `PlanMap.kt` | |
 | `face-navigation.js` | 人脸签到网页的导航脚本 | `feature/attendance` 的 `FaceVerificationFrame.kt` | `FaceNavigationTest` |
