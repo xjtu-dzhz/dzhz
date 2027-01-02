@@ -38,12 +38,16 @@ export function collectDeviceCapabilities(): RawDeviceCapabilities {
   try {
     supportsPinLauncherCard = apiLevel >= 18 && canIUse('SystemCapability.Ability.Form') === true
   } catch (_) {}
+  let supportsLiveUpdates = false
+  try {
+    supportsLiveUpdates = apiLevel >= 23 && canIUse('SystemCapability.LiveView.LiveViewService') === true
+  } catch (_) {}
   return {
     apiLevel,
     deviceType,
     supportsNearLink,
     supportsPinLauncherCard,
-    supportsLiveUpdates: apiLevel >= 23,
+    supportsLiveUpdates,
     supportsXiaoyiIntents: apiLevel >= 20,
     supportsDirectCalendarEdit: apiLevel >= 26,
   }

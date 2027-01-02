@@ -8,6 +8,24 @@ import kotlin.test.assertTrue
 class DeviceCapabilitiesTest {
 
     @Test
+    fun defaultIsConservativeFailSafe() {
+        val def = DeviceCapabilities.Default
+        assertEquals(PlatformOs.DESKTOP, def.os)
+        assertEquals(FormFactor.DESKTOP, def.formFactor)
+        assertFalse(def.supportsDexPlugins)
+        assertFalse(def.supportsJsPlugins)
+        assertFalse(def.supportsLiveUpdates)
+        assertFalse(def.supportsSystemDndWrite)
+        assertFalse(def.supportsBatteryOptimizationSettings)
+        assertFalse(def.supportsBackgroundAppUsageStats)
+        assertFalse(def.supportsXiaoyiIntents)
+        assertFalse(def.supportsNearLink)
+        assertFalse(def.supportsDirectCalendarEdit)
+        assertFalse(def.supportsMobileFitnessRun)
+        assertFalse(def.supportsPinLauncherCard)
+    }
+
+    @Test
     fun androidFactoryRespectsFormFactorAndApiThresholds() {
         val phone21 = DeviceCapabilities.android(smallestScreenWidthDp = 390, apiLevel = 21)
         assertEquals(PlatformOs.ANDROID, phone21.os)
@@ -67,6 +85,9 @@ class DeviceCapabilitiesTest {
         assertTrue(unfoldedFoldable.supportsLiveUpdates)
         assertTrue(unfoldedFoldable.showDirectCalendarEdit)
         assertTrue(unfoldedFoldable.showMobileFitnessRun)
+
+        val folded = DeviceCapabilities.harmony(deviceType = "foldable", shortSideDp = 360, apiLevel = 23)
+        assertEquals(FormFactor.PHONE, folded.formFactor)
 
         val foldable = DeviceCapabilities.harmony(deviceType = "foldable", shortSideDp = 720, apiLevel = 23)
         assertEquals(FormFactor.FOLDABLE, foldable.formFactor)

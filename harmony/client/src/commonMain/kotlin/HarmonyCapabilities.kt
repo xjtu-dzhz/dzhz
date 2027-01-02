@@ -69,12 +69,9 @@ internal fun HarmonyDeviceSnapshot.toDeviceCapabilities(shortSideDp: Int): Devic
         supportsDirectCalendarEdit = supportsDirectCalendarEdit,
     )
 
-internal fun harmonyArchiveFormFactor(
-    capabilities: DeviceCapabilities,
-    shortSideDp: Int,
-): DeviceFormFactor = when (capabilities.formFactor) {
-    FormFactor.DESKTOP -> DeviceFormFactor.DESKTOP_WEB
-    FormFactor.TABLET -> DeviceFormFactor.TABLET_WIDE
-    FormFactor.FOLDABLE, FormFactor.PHONE ->
-        if (shortSideDp >= 600) DeviceFormFactor.TABLET_WIDE else DeviceFormFactor.MOBILE_COMPACT
-}
+internal fun harmonyArchiveFormFactor(capabilities: DeviceCapabilities): DeviceFormFactor =
+    when (capabilities.formFactor) {
+        FormFactor.DESKTOP -> DeviceFormFactor.DESKTOP_WEB
+        FormFactor.TABLET, FormFactor.FOLDABLE -> DeviceFormFactor.TABLET_WIDE
+        FormFactor.PHONE -> DeviceFormFactor.MOBILE_COMPACT
+    }

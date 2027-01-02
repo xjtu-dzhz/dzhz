@@ -31,6 +31,7 @@ class UnifiedSyncEngine(
     val rollbackStorage: SyncRollbackStorage,
     val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     val onOutcome: (SyncOutcome) -> Unit = {},
+    private val formFactorProvider: (() -> DeviceFormFactor)? = null,
 ) {
     constructor(
         formFactor: DeviceFormFactor,
@@ -93,7 +94,9 @@ class UnifiedSyncEngine(
     }
 
     suspend fun downloadForPreview(): Result<ByteArray> =
-        SyncPreviewOps.downloadForPreview(loadConfig(), formFactor, transport, zipCodec, provider, nowMs())
+        SyncPreviewOps.downloadForPreview(loadConfig(), currentFormFactor(), transport, zipCodec, provider, nowMs())
+
+    private fun currentFormFactor(): DeviceFormFactor = formFactorProvider?.invoke() ?: formFactor
 
     suspend fun listRemoteProfiles(): Result<Map<String, SyncProfileRef>> = runCatching {
         val stateObj = transport.getObject(loadConfig(), SyncPaths.STATE_FILE).getOrThrow()
@@ -121,6 +124,7 @@ class UnifiedSyncEngine(
     private suspend fun runSyncLoop(
         config: WebDavConfig, options: SyncOptions, destKey: String, force: Boolean, confirmedReason: String?,
     ): SyncOutcome {
+        val activeFormFactor = currentFormFactor()
         var reconcileBaseline: SyncBaseline? = null
         repeat(MAX_LOCK_RETRIES + 1) { attempt ->
             val fetched = when (val res = SyncRemoteOps.fetchRemoteHead(transport, config, ::failWithBackoff)) {
@@ -161,7 +165,7 @@ class UnifiedSyncEngine(
                         fetched.state,
                         local,
                         options,
-                        formFactor,
+                        activeFormFactor,
                         supportsBinaryFiles = provider.supportsBinaryFiles,
                         supportsSessions = provider.supportsSessions,
                         supportsRowFamily = supportsRowFamily,
@@ -178,7 +182,7 @@ class UnifiedSyncEngine(
             val localDigest = SyncBundleBuilder.bundleDigest(local)
             val remote = when (
                 val res = SyncRemoteOps.loadRemoteBundle(
-                    transport, config, fetched, options, formFactor, zipCodec, local.blobBytes, scope, ::failWithBackoff,
+                    transport, config, fetched, options, activeFormFactor, zipCodec, local.blobBytes, scope, ::failWithBackoff,
                     supportsBinaryFiles = provider.supportsBinaryFiles,
                 )
             ) {
@@ -195,7 +199,7 @@ class UnifiedSyncEngine(
                     local = local,
                     remote = remote,
                     config = MergeConfig(
-                        formFactor = formFactor,
+                        formFactor = activeFormFactor,
                         syncSessions = options.syncSessions,
                         syncMedia = options.syncMedia,
                         syncProfile = options.syncProfile,
@@ -246,7 +250,7 @@ class UnifiedSyncEngine(
                     rev = fetched.state!!.rev,
                     etag = fetched.etag,
                     sharedSha256 = fetched.state.sharedSha256,
-                    profileSha256 = profileShaToPersist(options, baseline, fetched.state.profiles[formFactor.slotId]?.sha256.orEmpty()),
+                    profileSha256 = profileShaToPersist(options, baseline, fetched.state.profiles[activeFormFactor.slotId]?.sha256.orEmpty()),
                     ts = ts,
                 )?.let { return it }
                 return buildSynced(nextRev, uploaded = false, ok, blobsUploaded = 0, migrated = false)
@@ -278,7 +282,7 @@ class UnifiedSyncEngine(
             when (
                 val pushed = SyncRemoteOps.pushState(
                     transport, config, fetched, ok, options, nextRev,
-                    formFactor, deviceId, deviceShort, provider, zipCodec, ts, ::failWithBackoff, remote.held,
+                    activeFormFactor, deviceId, deviceShort, provider, zipCodec, ts, ::failWithBackoff, remote.held,
                 )
             ) {
                 is PushResult.Conflict -> {

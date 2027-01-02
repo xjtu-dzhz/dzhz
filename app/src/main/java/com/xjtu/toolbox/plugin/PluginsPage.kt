@@ -794,7 +794,7 @@ private fun MarketTab(
                 MarketSort.Name -> list.sortedBy { it.name }
             }
         }
-    val featured = entries.filter { it.featured }
+    val featured = entries.filter { it.featured && it.type in availableTypes }
 
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scrollBehavior)
@@ -896,7 +896,7 @@ private fun MarketTab(
                 }
             }
             // 精选只在随便逛的时候出现：一搜一筛就该直接看结果
-            val browsing = query.isBlank() && tags.isEmpty() && types.size == 3
+            val browsing = query.isBlank() && tags.isEmpty() && types.size == availableTypes.size
             if (browsing && featured.isNotEmpty()) {
                 item(key = "featured") {
                     Column(Modifier.animateItem().padding(top = 18.dp)) {

@@ -4,6 +4,10 @@ import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.platform.DeviceCapabilities
 import com.xjtu.toolbox.platform.FormFactor
 import com.xjtu.toolbox.platform.PlatformOs
+import com.xjtu.toolbox.plugin.MarketEntry
+import com.xjtu.toolbox.plugin.availableMarketTypes
+import com.xjtu.toolbox.plugin.marketFeaturedEntries
+import com.xjtu.toolbox.plugin.resolvePluginTypeFallback
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -79,20 +83,46 @@ class HarmonyCapabilitiesTest {
     fun derivesArchiveFormFactorReactivelyFromShortSideDp() {
         val folded = parseHarmonyCapabilitiesJson("""{"apiLevel":23,"deviceType":"foldable"}""")
         val foldedCaps = folded.toDeviceCapabilities(shortSideDp = 360)
-        assertEquals(FormFactor.FOLDABLE, foldedCaps.formFactor)
-        assertEquals(DeviceFormFactor.MOBILE_COMPACT, harmonyArchiveFormFactor(foldedCaps, shortSideDp = 360))
+        assertEquals(FormFactor.PHONE, foldedCaps.formFactor)
+        assertEquals(DeviceFormFactor.MOBILE_COMPACT, harmonyArchiveFormFactor(foldedCaps))
 
         val unfoldedCaps = folded.toDeviceCapabilities(shortSideDp = 680)
         assertEquals(FormFactor.FOLDABLE, unfoldedCaps.formFactor)
-        assertEquals(DeviceFormFactor.TABLET_WIDE, harmonyArchiveFormFactor(unfoldedCaps, shortSideDp = 680))
+        assertEquals(DeviceFormFactor.TABLET_WIDE, harmonyArchiveFormFactor(unfoldedCaps))
 
         val phoneAsFoldable = parseHarmonyCapabilitiesJson("""{"apiLevel":23,"deviceType":"phone"}""")
         val phoneWideCaps = phoneAsFoldable.toDeviceCapabilities(shortSideDp = 620)
         assertEquals(FormFactor.TABLET, phoneWideCaps.formFactor)
-        assertEquals(DeviceFormFactor.TABLET_WIDE, harmonyArchiveFormFactor(phoneWideCaps, shortSideDp = 620))
+        assertEquals(DeviceFormFactor.TABLET_WIDE, harmonyArchiveFormFactor(phoneWideCaps))
 
         val desktopCaps = DeviceCapabilities.harmony(deviceType = "2in1", shortSideDp = 1200, apiLevel = 26)
-        assertEquals(DeviceFormFactor.DESKTOP_WEB, harmonyArchiveFormFactor(desktopCaps, shortSideDp = 1200))
+        assertEquals(DeviceFormFactor.DESKTOP_WEB, harmonyArchiveFormFactor(desktopCaps))
+    }
+
+    @Test
+    fun pluginMarketHelpersFilterDexFeaturedAndFallbackToUnknown() {
+        val dexEntry = MarketEntry(
+            id = "p.dex", name = "DEX", summary = "", isWeb = false, version = "1.0", author = "", featured = true,
+        )
+        val webEntry = MarketEntry(
+            id = "p.web", name = "WEB", summary = "", isWeb = true, version = "1.0", author = "", featured = true,
+        )
+        val nonFeaturedWeb = MarketEntry(
+            id = "p.web2", name = "WEB2", summary = "", isWeb = true, version = "1.0", author = "", featured = false,
+        )
+        val entries = listOf(dexEntry, webEntry, nonFeaturedWeb)
+
+        val nonDexTypes = availableMarketTypes(showDex = false)
+        assertFalse("dex" in nonDexTypes)
+        assertEquals(listOf("p.web"), marketFeaturedEntries(entries, nonDexTypes).map { it.id })
+
+        val allTypes = availableMarketTypes(showDex = true)
+        assertTrue("dex" in allTypes)
+        assertEquals(listOf("p.dex", "p.web"), marketFeaturedEntries(entries, allTypes).map { it.id })
+
+        assertEquals("unknown", resolvePluginTypeFallback(null, null))
+        assertEquals("web", resolvePluginTypeFallback(null, "web"))
+        assertEquals("js-v1", resolvePluginTypeFallback("js-v1", "dex"))
     }
 
     @Test

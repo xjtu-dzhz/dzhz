@@ -115,15 +115,26 @@ private val DexTypeColor = Color(0xFFF97316)
 private val WebUiTypeColor = Color(0xFF15803D)
 private val JsTypeColor = Color(0xFF7C3AED)
 private val DeclarativeTypeColor = Color(0xFF0F766E)
+private val UnknownTypeColor = Color(0xFF64748B)
 
 private val AllMarketTypes: Set<String> = setOf("dex", "js", "js-v1", "web", "web-ui", "declarative")
+
+internal fun availableMarketTypes(showDex: Boolean): Set<String> =
+    if (showDex) AllMarketTypes else AllMarketTypes - "dex"
+
+internal fun marketFeaturedEntries(entries: List<MarketEntry>, availableTypes: Set<String>): List<MarketEntry> =
+    entries.filter { it.featured && it.type in availableTypes }
+
+internal fun resolvePluginTypeFallback(manifestType: String?, entryType: String?): String =
+    manifestType ?: entryType ?: "unknown"
 
 private fun pluginTypeColor(type: String): Color = when (type.lowercase()) {
     "web" -> WebTypeColor
     "web-ui" -> WebUiTypeColor
     "js", "js-v1" -> JsTypeColor
     "declarative" -> DeclarativeTypeColor
-    else -> DexTypeColor
+    "dex" -> DexTypeColor
+    else -> UnknownTypeColor
 }
 
 @Composable
@@ -134,7 +145,8 @@ private fun pluginTypeLabel(type: String): String {
         "web-ui" -> strings.pluginTagWebui
         "js", "js-v1" -> strings.pluginTagJs
         "declarative" -> strings.pluginTagDeclarative
-        else -> strings.pluginTagNative
+        "dex" -> strings.pluginTagNative
+        else -> strings.pluginTagUnknown
     }
 }
 
@@ -507,7 +519,7 @@ private fun MobileMarketTab(
     val strings = CoreStrings.current
     val scope = rememberCoroutineScope()
     val showDex = LocalDeviceCapabilities.current.showDexPlugins
-    val availableTypes = remember(showDex) { if (showDex) AllMarketTypes else AllMarketTypes - "dex" }
+    val availableTypes = remember(showDex) { availableMarketTypes(showDex) }
     var query by rememberSaveable { mutableStateOf("") }
     var sort by remember { mutableStateOf(MobileMarketSort.Hot) }
     var types by remember(availableTypes) { mutableStateOf(availableTypes) }
@@ -547,7 +559,7 @@ private fun MobileMarketTab(
     val entries = index?.entries.orEmpty()
     val allTags = index?.tags.orEmpty()
     val shown = filterAndSortMarketEntries(entries, types.intersect(availableTypes), tags, query, sort)
-    val featured = entries.filter { it.featured }
+    val featured = marketFeaturedEntries(entries, availableTypes)
     val browsing = marketIsBrowsing(query, tags, types, availableTypes)
 
     val listState = rememberLazyListState()
@@ -1229,8 +1241,7 @@ fun MobilePluginDetailScreen(
     val broken = record != null && record.id in host.brokenIds
     val usable = record != null && record.enabled && !broken
     val name = manifest?.name ?: candidateEntry?.name.orEmpty()
-    val fallbackType = if (LocalDeviceCapabilities.current.showDexPlugins) "dex" else "web"
-    val type = manifest?.type ?: candidateEntry?.type ?: fallbackType
+    val type = resolvePluginTypeFallback(manifest?.type, candidateEntry?.type)
     val isWeb = manifest?.isWeb ?: candidateEntry?.isWeb ?: false
     val isWebUi = manifest?.isWebUi ?: candidateEntry?.isWebUi ?: false
     val offer = resolvePluginOffer(record, candidateEntry)
@@ -2464,8 +2475,7 @@ private fun MobileInstallDialogHost(
     val verb = if (isUpdate) strings.pluginActionUpdate else strings.pluginActionInstall
     val name = manifest?.name ?: entry?.name
     val version = manifest?.version ?: entry?.version
-    val fallbackType = if (LocalDeviceCapabilities.current.showDexPlugins) "dex" else "web"
-    val type = manifest?.type ?: entry?.type ?: fallbackType
+    val type = resolvePluginTypeFallback(manifest?.type, entry?.type)
 
     val supportedCaps = host.effectiveSupportedCapabilities(manifest?.capabilityRuntime ?: type)
     val capState = remember(ready, supportedCaps) {

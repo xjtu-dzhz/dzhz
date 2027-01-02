@@ -13,7 +13,10 @@ const readDevice = () => stripTypeScriptTypes(
 test('collectDeviceCapabilities reports API thresholds, normalized deviceType, and SysCaps', () => {
   const collect = runInNewContext(readDevice() + '\ncollectDeviceCapabilities', {
     deviceInfo: { sdkApiVersion: 26, deviceType: 'Tablet' },
-    canIUse: cap => cap === 'SystemCapability.Communication.NearLink.Core' || cap === 'SystemCapability.Ability.Form',
+    canIUse: cap =>
+      cap === 'SystemCapability.Communication.NearLink.Core' ||
+      cap === 'SystemCapability.Ability.Form' ||
+      cap === 'SystemCapability.LiveView.LiveViewService',
   })
   assert.deepEqual(JSON.parse(JSON.stringify(collect())), {
     apiLevel: 26,
@@ -24,6 +27,13 @@ test('collectDeviceCapabilities reports API thresholds, normalized deviceType, a
     supportsXiaoyiIntents: true,
     supportsDirectCalendarEdit: true,
   })
+
+  const collectNoLiveView = runInNewContext(readDevice() + '\ncollectDeviceCapabilities', {
+    deviceInfo: { sdkApiVersion: 26, deviceType: 'phone' },
+    canIUse: cap => cap === 'SystemCapability.Ability.Form',
+  })
+  assert.equal(collectNoLiveView().supportsLiveUpdates, false)
+  assert.equal(collectNoLiveView().supportsDirectCalendarEdit, true)
 })
 
 test('collectDeviceCapabilities disables gated features on older API levels and missing SysCaps', () => {

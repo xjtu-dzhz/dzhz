@@ -198,10 +198,10 @@ internal fun createHarmonySyncEngine(
     checkEpoch: Boolean = true,
     failClosedOnLockedCredentials: Boolean = false,
     history: HarmonySyncHistory = HarmonySyncHistory(),
-    formFactor: DeviceFormFactor = harmonyArchiveFormFactor(
-        HarmonyMobilePlatform.currentCapabilities(),
-        Host.displayShortSideDp.intValue,
-    ),
+    formFactorProvider: () -> DeviceFormFactor = {
+        harmonyArchiveFormFactor(HarmonyMobilePlatform.currentCapabilities())
+    },
+    formFactor: DeviceFormFactor = formFactorProvider(),
     onOutcome: (SyncOutcome) -> Unit = {},
 ): UnifiedSyncEngine = UnifiedSyncEngine(
     formFactor = formFactor,
@@ -225,6 +225,7 @@ internal fun createHarmonySyncEngine(
     baselineStorage = HarmonyFileSyncBaselineStorage("${Host.directory}/$SYNC_BASELINE_FILE", history, canWrite),
     rollbackStorage = HarmonyFileSyncRollbackStorage("${Host.directory}/$SYNC_ROLLBACK_FILE", history, canWrite),
     onOutcome = onOutcome,
+    formFactorProvider = formFactorProvider,
 )
 
 internal fun createHarmonyRemoteBackupHost(
@@ -244,10 +245,7 @@ internal fun createHarmonyRemoteBackupHost(
         override val persistCredentialsSupported: Boolean = true
         override val syncEngine: UnifiedSyncEngine get() = sharedHarmonySyncEngine(syncStore)
         override val formFactor: DeviceFormFactor
-            get() = harmonyArchiveFormFactor(
-                HarmonyMobilePlatform.currentCapabilities(),
-                Host.displayShortSideDp.intValue,
-            )
+            get() = harmonyArchiveFormFactor(HarmonyMobilePlatform.currentCapabilities())
         override val supportsWifiOnlyConstraint: Boolean = false
 
         override suspend fun exportArchiveZip(): Result<ByteArray> = withContext(Dispatchers.IO) {

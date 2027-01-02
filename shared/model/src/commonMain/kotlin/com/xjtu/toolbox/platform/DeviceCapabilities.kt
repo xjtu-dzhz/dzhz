@@ -71,22 +71,22 @@ data class DeviceCapabilities(
     val showPinLauncherCard: Boolean get() = supportsPinLauncherCard
 
     companion object {
-        /** Fallback used when no platform shell root provides [DeviceCapabilities]. */
+        /** Conservative fail-safe fallback used when no platform shell root provides [DeviceCapabilities]. */
         val Default: DeviceCapabilities = DeviceCapabilities(
-            os = PlatformOs.ANDROID,
-            formFactor = FormFactor.PHONE,
+            os = PlatformOs.DESKTOP,
+            formFactor = FormFactor.DESKTOP,
             apiLevel = 0,
-            supportsDexPlugins = true,
+            supportsDexPlugins = false,
             supportsJsPlugins = false,
-            supportsLiveUpdates = true,
-            supportsSystemDndWrite = true,
-            supportsBatteryOptimizationSettings = true,
-            supportsBackgroundAppUsageStats = true,
+            supportsLiveUpdates = false,
+            supportsSystemDndWrite = false,
+            supportsBatteryOptimizationSettings = false,
+            supportsBackgroundAppUsageStats = false,
             supportsXiaoyiIntents = false,
             supportsNearLink = false,
-            supportsDirectCalendarEdit = true,
-            supportsMobileFitnessRun = true,
-            supportsPinLauncherCard = true,
+            supportsDirectCalendarEdit = false,
+            supportsMobileFitnessRun = false,
+            supportsPinLauncherCard = false,
         )
 
         fun android(
@@ -126,7 +126,7 @@ data class DeviceCapabilities(
             val formFactor = when (deviceType.trim().lowercase()) {
                 "2in1", "pc", "desktop" -> FormFactor.DESKTOP
                 "tablet" -> FormFactor.TABLET
-                "foldable" -> FormFactor.FOLDABLE
+                "foldable" -> if (shortSideDp >= 600) FormFactor.FOLDABLE else FormFactor.PHONE
                 else -> if (shortSideDp >= 600) FormFactor.TABLET else FormFactor.PHONE
             }
             return DeviceCapabilities(

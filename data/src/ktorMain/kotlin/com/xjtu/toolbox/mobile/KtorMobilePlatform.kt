@@ -567,7 +567,7 @@ internal interface KtorMobilePlatform {
     val supportsDynamicSchedule: Boolean get() = true
     val fitHomeCardGroups: Boolean get() = false
 
-    /** Current platform capabilities; read inside composition so reactive state changes propagate. */
+    /** Current platform capabilities; defaults to fail-safe [DeviceCapabilities.Default]. */
     fun currentCapabilities(): DeviceCapabilities = DeviceCapabilities.Default
 
     /** 没登录时在账号页给出「进入演示账号」。 */

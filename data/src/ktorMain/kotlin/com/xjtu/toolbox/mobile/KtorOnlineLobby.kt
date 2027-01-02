@@ -16,11 +16,11 @@ internal fun rememberKtorOnlineLobby(platform: KtorMobilePlatform): OnlineLobby 
     val nearLink = remember(platform, nearLinkSupported) {
         if (nearLinkSupported) platform.game.createNearLink() else null
     }
-    DisposableEffect(ble, nearLink) {
-        onDispose {
-            nearLink?.close()
-            ble.close()
-        }
+    DisposableEffect(ble) {
+        onDispose { ble.close() }
+    }
+    DisposableEffect(nearLink) {
+        onDispose { nearLink?.close() }
     }
     return remember(platform, ble, nearLink, nearLinkSupported) {
         MobileOnlineLobby(

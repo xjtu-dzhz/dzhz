@@ -114,6 +114,7 @@
   "plugin_tag_js": "JS",
   "plugin_tag_native": "原生",
   "plugin_tag_declarative": "声明式",
+  "plugin_tag_unknown": "未知",
   "plugin_search_label": "搜索插件",
   "plugin_sort_hot": "热门",
   "plugin_sort_new": "最新",
