@@ -162,6 +162,8 @@
   "update_no_browser_app": "No app available to open web links",
   "update_changelog_title": "[?Daizong Box?] v{version}",
   "update_changelog_count": " · {count} releases",
+  "update_all_changes": "All changes",
+  "update_earlier_versions": "Earlier versions",
   "update_got_it": "Got it",
   "update_known_issues": "Known issues",
   "update_remind_later": "Later",

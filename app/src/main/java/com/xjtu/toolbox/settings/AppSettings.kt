@@ -139,7 +139,7 @@ private class AppSettingsHost(
         else SettingsRow.entries.toSet()
 
     override val changelog: List<ChangelogEntry> = AppChangelog.ENTRIES.map { (version, log) ->
-        ChangelogSource.entry(version, log.items, log.issues)
+        ChangelogSource.entry(version, log.items, log.issues, log.groups)
     }
 
     override val scheduleSourceOptions: List<ScheduleSourceOption> =

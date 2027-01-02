@@ -2,6 +2,7 @@ package com.xjtu.toolbox.update
 
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.bulletin.BulletinRules
+import com.xjtu.toolbox.settings.ChangelogGroup
 import com.xjtu.toolbox.settings.ChangelogSource
 
 /**
@@ -24,7 +25,9 @@ data class VersionChangelog(
      * 填 `"39"` 用户看到的就是一个光秃秃的「39」。也不要把这个版本**修好**的
      * issue 写进来——那是 [items] 的事。
      */
-    val issues: List<String> = emptyList()
+    val issues: List<String> = emptyList(),
+    /** 全部改动，按组折叠；有它时 [items] 只是发版时挑出的重点。6.6.7 及以前没有。 */
+    val groups: List<ChangelogGroup> = emptyList(),
 )
 
 object AppChangelog {
@@ -42,7 +45,7 @@ object AppChangelog {
             ?: throw IllegalStateException("安装包里没有 $CHANGELOG_RESOURCE（期望来自 shared/model/src/commonMain/resources/$CHANGELOG_RESOURCE）") // l10n-ignore
         val raw = stream.use { it.readBytes().decodeToString() }
         return ChangelogSource.parseVersions(raw).map { entry ->
-            entry.version to VersionChangelog(items = entry.items, issues = entry.issues)
+            entry.version to VersionChangelog(items = entry.items, issues = entry.issues, groups = entry.groups)
         }
     }
 

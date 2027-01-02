@@ -11,7 +11,6 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.AppInsetColor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.IconTile
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -21,6 +20,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.runtime.Composable
@@ -44,11 +46,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import io.github.dzhz.ui.overlay.ElementSheet
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.lists.ExpandItem
+import io.github.dzhz.ui.lists.ExpandList
+import com.xjtu.toolbox.settings.ChangelogCount
+import com.xjtu.toolbox.settings.ChangelogGroups
 import com.xjtu.toolbox.app.l10n.AppStrings
 
 // ══════════════════════════════════════════
-//  本地 What's New 弹窗 —— 堆叠展示版
+//  本地 What's New 弹窗：最新一版显示重点，各组和较早的版本折叠
 // ══════════════════════════════════════════
 
 @Composable
@@ -62,41 +68,82 @@ internal fun UpdateNoticeDialog(
     // 关掉时先演完滑出、再交给调用方（调用方一收到就把这一层移出组合，来不及演）
     var closing by remember { mutableStateOf(false) }
     val latest = entries.first().first
-    // 画在主窗口根部的同窗口覆盖层里（ElementSheet）：本弹窗由 AppNavigation 直接调用，那一层没有 Scaffold，
-    // Overlay* 渲染不出来；同窗口覆盖层不靠 Scaffold，也不用另开窗口（返回键、跟手返回、下拉、点外部都走 closing）。
-    // 不设表头：版本号只在题记下的落款里出现一次。正文的滚动、导航条避让由弹层自己做
-    ElementSheet(
-        visible = show.value && !closing,
+    // 返回键、跟手返回、下拉、点外部都走 closing。不设表头：版本号只在题记下的落款里出现一次
+    UpdateSheet(
+        show = show.value && !closing,
         onDismissRequest = { closing = true },
-        onDismissed = onDismiss,
-        anchor = null,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // 卷首：最新那一版的 🪶 引言单独放大，像一本书的题记
-            ChangelogEpigraph(
-                quote = entries.first().second.quote,
-                caption = buildString {
-                    append(AppStrings.current.updateChangelogTitle(latest))
-                    if (entries.size > 1) append(AppStrings.current.updateChangelogCount(entries.size))
-                },
-            )
-            entries.forEachIndexed { index, (version, changelog) ->
-                if (entries.size > 1) {
-                    // 叠了几个版本时每版一个小标题；旧版本的题记缩成一行小字跟在标题下
-                    ChangelogVersionHeader(version, quote = changelog.quote.takeIf { index > 0 }, first = index == 0)
-                }
-                changelog.notes.forEach { (emoji, text) -> ChangelogLine(emoji, text) }
-                if (changelog.issues.isNotEmpty()) ChangelogIssues(changelog.issues)
-            }
-            Spacer(Modifier.height(20.dp))
+        onClosed = onDismiss,
+        actions = {
             PillButton(
                 text = AppStrings.current.updateGotIt,
                 onClick = { closing = true },
                 modifier = Modifier.fillMaxWidth(),
                 primary = true,
             )
+        },
+    ) {
+        // 卷首：最新那一版的 🪶 引言单独放大，像一本书的题记
+        val newest = entries.first().second
+        ChangelogEpigraph(
+            quote = newest.quote,
+            caption = buildString {
+                append(AppStrings.current.updateChangelogTitle(latest))
+                if (entries.size > 1) append(AppStrings.current.updateChangelogCount(entries.size))
+            },
+        )
+        newest.notes.forEach { (emoji, text) -> ChangelogLine(emoji, text) }
+        if (newest.issues.isNotEmpty()) ChangelogIssues(newest.issues)
+        if (newest.groups.isNotEmpty()) {
+            ChangelogSection(AppStrings.current.updateAllChanges)
+            ChangelogGroups(newest.groups) { emoji, text -> ChangelogLine(emoji, text) }
+        }
+        if (entries.size > 1) {
+            ChangelogSection(AppStrings.current.updateEarlierVersions)
+            EarlierVersions(entries.drop(1))
         }
     }
+}
+
+/**
+ * 更新弹窗的外壳：说明自己滚动，[actions] 固定在底部，说明再长也不用滑到底才能点。
+ * 画在主窗口根部的同窗口覆盖层里，不靠 Scaffold、不另开窗口；导航条避让由弹层自己做。
+ */
+@Composable
+private fun UpdateSheet(
+    show: Boolean,
+    onDismissRequest: () -> Unit,
+    onClosed: () -> Unit,
+    title: String? = null,
+    actions: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) = RoundSheet(show = show, onDismissRequest = onDismissRequest, title = title, halfFirst = false, onClosed = onClosed) {
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()), content = content)
+        Spacer(Modifier.height(16.dp))
+        actions()
+    }
+}
+
+@Composable
+private fun ChangelogSection(title: String) =
+    Text(title, Modifier.padding(top = 18.dp, bottom = 10.dp), style = DzhzTheme.type.small.strong, color = DzhzTheme.colors.ink)
+
+/** 一次跨了几版时，较早的每版收成一行，引言作摘要，点开看那一版的重点（没有分组的就是全部）。 */
+@Composable
+private fun EarlierVersions(entries: List<Pair<String, VersionChangelog>>) {
+    var opened by remember { mutableStateOf(emptySet<Int>()) }
+    ExpandList(
+        items = entries.map { (version, changelog) ->
+            ExpandItem("v$version", summary = changelog.quote, trailing = { ChangelogCount(changelog.notes.size) }) {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
+                    changelog.notes.forEach { (emoji, text) -> ChangelogLine(emoji, text) }
+                    if (changelog.issues.isNotEmpty()) ChangelogIssues(changelog.issues)
+                }
+            }
+        },
+        opened = opened,
+        onToggle = { opened = if (it in opened) opened - it else opened + it },
+    )
 }
 
 /** 每版第一条 🪶 是题记（一句引言），不算改动条目。 */
@@ -161,33 +208,6 @@ private fun ChangelogEpigraph(quote: String?, caption: String) {
             style = DzhzTheme.type.note,
             letterSpacing = 1.sp,
             color = cs.muted,
-        )
-    }
-}
-
-/** 多版本叠在一起时的版本小标题：版本号 + 一道细线。 */
-@Composable
-private fun ChangelogVersionHeader(version: String, quote: String?, first: Boolean) {
-    val cs = DzhzTheme.colors
-    if (!first) Spacer(Modifier.height(18.dp))
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-        Text(
-            "v$version",
-            style = DzhzTheme.type.small.strong,
-            fontWeight = FontWeight.Bold,
-            color = cs.accent,
-        )
-        Spacer(Modifier.width(10.dp))
-        SectionDivider(startInset = 0.dp, endInset = 0.dp, modifier = Modifier.weight(1f))
-    }
-    if (quote != null) {
-        Text(
-            quote,
-            fontFamily = FontFamily.Serif,
-            style = DzhzTheme.type.note,
-            letterSpacing = 1.sp,
-            color = cs.muted,
-            modifier = Modifier.padding(bottom = 6.dp),
         )
     }
 }
@@ -258,43 +278,18 @@ fun AutoUpdateDialog(
         else if (waited && download is UpdateDownloads.State.Ready && AppUpdater.canInstallPackages(context)) show.value = false
     }
 
-    // 画在主窗口根部的同窗口覆盖层里（ElementSheet），不靠 Scaffold、不另开窗口。
     // 关掉统一是 show = false：演完滑出才调 onDismiss（调用方一收到就把这一层移出组合）。
-    // 返回键、跟手返回、下拉、点外部都走这里；正文的滚动、导航条避让由弹层自己做
-    ElementSheet(
-        visible = show.value,
+    // 返回键、跟手返回、下拉、点外部都走这里
+    UpdateSheet(
+        show = show.value,
         onDismissRequest = { show.value = false },
-        onDismissed = onDismiss,
-        anchor = null,
+        onClosed = onDismiss,
         title = title ?: when {
             updateInfo.prNumber > 0 -> AppStrings.current.updateFoundBuild(version)
             isPreview -> AppStrings.current.updateFoundPreview(version)
             else -> AppStrings.current.updateFoundVersion(version)
         },
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            val published = updateInfo.publishedAtMillis.takeIf { it > 0 }?.let {
-                java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
-                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-            }
-            val meta = listOfNotNull(
-                channelLabel.takeIf { it.isNotBlank() }?.let { AppStrings.current.updateSource(it) },
-                published?.let { AppStrings.current.updatePublishedAt(it) },
-            )
-            if (meta.isNotEmpty()) {
-                Text(
-                    meta.joinToString(" · "),
-                    style = DzhzTheme.type.small,
-                    color = DzhzTheme.colors.muted
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            if (body.isNotBlank()) {
-                GithubMarkdown(body, textStyle = DzhzTheme.type.small)
-            }
-
-            Spacer(Modifier.height(16.dp))
-
+        actions = {
             // PR 测试包要登录 GitHub 才能直接下；没登录就交给浏览器
             val isPr = updateInfo.prNumber > 0
             // 只有 PR 包才去读 GitHub 登录：普通更新不碰那份加密存储
@@ -376,6 +371,26 @@ fun AutoUpdateDialog(
                     modifier = Modifier.weight(1f),
                 )
             }
+        },
+    ) {
+        val published = updateInfo.publishedAtMillis.takeIf { it > 0 }?.let {
+            java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+        }
+        val meta = listOfNotNull(
+            channelLabel.takeIf { it.isNotBlank() }?.let { AppStrings.current.updateSource(it) },
+            published?.let { AppStrings.current.updatePublishedAt(it) },
+        )
+        if (meta.isNotEmpty()) {
+            Text(
+                meta.joinToString(" · "),
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        if (body.isNotBlank()) {
+            GithubMarkdown(body, textStyle = DzhzTheme.type.small)
         }
     }
 }

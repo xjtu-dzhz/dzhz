@@ -102,6 +102,7 @@
   "version_title": "版本号",
   "changelog_title": "更新日志",
   "changelog_known_issue": "⚠️ 已知问题：{issue}",
+  "changelog_item_count": "{count} 条",
   "project_website_title": "项目官网",
   "project_home_title": "项目主页",
   "join_us_title": "加入我们",

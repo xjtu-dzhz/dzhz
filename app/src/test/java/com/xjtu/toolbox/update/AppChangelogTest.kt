@@ -43,7 +43,7 @@ class AppChangelogTest {
     fun `随包 JSON 日志与 AppChangelog 一致且格式合法`() {
         val raw = java.io.File("../shared/model/src/commonMain/resources/content/changelog.json").readText(Charsets.UTF_8)
         val parsed = ChangelogSource.parse(raw)
-        val expected = AppChangelog.ENTRIES.map { (version, log) -> ChangelogSource.entry(version, log.items, log.issues) }
+        val expected = AppChangelog.ENTRIES.map { (version, log) -> ChangelogSource.entry(version, log.items, log.issues, log.groups) }
         assertEquals(expected, parsed)
 
         val versions = AppChangelog.ENTRIES.map { it.first }
@@ -53,8 +53,9 @@ class AppChangelogTest {
         val versionRegex = Regex("""^\d+(\.\d+){1,2}(-[A-Za-z0-9.]+)?$""")
         for ((version, log) in AppChangelog.ENTRIES) {
             assertTrue("版本号格式不合法: $version", versionRegex.matches(version))
-            assertTrue("$version 的 items 不能为空", log.items.isNotEmpty())
-            for ((icon, text) in log.items) {
+            val all = log.items + log.groups.flatMap { it.items }
+            assertTrue("$version 没有内容", all.isNotEmpty())
+            for ((icon, text) in all) {
                 assertTrue("$version 存在空图标", icon.isNotBlank())
                 assertTrue("$version 存在空文案", text.isNotBlank())
             }

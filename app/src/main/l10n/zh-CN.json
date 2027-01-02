@@ -162,6 +162,8 @@
   "update_no_browser_app": "没有可以打开网页的应用",
   "update_changelog_title": "岱宗盒子 v{version}",
   "update_changelog_count": " · 含 {count} 个版本",
+  "update_all_changes": "全部更新",
+  "update_earlier_versions": "较早的版本",
   "update_got_it": "知道了",
   "update_known_issues": "已知问题",
   "update_remind_later": "稍后提醒",

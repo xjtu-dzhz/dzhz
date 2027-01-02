@@ -1005,25 +1005,29 @@ private class SettingsGroup(
     val fullPage: Boolean get() = fullPageTarget != null
 }
 
-/** 更新日志页的正文：每个版本一张卡，版本号作卡头。 */
+/** 更新日志页的正文：每个版本一张卡，版本号作卡头；分了组的，各组接在卡片下面，点开才显示。 */
 @Composable
 private fun ChangelogBody(entries: List<ChangelogEntry>) {
     entries.forEach { entry ->
         SmallTitle(entry.version)
-        SettingsCard {
+        if (entry.items.isNotEmpty()) SettingsCard {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                entry.items.forEach { item ->
-                    Text(
-                        text = "· $item",
-                        style = DzhzTheme.type.small,
-                        color = DzhzTheme.colors.muted,
-                        modifier = Modifier.padding(vertical = 2.dp)
-                    )
-                }
+                entry.items.forEach { ChangelogItemText(it) }
             }
+        }
+        if (entry.groups.isNotEmpty()) {
+            ChangelogGroups(entry.groups, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { emoji, text -> ChangelogItemText("$emoji $text") }
         }
     }
 }
+
+@Composable
+private fun ChangelogItemText(item: String) = Text(
+    text = "· $item",
+    style = DzhzTheme.type.small,
+    color = DzhzTheme.colors.muted,
+    modifier = Modifier.padding(vertical = 2.dp),
+)
 
 /** 致谢二级页：贡献者、许可证与上游项目。 */
 @Composable
