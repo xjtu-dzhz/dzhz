@@ -58,8 +58,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import io.github.dzhz.ui.overlay.anchorCompanion
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -423,14 +421,10 @@ private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
             // 宿主提供了「从这一块打开某页」时先问它：ROM 支持金标联盟一镜到底就走系统级转场，
             // 否则用登记的 Compose 起点放大。一镜到底的独立宿主里没有它，直接走 onOpen。
             onClick = { seamless(zoom, AppRoute.Coupon, fallback = onOpen) },
-            modifier = Modifier
-                .then(zoom.modifier)
-                .semantics(mergeDescendants = true) {
-                    val strings = CampusStrings.current
-                    contentDescription = if (badge > 0) strings.cardCouponDescBadge(badge) else strings.cardCouponDesc
-                },
+            modifier = zoom.modifier,
         ) {
-            Icon(Icons.Default.Restaurant, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+            val strings = CampusStrings.current
+            Icon(Icons.Default.Restaurant, contentDescription = if (badge > 0) strings.cardCouponDescBadge(badge) else strings.cardCouponDesc, tint = tint, modifier = Modifier.size(24.dp))
         } }
         if (badge > 0) {
             // 圆钮视觉直径还是 40dp，但交互区 48dp，角标按内圈往外让 4dp
