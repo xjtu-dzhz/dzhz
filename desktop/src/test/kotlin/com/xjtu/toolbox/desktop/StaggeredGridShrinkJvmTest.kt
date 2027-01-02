@@ -25,39 +25,22 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalComposeUiApi::class)
 class StaggeredGridShrinkJvmTest {
     @Test
-    fun `多列网格往回滚后列表变短，继续滚动不崩`() = afterDesktopStartup {
-        scrollAfterShrink(wide = true, from = 60, backBeforeShrink = true)
-    }
-
-    // ── 以下几条只用来弄清触发条件，确认后删除 ──
-    @Test
-    fun `探测 单列`() = afterDesktopStartup { scrollAfterShrink(wide = false, from = 60, backBeforeShrink = true) }
-
-    @Test
-    fun `探测 多列没有变短`() = afterDesktopStartup { scrollAfterShrink(wide = true, from = 22, backBeforeShrink = true) }
-
-    @Test
-    fun `探测 多列变短前只往下滚`() = afterDesktopStartup { scrollAfterShrink(wide = true, from = 60, backBeforeShrink = false) }
-
-    @Test
-    fun `探测 多列变短后最后一项在第一列`() = afterDesktopStartup { scrollAfterShrink(wide = true, from = 60, backBeforeShrink = true, to = 21) }
-
-    /** 走一遍桌面真实的启动入口，再跑 [block]；启动时换掉的系统代理选择器用完还原。 */
-    private fun afterDesktopStartup(block: () -> Unit) {
+    fun `多列网格往回滚后列表变短，继续滚动不崩`() {
+        // 走桌面真实的启动入口，规避写在那里；启动时换掉的系统代理选择器用完还原
         val proxy = ProxySelector.getDefault()
         try {
-            runDesktop(emptyArray()) { _, _ -> block() }
+            runDesktop(emptyArray()) { _, _ -> scrollAfterShrink() }
         } finally {
             ProxySelector.setDefault(proxy)
         }
     }
 
-    private fun scrollAfterShrink(wide: Boolean, from: Int, backBeforeShrink: Boolean, to: Int = 22) {
+    private fun scrollAfterShrink() {
         val grid = LazyStaggeredGridState()
-        var count by mutableIntStateOf(from)
+        var count by mutableIntStateOf(60)
         val scene = ImageComposeScene(width = 600, height = 700, density = Density(1f)) {
             XJTUToolBoxTheme {
-                CompositionLocalProvider(LocalIsWideLayout provides wide) {
+                CompositionLocalProvider(LocalIsWideLayout provides true) {
                     AdaptiveCardGrid(Modifier.fillMaxSize(), state = grid) {
                         items(count) { Box(Modifier.fillMaxWidth().height(80.dp)) }
                     }
@@ -75,15 +58,16 @@ class StaggeredGridShrinkJvmTest {
         }
         try {
             frames(5)
-            assertEquals(if (wide) 2 else 1, grid.layoutInfo.visibleItemsInfo.maxOf { it.lane } + 1)
-            while (grid.layoutInfo.visibleItemsInfo.last().index < minOf(from - 1, 30)) scroll(40f, 1)
-            if (backBeforeShrink) scroll(-40f, 1)
-            count = to
+            assertEquals(2, grid.layoutInfo.visibleItemsInfo.maxOf { it.lane } + 1, "只有多列才会触发")
+            while (grid.layoutInfo.visibleItemsInfo.last().index < 30) scroll(40f, 1)
+            // 往回滚时末尾各项留在缓存里，列表变短也不清
+            scroll(-40f, 1)
+            count = 22
             frames(5)
-            assertEquals(to, grid.layoutInfo.totalItemsCount)
+            assertEquals(22, grid.layoutInfo.totalItemsCount)
             scroll(-40f, 10)
             scroll(40f, 15)
-            assertEquals(to - 1, grid.layoutInfo.visibleItemsInfo.maxOf { it.index })
+            assertEquals(21, grid.layoutInfo.visibleItemsInfo.maxOf { it.index }, "应能滚到最后一项")
         } finally {
             scene.close()
         }
