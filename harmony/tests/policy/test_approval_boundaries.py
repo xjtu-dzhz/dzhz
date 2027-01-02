@@ -113,7 +113,7 @@ class ApprovalBoundaries(unittest.TestCase):
         self.assertIn('sameReminders(matches[0].reminders, removal.previous.reminders)', before)
         self.assertIn('ownCalendar(manager, name)', before)
         self.assertIn('checkAccess(context, active, true)', before)
-        after = code[deletes[0].end():deletes[0].end() + 400]
+        after = code[deletes[0].end():deletes[0].end() + 600]
         self.assertIn('readOwnedEvent(calendar, identifier', after)
         self.assertIn('remaining.length !== 0', after)
 

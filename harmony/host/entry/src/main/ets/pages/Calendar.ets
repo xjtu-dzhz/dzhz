@@ -108,6 +108,7 @@ interface CalendarBatchResult {
   committedChanges: string[]
   unverifiedChanges?: string[]
   committedRemovals: string[]
+  unverifiedRemovals?: string[]
   error?: string
 }
 
@@ -741,6 +742,7 @@ export async function calendarSyncApplyTermPlan(context: common.UIAbilityContext
     const committedChanges: string[] = []
     const unverifiedChanges: string[] = []
     const committedRemovals: string[] = []
+    const unverifiedRemovals: string[] = []
     let errorMessage: string | undefined
     try {
       for (let i = 0; i < request.changes.length; i++) {
@@ -782,8 +784,8 @@ export async function calendarSyncApplyTermPlan(context: common.UIAbilityContext
         let verified = false
         let readBackError: CalendarWriteError | undefined
         for (let attempt = 0; attempt < READ_BACK_ATTEMPTS; attempt++) {
-          checkAccess(context, active, true)
           try {
+            checkAccess(context, active, true)
             const saved = await readOwnedEventWithRaw(calendar, identifier, desiredReminders !== undefined || preserveRawReminders, true)
             const verifiedCalendar = await ownCalendar(manager, name)
             checkAccess(context, active, true)
@@ -828,12 +830,34 @@ export async function calendarSyncApplyTermPlan(context: common.UIAbilityContext
           throw new CalendarWriteError('日历归属无法确认')
         }
         await calendar.deleteEvent(removal.previous.eventId)
-        checkAccess(context, active, true)
-        const remaining = await readOwnedEvent(calendar, identifier, false, true)
-        const verifiedAfterDelete = await ownCalendar(manager, name)
-        checkAccess(context, active, true)
-        if (!verifiedAfterDelete || verifiedAfterDelete.id !== calendarId || remaining.length !== 0) {
-          throw new CalendarWriteError('系统日历清理结果无法确认，请重新预览')
+        let removedVerified = false
+        let removeReadBackError: CalendarWriteError | undefined
+        for (let attempt = 0; attempt < READ_BACK_ATTEMPTS; attempt++) {
+          try {
+            checkAccess(context, active, true)
+            const remaining = await readOwnedEvent(calendar, identifier, false, true)
+            const verifiedAfterDelete = await ownCalendar(manager, name)
+            checkAccess(context, active, true)
+            if (remaining.length !== 0 || !verifiedAfterDelete || verifiedAfterDelete.id !== calendarId) {
+              removeReadBackError = new CalendarWriteError('系统日历清理结果无法确认，请重新预览')
+            } else {
+              removedVerified = true
+              break
+            }
+          } catch (error) {
+            if (error instanceof CalendarWriteError &&
+              (error.message === '已取消同步' || error.message.startsWith('日历权限'))) {
+              unverifiedRemovals.push(removal.key.uid)
+              throw error
+            }
+            removeReadBackError = error instanceof CalendarWriteError
+              ? error
+              : new CalendarWriteError('系统日历清理结果无法确认，请重新预览')
+          }
+        }
+        if (!removedVerified) {
+          unverifiedRemovals.push(removal.key.uid)
+          throw removeReadBackError ?? new CalendarWriteError('系统日历清理结果无法确认，请重新预览')
         }
         committedRemovals.push(removal.key.uid)
       }
@@ -844,6 +868,7 @@ export async function calendarSyncApplyTermPlan(context: common.UIAbilityContext
     }
     const result: CalendarBatchResult = { calendarId, created, committedChanges, committedRemovals }
     if (unverifiedChanges.length > 0) result.unverifiedChanges = unverifiedChanges
+    if (unverifiedRemovals.length > 0) result.unverifiedRemovals = unverifiedRemovals
     if (errorMessage !== undefined) result.error = errorMessage
     return JSON.stringify(result)
   } catch (error) {

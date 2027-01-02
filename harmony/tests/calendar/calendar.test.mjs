@@ -785,4 +785,62 @@ test('alias display name without namespace suffix, duplicate reminders, raw remi
   assert.deepEqual(unverified.committedChanges, [])
   assert.deepEqual(unverified.unverifiedChanges, [uid3])
   assert.match(unverified.error ?? '', /无法确认/)
+
+  // 5) Permission loss after updateEvent before read-back records UID in unverifiedChanges.
+  cal.getEvents = origGetEvents
+  const uid4 = '44444444-4444-4444-8444-444444444447'
+  const k4 = { source: 'timetable', accountNamespace, term, uid: uid4 }
+  const f4 = { ...sample, title: '课四', startMs: sample.startMs + 10800000, endMs: sample.endMs + 10800000 }
+  const seeded4 = await applyTermPlan({ destination: dest, changes: [{ key: k4, fields: f4 }], removals: [] })
+  assert.deepEqual(seeded4.committedChanges, [uid4])
+  const id4 = cal.records.find(r => r.identifier.endsWith('/' + uid4)).id
+  const origUpdate = cal.updateEvent.bind(cal)
+  cal.updateEvent = async ev => {
+    await origUpdate(ev)
+    state.granted.delete(write)
+  }
+  const lostAfterUpdate = await applyTermPlan({
+    destination: dest,
+    changes: [{ key: k4, fields: { ...f4, title: '课四-新' }, previous: { eventId: id4, fields: f4 } }],
+    removals: [],
+  })
+  assert.deepEqual(lostAfterUpdate.committedChanges, [])
+  assert.deepEqual(lostAfterUpdate.unverifiedChanges, [uid4])
+  assert.match(lostAfterUpdate.error ?? '', /权限/)
+  cal.updateEvent = origUpdate
+  state.granted.add(write)
+
+  // 6) deleteEvent retries transient read-back failure and reports unverifiedRemovals on persistent failure.
+  const origDelete = cal.deleteEvent.bind(cal)
+  let deleted = false
+  let postDeleteReads = 0
+  cal.deleteEvent = async evId => { deleted = true; return origDelete(evId) }
+  cal.getEvents = async (filter, keys) => {
+    if (deleted && filter === undefined && ++postDeleteReads === 1) throw new Error('transient delete read failure')
+    return filter === undefined ? origGetEvents() : origGetEvents(filter, keys)
+  }
+  const delRetried = await applyTermPlan({
+    destination: dest,
+    changes: [],
+    removals: [{ key: k4, previous: { eventId: id4, fields: { ...f4, title: '课四-新' } }, destination: dest }],
+  })
+  assert.equal(delRetried.error, undefined)
+  assert.deepEqual(delRetried.committedRemovals, [uid4])
+  assert.equal(delRetried.unverifiedRemovals, undefined)
+
+  // Persistent read-back failure after deleteEvent reports UID in unverifiedRemovals, NOT committedRemovals.
+  const id2 = cal.records.find(r => r.identifier.endsWith('/' + uid2)).id
+  deleted = false
+  cal.getEvents = async (filter, keys) => {
+    if (deleted && filter === undefined) throw new Error('persistent delete read failure')
+    return filter === undefined ? origGetEvents() : origGetEvents(filter, keys)
+  }
+  const delUnverified = await applyTermPlan({
+    destination: dest,
+    changes: [],
+    removals: [{ key: k2, previous: { eventId: id2, fields: f2 }, destination: dest }],
+  })
+  assert.deepEqual(delUnverified.committedRemovals, [])
+  assert.deepEqual(delUnverified.unverifiedRemovals, [uid2])
+  assert.match(delUnverified.error ?? '', /无法确认/)
 })

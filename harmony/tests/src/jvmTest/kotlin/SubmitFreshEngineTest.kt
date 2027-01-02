@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -59,6 +60,7 @@ class SubmitFreshEngineTest {
         val pooledHits = AtomicInteger(0)
         val freshCreated = AtomicInteger(0)
         val freshHits = AtomicInteger(0)
+        val freshClosed = AtomicInteger(0)
         val rollcallUrl = "${LmsLogin.BASE_URL}/api/rollcall/31/answer_number_rollcall"
 
         val sawAckCookieOnGet = AtomicInteger(0)
@@ -107,6 +109,7 @@ class SubmitFreshEngineTest {
                 request.method == HttpMethod.Put && url == rollcallUrl -> {
                     assertEquals("close", request.headers[HttpHeaders.Connection])
                     assertEquals(true, "session=test-session" in cookieHeader, "expected session cookie on PUT, got: $cookieHeader")
+                    assertEquals(0, freshClosed.get(), "fresh engine must still be open during PUT")
                     sawSessionOnPut.incrementAndGet()
                     putCompleted = true
                     respond(
@@ -132,6 +135,8 @@ class SubmitFreshEngineTest {
                 MockEngine { request ->
                     freshHits.incrementAndGet()
                     baseHandler(this, request)
+                }.also { engine ->
+                    engine.coroutineContext[Job]?.invokeOnCompletion { freshClosed.incrementAndGet() }
                 }
             },
         )
@@ -153,6 +158,7 @@ class SubmitFreshEngineTest {
         assertEquals(200, reply.code)
         assertEquals(1, freshCreated.get())
         assertEquals(1, freshHits.get())
+        assertEquals(1, freshClosed.get())
         assertEquals(1, sawSessionOnPut.get())
         assertEquals(true, pooledHits.get() > 0)
 
@@ -163,6 +169,7 @@ class SubmitFreshEngineTest {
         )
         assertEquals(200, readReply.code)
         assertEquals(1, freshCreated.get())
+        assertEquals(1, freshClosed.get())
         assertEquals(true, sawSessionOnGetAfterPut.get() >= 1)
         assertEquals(true, sawAckCookieOnGet.get() >= 1)
     }

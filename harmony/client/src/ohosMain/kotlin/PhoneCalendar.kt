@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CalendarSyncBatchPlan
 import com.xjtu.toolbox.schedule.CalendarSyncChange
 import com.xjtu.toolbox.schedule.CalendarSyncCommitted
@@ -11,6 +12,7 @@ import com.xjtu.toolbox.schedule.CalendarSyncKey
 import com.xjtu.toolbox.schedule.CalendarSyncRemoval
 import com.xjtu.toolbox.schedule.CalendarSyncReview
 import com.xjtu.toolbox.schedule.CalendarSyncSnapshot
+import com.xjtu.toolbox.schedule.CalendarSyncStateStore
 import com.xjtu.toolbox.schedule.CalendarSyncTermRead
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
@@ -24,9 +26,11 @@ import com.xjtu.toolbox.settings.CalendarReadHost
 import com.xjtu.toolbox.settings.CalendarReadPermission
 import com.xjtu.toolbox.settings.IcsPicker
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -44,12 +48,165 @@ internal fun phoneIcsPicker(onLoaded: (String) -> Unit) = IcsPicker {
     onLoaded(text)
 }
 
-/** CalendarKit reads and cached permission flags. Notifies the shared schedule when selections change. */
+/** CalendarKit reads, cached permission flags, and durable reconciliation state for unverified mutations. */
 internal object PhoneCalendar : CalendarReadHost {
+    private const val PENDING_SYNC_STORE = "harmony_calendar_pending_sync"
+    private const val KEY_PENDING_WRITES = "pending_writes"
+    private const val KEY_PENDING_REMOVALS = "pending_removals"
+
     val changes = MutableStateFlow(0L)
     @Volatile internal var cachedReadAuthorized: Boolean = false
     @Volatile internal var cachedWriteAuthorized: Boolean = false
     @Volatile internal var authLoaded: Boolean = false
+
+    private val pendingStore by lazy { keyValueStore(PENDING_SYNC_STORE, retainCorruptCopy = false) }
+
+    @Serializable
+    internal data class PendingSyncWrite(
+        val key: CalendarSyncKey,
+        val fields: CalendarSyncFields,
+        val reminders: List<Int>? = null,
+        val calendarId: Long,
+    )
+
+    @Serializable
+    internal data class PendingSyncRemoval(
+        val key: CalendarSyncKey,
+        val previous: CalendarSyncSnapshot,
+        val calendarId: Long,
+    )
+
+    private fun readPendingWrites(): List<PendingSyncWrite> =
+        pendingStore.getString(KEY_PENDING_WRITES)?.let {
+            runCatching { Json.decodeFromString<List<PendingSyncWrite>>(it) }.getOrNull()
+        }.orEmpty()
+
+    private fun savePendingWrites(items: List<PendingSyncWrite>) {
+        pendingStore.putStringDurably(
+            KEY_PENDING_WRITES,
+            if (items.isEmpty()) null else Json.encodeToString(items),
+        )
+    }
+
+    private fun readPendingRemovals(): List<PendingSyncRemoval> =
+        pendingStore.getString(KEY_PENDING_REMOVALS)?.let {
+            runCatching { Json.decodeFromString<List<PendingSyncRemoval>>(it) }.getOrNull()
+        }.orEmpty()
+
+    private fun savePendingRemovals(items: List<PendingSyncRemoval>) {
+        pendingStore.putStringDurably(
+            KEY_PENDING_REMOVALS,
+            if (items.isEmpty()) null else Json.encodeToString(items),
+        )
+    }
+
+    internal fun recordPendingWrites(additions: List<PendingSyncWrite>) {
+        if (additions.isEmpty()) return
+        val keys = additions.map { it.calendarId to it.key }.toSet()
+        val kept = readPendingWrites().filterNot { (it.calendarId to it.key) in keys }
+        savePendingWrites(kept + additions)
+    }
+
+    internal fun recordPendingRemovals(additions: List<PendingSyncRemoval>) {
+        if (additions.isEmpty()) return
+        val keys = additions.map { it.calendarId to it.key }.toSet()
+        val kept = readPendingRemovals().filterNot { (it.calendarId to it.key) in keys }
+        savePendingRemovals(kept + additions)
+    }
+
+    internal fun clearPendingForKeys(calendarId: Long, keys: Set<CalendarSyncKey>) {
+        if (calendarId <= 0L || keys.isEmpty()) return
+        val writes = readPendingWrites()
+        val filteredWrites = writes.filterNot { it.calendarId == calendarId && it.key in keys }
+        if (filteredWrites.size != writes.size) savePendingWrites(filteredWrites)
+        val removals = readPendingRemovals()
+        val filteredRemovals = removals.filterNot { it.calendarId == calendarId && it.key in keys }
+        if (filteredRemovals.size != removals.size) savePendingRemovals(filteredRemovals)
+    }
+
+    /** Reconciles previously unverified writes/removals strictly against a verified term read. */
+    internal fun reconcilePending(
+        accountNamespace: String,
+        term: String,
+        source: String,
+        calendarId: Long,
+        destination: CalendarSyncDestination,
+        snapshots: Map<CalendarSyncKey, List<CalendarSyncSnapshot>>,
+        protectedKeys: Set<CalendarSyncKey>,
+        withReminders: Boolean,
+    ) {
+        val accountId = mobileAccounts.state.value.accounts
+            .firstOrNull { CalendarSyncIds.knownNamespace(it.accountId) == accountNamespace }
+            ?.accountId
+            ?: return
+
+        val writes = readPendingWrites()
+        if (writes.isNotEmpty()) {
+            val remainingWrites = mutableListOf<PendingSyncWrite>()
+            val verifiedChanges = mutableListOf<CalendarSyncChange>()
+            for (pending in writes) {
+                if (pending.calendarId != calendarId ||
+                    pending.key.accountNamespace != accountNamespace ||
+                    pending.key.term != term ||
+                    pending.key.source != source
+                ) {
+                    remainingWrites += pending
+                    continue
+                }
+                if (pending.key in protectedKeys) continue
+                val current = snapshots[pending.key]?.singleOrNull()
+                if (current == null || current.fields != pending.fields) continue
+                val desiredReminders = pending.reminders?.sorted()
+                if (desiredReminders == null) {
+                    verifiedChanges += CalendarSyncChange(pending.key, pending.fields, previous = current, destination = destination)
+                } else if (!withReminders || current.reminders == null) {
+                    remainingWrites += pending
+                } else if (current.reminders == desiredReminders) {
+                    verifiedChanges += CalendarSyncChange(
+                        pending.key,
+                        pending.fields,
+                        previous = current,
+                        destination = destination,
+                        reminders = desiredReminders,
+                    )
+                }
+                // Otherwise reminder differs from requested -> do not claim receipt (preserve user edit).
+            }
+            if (verifiedChanges.isNotEmpty()) {
+                CalendarSyncStateStore.recordCommitted(accountId, calendarId, verifiedChanges, emptyList())
+            }
+            if (remainingWrites.size != writes.size) savePendingWrites(remainingWrites)
+        }
+
+        val removals = readPendingRemovals()
+        if (removals.isNotEmpty()) {
+            val remainingRemovals = mutableListOf<PendingSyncRemoval>()
+            val verifiedRemovals = mutableListOf<CalendarSyncRemoval>()
+            for (pending in removals) {
+                if (pending.calendarId != calendarId ||
+                    pending.key.accountNamespace != accountNamespace ||
+                    pending.key.term != term ||
+                    pending.key.source != source
+                ) {
+                    remainingRemovals += pending
+                    continue
+                }
+                val current = snapshots[pending.key]
+                if (current.isNullOrEmpty() && pending.key !in protectedKeys) {
+                    verifiedRemovals += CalendarSyncRemoval(pending.key, pending.previous, destination)
+                } else if (current?.singleOrNull()?.fields == pending.previous.fields &&
+                    current.singleOrNull()?.eventId == pending.previous.eventId
+                ) {
+                    remainingRemovals += pending
+                }
+                // Otherwise event changed externally -> drop pending removal without deleting or recording.
+            }
+            if (verifiedRemovals.isNotEmpty()) {
+                CalendarSyncStateStore.recordCommitted(accountId, calendarId, emptyList(), verifiedRemovals)
+            }
+            if (remainingRemovals.size != removals.size) savePendingRemovals(remainingRemovals)
+        }
+    }
 
     override val preferences = SystemCalendarPreferences(onChanged = { changes.value++; Host.post("updateForms", "schedule") })
 
@@ -235,9 +392,10 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         withReminders: Boolean,
     ): CalendarSyncTermRead {
         // Pending destination (calendar not yet created) has no events to read.
-        if (destination.calendarId == null) {
-            return CalendarSyncTermRead(snapshots = emptyMap(), protectedKeys = emptySet())
-        }
+        val calendarId = destination.calendarId ?: return CalendarSyncTermRead(
+            snapshots = emptyMap(),
+            protectedKeys = emptySet(),
+        )
         val raw = call(
             "calendarSyncReadTerm",
             Json.encodeToString(CalendarReadTermRequest(accountNamespace, term, source, destination, withReminders)),
@@ -247,7 +405,18 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         for (entry in decoded.entries) {
             map[entry.key] = entry.snapshots
         }
-        return CalendarSyncTermRead(snapshots = map, protectedKeys = decoded.protectedKeys.toSet())
+        val protectedSet = decoded.protectedKeys.toSet()
+        PhoneCalendar.reconcilePending(
+            accountNamespace = accountNamespace,
+            term = term,
+            source = source,
+            calendarId = calendarId,
+            destination = destination,
+            snapshots = map,
+            protectedKeys = protectedSet,
+            withReminders = withReminders,
+        )
+        return CalendarSyncTermRead(snapshots = map, protectedKeys = protectedSet)
     }
 
     override suspend fun write(
@@ -258,12 +427,13 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         if (changes.isEmpty()) return
         HarmonyTermCalendarPolicy.rejectUnsupportedChanges(changes)?.let { throw HostError(it) }
         val destination = checkNotNull(changes.first().destination)
-        if (changes.size == 1 && changes.first().reminders == null) {
+        if (changes.size == 1 && changes.first().reminders == null && destination.calendarId != null) {
             val change = changes.first()
             call("calendarSyncWrite", Json.encodeToString(change), isCurrent).toLongOrNull()
                 ?: throw HostError("系统日历结果无法确认")
             HarmonyTermCalendarPolicy.confirmedCalendarId(change)?.let { calendarId ->
                 onCommitted(calendarId, listOf(change), emptyList())
+                PhoneCalendar.clearPendingForKeys(calendarId, setOf(change.key))
             }
             PhoneCalendar.changes.value++
             Host.post("updateForms", "schedule")
@@ -299,26 +469,37 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
                     changes = chunk,
                     removals = emptyList(),
                 )
-                val result = Json.decodeFromString<CalendarBatchResult>(
-                    callAllowingReceipt("calendarSyncApplyTermPlan", Json.encodeToString(payload), isCurrent),
-                )
+                val rawReply = callAllowingReceipt("calendarSyncApplyTermPlan", Json.encodeToString(payload), isCurrent)
+                if (rawReply.isEmpty()) throw CancellationException("账号或学期已切换")
+                val result = Json.decodeFromString<CalendarBatchResult>(rawReply)
                 val calendarId = result.calendarId
-                if (result.created && calendarId > 0L) {
-                    onCommitted(calendarId, emptyList(), emptyList())
-                    activeDestination = activeDestination.copy(calendarId = calendarId)
-                    anyCommitted = true
-                }
-                val committedChangeIds = result.committedChanges.toSet()
-                val committed = chunk.filter { it.key.uid in committedChangeIds }
-                if (committed.isNotEmpty() && calendarId > 0L) {
-                    onCommitted(calendarId, committed, emptyList())
-                    anyCommitted = true
+                withContext(NonCancellable) {
+                    if (result.created && calendarId > 0L) {
+                        onCommitted(calendarId, emptyList(), emptyList())
+                        activeDestination = activeDestination.copy(calendarId = calendarId)
+                        anyCommitted = true
+                    }
+                    val committedChangeIds = result.committedChanges.toSet()
+                    val committed = chunk.filter { it.key.uid in committedChangeIds }
+                    if (committed.isNotEmpty() && calendarId > 0L) {
+                        onCommitted(calendarId, committed, emptyList())
+                        PhoneCalendar.clearPendingForKeys(calendarId, committed.map { it.key }.toSet())
+                        anyCommitted = true
+                    }
+                    val unverifiedIds = result.unverifiedChanges.toSet()
+                    if (unverifiedIds.isNotEmpty() && calendarId > 0L) {
+                        val pending = chunk.filter { it.key.uid in unverifiedIds }.map {
+                            PhoneCalendar.PendingSyncWrite(it.key, it.fields, it.reminders, calendarId)
+                        }
+                        PhoneCalendar.recordPendingWrites(pending)
+                    }
                 }
                 result.error?.let {
                     invalidateAuthIfDenied(it)
                     throw HostError(it)
                 }
-                // Record verified commits for the original account before cancelling remaining chunks.
+                // Record verified commits/pending entries for the original account before cancelling remaining chunks.
+                currentCoroutineContext().ensureActive()
                 if (!isCurrent()) throw CancellationException("账号或学期已切换")
             }
             val removalChunks = plan.removals.chunked(BATCH_CHUNK_SIZE)
@@ -328,20 +509,31 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
                     changes = emptyList(),
                     removals = chunk,
                 )
-                val result = Json.decodeFromString<CalendarBatchResult>(
-                    callAllowingReceipt("calendarSyncApplyTermPlan", Json.encodeToString(payload), isCurrent),
-                )
+                val rawReply = callAllowingReceipt("calendarSyncApplyTermPlan", Json.encodeToString(payload), isCurrent)
+                if (rawReply.isEmpty()) throw CancellationException("账号或学期已切换")
+                val result = Json.decodeFromString<CalendarBatchResult>(rawReply)
                 val calendarId = result.calendarId
-                val committedRemovalIds = result.committedRemovals.toSet()
-                val committed = chunk.filter { it.key.uid in committedRemovalIds }
-                if (committed.isNotEmpty() && calendarId > 0L) {
-                    onCommitted(calendarId, emptyList(), committed)
-                    anyCommitted = true
+                withContext(NonCancellable) {
+                    val committedRemovalIds = result.committedRemovals.toSet()
+                    val committed = chunk.filter { it.key.uid in committedRemovalIds }
+                    if (committed.isNotEmpty() && calendarId > 0L) {
+                        onCommitted(calendarId, emptyList(), committed)
+                        PhoneCalendar.clearPendingForKeys(calendarId, committed.map { it.key }.toSet())
+                        anyCommitted = true
+                    }
+                    val unverifiedRemovalIds = result.unverifiedRemovals.toSet()
+                    if (unverifiedRemovalIds.isNotEmpty() && calendarId > 0L) {
+                        val pending = chunk.filter { it.key.uid in unverifiedRemovalIds }.map {
+                            PhoneCalendar.PendingSyncRemoval(it.key, it.previous, calendarId)
+                        }
+                        PhoneCalendar.recordPendingRemovals(pending)
+                    }
                 }
                 result.error?.let {
                     invalidateAuthIfDenied(it)
                     throw HostError(it)
                 }
+                currentCoroutineContext().ensureActive()
                 if (!isCurrent()) throw CancellationException("账号或学期已切换")
             }
         } finally {
@@ -380,17 +572,19 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         return value
     }
 
-    /** Returns the host reply even if the review became stale mid-call so callers can record verified receipts first. */
+    /** Keeps the in-flight Host.call wait uncancelled until the host replies so receipts are never dropped. */
     private suspend fun callAllowingReceipt(op: String, payload: String, validReview: () -> Boolean): String {
         val valid = { isCurrent() && validReview() }
         if (!valid()) throw CancellationException("账号或学期已切换")
-        return try {
-            Host.call(op, payload, enqueueWith = { enqueue ->
-                mobileAccounts.withIdentityLock { if (valid()) enqueue() }
-            })
-        } catch (error: HostError) {
-            invalidateAuthIfDenied(error.message)
-            throw error
+        return withContext(NonCancellable) {
+            try {
+                Host.call(op, payload, enqueueWith = { enqueue ->
+                    mobileAccounts.withIdentityLock { if (valid()) enqueue() }
+                })
+            } catch (error: HostError) {
+                invalidateAuthIfDenied(error.message)
+                throw error
+            }
         }
     }
 
@@ -438,6 +632,7 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         val committedChanges: List<String> = emptyList(),
         val unverifiedChanges: List<String> = emptyList(),
         val committedRemovals: List<String> = emptyList(),
+        val unverifiedRemovals: List<String> = emptyList(),
         val error: String? = null,
     )
     @Serializable private data class CalendarColorRequest(val accountNamespace: String, val color: String)
