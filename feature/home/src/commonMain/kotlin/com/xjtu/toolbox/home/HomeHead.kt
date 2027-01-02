@@ -219,7 +219,7 @@ internal fun HomeGreeting(
             badge?.let { HomeChannelBadgePill(it, host.onChannelBadgeTap.takeIf { touchable }, compact = true) }
         }
         // 锚点要录下字的样子，挂在画出来的那份上；点击由能摸的那份接
-        val source = if (drawn) Modifier.morphSource(head.greetingAnchor) else Modifier
+        val source = if (drawn) Modifier.morphSource(head.greetingAnchor, containerColor = Color.Transparent) else Modifier
         val rename = if (touchable && host.studySeatAccount != null) {
             source.clickable(null, null, onClickLabel = CommonStrings.current.callNameEdit, role = Role.Button) { head.editName(head.greetingAnchor) }
         } else source
@@ -412,7 +412,7 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
             val editName = { state.editName(anchor) }
             HeadLine(
                 head, if (from != null) line.title() else line.text(tip, now, strings),
-                modifier = Modifier.morphSource(anchor),
+                modifier = Modifier.morphSource(anchor, containerColor = Color.Transparent),
                 note = from, urgent = line.urgentAt(now), solo = solo, more = headline.more,
                 moreText = headline.overdue.takeIf { it > 0 }?.let(strings::headOverdueCount),
                 onClick = when (line) {
