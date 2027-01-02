@@ -13,6 +13,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -235,5 +236,27 @@ class ExamReminderPlanTest {
         assertEquals(listOf("12月23日 9:00 考试：大学物理"), reminders.round("2026-12-20T10:00", cacheOf(math, physics)))
         assertTrue(reminders.round("2026-12-20T14:00").isEmpty())
         assertEquals(listOf("12月22日 9:00 考试：高等数学"), reminders.round("2026-12-21T20:00"))
+    }
+
+    /** 打开应用时已按时刻交给系统的，后台不再发一遍；改了期的、没交出去的照常补。 */
+    @Test
+    fun `交给系统的不再补发 改期和没交出去的照常`() {
+        val math = exam("高等数学", "2026-12-22", "09:00-11:00")
+        val reminders = ExamReminders("handed", state)
+        val opened = at("2026-12-19T10:00")
+        reminders.observe("2026-2027-1", listOf(math), confirmed = true, now = opened)
+        reminders.handedOver(setOf(at("2026-12-21T20:00")), opened)
+        assertNull(reminders.due(at("2026-12-21T20:10")))
+        // 开考前一小时那次没交出去
+        val last = at("2026-12-22T08:00")
+        val due = assertNotNull(reminders.due(last))
+        assertTrue("高等数学" in due.message.title)
+        assertNotNull(reminders.due(last))
+        reminders.delivered(due, last)
+        assertNull(reminders.due(last))
+
+        val moved = exam("高等数学", "2026-12-23", "09:00-11:00")
+        reminders.observe("2026-2027-1", listOf(moved), confirmed = true, now = last)
+        assertNotNull(reminders.due(last))
     }
 }

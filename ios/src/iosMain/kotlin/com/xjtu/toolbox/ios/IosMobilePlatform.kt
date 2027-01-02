@@ -631,7 +631,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             override suspend fun syncExamReminders(
                 exams: List<ExamItem>,
                 nowMs: Long, enabled: Boolean, current: () -> Boolean,
-            ) = Unit
+            ): Set<Long> = emptySet()
         }
 
         override fun createNoticeDelivery(agent: KtorMobileAgentHandle, scope: CoroutineScope): KtorNoticeDeliveryHandle {

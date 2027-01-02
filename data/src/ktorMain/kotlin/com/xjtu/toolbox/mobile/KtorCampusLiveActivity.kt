@@ -203,7 +203,11 @@ private suspend fun syncExamReminders(workspace: KtorWorkspace) {
         }
     } ?: return
     if (!workspace.isCurrent()) return
-    workspace.scheduleNotifications.syncExamReminders(
+    val handed = workspace.scheduleNotifications.syncExamReminders(
         exams = plan.second, nowMs = now, enabled = plan.first, current = workspace::isCurrent,
     )
+    // 系统到点自己响，后台检查就不再发一遍
+    if (handed.isNotEmpty()) withContext(Dispatchers.IO) {
+        workspace.publishIfCurrent { ExamReminders(workspace.accountId).handedOver(handed, now) }
+    }
 }

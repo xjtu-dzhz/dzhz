@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
@@ -69,6 +70,25 @@ class ExamReminders(private val account: String, private val state: ReminderStat
 
     /** 系统收下了才记成响过。 */
     fun delivered(notice: ExamReminderPlan.Notice, now: Long) = update(now) { it.copy(rung = it.rung + notice.due) }
+
+    /** 到点没响过的合成一条；只能在后台醒来时补发的端用。 */
+    class Due internal constructor(val message: ReminderMessage, internal val keys: Set<String>)
+
+    fun due(now: Long): Due? {
+        val due = notices(now).filter { it.due.isNotEmpty() }
+        if (due.isEmpty()) return null
+        val days = due.mapTo(HashSet()) { it.date }
+        val message = due.singleOrNull()?.message
+            ?: ExamReminderPlan.message(exams.filter { ExamCountdown.parseDate(it.examDate) in days }, now) ?: return null
+        return Due(message, due.flatMapTo(HashSet()) { it.due })
+    }
+
+    fun delivered(due: Due, now: Long) = update(now) { it.copy(rung = it.rung + due.keys) }
+
+    /** 系统已经收下 [rings] 这几个时刻的提醒，到点它自己响：连同已经过去的都算响过，后台不再补发。 */
+    fun handedOver(rings: Set<Long>, now: Long) = update(now) { plan ->
+        plan.copy(rung = plan.rung + ExamReminderPlan.rings(plan.exams).filter { it.at <= now || it.at in rings }.flatMap { it.keys })
+    }
 
     private fun update(now: Long, change: (ExamPlanRecord) -> ExamPlanRecord) = state.updateExamPlan(account) { old, seen ->
         val next = change(old)

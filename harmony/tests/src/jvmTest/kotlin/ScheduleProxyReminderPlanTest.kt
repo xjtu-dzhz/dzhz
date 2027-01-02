@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ScheduleProxyReminderPlanTest {
@@ -100,5 +101,14 @@ class ScheduleProxyReminderPlanTest {
         assertTrue(rings.all { it.triggerAtMs <= early + ScheduleProxyReminderPlan.HORIZON_MS })
         val acrossRefreshes = (rings.map { it.triggerAtMs } + planned.map { it.deadlineMs }).distinct()
         assertEquals(listOf(firstAlert) + planned.map { it.deadlineMs }, acrossRefreshes)
+    }
+
+    @Test fun onlyAFullyAcceptedSyncCountsAsHandedOver() {
+        assertTrue(ScheduleProxyReminderPlan.acceptedAll("""{"scheduled":0,"cancelled":0,"limited":false,"retry":false}"""))
+        for (reply in listOf(
+            "", "unsupported", "{}",
+            """{"scheduled":2,"cancelled":0,"limited":true,"retry":false}""",
+            """{"scheduled":1,"cancelled":0,"limited":false,"retry":true}""",
+        )) assertFalse(ScheduleProxyReminderPlan.acceptedAll(reply), reply)
     }
 }

@@ -554,13 +554,13 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
                     nowMs: Long,
                     enabled: Boolean,
                     current: () -> Boolean,
-                ) {
+                ): Set<Long> {
                     val events = if (!enabled) emptyList() else {
                         ScheduleProxyReminderPlan.examEvents(exams, nowMs) {
                             casSha256(it.encodeToByteArray()).toHexString().lowercase()
                         }
                     }
-                    delegate.syncProxyReminders(events, nowMs, enabled, current)
+                    return delegate.syncProxyReminders(events, nowMs, enabled, current)
                 }
             }
         }

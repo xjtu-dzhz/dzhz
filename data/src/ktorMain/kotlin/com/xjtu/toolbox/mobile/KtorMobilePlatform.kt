@@ -340,12 +340,13 @@ internal interface KtorScheduleNotificationsHandle {
     suspend fun requestPermission(): Boolean?
     suspend fun openSettings()
     suspend fun openSceneSettings()
+    /** 把到点的考试提醒交给系统，返回它收下的那些时刻；没收下、不归这里排的端返回空。 */
     suspend fun syncExamReminders(
         exams: List<ExamItem>,
         nowMs: Long,
         enabled: Boolean,
         current: () -> Boolean,
-    )
+    ): Set<Long>
 }
 
 internal interface KtorCampusSwitchesHandle {

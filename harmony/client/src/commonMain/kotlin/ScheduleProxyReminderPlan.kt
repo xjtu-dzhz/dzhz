@@ -2,8 +2,12 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.notification.ExamReminderPlan
 import com.xjtu.toolbox.schedule.ExamItem
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -80,6 +84,12 @@ object ScheduleProxyReminderPlan {
             }
         }
     }.toString()
+
+    /** 系统的答复是不是整份都收下了；名额不够、要重试、没发出去的都不算。 */
+    fun acceptedAll(result: String): Boolean = runCatching {
+        val reply = Json.parseToJsonElement(result).jsonObject
+        reply["limited"]?.jsonPrimitive?.booleanOrNull == false && reply["retry"]?.jsonPrimitive?.booleanOrNull == false
+    }.getOrDefault(false)
 
     /** 考试提醒，时刻和文字与其他端同一份。 */
     fun examEvents(exams: List<ExamItem>, nowMs: Long, digest: (String) -> String): List<ScheduleProxyEvent> {

@@ -71,24 +71,25 @@ internal class ScheduleNotifications {
         }
     }
 
+    /** 返回系统收下的那些时刻；没收下的留给后台检查补发。 */
     suspend fun syncProxyReminders(
         events: List<ScheduleProxyReminderPlan.ScheduleProxyEvent>,
         nowMs: Long,
         enabled: Boolean,
         current: (() -> Boolean)?,
-    ) {
+    ): Set<Long> {
         val guardedEnqueue: ((() -> Unit) -> Unit)? = if (current == null) null else { enqueue ->
             mobileAccounts.withIdentityLock { if (current()) enqueue() }
         }
-        val payload = if (!enabled) "[]" else {
-            ScheduleProxyReminderPlan.encodeProxyReminders(
-                ScheduleProxyReminderPlan.planProxyReminders(events, nowMs),
+        val planned = if (enabled) ScheduleProxyReminderPlan.planProxyReminders(events, nowMs) else emptyList()
+        return try {
+            val result = Host.call(
+                "scheduleProxyReminderSync", "", ScheduleProxyReminderPlan.encodeProxyReminders(planned), enqueueWith = guardedEnqueue,
             )
-        }
-        try {
-            Host.call("scheduleProxyReminderSync", "", payload, enqueueWith = guardedEnqueue)
+            if (ScheduleProxyReminderPlan.acceptedAll(result)) planned.mapTo(HashSet()) { it.deadlineMs } else emptySet()
         } catch (_: HostError) {
             // Transient failures retry on next foreground or schedule revision without dropping live timers.
+            emptySet()
         }
     }
 }
