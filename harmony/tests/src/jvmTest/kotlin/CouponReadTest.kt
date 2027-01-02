@@ -5,9 +5,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.account.SyntheticAccountVault
-import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.AuthExpiredException
-import com.xjtu.toolbox.auth.CampusHttpError
 import com.xjtu.toolbox.auth.CampusSession
 import com.xjtu.toolbox.auth.CasClient
 import com.xjtu.toolbox.auth.CasRequest
@@ -18,8 +16,6 @@ import com.xjtu.toolbox.auth.SiteCall
 import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.SiteReply
 import com.xjtu.toolbox.auth.channel
-import com.xjtu.toolbox.home.HomeStat
-import com.xjtu.toolbox.home.mobileCouponSummary
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -166,17 +162,6 @@ class CouponReadTest {
         }
         response = """{"code":500,"msg":"合成错误"}"""
         assertEquals("合成错误", assertFails { source.queryCoupons(CouponFilter.AVAILABLE) }.message)
-    }
-
-    @Test
-    fun pageKeepsTheCompleteBadgeUntilBothFiltersHaveLoaded() {
-        assertEquals(HomeStat("2 个待使用", count = 17), mobileCouponSummary("2 个待使用", null, null) { 17 })
-        assertEquals(HomeStat("2 个待使用"), mobileCouponSummary("2 个待使用", null, null) { null })
-        assertEquals(
-            HomeStat("3 个待领取", "2 个待使用", count = 5),
-            mobileCouponSummary("3 个待领取", "2 个待使用", 5) { error("完整计数不应再查缓存") },
-        )
-        assertEquals(0, mobileCouponSummary("暂无", null, 0) { 17 }.count)
     }
 
     @Test

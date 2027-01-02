@@ -16,7 +16,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.io.readByteArray
 
 /** 调用方传入禁用重定向的公共客户端，绝不复用校园登录会话。这一端过不了人机验证，遇到就算这个来源取不到。 */
-internal class KtorNoticePages(private val public: HttpClient) : NoticePages {
+class KtorNoticePages(private val public: HttpClient) : NoticePages {
     private val limit = Semaphore(4)
 
     override suspend fun page(url: String): String = try {

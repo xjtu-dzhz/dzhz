@@ -1,16 +1,10 @@
 package com.xjtu.toolbox.ios
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import com.xjtu.toolbox.agent.AgentVoiceInput
-import com.xjtu.toolbox.agent.MobileAgentVoice
+
 import com.xjtu.toolbox.agent.SpeechCapture
 import com.xjtu.toolbox.agent.SpeechPcm
 import com.xjtu.toolbox.agent.SpeechPermission
-import com.xjtu.toolbox.campus.iosSpeechTranscript
-import com.xjtu.toolbox.platform.showBriefMessage
+
 import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.cinterop.get
 import kotlinx.coroutines.CancellationException
@@ -43,27 +37,10 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import com.xjtu.toolbox.ios.l10n.IosStrings
 
-/** 小岱的语音输入：优先用系统的中文识别，系统的用不了时才交给用户配的 DeepSeek。 */
-@Composable
-internal fun rememberIosAgentVoice(host: IosAgentHost): AgentVoiceInput {
-    val scope = rememberCoroutineScope()
-    val voice = remember(host, scope) {
-        MobileAgentVoice(
-            scope = scope,
-            permission = ::requestIosSpeech,
-            capture = IosMicrophone,
-            recognize = ::iosSpeechTranscript,
-            available = host.captureSession(),
-            notify = ::showBriefMessage,
-            offlineRecognizer = { if (iosRecognizer() != null) ::recognizeOnIos else null },
-        )
-    }
-    DisposableEffect(voice) { onDispose { voice.discard() } }
-    return voice
-}
+internal fun iosSpeechAvailable(): Boolean = iosRecognizer() != null
 
 /** 麦克风必须给；语音识别没给也能用，只是识别改走 DeepSeek。 */
-private suspend fun requestIosSpeech(): SpeechPermission = withContext(Dispatchers.Main) {
+internal suspend fun requestIosSpeech(): SpeechPermission = withContext(Dispatchers.Main) {
     val audio = AVAudioSession.sharedInstance()
     var asked = false
     if (audio.recordPermission() == AVAudioSessionRecordPermissionUndetermined) {
@@ -84,7 +61,7 @@ private suspend fun requestIosSpeech(): SpeechPermission = withContext(Dispatche
 }
 
 /** 录音交给公共层攒着，这里只负责开关麦克风和换成 16 kHz 单声道。 */
-private object IosMicrophone : SpeechCapture {
+internal object IosMicrophone : SpeechCapture {
     override suspend fun record(stop: Deferred<Unit>, receive: (ByteArray, Int) -> Boolean): Boolean = withContext(Dispatchers.IO) {
         if (stop.isCompleted) return@withContext true
         val session = AVAudioSession.sharedInstance()
@@ -165,7 +142,7 @@ private fun iosRecognizer(): SFSpeechRecognizer? {
 }
 
 /** 系统一次最多认一分钟，长录音切成几段依次认。能在本机识别时不联网。 */
-private suspend fun recognizeOnIos(wav: ByteArray): Result<String> {
+internal suspend fun recognizeOnIos(wav: ByteArray): Result<String> {
     val recognizer = iosRecognizer() ?: return Result.failure(IllegalStateException(IosStrings.current.speechUnavailable))
     return try {
         val pcm = wav.copyOfRange(WAV_HEADER, wav.size)

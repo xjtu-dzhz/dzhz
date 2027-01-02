@@ -64,7 +64,7 @@ class IosAccounts(
     /** 删除账号时清它留在本机的数据。 */
     deleteData: suspend (accountId: String) -> Unit,
 ) : AccountsController {
-    internal val ktor: KtorAccounts
+    val ktor: KtorAccounts
 
     init {
         // 社区、反馈、公告走的都是不带学校 Cookie 的公共连接，用之前要先放好

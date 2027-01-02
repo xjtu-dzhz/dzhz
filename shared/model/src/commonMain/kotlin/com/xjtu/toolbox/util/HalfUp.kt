@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.util
 
 /** 按 APK 的十进制文本做 HALF_UP 舍入，避免先乘 10 的幂丢失临界值。 */
-internal fun formatHalfUp(value: Double, places: Int): String {
+fun formatHalfUp(value: Double, places: Int): String {
     require(places > 0)
     val text = value.toString()
     if (!value.isFinite()) return text

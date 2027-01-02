@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.profile.StudentInfoCache
+import com.xjtu.toolbox.officialservices.clearOfficialServicesCache
+import com.xjtu.toolbox.campus.iosCachesDirectory
 import com.xjtu.toolbox.account.AccountCleanup
 import com.xjtu.toolbox.account.AccountPreferences
 import com.xjtu.toolbox.campus.clearIosServiceIcons
@@ -21,6 +24,8 @@ internal suspend fun deleteIosAccountData(accountId: String) {
     cleanup.step { LmsDueStore.clear(accountId) }
     cleanup.step { clearIosStudyData(accountId) }
     cleanup.step { clearIosServiceIcons(accountId) }
+    cleanup.step { clearOfficialServicesCache(accountId) { iosCachesDirectory() } }
+    cleanup.step { StudentInfoCache.publicStore(accountId).erasePartition() }
     cleanup.step { wipeSecureStore(iosPaymentStore(accountId)) }
     cleanup.step { deleteIosReports(accountId) }
     for (name in listOf(IOS_SCHEDULE_CACHE_STORE, IOS_LIBRARY_STORE, IOS_OFFICIAL_SERVICES_STORE, "score_report")) {

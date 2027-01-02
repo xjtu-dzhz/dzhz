@@ -14,7 +14,21 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.account.attendanceSite
+import com.xjtu.toolbox.account.ktorFitnessSource
+import com.xjtu.toolbox.account.scores
+import com.xjtu.toolbox.account.timetable
 import com.xjtu.toolbox.attendance.AttendanceApi
+import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.hello.MajorHistoryStore
+import com.xjtu.toolbox.home.HomeStatStore
+import com.xjtu.toolbox.home.ensureKtorSchedule
+import com.xjtu.toolbox.jwapp.withPreciseScores
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.schedule.readAs
+import com.xjtu.toolbox.schedule.writeAs
+import com.xjtu.toolbox.termreport.MusicOutput
+import com.xjtu.toolbox.termreport.studentYearsFor
+import kotlinx.coroutines.CoroutineScope
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.card.CampusCardSource
 import com.xjtu.toolbox.data.l10n.DataStrings
@@ -26,10 +40,8 @@ import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.termreport.MusicState
-import com.xjtu.toolbox.termreport.ReportArchive
 import com.xjtu.toolbox.termreport.ReportExport
 import com.xjtu.toolbox.termreport.ReportFiles
-import com.xjtu.toolbox.termreport.ReportPageEnv
 import com.xjtu.toolbox.termreport.ReportViewerSurface
 import com.xjtu.toolbox.termreport.ReportWebContent
 import com.xjtu.toolbox.termreport.ReportWebEvents
@@ -38,10 +50,8 @@ import com.xjtu.toolbox.termreport.StudentYears
 import com.xjtu.toolbox.termreport.TermMajorRecord
 import com.xjtu.toolbox.termreport.TermReportEnv
 import com.xjtu.toolbox.termreport.TermReportHost
-import com.xjtu.toolbox.termreport.TermReportMeta
 import com.xjtu.toolbox.termreport.TermReportScreen
 import com.xjtu.toolbox.termreport.playReportMusic
-import com.xjtu.toolbox.util.AppJson
 import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
@@ -51,53 +61,140 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import androidx.compose.runtime.snapshotFlow
 
-/**
- * 学期手账 / 年度手账入口。
- * 将 `ReportPageEnv` + `ReportViewerSurface` + `MusicOutput` 适配到 `origin/dev` 的 `TermReportScreen`，
- * 让鸿蒙端 `ReportViewer.ohos.kt` 的 `DzhzReportSurface` 槽位原样保留。
- */
+/** 学期手账、年度手账。页面和统计在 `:feature:termreport`，这里接上 iOS、鸿蒙共用的取数。 */
 @Composable
 internal fun KtorTermReportPage(context: KtorPageContext) {
     val workspace = context.workspace
     val demo = context.demo
+    val report = workspace.platform.report
     var logo by remember(workspace) { mutableStateOf<String?>(null) }
     var installDate by remember(workspace) { mutableStateOf<LocalDate?>(null) }
     LaunchedEffect(workspace) {
-        installDate = runCatching { workspace.platform.report.loadInstallDate() }.getOrNull()
-        logo = runCatching { workspace.platform.report.loadLogoDataUri() }.getOrNull()
+        installDate = runCatching { report.loadInstallDate() }.getOrNull()
+        logo = runCatching { report.loadLogoDataUri() }.getOrNull()
     }
-    val env: TermReportEnv = if (demo != null) {
-        remember(workspace, demo) { KtorDemoTermReportEnv(demo) { installDate } }
-    } else {
-        if (!workspace.isLoggedIn) return KtorNoDemoPage(DataStrings.current.ktorPageTermReport, context)
-        val schedule = workspace.ktorSchedule ?: return KtorNoDemoPage(DataStrings.current.ktorPageTermReport, context)
-        val pageEnv = remember(workspace) {
-            workspace.platform.report.createEnvironment(
-                accountId = workspace.accountId,
-                accountType = workspace.accountType,
-                schedule = schedule,
-                card = workspace.card,
-                epoch = workspace.epoch,
-                archives = workspace.reportArchives,
-                installedAt = { installDate },
-            )
-        }
-        remember(workspace, pageEnv) { KtorTermReportEnvAdapter(workspace, pageEnv) }
-    }
-    val host = remember(workspace, env) {
-        KtorTermReportHost(workspace, env) { logo }
-    }
+    val env = remember<TermReportEnv?>(workspace, demo) {
+        if (demo != null) KtorDemoTermReportEnv(demo) { installDate } else ktorTermReportEnv(workspace) { installDate }
+    } ?: return KtorNoDemoPage(DataStrings.current.ktorPageTermReport, context)
+    val host = remember(workspace, env) { report.createHost(env, { logo }, workspace::isCurrent) }
     TermReportScreen(host = host, onBack = context.back, onNavigate = context.open)
 }
 
-private class KtorTermReportHost(
-    private val workspace: KtorWorkspace,
-    override val env: TermReportEnv,
-    private val logoProvider: () -> String?,
-) : TermReportHost {
-    override val debugTools: Boolean get() = workspace.platform.appPreview
+/** 没登录是 null。 */
+internal fun ktorTermReportEnv(workspace: KtorWorkspace, installedAt: () -> LocalDate? = { null }): TermReportEnv? =
+    if (workspace.isDemo || !workspace.isLoggedIn) null else KtorTermReportEnv(workspace, installedAt)
 
-    override fun logoDataUri(): String? = logoProvider()
+/** 手账要的数据。联网的几项都静默：密码被拒过、在冷却期、要短信验证时返回 null，那一项就跳过。 */
+private class KtorTermReportEnv(
+    private val workspace: KtorWorkspace,
+    private val installedAt: () -> LocalDate?,
+) : TermReportEnv {
+    private val accounts get() = workspace.accounts
+    private val epoch get() = workspace.epoch
+
+    private fun owns(account: String?) = (account == null || account == workspace.accountId) && workspace.isCurrent()
+
+    override fun cache(account: String?): ScheduleCacheStore {
+        if (!owns(account)) throw CancellationException("账号已切换") // l10n-ignore
+        return workspace.cache
+    }
+
+    override fun reports(account: String?): ReportFiles = workspace.platform.report.files(account ?: workspace.accountId)
+
+    override suspend fun customCourseCount(account: String?, termCode: String): Int =
+        if (owns(account)) workspace.schedule.customCourses.getByTerm(workspace.accountId, termCode).size else 0
+
+    /** 体测页看过也算，不只认补齐时存下的。 */
+    override fun fitness(account: String?): HomeStat? = if (!owns(account)) null else
+        workspace.cache.readAs<HomeStat>(FITNESS_KEY, Long.MAX_VALUE) ?: HomeStatStore(workspace.cache).pushed(AppRoute.Fitness)
+
+    override fun saveFitness(stat: HomeStat, account: String?) {
+        if (owns(account)) workspace.cache.writeAs(FITNESS_KEY, stat)
+    }
+
+    override fun installDate(): LocalDate? = installedAt()
+
+    override fun majorHistory(account: String?): List<TermMajorRecord> =
+        if (!owns(account)) emptyList() else MajorHistoryStore.read(workspace.accountId).map {
+            TermMajorRecord(it.at, it.profession, it.department)
+        }
+
+    override suspend fun cardSnapshot(account: String?): CampusCardSnapshot? =
+        if (owns(account)) workspace.card.homeSnapshot(workspace.accountId) else null
+
+    private suspend fun opened(type: LoginType): Boolean = try {
+        accounts.canRefreshSilently(epoch, workspace.accountId) && workspace.isCurrent() && run {
+            accounts.withAccount(epoch) { it.loginSite(type, interactive = false) }
+            true
+        }
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        false
+    }
+
+    override suspend fun jwxt(): JwxtScheduleSource? =
+        if (opened(LoginType.JWXT)) accounts.timetable(epoch, interactive = false) else null
+
+    override suspend fun cacheSchedule(
+        jwxt: JwxtScheduleSource,
+        cache: ScheduleCacheStore,
+        termCode: String,
+        isCurrent: () -> Boolean,
+    ) {
+        ensureKtorSchedule(workspace, jwxt, termCode, cache = cache) { workspace.isCurrent() && isCurrent() }
+    }
+
+    override suspend fun attendance(): AttendanceApi? =
+        if (opened(LoginType.ATTENDANCE)) AttendanceApi(accounts.attendanceSite(epoch, interactive = false)) else null
+
+    override suspend fun scores(): List<TermScore>? {
+        if (!opened(LoginType.JWAPP)) return null
+        val source = accounts.scores(epoch, workspace.accountId, interactive = false, preciseInteractive = false)
+        val precise = try {
+            source.preciseScores()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
+        return source.getGrade(null).withPreciseScores(precise)
+    }
+
+    override suspend fun campusCard(): CampusCardSource? =
+        if (opened(LoginType.CAMPUS_CARD)) workspace.card.homeSource() else null
+
+    override suspend fun fitnessSource(): FitnessSource? =
+        if (opened(LoginType.FITNESS)) ktorFitnessSource(accounts, epoch, interactive = false) else null
+
+    override fun studentYears(account: String?): StudentYears? =
+        if (owns(account)) accounts.studentYearsFor(epoch, workspace.accountId) else null
+
+    override fun birthday(account: String?): LocalDate? = if (!owns(account)) null else
+        accounts.profileFor(epoch, workspace.accountId)?.value?.birthdate?.take(10)
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    override suspend fun refreshStudentYears(account: String?): StudentYears? {
+        if (!owns(account)) return null
+        if (accounts.canRefreshSilently(epoch, workspace.accountId)) accounts.refreshProfile(epoch)
+        return studentYears(account)
+    }
+
+    private companion object {
+        const val FITNESS_KEY = "term_report_fitness"
+    }
+}
+
+/** 报告网页由 [viewer] 嵌进页面的几端用这一份；自己有网页控件的端直接实现 [TermReportHost]。 */
+internal class KtorTermReportHost(
+    override val env: TermReportEnv,
+    override val debugTools: Boolean,
+    private val logo: () -> String?,
+    private val redirect: suspend (String) -> Pair<Int, String?>,
+    private val music: () -> MusicOutput,
+    private val viewer: (CoroutineScope) -> ReportViewerSurface,
+) : TermReportHost {
+    override fun logoDataUri(): String? = logo()
 
     @Composable
     override fun Music(
@@ -117,8 +214,8 @@ private class KtorTermReportHost(
             playReportMusic(
                 songId = songId,
                 enabled = enabled,
-                request = workspace.platform.report::publicRedirect,
-                create = { workspace.platform.report.createMusicOutput(workspace::isCurrent) },
+                request = redirect,
+                create = music,
                 state = onStateChange,
                 failed = {
                     onFailed()
@@ -132,9 +229,7 @@ private class KtorTermReportHost(
     override fun Web(content: ReportWebContent, events: ReportWebEvents, modifier: Modifier) {
         // 渲染进程退出会关掉这次 Web。重新打开时连同原生端令牌一起重建。
         val scope = rememberCoroutineScope()
-        val surface = remember(workspace, content.html) {
-            workspace.platform.report.createViewer(scope, workspace::isCurrent)
-        }
+        val surface = remember(content.html) { viewer(scope) }
         val bridgePage = remember(surface) { KtorReportWebPage(surface, scope) }
         val currentEvents by rememberUpdatedState(events)
         DisposableEffect(surface, bridgePage) {
@@ -208,54 +303,6 @@ private class KtorReportWebPage(
     }
 }
 
-private class KtorTermReportEnvAdapter(
-    private val workspace: KtorWorkspace,
-    private val delegate: ReportPageEnv,
-) : TermReportEnv {
-    override fun cache(account: String?): ScheduleCacheStore = delegate.cache(account)
-
-    override fun reports(account: String?): ReportFiles = KtorArchiveFiles(
-        term = delegate.termArchive(account),
-        year = delegate.yearArchive(account),
-        isYear = false,
-    )
-
-    override suspend fun customCourseCount(account: String?, termCode: String): Int =
-        delegate.customCourseCount(account, termCode)
-
-    override fun fitness(account: String?): HomeStat? = delegate.fitness(account)
-    override fun saveFitness(stat: HomeStat, account: String?) = delegate.saveFitness(stat, account)
-    override fun installDate(): LocalDate? = delegate.installDate()
-    override fun majorHistory(account: String?): List<TermMajorRecord> = delegate.majorHistory(account)
-    override suspend fun cardSnapshot(account: String?): CampusCardSnapshot? = delegate.cardSnapshot(account)
-
-    override suspend fun jwxt(): JwxtScheduleSource? = delegate.scheduleForReport()
-
-    override suspend fun cacheSchedule(
-        jwxt: JwxtScheduleSource,
-        cache: ScheduleCacheStore,
-        termCode: String,
-        isCurrent: () -> Boolean,
-    ) {
-        delegate.fillReportSchedule(cache, termCode, isCurrent)
-    }
-
-    override suspend fun attendance(): AttendanceApi? = try {
-        AttendanceApi(workspace.accounts.attendanceSite(workspace.epoch, interactive = false))
-    } catch (cancel: CancellationException) {
-        throw cancel
-    } catch (_: Exception) {
-        null
-    }
-
-    override suspend fun scores(): List<TermScore>? = delegate.gradesForReport()
-    override suspend fun campusCard(): CampusCardSource? = delegate.campusCardForReport()
-    override suspend fun fitnessSource(): FitnessSource? = delegate.fitnessForReport()
-    override fun studentYears(account: String?): StudentYears? = delegate.studentYears(account)
-    override fun birthday(account: String?): LocalDate? = delegate.birthday(account)
-    override suspend fun refreshStudentYears(account: String?): StudentYears? = delegate.refreshStudentYears(account)
-}
-
 private class KtorDemoTermReportEnv(
     private val demo: DemoScheduleHost,
     private val installedAt: () -> LocalDate?,
@@ -311,56 +358,4 @@ private class KtorMemoryReportFiles(
     override fun names(): List<String> = files.keys.toList()
 
     override fun folder(name: String): ReportFiles = folders.getOrPut(name) { KtorMemoryReportFiles() }
-}
-
-private class KtorArchiveFiles(
-    private val term: ReportArchive,
-    private val year: ReportArchive,
-    private val isYear: Boolean,
-) : ReportFiles {
-    private val target get() = if (isYear) year else term
-
-    override fun read(name: String): String? = when {
-        name.endsWith(".html") -> {
-            val stem = name.removeSuffix(".html")
-            if (isYear) stem.toIntOrNull()?.let(year::loadYear) else term.loadTerm(stem)
-        }
-        name.endsWith(".meta.json") && !isYear -> {
-            val stem = name.removeSuffix(".meta.json")
-            if (stem.isNotEmpty()) term.readDocument(name) else null
-        }
-        else -> target.readDocument(name)
-    }
-
-    override fun write(name: String, text: String) {
-        when {
-            name.endsWith(".html") -> {
-                val stem = name.removeSuffix(".html")
-                if (isYear) stem.toIntOrNull()?.let { year.saveYear(it, text) }
-                else term.saveTerm(stem, text, null)
-            }
-            name.endsWith(".meta.json") && !isYear -> {
-                val stem = name.removeSuffix(".meta.json")
-                if (stem.isNotEmpty() && runCatching { AppJson.decodeFromString<TermReportMeta>(text) }.isSuccess) {
-                    term.writeDocument(name, text)
-                }
-            }
-        }
-    }
-
-    override fun delete(name: String) {
-        if (name.isBlank()) return
-        target.removeDocument(name)
-        if (!isYear && name.endsWith(".html")) {
-            val stem = name.removeSuffix(".html")
-            if (stem.isNotEmpty()) target.removeDocument("$stem.meta.json")
-        }
-    }
-
-    override fun names(): List<String> =
-        if (isYear) year.years().map { "$it.html" }
-        else term.termCodes().map { "$it.html" }
-
-    override fun folder(name: String): ReportFiles =
-        if (name == "year") KtorArchiveFiles(term, year, isYear = true) else this
 }

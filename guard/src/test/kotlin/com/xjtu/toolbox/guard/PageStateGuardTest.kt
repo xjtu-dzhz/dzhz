@@ -45,7 +45,7 @@ class PageStateGuardTest {
             allowed = mapOf(
                 "platform/Toast.android.kt" to "App 不在前台时的兜底",
                 "main/BriefMessageHost.kt" to "手机外壳",
-                "desktop/ToolboxDesktopApp.kt" to "桌面外壳",
+                "shell/AdaptiveRailShell.kt" to "桌面/网页共用外壳",
                 "web/ToolboxWebApp.kt" to "网页外壳",
             ),
             find = matches("""\bToast\.makeText\s*\(|\bBannerHost\s*\("""),

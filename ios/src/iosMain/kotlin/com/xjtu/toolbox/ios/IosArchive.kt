@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.archive.ArchiveManifest
 import com.xjtu.toolbox.archive.AppearanceImport
 import com.xjtu.toolbox.archive.ArchiveBinaryPaths
 import com.xjtu.toolbox.archive.ArchiveImportMode
@@ -85,18 +86,32 @@ internal object IosArchive {
             is ArchiveInspection.Failed -> throw IllegalArgumentException(IosStrings.current.archiveUnrecognized(checked.reason))
             is ArchiveInspection.Ok -> checked.manifest
         }
+        val target = targetFor(manifest, workspace?.accountId) { workspace?.isCurrent() ?: (iosAccounts.current().active == null) }
+        return IosArchiveImport(entries.filter { (path, content) -> accepts(path, content, target.accountId, target.suffixes) }, target)
+    }
+
+    /** 存档写到哪个账号、认哪些账号后缀。[accountId] 没登录是 null。 */
+    fun targetFor(manifest: ArchiveManifest, accountId: String?, isCurrent: () -> Boolean): IosArchiveTarget {
         // 没登录时也能先恢复：存档里只有一个账号，书架就记到它名下
-        val owner = workspace?.accountId ?: manifest.accounts.singleOrNull()?.accountId
+        val owner = accountId ?: manifest.accounts.singleOrNull()?.accountId
         val local = iosAccounts.current().accounts.map { ArchiveNames.suffixFor(it.accountId) }
         // 后缀从账号算，不用存档里写的那个
         val suffixes = (manifest.accounts.map { ArchiveNames.suffixFor(it.accountId) } + local + IOS_ANONYMOUS_SUFFIXES).distinct()
-        val target = IosArchiveTarget(
-            accountId = owner,
-            suffixes = suffixes,
-            isCurrent = { workspace?.isCurrent() ?: (iosAccounts.current().active == null) },
-            currentAccount = { owner },
-        )
-        return IosArchiveImport(entries.filter { (path, content) -> accepts(path, content, owner, suffixes) }, target)
+        return IosArchiveTarget(accountId = owner, suffixes = suffixes, isCurrent = isCurrent, currentAccount = { owner })
+    }
+
+    /** 设置页整份导入用的内容：去掉这一端不收的存储，还有收不了的图片和字体。 */
+    fun entriesForImport(zip: ByteArray, accountId: String?): Map<String, String> {
+        val entries = IosZip.decode(zip)
+        val manifest = when (val checked = StoreArchive.inspect(archiveSourceOfBytes(entries))) {
+            is ArchiveInspection.Failed -> throw IllegalArgumentException(IosStrings.current.archiveUnrecognized(checked.reason))
+            is ArchiveInspection.Ok -> checked.manifest
+        }
+        val target = targetFor(manifest, accountId) { true }
+        return entries.filter { (path, content) ->
+            ArchivePaths.parseFilePath(path)?.let { ArchiveBinaryPaths.isBinaryRelPath(it.first) } != true &&
+                accepts(path, content, target.accountId, target.suffixes)
+        }.mapValues { it.value.decodeToString() }
     }
 
     /** 只取外观、触感、阅读和场馆收藏这几项，且只补本机没设过的。完整的存档也能拿来读。 */

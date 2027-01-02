@@ -590,7 +590,7 @@ private class PageEnv(
 
     /** 思源学堂与教材。 */
     fun PageEntries.lmsPages() {
-        val lmsPage: @Composable (AppRoute.Lms) -> Unit = { route ->
+        page<AppRoute.Lms> { route ->
             val courseId = route.courseId
             val activityId = route.activityId
             val manager = loginState.sessionManager
@@ -661,7 +661,6 @@ private class PageEnv(
                 ) }
             }
         }
-        page<AppRoute.Lms> { route -> lmsPage(route) }
         page<AppRoute.Jiaocai> {
             AppJiaocaiScreen(
                 site = if (demo == null) jiaocaiSite(loginState) else null,

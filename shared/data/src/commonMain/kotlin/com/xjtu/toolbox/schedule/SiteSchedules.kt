@@ -14,7 +14,7 @@ import com.xjtu.toolbox.auth.AccountSwitchedException
 internal const val CLASSROOM_SITE = "js"
 
 /** 教务以外的两个来源，各自先用 [open] 登好站点。 */
-internal class SiteSchedules(
+class SiteSchedules(
     private val open: suspend (siteKey: String, userInitiated: Boolean) -> SiteChannel,
 ) : AlternateSchedules {
     // 先登考勤站点：门户会话要靠它刚建立的统一认证登录态免密换来，校外还要它的 WebVPN 网关会话

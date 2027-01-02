@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * `AppRoute` 里的每一页，安卓、iOS 和鸿蒙都要登记。漏登记照样能编译，用户打开那一页才出错。
+ * `AppRoute` 里的每一页，安卓、iOS 和鸿蒙都要登记，后两者共用一份。漏登记照样能编译，用户打开那一页才出错。
  *
  * 桌面、网页在各自模块里查（`DesktopRouteCoverageJvmTest`、`WebRouteCoverageTest`）。要登记哪几处见 `docs/mobile-shell.md`。
  */
@@ -12,13 +12,10 @@ class RouteRegistrationGuardTest {
     /** 不进返回栈的：主界面是栈底，付款码是盖在页面上的一层。 */
     private val notPages = setOf("Main", "PaymentCode")
 
-    /** iOS 上只从别的页面带着参数进来，不列入首页能打开的那份名单。 */
+    /** iOS 和鸿蒙上只从别的页面带着参数进来，不列入首页能打开的那份名单。 */
     private val iosOpenedFromPages = setOf(
         "Browser", "CommunityPost", "Jiaocai1Reader", "NoticeDetail", "PluginDetail", "PluginTools",
     )
-
-    /** 鸿蒙上的同一类页面。 */
-    private val harmonyOpenedFromPages = setOf("Browser", "CommunityPost", "Jiaocai1Reader", "NoticeDetail")
 
     private fun names(source: String, pattern: String): Set<String> =
         Regex(pattern).findAll(source).map { it.groupValues[1] }.toSet()
@@ -36,48 +33,39 @@ class RouteRegistrationGuardTest {
 
     /** 插件页 ID 随安装内容变化。只认首页实际接入的服务目录里的路由，不把管理页的跳转算进来。 */
     private fun iosPluginRoutes(home: String, services: String): Set<String> {
-        val loadsServices = Regex("""\bpluginHost\.homeServices\(\s*\)""")
-        val addsRoutes = Regex("""\bIOS_OPENABLE_ROUTE_IDS\s*\+\s*extraServices\.map\s*\{\s*it\.route\.id\s*}""")
-        if (!loadsServices.containsMatchIn(home) || !addsRoutes.containsMatchIn(home)) return emptySet()
+        val loadsServices = Regex("""\bpluginHost\.homeServices\(\s*\)|\bpluginServices\(\s*\)""")
+        val addsRoutes = Regex("""\b(?:IOS|KTOR)_OPENABLE_ROUTE_IDS\s*\+\s*(?:workspace\.platform\.openableRouteIdsExtra|extraServices\.map\s*\{\s*it\.route\.id\s*})""")
+        val addsExtras = Regex("""extras\.map\s*\{\s*it\.route\.id\s*}|extraServices\.map\s*\{\s*it\.route\.id\s*}""")
+        if (!loadsServices.containsMatchIn(home) || !addsRoutes.containsMatchIn(home) || !addsExtras.containsMatchIn(home)) return emptySet()
         return names(services, """\broute\s*=\s*AppRoute\.(\w+)\s*\(""")
     }
 
-    /**
-     * 一端的页面表和首页能打开的名单，iOS 和鸿蒙写法相同。
-     *
-     * @param pageFunction 按路由画页面的函数名
-     * @param idList 首页能打开的名单
-     * @param openedFromPages 只从别的页面带着参数进来、不列入名单的页
-     */
-    private inner class PageTable(
-        pagesSource: String,
-        shellSource: String,
-        pageFunction: String,
-        idList: String,
-        private val openedFromPages: Set<String>,
-        dynamicRoutes: Set<String> = emptySet(),
-    ) {
-        private val registered = names(pagesSource, """\bpage<AppRoute\.(\w+)>""")
-        private val unsupported = names(pagesSource, """\bunsupported<AppRoute\.(\w+)>""")
-        private val openable = routesIn(shellSource.substringAfter("val $idList").substringBefore(".map")) + dynamicRoutes
+    /** iOS / Ktor 移动端的页面表和能打开的名单。 */
+    private inner class Ios(pagesSource: String, shellSource: String, dynamicRoutes: Set<String> = emptySet()) {
+        val registered = names(pagesSource, """\bpage<AppRoute\.(\w+)>""")
+        val unsupported = names(pagesSource, """\bunsupported<AppRoute\.(\w+)>""")
+        private val openableBlock = if (shellSource.contains("val KTOR_OPENABLE_ROUTE_IDS")) {
+            shellSource.substringAfter("val KTOR_OPENABLE_ROUTE_IDS").substringBefore(".map")
+        } else {
+            shellSource.substringAfter("val IOS_OPENABLE_ROUTE_IDS").substringBefore(".map")
+        }
+        val openable = routesIn(openableBlock) + dynamicRoutes
 
-        /** [pageFunction] 里 `when` 的分支名。只认箭头左边的，跳转到某一页不算画了那一页。 */
+        /** `KtorPage` / `IosPage` 里 `when` 的分支名。只认箭头左边的，跳转到某一页不算画了那一页。 */
+        private val drawnBlock = if (pagesSource.contains("fun KtorPage(")) {
+            pagesSource.substringAfter("fun KtorPage(").substringBefore("\n}")
+        } else {
+            pagesSource.substringAfter("fun IosPage(").substringBefore("\n}")
+        }
         private val drawn = Regex("""(?:(?:is\s+)?AppRoute\.\w+\s*,?\s*)+->""")
-            .findAll(pagesSource.substringAfter("fun $pageFunction(").substringBefore("\n}"))
+            .findAll(drawnBlock)
             .flatMap { routesIn(it.value) }.toSet()
 
         fun unregistered(routes: String) = pages(routes) - registered - unsupported
         val undrawn = registered - drawn
-        val hiddenFromHome = registered - openable - openedFromPages
+        val hiddenFromHome = registered - openable - iosOpenedFromPages
         val openableButUnsupported = openable intersect unsupported
-        val staleExceptions = openedFromPages - registered
     }
-
-    private fun iosTable(pagesSource: String, shellSource: String, dynamicRoutes: Set<String> = emptySet()) =
-        PageTable(pagesSource, shellSource, "IosPage", "IOS_OPENABLE_ROUTE_IDS", iosOpenedFromPages, dynamicRoutes)
-
-    private fun harmonyTable(pagesSource: String, shellSource: String) =
-        PageTable(pagesSource, shellSource, "KtorPage", "KTOR_OPENABLE_ROUTE_IDS", harmonyOpenedFromPages)
 
     private fun code(path: String) = KotlinText(Repo.read(path)).code.replace("\r\n", "\n")
 
@@ -96,41 +84,29 @@ class RouteRegistrationGuardTest {
     )
 
     @Test
-    fun `iOS 每一页都登记了内容，或写明暂不支持`() {
-        val ios = iosTable(
-            code("ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosPages.kt"),
-            code("ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosShell.kt"),
+    fun `iOS 和鸿蒙每一页都登记了内容，或写明暂不支持`() {
+        val ios = Ios(
+            code("data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobilePages.kt"),
+            code("data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileShell.kt"),
             iosPluginRoutes(
-                code("ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosHome.kt"),
+                code("data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileHome.kt"),
                 code("core/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginHomeServices.kt"),
             ),
         )
-        assertRegistered(ios, "IosPages.kt 的 iosPageEntries", "IosPages.kt 的 IosPage", "IOS_OPENABLE_ROUTE_IDS 或插件服务目录")
-    }
-
-    @Test
-    fun `鸿蒙每一页都登记了内容，或写明暂不支持`() {
-        val harmony = harmonyTable(
-            code("data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobilePages.kt"),
-            code("data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileShell.kt"),
-        )
-        assertRegistered(
-            harmony, "KtorMobilePages.kt 的 ktorPageEntries", "KtorMobilePages.kt 的 KtorPage",
-            "KtorMobileShell.kt 的 KTOR_OPENABLE_ROUTE_IDS",
-        )
-    }
-
-    private fun assertRegistered(table: PageTable, entries: String, page: String, ids: String) {
         assertNoViolations(
-            "在 $entries 里加 page<AppRoute.…>()，做不了的加 unsupported<AppRoute.…>()：",
-            table.unregistered(routes).toList(),
+            "在 KtorMobilePages.kt 的 ktorPageEntries 里加 page<AppRoute.…>()，做不了的加 unsupported<AppRoute.…>()：",
+            ios.unregistered(routes).toList(),
         )
         assertNoViolations(
-            "登记了却没写画什么，会显示成「暂不支持」。在 $page 里加分支：", table.undrawn.toList(),
+            "登记了却没写画什么，会显示成「暂不支持」。在 KtorMobilePages.kt 的 KtorPage 里加分支：", ios.undrawn.toList(),
         )
-        assertNoViolations("首页不会显示这一页的入口。检查 $ids：", table.hiddenFromHome.toList())
-        assertNoViolations("这几页打不开，从 $ids 里删掉：", table.openableButUnsupported.toList())
-        assertNoStaleExceptions(table.staleExceptions)
+        assertNoViolations(
+            "首页不会显示这一页的入口。检查 KTOR_OPENABLE_ROUTE_IDS 或插件服务目录：", ios.hiddenFromHome.toList(),
+        )
+        assertNoViolations(
+            "这几页 iOS 和鸿蒙打不开，从 KTOR_OPENABLE_ROUTE_IDS 或插件服务目录里删掉：", ios.openableButUnsupported.toList(),
+        )
+        assertNoStaleExceptions(iosOpenedFromPages - ios.registered)
     }
 
     @Test
@@ -139,7 +115,7 @@ class RouteRegistrationGuardTest {
         val load = "val pluginServices = pluginHost.homeServices()"
         val ids = "val routes = IOS_OPENABLE_ROUTE_IDS + extraServices.map { it.route.id }"
         val services = "AppService(route = AppRoute.Plugin(record.id, page.id))\nopen(AppRoute.PluginWeb(record.id))"
-        val ios = iosTable(pages, "", iosPluginRoutes("$load\n$ids", services))
+        val ios = Ios(pages, "", iosPluginRoutes("$load\n$ids", services))
         assertEquals(setOf("PluginWeb"), ios.hiddenFromHome)
         assertEquals(emptySet(), iosPluginRoutes(load, services))
         assertEquals(emptySet(), iosPluginRoutes(ids, services))
@@ -153,7 +129,7 @@ class RouteRegistrationGuardTest {
         assertEquals(setOf("Bus"), missingOnAndroid(routes, "page<AppRoute.Tips> { }\npage<AppRoute.Lms> { open(AppRoute.Bus) }"))
 
         val shell = "val IOS_OPENABLE_ROUTE_IDS = listOf(AppRoute.Main, AppRoute.Tips, AppRoute.Bus).map { it.id }"
-        val ios = iosTable(
+        val ios = Ios(
             "page<AppRoute.Tips>()\npage<AppRoute.Lms>()\nunsupported<AppRoute.Bus>()\n" +
                 "fun IosPage(route: AppRoute) {\n    when (route) {\n        is AppRoute.Lms -> LmsPage { open(AppRoute.Tips) }\n        else -> Unsupported()\n    }\n}\n" +
                 "fun openTips() = open(AppRoute.Tips)",
@@ -163,15 +139,6 @@ class RouteRegistrationGuardTest {
         assertEquals(setOf("Tips"), ios.undrawn)
         assertEquals(setOf("Lms"), ios.hiddenFromHome)
         assertEquals(setOf("Bus"), ios.openableButUnsupported)
-        assertEquals(setOf("Bus"), iosTable("page<AppRoute.Tips>()\npage<AppRoute.Lms>()", shell).unregistered(routes))
-
-        val harmony = harmonyTable(
-            "page<AppRoute.Tips>()\npage<AppRoute.Lms>()\n" +
-                "fun KtorPage(route: AppRoute) {\n    when (route) {\n        is AppRoute.Lms -> LmsPage()\n        else -> Unsupported()\n    }\n}",
-            "val KTOR_OPENABLE_ROUTE_IDS = listOf(AppRoute.Main, AppRoute.Tips).map { it.id }",
-        )
-        assertEquals(setOf("Bus"), harmony.unregistered(routes))
-        assertEquals(setOf("Tips"), harmony.undrawn)
-        assertEquals(setOf("Lms"), harmony.hiddenFromHome)
+        assertEquals(setOf("Bus"), Ios("page<AppRoute.Tips>()\npage<AppRoute.Lms>()", shell).unregistered(routes))
     }
 }

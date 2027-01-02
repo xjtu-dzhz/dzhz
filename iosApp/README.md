@@ -5,7 +5,7 @@
 ## 现状
 
 - CI 运行模拟器测试（`:ios:iosSimulatorArm64Test`），并在 iPhone 和 iPad 模拟器上检查冷启动与演示账号。**真机和真实校园账号尚未充分验证。**
-- 界面使用公共手机外壳，新增页面见 [`docs/mobile-shell.md`](../docs/mobile-shell.md)。演示账号不联网。
+- 界面使用公共手机外壳，新增页面见 [`docs/mobile-shell.md`](../docs/mobile-shell.md)。演示账号不登录学校；学辅和通知读取公开内容，会联网。
 - 以下功能暂不支持：
 
 | 功能 | 现状 |
@@ -13,8 +13,8 @@
 | 插件 | 支持 `js-v1`、`web`、`web-ui` 和 `declarative`，不支持安卓的 DEX 插件 |
 | 应用更新 | 只打开发布页，不在应用内下载安装 |
 | 自动勿扰 | 不支持 |
-| 研究生评教、个人档案、学校链接 | 不支持 |
-| 校园体育 | 只有体测成绩，没有课程与阳光跑 |
+| 研究生评教、自选头像 | 不支持 |
+| 校园体育 | 不能在应用内跑步，其余与鸿蒙相同 |
 | 小岱的骨骼角色 | 显示经典小岱，见 [`docs/pidai-rive.md`](../docs/pidai-rive.md) |
 
 ## 运行
@@ -34,7 +34,8 @@ Xcode 构建时会自动运行 `./gradlew :ios:embedAndSignAppleFrameworkForXcod
 
 | 位置 | 内容 |
 |---|---|
-| `ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/` | iOS 壳：入口 `MainViewController`、最外层 `IosRoot`、外壳 `IosMainShell` 与 `IosShell`、页面登记 `IosPages`、登录页 `IosGuest` |
+| `ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/` | iOS 入口 `MainViewController`，以及系统能力：`IosMobilePlatform` 实现公共接口 `KtorMobilePlatform`，其余文件为相机、日历、通知、网页、小组件等 |
+| `data/src/ktorMain/.../mobile/` | 外壳的接入、页面登记、首页和设置，与鸿蒙共用。修改后须检查两端 |
 | `shared/data/src/iosMain/.../campus/` | 学校数据源的公开入口，供 `:ios` 使用。取数实现在 `ktorMain` |
 | `data/src/commonMain/` | 通知检查、学辅资料页等，由 `:ios` 依赖 |
 | `shared/*/src/iosMain/`、`feature/*/src/iosMain/` | `expect` 的 iOS 实现，文件名以 `.ios.kt` 结尾 |

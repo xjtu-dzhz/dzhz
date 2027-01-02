@@ -109,7 +109,7 @@
 | `:shared:navigation` | 路由 `AppRoute` 与服务目录 | |
 | `:shared:designsystem` | 主题包、课程颜色、小岱卡片等盒子自己的界面 | 通用控件放组件库 |
 | `:feature:*` | 各项功能的页面与 ViewModel | 只依赖 `:shared:model`、`:shared:navigation`、`:shared:designsystem`、`:shared:network`，互不依赖 |
-| `:data` | 同时依赖 `:shared:data` 和功能模块的代码，如后台提醒、小岱工具 | 没有网页端目标。不依赖平台的放 `commonMain`，OkHttp 实现放 `jvmAndAndroidMain`；`ktorMain` 目前只由鸿蒙端编译 |
+| `:data` | 同时依赖 `:shared:data` 和功能模块的代码，如后台提醒、小岱工具 | 没有网页端目标。不依赖平台的放 `commonMain`，OkHttp 实现放 `jvmAndAndroidMain`；Ktor 实现和 iOS、鸿蒙共用的页面放 `ktorMain` |
 | `:core` | 应用外壳与演示模式 | 不放功能代码 |
 | `:app`、`:desktop`、`:web`、`:ios` | 各平台的入口与平台实现 | |
 | `harmony/` | 鸿蒙端 | 独立的 Gradle 工程，直接编译公共层源码 |

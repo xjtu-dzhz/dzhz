@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
  * @param siteProvider 第一次取数时才要会话：页面可以先显示缓存，登录放在后台。
  * @param canAnswerRollcall 数字签到只能提交一次。网络库会在断线后自己重发请求的端不提供，由学堂页面签。
  */
-class AppLmsSource internal constructor(
+class AppLmsSource(
     private val siteProvider: suspend () -> SiteChannel,
     private val files: LmsFiles,
     override val siteUrl: String = LmsLogin.BASE_URL,

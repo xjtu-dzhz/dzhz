@@ -78,7 +78,7 @@ internal actual fun casRsaPkcs1(spki: ByteArray, message: ByteArray): ByteArray 
     }
 }
 
-internal actual fun casSha256(message: ByteArray): ByteArray = digest("SHA256", 32, message)
+actual fun casSha256(message: ByteArray): ByteArray = digest("SHA256", 32, message)
 internal actual fun casMd5(message: ByteArray): ByteArray = digest("MD5", 16, message)
 
 private fun digest(algorithm: String, size: Int, message: ByteArray): ByteArray = memScoped {
@@ -160,7 +160,7 @@ internal fun checkCrypto(operation: String, status: OH_Crypto_ErrCode) {
 }
 
 /** AES-CFB is provided by CryptoArchitectureKit. No key material goes through ArkTS. */
-internal actual fun webVpnAesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray {
+actual fun webVpnAesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray {
     require(key.size == 16)
     if (input.isEmpty()) return ByteArray(0)
     return aes128("AES128|CFB|NoPadding", key, key, input, decrypt).also { check(it.size == input.size) }

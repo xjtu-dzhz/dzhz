@@ -36,7 +36,7 @@ internal actual fun casUrlEncoded(value: String): String = java.net.URLEncoder.e
 internal actual fun casService(url: String): String = java.net.URLDecoder.decode(
     java.net.URI(url).query?.split("&")?.find { it.startsWith("service=") }?.substringAfter("service=") ?: "", "UTF-8"
 )
-internal actual fun casUrlOrNull(url: String): CasUrl? = url.toHttpUrlOrNull()
+actual fun casUrlOrNull(url: String): CasUrl? = url.toHttpUrlOrNull()
 internal actual fun casPlainUrl(url: CasUrl): CasUrl =
     com.xjtu.toolbox.webvpn.WebVpnUtil.getOriginalUrl(url.toString())?.toHttpUrlOrNull() ?: url
 internal actual fun casAtSite(url: String, host: String): Boolean =
@@ -44,7 +44,7 @@ internal actual fun casAtSite(url: String, host: String): Boolean =
 internal actual val CasUrl.isHttps: Boolean get() = scheme == "https"
 internal actual val CasResponse.casUrl: CasUrl get() = request.url
 internal actual fun CasResponse.casResponseUrl(): CasUrl = casUrl
-internal actual fun CasResponse.casText(): String = body.string()
+actual fun CasResponse.casText(): String = body.string()
 internal actual fun CasResponse.casHeader(name: String): String? = header(name)
 internal actual fun CasResponse.casHeaders(name: String): List<String> = headers.values(name)
 internal actual fun CasResponse.casBytes(): ByteArray = body.bytes()

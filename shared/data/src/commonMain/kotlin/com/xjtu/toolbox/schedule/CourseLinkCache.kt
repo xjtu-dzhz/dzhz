@@ -17,7 +17,7 @@ import kotlinx.datetime.minus
 import kotlin.time.Clock
 
 /** 单账号会话内的课程关联缓存；思源学堂与考勤互不阻塞。 */
-internal class CourseLinkCache(
+class CourseLinkCache(
     private val accountId: String?,
     private val current: () -> Boolean,
     private val publishIfCurrent: (() -> Unit) -> Unit = { publish -> if (current()) publish() },

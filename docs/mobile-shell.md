@@ -11,13 +11,14 @@
 | 公共 | `shared/navigation/.../nav/AppRoute.kt` | 声明路由。不带参数的加进 `simpleRoutes`，带参数的在 `appRouteOf` 里解析 |
 | 公共 | `shared/navigation/.../home/AppServices.kt`、`feature/home/.../HomeIcons.kt` | 在首页和搜索里显示的，写名称、分类和图标 |
 | 安卓 | `app/.../nav/AppNavHost.kt` | 在 `appPageEntries` 里加 `page<路由>` |
-| iOS | `ios/.../IosPages.kt`、`IosShell.kt` | 在 `iosPageEntries` 里加 `page<路由>()`，在 `IosPage` 里加分支，并加进 `IOS_OPENABLE_ROUTE_IDS` |
-| 鸿蒙 | `data/src/ktorMain/.../mobile/KtorMobilePages.kt`、`KtorMobileShell.kt` | 在 `ktorPageEntries` 里加 `page<路由>()`，在 `KtorPage` 里加分支，并加进 `KTOR_OPENABLE_ROUTE_IDS` |
-| 桌面端 | `desktop/.../ToolboxDesktopApp.kt` | 在 `DesktopPage` 里加分支，并加进 `DESKTOP_SUPPORTED_ROUTES` |
-| 网页端 | `web/.../ToolboxWebApp.kt`、`WebSupport.kt` | 在 `AppPage` 里加分支，并加进 `openableRouteTypes` |
+| iOS、鸿蒙 | `data/src/ktorMain/.../mobile/KtorMobilePages.kt`、`KtorMobileShell.kt` | 在 `ktorPageEntries` 里加 `page<路由>()`，在 `KtorPage` 里加分支，并加进 `KTOR_OPENABLE_ROUTE_IDS` |
+| 桌面端、网页端 | `core/.../shell/AppCoreRouteDispatcher.kt` | 两端共用，在分发器里加分支 |
+| 桌面端 | `desktop/.../DesktopRoutePorts.kt` | 接入数据，并加进 `DESKTOP_SUPPORTED_ROUTES` |
+| 网页端 | `web/.../WebRoutePorts.kt`、`WebSupport.kt` | 接入数据，并加进 `openableRouteTypes` |
 
+- 需要系统能力的页面，在 `KtorMobilePlatform` 中声明，由 iOS 和鸿蒙各自实现。
 - 某个平台暂不支持时也要登记：iOS 和鸿蒙写 `unsupported<路由>()`，桌面端写 `NotPortedScreen`，网页端在 `WebSupport.kt` 文件头写明原因。
-- 只从其他页面带参数进入、不在首页显示的页面，在 `RouteRegistrationGuardTest` 的 `iosOpenedFromPages` 和 `harmonyOpenedFromPages` 登记。iOS 的插件页面由 `PluginHomeServices.kt` 提供入口，不用加进 `IOS_OPENABLE_ROUTE_IDS`。
+- 只从其他页面带参数进入、不在首页显示的页面，在 `RouteRegistrationGuardTest` 的 `iosOpenedFromPages` 登记。插件运行页和网页的路由随已安装的插件变化，由 `PluginHomeServices.kt` 提供入口，`KtorMobileHome.kt` 加入首页可打开的名单。
 - 漏登记由测试检查：安卓、iOS 和鸿蒙是 `RouteRegistrationGuardTest`，桌面端是 `DesktopRouteCoverageJvmTest`，网页端是 `WebRouteCoverageTest`。**`AppServices.kt`、`HomeIcons.kt` 和 `DESKTOP_SUPPORTED_ROUTES` 没有测试**，漏了就不显示入口，需要自行核对。
 
 ## 外壳结构
@@ -38,18 +39,18 @@
 
 ## 平台接口
 
-鸿蒙的文件在 `data/src/ktorMain/.../mobile/`。
+iOS 和鸿蒙共用 `data/src/ktorMain/.../mobile/` 中的实现，两端不同的系统能力由 `KtorMobilePlatform` 提供：iOS 为 `IosMobilePlatform.kt`，鸿蒙为 `HarmonyMobilePlatform.kt`。
 
-| 接口 | 提供的内容 | 安卓 | iOS | 鸿蒙 |
-|---|---|---|---|---|
-| `AppRouterHost` | 网络状态、是否有账号、使用次数记录 | `AndroidRouterHost.kt` | `IosShell.kt` | `KtorMobileShell.kt` |
-| `SiteLoginHost` | 会话是否有效、登录指定站点 | `AppLoginState.kt` | `IosShell.kt` | `KtorMobileShell.kt` |
-| `MobilePageHost` | 该平台的 `SiteLoginHost`，以及是否为演示账号 | `AppNavHost.kt` | `IosShell.kt` | `KtorMobileShell.kt` |
-| `MobileTabPages` | 底栏各页的内容 | `MainScreen.kt` | `IosMainShell.kt` | `KtorMobileShell.kt` |
-| `MobileSearchHost` | 搜索里的 WebVPN、插件入口，以及官方服务、地图和黄页目录 | `MainScreen.kt` | `IosMainShell.kt` | `KtorMobileShell.kt` |
-| `LaunchUpdateHost` | 应用更新 | `LaunchNotices.kt` | `IosBulletins.kt` | `KtorMobileApp.kt` |
-| `HomeHost` | 首页数据 | `AppHomeHost.kt` | `IosHome.kt` | `KtorMobileHome.kt` |
-| `PidaiStageEnv` | 小岱读取界面文字、截图 | `AndroidPidaiStage.kt` | `IosMainShell.kt` | `KtorMobileShell.kt` |
+| 接口 | 提供的内容 | 安卓 | iOS、鸿蒙 |
+|---|---|---|---|
+| `AppRouterHost` | 网络状态、是否有账号、使用次数记录 | `AndroidRouterHost.kt` | `KtorMobileShell.kt` |
+| `SiteLoginHost` | 会话是否有效、登录指定站点 | `AppLoginState.kt` | `KtorMobileShell.kt` |
+| `MobilePageHost` | 该平台的 `SiteLoginHost`，以及是否为演示账号 | `AppNavHost.kt` | `KtorMobileShell.kt` |
+| `MobileTabPages` | 底栏各页的内容 | `MainScreen.kt` | `KtorMobileShell.kt` |
+| `MobileSearchHost` | 搜索里的 WebVPN、插件入口，以及官方服务、地图和黄页目录 | `MainScreen.kt` | `KtorMobileShell.kt` |
+| `LaunchUpdateHost` | 应用更新 | `LaunchNotices.kt` | `KtorMobileApp.kt` |
+| `HomeHost` | 首页数据 | `AppHomeHost.kt` | `KtorMobileHome.kt` |
+| `PidaiStageEnv` | 小岱读取界面文字、截图 | `AndroidPidaiStage.kt` | `KtorMobileShell.kt` |
 
 屏幕圆角由各平台读取，以像素传给 `MobileNavHost` 和 `MobileMainScreen`，读不到时传 0。
 
