@@ -1008,7 +1008,8 @@ private fun CategoryCard(categories: Map<String, Double>) {
                             height = 8.dp,
                         )
                     Spacer(Modifier.width(8.dp))
-                    Column(horizontalAlignment = Alignment.End) {
+                    // 右边一样宽，左边的条才比得出长短
+                    Column(Modifier.widthIn(min = 64.dp), horizontalAlignment = Alignment.End) {
                         Text("¥" + money0(amount), style = DzhzTheme.type.note,
                             fontWeight = FontWeight.Medium)
                         Text(percent0(percent * 100), style = DzhzTheme.type.note,

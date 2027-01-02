@@ -60,7 +60,9 @@ class LibraryBookingTimeJvmTest {
             assertEquals(emptyList(), actedAt)
 
             vm.executeAction("中途离开", "leave")
+            assertEquals("中途离开", vm.runningAction)
             snapshotFlow { vm.isBooking }.first { !it }
+            assertEquals(null, vm.runningAction)
             val acted = actedAt.single()
             // 操作之后页面自己查到的那份不能被刚记下的操作时刻挡掉
             assertTrue(LibraryBookingOrder.accepts(vm.myBookingAt, acceptedAt = first, actedAt = acted, now = now()))

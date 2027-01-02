@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
@@ -145,7 +144,7 @@ internal fun WebDavFormFields(
                 singleLine = true,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth().sensitive(),
-                visualTransformation = PasswordVisualTransformation(),
+                password = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             )
         }

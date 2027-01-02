@@ -55,9 +55,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -1269,7 +1267,7 @@ private fun PluginDebouncedFieldInput(
             singleLine = !node.multiline,
             minLines = if (node.multiline) 3 else 1,
             maxLines = if (node.multiline) 6 else 1,
-            visualTransformation = if (node.secret) PasswordVisualTransformation() else VisualTransformation.None,
+            password = node.secret,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
             keyboardActions = debouncedFieldKeyboardActions(onSubmit),
         )

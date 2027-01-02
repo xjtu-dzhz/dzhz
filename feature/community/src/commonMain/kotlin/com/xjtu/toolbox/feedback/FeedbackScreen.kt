@@ -101,6 +101,7 @@ import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.surface.bleed
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.RoundSheet
@@ -781,7 +782,7 @@ private fun LazyListScope.qaTab(
     if (items.isEmpty()) {
         item(key = "state") {
             when {
-                loading -> SkeletonList(rows = 4, rowHeight = 88.dp)
+                loading -> SkeletonList(Modifier.bleed(16.dp), rows = 4, rowHeight = 88.dp)
                 failed -> ErrorState(message = lexicon.labels.loadError, onRetry = onRetry, modifier = Modifier.fillMaxWidth().height(280.dp))
                 else -> EmptyState(title = lexicon.labels.emptyListTitle, subtitle = lexicon.labels.emptyListHint, modifier = Modifier.fillMaxWidth().height(280.dp))
             }

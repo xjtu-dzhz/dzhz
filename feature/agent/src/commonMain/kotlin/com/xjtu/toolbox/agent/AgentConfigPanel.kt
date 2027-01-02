@@ -36,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.unit.Dp
@@ -190,7 +189,7 @@ internal fun ConfigPanel(
                         label = "API Key *",
                         singleLine = true,
                         modifier = Modifier.fieldInCard().sensitive(),
-                        visualTransformation = PasswordVisualTransformation(),
+                        password = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done
@@ -419,7 +418,7 @@ internal fun ConfigPanel(
                                 label = "DeepSeek API Key（搜索、识别、语音用）",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().sensitive(),
-                                visualTransformation = PasswordVisualTransformation(),
+                                password = true,
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Password,
                                     imeAction = ImeAction.Done

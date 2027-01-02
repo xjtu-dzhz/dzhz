@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import io.github.dzhz.ui.surface.bleed
 import com.xjtu.toolbox.schedule.termTitle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -355,7 +356,7 @@ private fun StreamList(
         isEmpty = streams.isEmpty(),
         empty = {
             when {
-                retrying -> io.github.dzhz.ui.motion.SkeletonList(it, rows = 4, rowHeight = 64.dp)
+                retrying -> io.github.dzhz.ui.motion.SkeletonList(it.bleed(16.dp), rows = 4, rowHeight = 64.dp)
                 error != null -> ErrorState(message = error, onRetry = onRetry, modifier = it)
                 else -> EmptyState(
                     title = if (supported) strings.emptyStreams else strings.unsupportedStreamsTitle,
