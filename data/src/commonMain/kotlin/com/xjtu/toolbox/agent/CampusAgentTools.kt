@@ -230,9 +230,9 @@ fun sharedAgentTools(
     venue: AgentTools? = null,
     web: AgentTools? = null,
 ): List<AgentTools> = listOfNotNull(
+    CampusMapAgentTools(locate = locate),
     WeatherAgentTools(refresh = refreshWeather),
     SelfTodoAgentTools.takeIf { todos },
-    CampusMapAgentTools(locate = locate),
     BusAgentTools(bus),
     degree,
     venue,
