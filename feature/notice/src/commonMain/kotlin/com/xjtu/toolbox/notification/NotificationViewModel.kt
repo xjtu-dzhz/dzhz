@@ -46,7 +46,6 @@ internal class NotificationViewModel(
     private val ruleStore = NoticeRuleStore(preferences)
     /** 各来源的标题规则（只看 / 屏蔽），列表和站内搜索都按它过滤。 */
     var rules by mutableStateOf(ruleStore.load()); private set
-    val rulesActive: Boolean get() = selectedSources.any { it in rules }
 
     fun saveRules(newRules: Map<NotificationSource, NoticeRule>) {
         ruleStore.save(newRules)
