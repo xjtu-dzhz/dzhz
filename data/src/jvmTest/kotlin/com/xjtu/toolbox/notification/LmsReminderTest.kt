@@ -277,7 +277,8 @@ class LmsReminderTest {
         )
         val batch = reminder.checkDue(rows, owner).single()
         assertEquals("作业快截止了", batch.title)
-        assertEquals("[课程] 练习 · 剩 2 小时", batch.lines.single())
+        // 写哪天几点截止，不写还剩多久
+        assertTrue(Regex("""\[课程] 练习 · \d+月\d+日 \d\d:\d\d 截止""").matches(batch.lines.single()), batch.lines.single())
         val inbox = InboxStore.readForWidget(owner)
         assertTrue(inbox.todos.getValue(InboxCategories.LMS).any { it.id == "lms:exam:2:1" })
         assertTrue(inbox.messages.isEmpty())

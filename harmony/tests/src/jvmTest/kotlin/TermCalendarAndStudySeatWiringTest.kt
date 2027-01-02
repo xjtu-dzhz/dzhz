@@ -143,7 +143,7 @@ class TermCalendarAndStudySeatWiringTest {
 
         val seatJson = items.last().jsonObject
         assertEquals("主楼A-101 10:00 有课", seatJson["title"]?.jsonPrimitive?.content)
-        assertEquals("还有 10 分钟", seatJson["text"]?.jsonPrimitive?.content)
+        assertEquals("半小时内", seatJson["text"]?.jsonPrimitive?.content)
         assertEquals("xjtu://empty_room", seatJson["clickUri"]?.jsonPrimitive?.content)
         assertEquals(campusEpochMsOf(LocalDateTime(2026, 12, 25, 9, 50)), seatJson["deadlineMs"]?.jsonPrimitive?.content?.toLong())
         assertEquals(64, seatJson["key"]?.jsonPrimitive?.content?.length)
@@ -198,7 +198,7 @@ class TermCalendarAndStudySeatWiringTest {
             StudySeatReminderPlan.entryFor("2210000001", seat.copy(reminded = true), now, setOf(key), emptySet(), ::fakeDigest),
         )
         assertTrue(kept.delivered)
-        assertEquals("还有 5 分钟", kept.text)
+        assertEquals("半小时内", kept.text)
         assertEquals(
             campusEpochMsOf(LocalDateTime(2026, 12, 25, 10, 0)),
             StudySeatReminderPlan.nextWakeMs(kept, seat.copy(reminded = true), now),

@@ -96,8 +96,7 @@ class StudySeatTest {
         StudySeatStore.mark(seat, "seat-a")
         assertNull(StudySeatStore.claimReminder("seat-a", winter(15, 59)))
         val claimed = assertNotNull(StudySeatStore.claimReminder("seat-a", winter(16, 3)))
-        assertEquals("主楼A-101 16:10 有课", StudySeatRules.reminderText(claimed, winter(16, 3)).first)
-        assertTrue("还有 7 分钟" in StudySeatRules.reminderText(claimed, winter(16, 3)).second)
+        assertEquals("主楼A-101 16:10 有课" to "半小时内", StudySeatRules.reminderText(claimed))
         assertNull(StudySeatStore.claimReminder("seat-a", winter(16, 4)))
 
         // 被系统推迟到上课以后：不补发

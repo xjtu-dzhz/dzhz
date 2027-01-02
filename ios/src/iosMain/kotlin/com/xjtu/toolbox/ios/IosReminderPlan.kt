@@ -125,7 +125,9 @@ internal object IosReminderPlan {
         return IosNotice(
             id = "class:$date:$index",
             // 自建日程没有节次，不一定是课
-            title = if (course.startSection > 0) IosStrings.current.reminderClassTitle(ahead, course.name) else IosStrings.current.reminderEventTitle(ahead, course.name),
+            title = minuteOfDayText(course.startMinute).let { time ->
+                if (course.startSection > 0) IosStrings.current.reminderClassTitle(time, course.name) else IosStrings.current.reminderEventTitle(time, course.name)
+            },
             body = listOfNotNull("${minuteOfDayText(course.startMinute)}–${minuteOfDayText(course.endMinute)}", course.location, rain)
                 .filter { it.isNotBlank() }.joinToString(" · "),
             link = SCHEDULE_LINK,
@@ -157,7 +159,7 @@ internal object IosReminderPlan {
         val time = campusDateTimeOf(now)
         val seat = StudySeatStore.current(accountId, time) ?: return emptyList()
         val at = StudySeatRules.remindAt(seat, time) ?: return emptyList()
-        val (title, text) = StudySeatRules.reminderText(seat, campusDateTimeOf(at))
+        val (title, text) = StudySeatRules.reminderText(seat)
         return listOf(IosNotice("seat", title, text, "xjtu://empty_room", at, "seat"))
     }
 

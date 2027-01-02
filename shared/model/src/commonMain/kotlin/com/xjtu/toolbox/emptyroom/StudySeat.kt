@@ -128,12 +128,9 @@ object StudySeatRules {
         return campusEpochMsOf(LocalDateTime(LocalDate.parse(seat.date), LocalTime(at / 60, at % 60)))
     }
 
-    /** 通知的标题和正文。 */
-    fun reminderText(seat: StudySeat, now: LocalDateTime): Pair<String, String> {
-        val until = seat.untilMinute ?: now.minuteOfDay
-        return "${seat.room} ${minuteOfDayText(until)} 有课" to
-            "还有 ${(until - now.minuteOfDay).coerceAtLeast(1)} 分钟"
-    }
+    /** 通知的标题和正文。写几点有课，不写还剩几分钟：系统推迟了一会儿才弹也不会说错。 */
+    fun reminderText(seat: StudySeat): Pair<String, String> =
+        "${seat.room} ${minuteOfDayText(seat.untilMinute ?: 0)} 有课" to "半小时内"
 
     internal fun tooLate(until: Int?, now: LocalDateTime) = until != null && now.minuteOfDay >= until - LEAD_MIN
 }
