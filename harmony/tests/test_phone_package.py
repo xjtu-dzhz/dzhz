@@ -198,9 +198,9 @@ class PhonePackageTest(unittest.TestCase):
                      'Keep modules downloaded before a failure'):
             self.assertIn("if: github.event_name != 'pull_request' && ", step(name))
         # The team Maven cache must survive a later compile failure, but never hold a half-built repository.
-        self.assertIn("if: always() && steps.built.outputs.deps == 'true'", step('Save pinned JARs and team Maven dependencies'))
+        self.assertIn("steps.built.outputs.deps == 'true'", step('Save pinned JARs and team Maven dependencies'))
         build = (Path(__file__).resolve().parents[1] / 'tools/build.sh').read_text(encoding='utf-8')
-        self.assertIn("grep -q 'PASS Team Maven dependencies'", step('Check that the team Maven dependencies are complete'))
+        self.assertIn("grep -q 'PASS Team Maven dependencies'", step('Check which dependencies are complete'))
         self.assertIn("run_phase 'Team Maven dependencies' prepare_colors", build)
         # PRs use ARM64 debug; publishing forces release and app_pack only runs for release.
         mode_step = workflow.split('- name: Select ARM64 build mode\n')[1].split('\n      - name: ')[0]

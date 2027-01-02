@@ -228,22 +228,26 @@ jobs:
           DZHZ_HVIGOR_MODE: ${{ steps.mode.outputs.hvigor_mode }}
         run: harmony/tools/build.sh --skip-tests "$ABI"
       # These take the longest to rebuild and are complete before the app is compiled, so keep them even if it fails.
-      - name: Check that the team Maven dependencies are complete
+      # The first team library is published only after the compiler has fetched its whole toolchain, LLVM included.
+      - name: Check which dependencies are complete
         id: built
-        if: always() && steps.deps.outputs.cache-hit != 'true'
+        if: always()
         run: |
           if grep -q 'PASS Team Maven dependencies' "harmony/build/logs/$ABI.log"; then echo "deps=true" >> "$GITHUB_OUTPUT"; fi
+          if compgen -G 'harmony/.deps/team-maven/io/github/xjtu-dzhz/material-color-utilities-ohosarm64/*/*.pom' >/dev/null; then
+            echo "toolchain=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Save pinned JARs and team Maven dependencies
-        if: always() && steps.built.outputs.deps == 'true'
+        if: always() && steps.deps.outputs.cache-hit != 'true' && steps.built.outputs.deps == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             harmony/.deps/*.jar
             harmony/.deps/team-maven
           key: ${{ steps.deps.outputs.cache-primary-key }}
-      # Building those dependencies downloads the whole toolchain, LLVM included.
+      # If the team libraries came from the cache, only a finished build proves that the toolchain is complete.
       - name: Save Kotlin/Native toolchain
-        if: github.event_name != 'pull_request' && steps.konan.outputs.cache-hit != 'true' && (success() || steps.built.outputs.deps == 'true')
+        if: github.event_name != 'pull_request' && steps.konan.outputs.cache-hit != 'true' && (success() || (failure() && steps.deps.outputs.cache-hit != 'true' && steps.built.outputs.toolchain == 'true'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
