@@ -53,8 +53,8 @@ class ServeC2EndpointsApiTest {
         }
     }
 
-    private fun lms(engine: MockEngine, mode: ApiMode = ApiMode.SERVE) =
-        CampusLmsApi(createToolboxClient(engine = engine), "", mode)
+    private fun lms(engine: MockEngine) =
+        CampusLmsApi(createToolboxClient(engine = engine))
 
     // ── 作业截止（B-5）────────────────────────────────────────────────
 
@@ -146,8 +146,6 @@ class ServeC2EndpointsApiTest {
                     calls = calls,
                 ),
             ),
-            "",
-            ApiMode.SERVE,
         )
         val (unfinished, finished) = api.load()
         assertEquals("all", calls.single().query["finished"], "一次取全，客户端自己分未评 / 已评")
@@ -166,12 +164,10 @@ class ServeC2EndpointsApiTest {
         val calls = mutableListOf<Call>()
         val api = CampusJudgeApi(
             createToolboxClient(engine = engineFor("/api/jwxt/evaluations/submit" to """{"code":0,"data":{"submitted":true}}""", calls = calls)),
-            "",
-            ApiMode.SERVE,
         )
         assertTrue(api.canSubmit, "serve 形态下真能提交")
 
-        api.judge(CampusQuestionnaire("", "", "高等数学（上）", "示例教师", "", false, responseId = "R1", tag = "期末评教"))
+        api.judge(CampusQuestionnaire("高等数学（上）", "示例教师", false, responseId = "R1", tag = "期末评教"))
 
         val call = calls.single()
         assertEquals(HttpMethod.Post, call.method)
@@ -182,10 +178,8 @@ class ServeC2EndpointsApiTest {
         calls.clear()
         val again = CampusJudgeApi(
             createToolboxClient(engine = engineFor("/api/jwxt/evaluations/submit" to """{"code":0,"data":{"submitted":false}}""", calls = calls)),
-            "",
-            ApiMode.SERVE,
         )
-        again.judge(CampusQuestionnaire("", "", "高等数学（上）", "示例教师", "", true, responseId = "R1"))
+        again.judge(CampusQuestionnaire("高等数学（上）", "示例教师", true, responseId = "R1"))
         assertEquals(1, calls.size, "幂等那一档照旧接受，不抛错")
     }
 
@@ -197,30 +191,10 @@ class ServeC2EndpointsApiTest {
                     "/api/jwxt/evaluations/submit" to """{"code":409,"message":"这份问卷当前不在评教窗口里"}""",
                 ),
             ),
-            "",
-            ApiMode.SERVE,
         )
         val error = assertFailsWith<IllegalStateException> {
-            api.judge(CampusQuestionnaire("", "", "高等数学（上）", "示例教师", "", false, responseId = "R1"))
+            api.judge(CampusQuestionnaire("高等数学（上）", "示例教师", false, responseId = "R1"))
         }
         assertTrue(error.message.orEmpty().contains("评教窗口"), "实际：${error.message}")
-    }
-
-    @Test
-    fun `campus-api 形态下：评教只读（canSubmit 为 false，交了就抛）、lms 那两条一律 serveOnly`() = runTest {
-        val api = CampusJudgeApi(createToolboxClient(engine = engineFor()), "", ApiMode.CAMPUS_API)
-        assertFalse(api.canSubmit, "campus-api 那一形态没有提交端点 ⇒ 屏上那个块也不画")
-        assertFailsWith<IllegalStateException> {
-            api.judge(CampusQuestionnaire("W1", "J1", "高等数学（上）", "示例教师", "01", false))
-        }
-
-        val lmsApi = lms(engineFor(), ApiMode.CAMPUS_API)
-        for (block in listOf<suspend () -> Unit>(
-            { lmsApi.dueHomeworks() },
-            { lmsApi.courseMatch("MATH1001", "高等数学（上）") },
-        )) {
-            val error = assertFailsWith<UnsupportedOperationException> { block() }
-            assertTrue(error.message.orEmpty().contains("serve"), "要说清「只在 serve 模式下有」：${error.message}")
-        }
     }
 }

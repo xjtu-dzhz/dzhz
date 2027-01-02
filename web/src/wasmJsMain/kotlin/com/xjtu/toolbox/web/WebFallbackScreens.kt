@@ -27,7 +27,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.ServiceCategory
 import com.xjtu.toolbox.nav.AppRoute
@@ -41,7 +40,7 @@ import io.github.dzhz.ui.controls.TextLink
 /** Web 这一端做不到的那几格的落点，以及「学辅」那一格自己的页。 */
 
 @Composable
-internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSettings: () -> Unit, onOpenAccounts: () -> Unit) {
+internal fun WebConnectionScreen(failure: WebBackendFailure?, onRetry: () -> Unit, onOpenSettings: () -> Unit, onOpenAccounts: () -> Unit) {
     val colors = DzhzTheme.colors
     val strings = WebStrings.current
     Box(
@@ -53,9 +52,13 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSet
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!failed) io.github.dzhz.ui.feedback.ThemedLoader()
+            if (failure == null) io.github.dzhz.ui.feedback.ThemedLoader()
             Text(
-                if (failed) strings.connFailed else strings.connConnecting,
+                when (failure) {
+                    null -> strings.connConnecting
+                    WebBackendFailure.UNREACHABLE -> strings.connFailed
+                    WebBackendFailure.NOT_SERVER -> strings.connNotServer
+                },
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = colors.ink,
                 style = DzhzTheme.type.title,
@@ -63,9 +66,9 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSet
             )
             PillButton(text = strings.connSettings, onClick = onOpenSettings)
             PillButton(text = strings.connAccounts, onClick = onOpenAccounts)
-            if (failed) {
+            if (failure != null) {
                 Text(
-                    strings.connCheckNetwork,
+                    if (failure == WebBackendFailure.NOT_SERVER) strings.connNotServerHint else strings.connCheckNetwork,
                     color = colors.muted,
                     style = DzhzTheme.type.small,
                     textAlign = TextAlign.Center,
@@ -106,9 +109,8 @@ internal fun WebSupportMismatchScreen(route: AppRoute, onNavigate: (WebTarget) -
 /** 「学辅」那一格：web 这一端的可点目录。 */
 @Composable
 internal fun WebServicesScreen(
-    serveMode: Boolean,
     onNavigate: (WebTarget) -> Unit,
-    visibleRouteIds: Set<String> = WebSupport.usableRouteIds(serveMode),
+    visibleRouteIds: Set<String> = WebSupport.openableRouteIds,
 ) {
     val cs = DzhzTheme.colors
     val strings = WebStrings.current
@@ -132,7 +134,7 @@ internal fun WebServicesScreen(
         val unusable = AppServices.all.filter { (agentEnabled || it.route != AppRoute.Agent) && it.route.id !in visibleRouteIds }
         if (unusable.isNotEmpty()) {
             Text(
-                if (serveMode) strings.servicesUnsupportedWeb else strings.servicesUnsupportedServer,
+                strings.servicesUnsupportedWeb,
                 color = cs.accent,
                 fontSize = TextSizes.Note,
                 fontWeight = FontWeight.Bold,
@@ -145,10 +147,7 @@ internal fun WebServicesScreen(
             Spacer(Modifier.height(6.dp))
         }
 
-        // 会话屏只在 serve 模式下有意义；campus-api 形态凭据托管在反代进程里
-        if (serveMode) {
-            TextLink(text = strings.servicesLoginManager, onClick = { onNavigate(WebTarget.Serve) }, chevron = true)
-        }
+        TextLink(text = strings.servicesLoginManager, onClick = { onNavigate(WebTarget.Serve) }, chevron = true)
         TextLink(text = strings.servicesConnectionCheck, onClick = { onNavigate(WebTarget.Probe) }, chevron = true)
     }
 }
@@ -170,19 +169,3 @@ private fun ServiceEntryRow(service: AppService, onNavigate: (WebTarget) -> Unit
 /** 一屏顶部的缺口说明：复用 `:core` 的 [ShellGapNote]。 */
 @Composable
 internal fun WebGapNote(text: String) = ShellGapNote(text)
-
-/**
- * 这一屏只认 serve 契约的端点（docs/api-contract.md）；当前后端是 campus-api 形态（凭据托管在
- * 同源反代进程里），那些端点不存在。
- */
-@Composable
-internal fun WebServeOnlyScreen(title: String) {
-    WebUnavailableScreen(title = title, why = WebStrings.current.serveOnlyWhy)
-}
-
-/** 日程页顶部那一行缺口说明：只有 campus-api 形态才缺东西（调停补课 / 考试 / 教材那几条端点只认 serve 契约）。 */
-@Composable
-internal fun WebScheduleGapNote(mode: ApiMode) {
-    if (mode == ApiMode.SERVE) return
-    WebGapNote(WebStrings.current.scheduleGapNote)
-}

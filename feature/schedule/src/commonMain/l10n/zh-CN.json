@@ -282,7 +282,6 @@
   "err_no_student_id": "未获取到学号",
   "err_not_logged_in_jwxt": "尚未登录教务系统",
   "err_term_no_cache_prefix": "所选学期暂无缓存课表，{error}",
-  "err_term_start_missing": "term-start 缺 startDate（term={term}）",
   "err_textbook_auth_expired": "教务登录已过期，去教材页刷新一次",
   "err_try_again_later": "操作失败，请稍后再试",
   "exam_countdown_ended": "已结束",

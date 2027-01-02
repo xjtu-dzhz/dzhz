@@ -40,13 +40,15 @@ class CampusSportsNetApi(private val client: HttpClient, private val baseUrl: St
     override suspend fun courseAction(detail: SportsCourseDetail, action: SportsCourseAction, passCode: String): Unit =
         throw UnsupportedOperationException(NetworkStrings.current.sportsWriteUnavailable)
 
-    override suspend fun fitnessQrCode(): String = serveOnly("fitness QR code", "not exposed")
-    override suspend fun fitnessModuleUrl(module: SportsFitnessModule): String = serveOnly("school sports page", "not exposed")
-    override suspend fun runDetail(record: SportsRunRecord): SportsInformation = serveOnly("run detail", "not exposed")
+    override suspend fun fitnessQrCode(): String = notExposed("fitness QR code")
+    override suspend fun fitnessModuleUrl(module: SportsFitnessModule): String = notExposed("school sports page")
+    override suspend fun runDetail(record: SportsRunRecord): SportsInformation = notExposed("run detail")
 
     private suspend inline fun <reified T> read(path: String, vararg query: Pair<String, String>): T =
         AppJson.decodeFromJsonElement(client.serveData(NetworkStrings.current.sportsLoad, baseUrl, "/api/sports/$path", query.toList()))
 
     private inline fun <reified T> JsonElement.items(key: String): List<T> =
         ((this as? JsonObject)?.get(key) as? JsonArray).orEmpty().map { AppJson.decodeFromJsonElement<T>(it) }
+
+    private fun notExposed(what: String): Nothing = throw UnsupportedOperationException("$what is not exposed by :server")
 }

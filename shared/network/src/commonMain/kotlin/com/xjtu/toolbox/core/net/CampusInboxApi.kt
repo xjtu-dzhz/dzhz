@@ -1,53 +1,37 @@
 package com.xjtu.toolbox.core.net
 
 import com.xjtu.toolbox.network.l10n.NetworkStrings
-import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
-import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.InboxSource
 import com.xjtu.toolbox.inbox.InboxStore
-import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
-import com.xjtu.toolbox.util.isNull
 import com.xjtu.toolbox.util.isObject
-import com.xjtu.toolbox.util.obj
-import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeString
-import com.xjtu.toolbox.util.beijingEpochMs
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
-import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-/** 消息收纳的 campus-api 版取数：给 Web 端用（Android 端走 `:shared:data` 的 `SchoolInbox`）。 */
+/** 消息收纳的网页端取数，走 `:server`（`docs/api-contract.md`）（Android 端走 `:shared:data` 的 `SchoolInbox`）。 */
 class CampusInboxApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api 形状，serve 模式读 serve 契约的形状。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : InboxSource {
 
     /** 与 `:shared:data` 的 `SchoolInbox.TTL_MS` 同一个值（30 分钟）。 */
     private val ttlMs: Long = 30L * 60 * 1000
 
     override suspend fun refresh(account: String?) {
-        if (mode == ApiMode.SERVE) return serveRefresh(account)
-        val sources = getData("/api/inbox")["sources"] as? JsonObject ?: return
+        val data = client.serveData(NetworkStrings.current.inboxRefresh, baseUrl, "/api/inbox")
         val now = Clock.System.now().toEpochMilliseconds()
-
-        // 消息：各接口互不影响（与 :app 的 runCatching 逐条对应）
-        runCatching { InboxStore.post(parseMessages(sources), account) }
-        runCatching { InboxStore.setTodos(InboxCategories.SCHOOL_TODO, parseTodos(sources), account) }
+        // 各接口互不影响（失败的保留上次结果）
+        runCatching { InboxStore.post(parseItems(data.arr("messages")), account) }
         runCatching {
-            val bookings = listOf("reservations" to NetworkStrings.current.inboxSourceReservations, "bus" to NetworkStrings.current.inboxSourceBus)
-                .mapNotNull { (key, name) -> bookingTodo(sources, key, name, now) }
-            InboxStore.setTodos(InboxCategories.BOOKING, bookings, account)
+            (data["todos"] as? JsonObject)?.forEach { (category, items) ->
+                InboxStore.setTodos(category, parseItems(items as? JsonArray), account)
+            }
         }
         InboxStore.setSchoolFetchedAt(now, account)
     }
@@ -55,86 +39,8 @@ class CampusInboxApi(
     override fun isDue(account: String?, now: Long): Boolean =
         now - InboxStore.load(account).schoolFetchedAt >= ttlMs
 
-    private fun parseMessages(sources: JsonObject): List<InboxItem> =
-        sourceItems(sources, "messages").mapNotNull { m ->
-            if (clean(m["appId"]) == TRANSACTION_APP_ID) return@mapNotNull null
-            val id = clean(m["id"]) ?: return@mapNotNull null
-            val body = InboxRules.plainText(raw(m["content"]))
-            val source = InboxRules.signature(body) ?: clean(m["appName"]) ?: NetworkStrings.current.inboxSourceNotice
-            if (InboxRules.isShortLived(source)) return@mapNotNull null
-            val link = clean(m["mobileUrl"]) ?: clean(m["url"])
-            InboxItem(
-                id = "school:$id",
-                category = InboxCategories.school(source),
-                source = source,
-                title = clean(m["title"]) ?: source,
-                body = body,
-                time = beijingEpochMs(clean(m["time"])),
-                route = link?.takeIf { it.startsWith("http") }?.let { AppRoute.Browser(it).id },
-            )
-        }
-
-    private fun parseTodos(sources: JsonObject): List<InboxItem> =
-        sourceItems(sources, "todos").mapNotNull { t ->
-            val title = clean(t["title"]) ?: clean(t["transactionName"]) ?: return@mapNotNull null
-            val link = clean(t["url"])
-            val node = clean(t["nodeName"]).orEmpty()
-            val timeOut = clean(t["timeOut"])
-            InboxItem(
-                id = "todo:" + (clean(t["taskId"]) ?: "$title@${clean(t["addTime"]).orEmpty()}"),
-                category = InboxCategories.SCHOOL_TODO,
-                source = clean(t["appName"]) ?: NetworkStrings.current.inboxSourceServiceCenter,
-                title = title,
-                body = listOfNotNull(
-                    node.takeIf { it.isNotBlank() },
-                    NetworkStrings.current.inboxStatusTimedOut.takeIf { timeOut == "true" || timeOut == "True" || timeOut == "1" },
-                ).joinToString(" · "),
-                time = beijingEpochMs(clean(t["addTime"])),
-                route = link?.takeIf { it.startsWith("http") }?.let { AppRoute.Browser(it).id },
-            )
-        }
-
-    /** 与 `:shared:data` 的 `SchoolInbox.bookingTodo` 同一句话（它也只报数量）。 */
-    private fun bookingTodo(sources: JsonObject, key: String, name: String, now: Long): InboxItem? {
-        val total = ((sources[key] as? JsonObject)?.get("total")).safeInt()
-        if (total <= 0) return null
-        return InboxItem(
-            id = "booking:$name",
-            category = InboxCategories.BOOKING,
-            source = name,
-            title = NetworkStrings.current.inboxPendingReservations(name, total),
-            time = now,
-            route = null,
-        )
-    }
-
-    private fun sourceItems(sources: JsonObject, key: String): List<JsonObject> =
-        (sources[key] as? JsonObject)?.arr("items").orEmpty()
-            .mapNotNull { if (it.isObject) it.jsonObject else null }
-
-    /** campus-api 会把 null 写成字符串 `"None"` ⇒ 这里统一当「没有」。 */
-    private fun clean(value: kotlinx.serialization.json.JsonElement?): String? =
-        value?.safeString()?.trim()?.takeIf { it.isNotEmpty() && it != "None" && it != "null" }
-
-    private fun raw(value: kotlinx.serialization.json.JsonElement?): String = value?.safeString().orEmpty()
-
-
-    /** serve 模式 */
-    private suspend fun serveRefresh(account: String?) {
-        val data = client.serveData(NetworkStrings.current.inboxRefresh, baseUrl, "/api/inbox")
-        val now = Clock.System.now().toEpochMilliseconds()
-        // 各接口互不影响（失败的保留上次结果）
-        runCatching { InboxStore.post(parseServeItems(data.arr("messages")), account) }
-        runCatching {
-            (data["todos"] as? JsonObject)?.forEach { (category, items) ->
-                InboxStore.setTodos(category, parseServeItems(items as? JsonArray), account)
-            }
-        }
-        InboxStore.setSchoolFetchedAt(now, account)
-    }
-
     /** serve 的 `messages[]` / `todos[分类][]` 是同一份形状（见 `InboxItemDto` 的投影）。 */
-    private fun parseServeItems(element: JsonArray?): List<InboxItem> =
+    private fun parseItems(element: JsonArray?): List<InboxItem> =
         element.orEmpty().mapNotNull { itemElement ->
             if (!itemElement.isObject) return@mapNotNull null
             val item = itemElement.jsonObject
@@ -158,23 +64,4 @@ class CampusInboxApi(
         raw.takeIf { it.isNotBlank() }
             ?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
             ?: 0L
-
-
-    private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject {
-        val text = client.get("$baseUrl$path") {
-            query.forEach { (k, v) -> if (v.isNotEmpty()) parameter(k, v) }
-        }.bodyAsText()
-        val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.inboxModuleName))
-        if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
-            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.inboxModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
-        }
-        return envelope["data"] as? JsonObject
-            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.inboxModuleName, text.take(120)))
-    }
-
-    private companion object {
-        /** 事务中心推来的消息和它的待办是同一件事，只收待办（与 :app 的常量一致）。 */
-        const val TRANSACTION_APP_ID = "b125b6f0e46911ebc909e55a42ec966e"
-    }
 }

@@ -44,12 +44,9 @@ class ServeAccountsWriteApiTest {
     private fun api(
         body: String,
         status: HttpStatusCode = HttpStatusCode.OK,
-        calls: MutableList<Call>? = null,
-        mode: ApiMode = ApiMode.SERVE,
+        calls: MutableList<Call>? = null
     ) = CampusAccountsApi(
         createToolboxClient(engine = engineFor(body, status, calls)),
-        "",
-        mode,
     )
 
     private val snapshot = """
@@ -176,18 +173,6 @@ class ServeAccountsWriteApiTest {
         assertFalse(error.stackTraceToString().contains(password), "堆栈也不得带上密码")
     }
 
-    @Test
-    fun campusApiFormThrowsWithoutCallingWriteEndpoints() = runTest {
-        val calls = mutableListOf<Call>()
-        val client = api(okWrite, calls = calls, mode = ApiMode.CAMPUS_API)
-        assertAllServeOnly {
-            row("accounts.switchAccount") { client.switchAccount("2023****0001") }
-            row("accounts.addAccount") { client.addAccount("u", LEAK_PROBE) }
-            row("accounts.deleteAccount") { client.deleteAccount("2023****0001") }
-            row("accounts.updatePassword") { client.updatePassword("2023****0001", LEAK_PROBE) }
-        }
-        assertEquals(0, calls.size, "形态不对就不该打这一枪")
-    }
 }
 
 /** 故意选一个不会出现在普通文案里的密码，用来断言泄漏。 */

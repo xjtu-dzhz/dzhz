@@ -725,7 +725,7 @@ private suspend fun ApplicationCall.respondRoomRows(
     )
 }
 
-/** 没有数据（CDN 那天没文件 / 直查校区不认识）——照旧 campus-api 的形状：`noData:true` + `note`，`rooms` 空。 */
+/** 没有数据（CDN 那天没文件 / 直查校区不认识）：`noData:true` + `note`，`rooms` 空。 */
 private suspend fun ApplicationCall.respondRoomNoData(
     session: ServeSession,
     campus: String,

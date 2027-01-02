@@ -13,12 +13,9 @@ import kotlinx.serialization.json.JsonObject
 class CampusIclassfaceApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : IclassfaceSource {
 
     override suspend fun fetchRecords(date: LocalDate): List<CheckinRecord> {
-        requireServe()
         val data = client.serveData(
             NetworkStrings.current.iclassfaceQueryRecords,
             baseUrl,
@@ -36,10 +33,6 @@ class CampusIclassfaceApi(
                 type = row["type"].safeString(),
             )
         }
-    }
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("iclassface records", RECORDS_PATH)
     }
 }
 

@@ -3,7 +3,7 @@ package com.xjtu.toolbox.venue
 /** 体育场馆的取数 + 落盘端口：屏与 ViewModel 都在 `:core`，两端各自填同一批字段。 */
 interface VenueSource {
 
-    /** 本端能不能下单。campus-api 的场馆模块只读 ⇒ Web 是 false（见接口 KDoc）。 */
+    /** 本端能不能下单。 */
     val canBook: Boolean
 
     /** 本端能不能取消订单。理由同上（同一个只读模块）。 */

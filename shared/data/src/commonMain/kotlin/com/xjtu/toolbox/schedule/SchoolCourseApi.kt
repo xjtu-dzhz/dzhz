@@ -41,7 +41,7 @@ private const val TAG = "SchoolCourseApi"
 
 // ── 数据模型 ────────────────────────────────────────
 //
-// ⚠️ `SchoolCourse` 里人数/学时那几项现在是**可空**的（campus-api 不投影它们），
+// ⚠️ `SchoolCourse` 里人数/学时那几项现在是**可空**的（不是每个来源都给），
 // 而 `safeInt/safeDouble` 对上游客端的缺字段是**给 0**、`safeString` 给空串 —— 这两条默认值
 // 各有断言钉着（见 `SchoolCourseApiJvmTest`）。
 

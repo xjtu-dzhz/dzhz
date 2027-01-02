@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.venue
 
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusVenueApi
 import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.util.AppJson
@@ -22,7 +21,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** `CampusVenueApi` 的 serve 模式（`ApiMode.SERVE`）写路径测试。 */
+/** `CampusVenueApi` 写路径测试。 */
 class CampusVenueServeWriteTest {
 
     /** 一个把「打出去的请求体」记下来的假 serve 后端。 */
@@ -58,7 +57,7 @@ class CampusVenueServeWriteTest {
     @Test
     fun serveModeTurnsBothSwitchesOnAndReadsTheChallenge() = runTest {
         val mock = ServeMock()
-        val api = CampusVenueApi(mock.client, mode = ApiMode.SERVE)
+        val api = CampusVenueApi(mock.client)
 
         // 两个开关：serve 的两个写端点都已落地 ⇒ 与 `/api/venue/status` 的 canBook/canCancel 一致
         assertTrue(api.canBook, "serve 模式屏上能下单")
@@ -81,7 +80,7 @@ class CampusVenueServeWriteTest {
         // 给了 baseUrl 就是绝对地址（`:web` 是同源、留空那一档）
         assertEquals(
             "http://127.0.0.1:40961/api/venue/pay?orderId=VT20261013001",
-            CampusVenueApi(mock.client, baseUrl = "http://127.0.0.1:40961", mode = ApiMode.SERVE)
+            CampusVenueApi(mock.client, baseUrl = "http://127.0.0.1:40961")
                 .paymentUrl("VT20261013001"),
         )
         // 登录入口那一格在 serve 形态下仍是空串：浏览器里两跳串不成一条链，登录由支付页自己那次跳转去要
@@ -91,7 +90,7 @@ class CampusVenueServeWriteTest {
     @Test
     fun bookingSendsSelectionsCaptchaIdAndRawTrack() = runTest {
         val mock = ServeMock()
-        val api = CampusVenueApi(mock.client, mode = ApiMode.SERVE)
+        val api = CampusVenueApi(mock.client)
 
         val selections = listOf(
             slot(areaDetailId = 5101, areaName = "场地1", stockId = 9101, timeSlot = "08:00-09:00", price = 20.0),
@@ -128,7 +127,7 @@ class CampusVenueServeWriteTest {
     @Test
     fun businessRejectionBecomesFalseResultsNotExceptions() = runTest {
         val mock = ServeMock()
-        val api = CampusVenueApi(mock.client, mode = ApiMode.SERVE)
+        val api = CampusVenueApi(mock.client)
 
         // 验证码有误 / 场地被抢（409 + 中文短句）：BookingResult(false, 原文)，屏上的横幅只认它
         mock.bookRejected = true

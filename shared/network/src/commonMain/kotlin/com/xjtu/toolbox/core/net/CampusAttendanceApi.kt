@@ -15,12 +15,10 @@ import com.xjtu.toolbox.util.safeString
 import io.ktor.client.HttpClient
 import kotlinx.serialization.json.JsonObject
 
-/** 考勤（`kq.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [AttendanceSource]。 */
+/** 考勤（`kq.xjtu.edu.cn`）的网页端取数，走 `:server`（`docs/api-contract.md`），实现 [AttendanceSource]。 */
 class CampusAttendanceApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : AttendanceSource {
 
     /** 两栏都在：统计与打卡流水。 */
@@ -38,12 +36,10 @@ class CampusAttendanceApi(
     private val viewedTermBh: String? get() = selectedTermBh ?: currentTermBh
 
     override suspend fun getStudentInfo(): Map<String, Any> {
-        requireServe()
         return emptyMap()
     }
 
     override suspend fun getTermList(): List<TermInfo> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.attendanceLoadTerms, baseUrl, TERMS_PATH)
         return data.arr("terms").orEmpty().mapNotNull { element ->
             val term = element as? JsonObject ?: return@mapNotNull null
@@ -61,7 +57,6 @@ class CampusAttendanceApi(
     }
 
     override suspend fun getTermBh(): String {
-        requireServe()
         currentTermBh?.let { return it }
         val term = client.serveData(NetworkStrings.current.attendanceLoadCurrentTerm, baseUrl, RECORDS_PATH)["term"].safeString().trim()
         if (term.isEmpty()) error(NetworkStrings.current.attendanceMissingTerm)
@@ -74,7 +69,6 @@ class CampusAttendanceApi(
         startDate: String,
         endDate: String,
     ): List<AttendanceWaterRecord> {
-        requireServe()
         val data = client.serveData(
             NetworkStrings.current.attendanceLoadRecords,
             baseUrl,
@@ -137,7 +131,6 @@ class CampusAttendanceApi(
         statsOf(viewedTermBh)
 
     override suspend fun getStreams(startDate: String, endDate: String): List<AttendanceStream> {
-        requireServe()
         // 同样只认学期号：日期窗由服务端按该学期的起止推。
         val term = viewedTermBh ?: getTermBh()
         val data = client.serveData(NetworkStrings.current.attendanceLoadStreams, baseUrl, STREAMS_PATH, listOf("term" to term))
@@ -155,7 +148,6 @@ class CampusAttendanceApi(
 
     /** `GET /api/attendance/stats`（`?term=` 省略 = 服务端算当前学期）。 */
     private suspend fun statsOf(term: String?): List<CourseAttendanceStat> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.attendanceLoadStats, baseUrl, STATS_PATH, listOf("term" to term.orEmpty()))
         return data.arr("stats").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
@@ -170,15 +162,6 @@ class CampusAttendanceApi(
                 leaveEarlyCount = row["leaveEarlyCount"].safeInt(),
                 leaveCount = row["leaveCount"].safeInt(),
                 total = row["total"].safeInt(),
-            )
-        }
-    }
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) {
-            serveOnly(
-                "attendance",
-                "$TERMS_PATH + $RECORDS_PATH",
             )
         }
     }

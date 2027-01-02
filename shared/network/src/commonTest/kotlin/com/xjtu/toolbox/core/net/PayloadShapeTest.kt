@@ -4,9 +4,8 @@ import kotlinx.serialization.decodeFromString
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
-/** 用真实抓到的响应做夹具（2026-10-06，本机 campus-api）。 */
+/** 用真实抓到的响应做夹具（2026-10-06）。 */
 class PayloadShapeTest {
 
     @Test
@@ -15,17 +14,6 @@ class PayloadShapeTest {
         val env = toolboxJson.decodeFromString<Envelope<TermData>>(json)
         assertEquals(0, env.code)
         assertEquals("2026-2027-1", env.data?.term)
-    }
-
-    @Test
-    fun parsesRealStatusPayloadWhichHasNoEnvelope() {
-        // /api/status 是裸对象（没有 {code,data} 信封）——契约里最容易踩的不一致
-        val json =
-            """{"authenticated":true,"username":"2253415556","loggedAt":1791272163122,"uptimeSeconds":4327,"lastSessionLifetime":23149}"""
-        val status = toolboxJson.decodeFromString<SessionStatus>(json)
-        assertTrue(status.authenticated)
-        assertEquals("2253415556", status.username)
-        assertEquals(4327L, status.uptimeSeconds)
     }
 
     @Test

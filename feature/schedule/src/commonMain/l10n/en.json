@@ -282,7 +282,6 @@
   "err_no_student_id": "Student ID unavailable",
   "err_not_logged_in_jwxt": "Not signed in to Academic Affairs",
   "err_term_no_cache_prefix": "No cached schedule for selected term: {error}",
-  "err_term_start_missing": "term-start missing startDate (term={term})",
   "err_textbook_auth_expired": "Session expired. Refresh on the Textbooks page.",
   "err_try_again_later": "Something went wrong. Please try again later.",
   "exam_countdown_ended": "Ended",

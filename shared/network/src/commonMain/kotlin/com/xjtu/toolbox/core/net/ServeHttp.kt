@@ -14,15 +14,6 @@ import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
 import kotlinx.serialization.json.JsonObject
 
-/** 这一份 `Campus*Api` 在对谁说话 —— 两种后端共用同一份屏/端口，只是 JSON 形状不同。 */
-enum class ApiMode {
-    /** 旧形状（默认）：同源反代的 campus-api。 */
-    CAMPUS_API,
-
-    /** 新契约：serve 模式的 `:server`（`docs/api-contract.md`）。 */
-    SERVE,
-}
-
 /**
  * serve 契约的一次取数：成功即 `code == 0`，失败时 `message` 是给用户看的中文短句。
  *
@@ -50,12 +41,6 @@ suspend fun HttpClient.serveData(
     return envelope["data"] as? JsonObject
         ?: error(NetworkStrings.current.apiModeMissingDataWithAction(what, response.status.value))
 }
-
-/** 「这条取数链只在 serve 契约里」的固定说法。 */
-fun serveOnly(what: String, endpoints: String): Nothing = throw UnsupportedOperationException(
-    "Endpoint for $what is only available in serve mode ($endpoints, see docs/api-contract.md)",
-)
-
 
 /** serve 契约的一次写（`POST`，例如 `POST /api/library/action`、`POST /api/venue/book`）。 */
 suspend fun HttpClient.serveAction(

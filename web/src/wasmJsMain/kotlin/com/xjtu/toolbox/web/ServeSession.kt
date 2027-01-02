@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.web
 
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.safeIntOrNull
@@ -20,7 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
-/** `:web` 在 serve 模式下对 `:server` 的会话（`docs/api-contract.md`「会话」）。 */
+/** `:web` 对 `:server` 的会话（`docs/api-contract.md`「会话」）。 */
 class WebServeSession(private val client: HttpClient, private val holder: ServeTokenHolder) {
 
     internal var tokenRevision: Int = 0
@@ -130,24 +129,17 @@ class ServeTokenHolder {
 /** 全页唯一的那一份令牌（见 [ServeTokenHolder] 的 KDoc）。 */
 val serveToken: ServeTokenHolder = ServeTokenHolder()
 
-/** 探测这一份 `:web` 在对谁说话（见 [ApiMode]）；连不上服务器返回 null（别猜成 campus-api）。 */
-suspend fun detectApiMode(client: HttpClient): ApiMode? {
-    when (browserSearchParam("backend")?.lowercase()) {
-        "serve" -> return ApiMode.SERVE
-        "api", "campus", "campus-api" -> return ApiMode.CAMPUS_API
-        else -> Unit
-    }
-    val status = readBackendStatus(client) ?: return null
-    return if ("authenticated" in status && "username" !in status) {
-        ApiMode.SERVE
-    } else {
-        ApiMode.CAMPUS_API
-    }
-}
+/** 打不开的原因：连不上，或者这个地址后面不是 `:server`。 */
+enum class WebBackendFailure { UNREACHABLE, NOT_SERVER }
 
+/** `:server` 的 `/api/status` 有 `authenticated`，不带 `username`。 */
+internal fun isServerStatus(status: JsonObject): Boolean = "authenticated" in status && "username" !in status
+
+/** `/api/status` 的内容；连不上、或网关说后面没人答（5xx）返回 null，答的不是 JSON 对象返回空对象。 */
 internal suspend fun readBackendStatus(client: HttpClient): JsonObject? = try {
-    val text = client.get("$API_BASE/api/status").bodyAsText()
-    runCatching { AppJson.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+    val response = client.get("$API_BASE/api/status")
+    if (response.status.value >= 500) null
+    else runCatching { AppJson.parseToJsonElement(response.bodyAsText()) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
 } catch (e: CancellationException) {
     throw e
 } catch (_: Exception) {

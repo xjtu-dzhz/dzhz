@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.schedule
 
-import com.xjtu.toolbox.core.net.ScheduleRow
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,7 +37,7 @@ class CourseWeeksTest {
 
     @Test
     fun termStartDrivesWeekMath() {
-        val termStart = LocalDate.parse("2026-09-14") // 实测 campus-api：2026-2027-1 的第 1 周周一
+        val termStart = LocalDate.parse("2026-09-14") // 2026-2027-1 的第 1 周周一
         assertEquals(1, termStart.weekOf("2026-09-14")) // 开学当天
         assertEquals(1, termStart.weekOf("2026-09-20")) // 第 1 周周日
         assertEquals(2, termStart.weekOf("2026-09-21")) // 第 2 周周一
@@ -46,31 +45,5 @@ class CourseWeeksTest {
         assertEquals(21, termStart.weekOf("2027-02-01")) // 由调用方按 totalWeeks 再夹
         assertEquals(LocalDate.parse("2026-09-17"), termStart.dateOf(1, 4)) // 第 1 周周四
         assertEquals(LocalDate.parse("2026-09-24"), termStart.dateOf(2, 4)) // 第 2 周周四
-    }
-
-    /** 拿真实报文形状（照 campus-api 实测响应截取：`"3"` 这种字符串数字、null 列）走一遍上游行 → 共享模型的收敛。 */
-    @Test
-    fun realShapedRowBecomesCourseSlot() {
-        val slot = ScheduleRow(
-            courseName = "国际学术交流英语",
-            teacher = "邵娟",
-            classroom = "外文楼A-612",
-            dayOfWeek = "4",
-            startSection = "3",
-            endSection = "4",
-            weeksText = "1-3周,5-7周(单),9-12周,14-16周",
-            classId = "202620271ENGL20501207",
-        ).toCourseSlot()
-
-        assertEquals("国际学术交流英语", slot.courseName)
-        assertEquals(4, slot.dayOfWeek)
-        assertEquals(3, slot.startSection)
-        assertEquals(4, slot.endSection)
-        assertEquals(listOf(1, 2, 3, 5, 7, 9, 10, 11, 12, 14, 15, 16), slot.weeks)
-
-        // 缺关键列的行收敛成 0/空，由调用方决定丢不丢 —— 不让整表炸掉
-        val broken = ScheduleRow(dayOfWeek = null, startSection = "3", weeksText = "1周").toCourseSlot()
-        assertEquals(0, broken.dayOfWeek)
-        assertTrue(broken.weeks.isNotEmpty())
     }
 }

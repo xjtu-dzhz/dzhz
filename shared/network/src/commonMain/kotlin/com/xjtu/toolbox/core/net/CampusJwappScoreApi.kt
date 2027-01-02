@@ -14,19 +14,16 @@ import com.xjtu.toolbox.util.isNull
 import io.ktor.client.HttpClient
 import kotlinx.serialization.json.decodeFromJsonElement
 
-/** 移动教务成绩（`jwapp.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，一个类实现两个端口。 */
+/** 移动教务成绩（`jwapp.xjtu.edu.cn`）的网页端取数，走 `:server`（`docs/api-contract.md`），一个类实现两个端口。 */
 class CampusJwappScoreApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : JwappScoreSource, JwxtScoreSupplement {
 
-    /** 本端能不能拿分项成绩：serve 形态能（有 `score-detail`），campus-api 形态不能（移动教务在 campus-api 里没有对应端点，那个上游就没有这条）⇒屏在那形态下不展开那一格。 */
-    override val canFetchScoreDetail: Boolean get() = mode == ApiMode.SERVE
+    /** 分项成绩走 `score-detail`。 */
+    override val canFetchScoreDetail: Boolean get() = true
 
     override suspend fun getGrade(termCode: String?): List<TermScore> {
-        requireServe()
         val data = client.serveData(
             NetworkStrings.current.jwappScoreLoadTerm,
             baseUrl,
@@ -42,7 +39,6 @@ class CampusJwappScoreApi(
     }
 
     override suspend fun preciseScores(): List<CjcxScore> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.jwappScoreLoadPrecise, baseUrl, PRECISE_SCORES_PATH)
         val scores = AppJson.decodeFromJsonElement<List<CjcxScore>>(data.arr("scores") ?: return emptyList())
         return scores.filter { it.courseName.isNotBlank() || it.kch.isNotBlank() }
@@ -50,7 +46,6 @@ class CampusJwappScoreApi(
 
     /** 分项成绩（`GET /api/jwapp/score-detail?courseId=`）。 */
     override suspend fun getScoreDetail(courseId: String): ScoreDetail {
-        requireServe()
         val id = courseId.trim()
         if (id.isEmpty()) throw IllegalArgumentException("courseId must not be empty (expected id from scores row)")
         val data = client.serveData(
@@ -67,15 +62,10 @@ class CampusJwappScoreApi(
 
     /** 成绩报表（`GET /api/jwxt/grades`）：学号由服务端按当前账号取，本端不传（隐私红线）。 */
     override suspend fun reportedGrades(): List<ReportedGrade> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.jwappScoreLoadReport, baseUrl, GRADES_PATH)
         val grades = data.arr("grades") ?: return emptyList()
         // 服务端的 `GradeDto` 与 `:model` 的 `ReportedGrade` 字段一一对应 ⇒ 直接按模型解码
         return AppJson.decodeFromJsonElement<List<ReportedGrade>>(grades)
-    }
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("jwapp scores", "$SCORES_PATH + $PRECISE_SCORES_PATH + $SCORE_DETAIL_PATH + $GRADES_PATH")
     }
 }
 

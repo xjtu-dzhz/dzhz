@@ -271,7 +271,7 @@ fun SchoolCourseScreen(
 
                                 Spacer(Modifier.height(12.dp))
 
-                                // 开课单位。**这一端筛不了就整块不出现**（campus-api 不给那张 id 表，
+                                // 开课单位。**这一端筛不了就整块不出现**（网页端没有那张 id 表，
                                 // 见 SchoolCourseSource 的能力开关）——比「出现了却筛不动」诚实。
                                 if (source.supportsDepartmentFilter) {
                                     val deptEntries = buildList {
@@ -337,7 +337,7 @@ fun SchoolCourseScreen(
                                 Spacer(Modifier.height(12.dp))
 
                                 // 校公选课筛选。**这一端筛不了就整块不出现**
-                                // （campus-api 不放行这两个条件，见 SchoolCourseSource 的能力开关）
+                                // （网页端没有这两个条件，见 SchoolCourseSource 的能力开关）
                                 if (source.supportsElectiveFilter) {
                                 Text(strings.scCourseType, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(6.dp))
@@ -549,7 +549,7 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
                     }
                 }
 
-                // 选课人数 / 容量。**这一端不知道就不画**：campus-api 对人数类字段
+                // 选课人数 / 容量。**这一端不知道就不画**：有的来源对人数类字段
                 // 刻意不投影（语义未证实），拿 0/0 冒充比不显示更糟。
                 val fillRatio = course.fillRatio
                 if (fillRatio != null) {
@@ -660,7 +660,7 @@ private fun CourseDetailSheet(
                         listOfNotNull(
                             StatItem(strings.scStatCredit, "${course.credit}"),
                             course.totalHours?.let { StatItem(strings.scStatTotalHours, "${it.toInt()}") },
-                            // 容量/人数这一端不知道就不显示这一栏（campus-api 不投影人数类字段）
+                            // 容量/人数这一端不知道就不显示这一栏
                             course.remaining?.let { remaining ->
                                 StatItem(
                                     strings.scStatRemaining,

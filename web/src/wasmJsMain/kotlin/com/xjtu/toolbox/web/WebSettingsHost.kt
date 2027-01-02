@@ -2,13 +2,7 @@ package com.xjtu.toolbox.web
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Upload
@@ -19,15 +13,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.PidaiAppearancePanel
 import com.xjtu.toolbox.shell.ShellPidaiReminderSection
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.remote.WebDavBackupPreference
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusFeedbackApi
 import com.xjtu.toolbox.feedback.joinUsPageOf
 import io.ktor.client.HttpClient
@@ -46,8 +37,6 @@ import com.xjtu.toolbox.web.l10n.WebStrings
 internal class WebSettingsHost(
     private val notifyAppearanceChanged: () -> Unit,
     private val archive: WebArchiveActions,
-    /** serve 形态下日程有考勤角标（取数在 serve），那一行才有意义。 */
-    private val serveMode: Boolean = false,
     private val apiClient: HttpClient? = null,
     private val demo: Boolean = false,
 ) : SettingsHost {
@@ -55,11 +44,11 @@ internal class WebSettingsHost(
     override val versionText: String get() = WebStrings.current.archiveAppVersion
 
     /** Web 端支持的设置项。 */
-    override val supportsAgentToggle: Boolean get() = serveMode
+    override val supportsAgentToggle: Boolean get() = true
     override val agentSections = AgentSettingsSections(
         appearance = { PidaiAppearancePanel(persona = false) },
         reminders = { ShellPidaiReminderSection() },
-        showPreferences = serveMode && !demo,
+        showPreferences = !demo,
     )
 
     override val honoredRows: Set<SettingsRow> = buildSet {
@@ -70,7 +59,7 @@ internal class WebSettingsHost(
         add(SettingsRow.DEFAULT_TAB)
         add(SettingsRow.NAV_STYLE)
         add(SettingsRow.WIDE_NAVIGATION)
-        if (serveMode) add(SettingsRow.SCHEDULE_ATTENDANCE)
+        add(SettingsRow.SCHEDULE_ATTENDANCE)
     }
 
     /** 本端没有更新日志（`:app` 的 `AppChangelog` 在更新域里）⇒ 那一行不画。 */
@@ -86,15 +75,14 @@ internal class WebSettingsHost(
     override val dataPrivacySection: (@Composable () -> Unit)? = {
         WebDataPrivacySection(
             archive = archive,
-            serveMode = serveMode,
             apiClient = apiClient,
             allowCredentials = true,
         )
     }
 
-    /** 申请走 serve 的反馈接口，直连形态没有。 */
+    /** 申请走服务端的反馈接口。 */
     override val joinUsPage =
-        if (serveMode && !demo && apiClient != null) joinUsPageOf(CampusFeedbackApi(apiClient, API_BASE, ApiMode.SERVE)) else null
+        if (!demo && apiClient != null) joinUsPageOf(CampusFeedbackApi(apiClient, API_BASE)) else null
 
     /** 「更新」整组：本端的更新就是服务端换一份 dist（刷新一次页面） ⇒ 整组不画。 */
     override val updateSection: (@Composable () -> Unit)? = null
@@ -115,14 +103,13 @@ internal class WebSettingsHost(
 @Composable
 internal fun WebDataPrivacySection(
     archive: WebArchiveActions,
-    serveMode: Boolean = false,
     apiClient: HttpClient? = null,
     allowCredentials: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val strings = WebStrings.current
-    val remoteHost = remember(serveMode, apiClient, scope, allowCredentials) {
-        if (serveMode && apiClient != null) {
+    val remoteHost = remember(apiClient, scope, allowCredentials) {
+        if (apiClient != null) {
             createServeRemoteBackupHost(apiClient, scope = scope, allowCredentials = allowCredentials)
         } else {
             WebArchiveHost.createWebRemoteBackupHost(allowCredentials = allowCredentials)

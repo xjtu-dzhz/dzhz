@@ -94,4 +94,5 @@
 
 - 修改接口时，**必须**在同一个提交中同步修改本文、接口测试和 `:web` 的调用，并核对 `:testkit` 的夹具。
 - 接口测试在 `:server:test`：启动真实的 `:server`，用 `:testkit` 的模拟学校网站提供数据，逐字段核对响应。数据解析由 `:shared:data` 的测试负责，两者都要有。
-- `:web` 默认通过 `/api/status` 识别后端，也兼容 campus-api。`?backend=serve` 强制使用本文的接口，`?route=probe` 查看当前浏览器与后端的能力。联调 campus-api 时，用 `web/tools/serve-same-origin.py` 作同源代理。
+- `:web` 只支持 `:server`：打开时读 `/api/status`，连不上或地址后面不是 `:server` 时显示提示。`?route=probe` 查看当前浏览器与服务的能力。
+- 调试页面时先运行 `:server`（8123），再运行 `./gradlew :web:wasmJsBrowserDevelopmentRun`，开发服务器（8097）会把 `/api` 转给它。

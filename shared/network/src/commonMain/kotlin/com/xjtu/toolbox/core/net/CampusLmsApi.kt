@@ -29,12 +29,10 @@ import io.ktor.client.HttpClient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 
-/** 思源学堂（`lms-new.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [LmsSource]。 */
+/** 思源学堂（`lms-new.xjtu.edu.cn`）的网页端取数，走 `:server`（`docs/api-contract.md`），实现 [LmsSource]。 */
 class CampusLmsApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : LmsSource {
 
     private val coursesPath = "/api/lms/courses"
@@ -56,7 +54,6 @@ class CampusLmsApi(
     override val supportsSubmissionList: Boolean get() = false
 
     override suspend fun myCourses(): List<LmsCourseSummary> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.lmsLoadCourses, baseUrl, coursesPath)
         val courses = data.arr("courses") ?: return emptyList()
         // ⚠️ `instructors` 不在响应里 ⇒ 解出来是空表。
@@ -64,7 +61,6 @@ class CampusLmsApi(
     }
 
     override suspend fun courseActivities(courseId: Int): List<LmsActivity> {
-        requireServe()
         val data = client.serveData(
             NetworkStrings.current.lmsLoadActivities,
             baseUrl,
@@ -76,10 +72,9 @@ class CampusLmsApi(
 
     // ── 学堂消息与公告（serve 的 /notifications、/bulletins、/unread 与两个标已读）──
 
-    override val supportsMessages: Boolean get() = mode == ApiMode.SERVE
+    override val supportsMessages: Boolean get() = true
 
     override suspend fun notifications(offset: Int): List<LmsNotification> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.lmsLoadNotifications, baseUrl, notificationsPath, listOf("offset" to offset.toString()))
         return AppJson.decodeFromJsonElement(data.arr("notifications") ?: return emptyList())
     }
@@ -95,7 +90,6 @@ class CampusLmsApi(
     override suspend fun allCourseBulletins(page: Int): List<LmsBulletin> = bulletins("course", page)
 
     private suspend fun bulletins(kind: String, page: Int): List<LmsBulletin> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.lmsLoadBulletins, baseUrl, bulletinsPath, listOf("kind" to kind, "page" to page.toString()))
         return AppJson.decodeFromJsonElement(data.arr("bulletins") ?: return emptyList())
     }
@@ -118,7 +112,6 @@ class CampusLmsApi(
 
     /** `GET /api/lms/outline`：活动加分栏；服务端还没有这个端点时退回活动列表加按类型归栏。 */
     override suspend fun courseOutline(courseId: Int): LmsCourseOutline {
-        requireServe()
         val data = try {
             client.serveData(NetworkStrings.current.lmsLoadOutline, baseUrl, outlinePath, listOf(COURSE_ID_PARAM to courseId.toString()))
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
@@ -138,7 +131,6 @@ class CampusLmsApi(
         if (brief?.type == LmsActivityType.EXAM) {
             return brief.copy(description = NetworkStrings.current.lmsQuizWebOnly)
         }
-        requireServe()
         // `?courseId=` 必需且只能取自列表那条 brief：猜错会把别的活动的 `deadline` 画到这一页。
         val courseId = brief?.courseId?.takeIf { it > 0 }
             ?: throw UnsupportedOperationException(
@@ -197,7 +189,6 @@ class CampusLmsApi(
      * 读不到就是空表（服务端侧也是这套语义），不是错误。
      */
     suspend fun dueHomeworks(): List<LmsDue> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.lmsLoadDue, baseUrl, duePath)
         return AppJson.decodeFromJsonElement<LmsDueData>(data).items.map { it.toDue() }
     }
@@ -212,7 +203,6 @@ class CampusLmsApi(
         courseName: String,
         teacher: String = "",
     ): LmsCourseSummary? {
-        requireServe()
         val data = client.serveData(
             NetworkStrings.current.lmsMatchCourses,
             baseUrl,
@@ -226,15 +216,6 @@ class CampusLmsApi(
         val course = data["course"] as? JsonObject ?: return null
         return runCatching { AppJson.decodeFromJsonElement<LmsCourseSummary>(course) }.getOrNull()
     }
-
-
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) {
-            serveOnly("lms", "$coursesPath + $activitiesPath + $activityPath + $duePath + $courseMatchPath")
-        }
-    }
-
 }
 
 private const val COURSE_ID_PARAM = "courseId"
