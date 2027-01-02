@@ -15,14 +15,17 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.util.campusClockText
 import com.xjtu.toolbox.util.campusDateTimeOf
 
 /**
- * 空教室：数据源（实时状态 / CDN 课表 / 直查教务）× 校区 × 楼 × 日期，任一变化就取消旧查询重查。
- * 实时状态一个校区一次请求，楼只在本地筛；课表数据按楼查，单楼结果当天内存缓存。
+ * 空教室：数据源（实时状态 / CDN 课表 / 直查教务）× 校区 × 楼 × 日期，变了就取消旧查询重查。
+ * 实时状态一个校区一次请求，CDN 课表一天一份，楼都在本地筛。
+ * 直查教务一栋楼要发十几个请求，以一栋为单位逐栋查：查完一栋留一栋，加选楼排在后面，不打断正在查的那栋。
  */
 internal class EmptyRoomViewModel(
     /** 本端的三档取数实现；屏只画 [EmptyRoomSource.availableSources] 里的那几档。 */
@@ -108,8 +111,11 @@ internal class EmptyRoomViewModel(
         if (wasToday || selectedDate !in fresh) selectDate(fresh.firstOrNull().orEmpty())
     }
 
-    /** 单楼结果：key = "source|campus|building|date"，value = (缓存那天, 教室)。 */
-    private val buildingCache = mutableMapOf<String, Pair<String, List<RoomInfo>>>()
+    /** 直查过的楼，只留到 [directDay] 当天：没有本机存储的端靠它不重查。一栋楼一天一份，只有今明两天可查，跨天清空。 */
+    private val directRows = mutableMapOf<DirectKey, List<RoomInfo>>()
+    private var directDay = ""
+    /** 正在直查的那栋；null = 没有在逐栋查。 */
+    private var directBuilding: String? = null
     private var queryJob: Job? = null
     private var generation = 0
 
@@ -192,7 +198,8 @@ internal class EmptyRoomViewModel(
             selectedBuildings = value
             prefs.putString(KEY_CAMPUS, campus)
             prefs.putString("empty_room_last_buildings_$campus", value.filter { it.isNotBlank() }.joinToString("|"))
-            query()
+            // 手上这栋还要：让它查完，后面按新的勾选接着查
+            if (directBuilding !in value) query()
         }
     }
 
@@ -206,6 +213,7 @@ internal class EmptyRoomViewModel(
 
     private fun query(force: Boolean = false) {
         queryJob?.cancel()
+        directBuilding = null
         val gen = ++generation
         queryJob = viewModelScope.launch {
             try {
@@ -290,82 +298,20 @@ internal class EmptyRoomViewModel(
         val campus = campus
         val date = selectedDate
         val direct = sourceKind == RoomSource.DIRECT
-        val sourceKey = if (direct) "direct" else "cdn"
-        val active = selectedBuildings.filter { it.isNotEmpty() }.toSet()
-        // 学期总结用的本机计数：手动刷新不算，同一次查询（防抖之后）每栋记一次
-        if (!force && latest() && active.isNotEmpty()) {
-            val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
-            viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                active.forEach { runCatching { com.xjtu.toolbox.util.RoomQueries.add(it, account = account) } }
-            }
-        }
-        if (active.isEmpty()) {
-            rooms = emptyList()
-            isLoading = false
-            directProgress = null
-            return
-        }
-        // 命中单楼缓存的不再请求
-        val cacheDay = todayOnCampus().toString()
-        buildingCache.entries.removeAll { it.value.first != cacheDay || it.value.second.isEmpty() }
-        val cachedRows = mutableListOf<RoomInfo>()
-        val toFetch = mutableListOf<String>()
-        for (b in active) {
-            val key = "$sourceKey|$campus|$b|$date"
-            val hit = buildingCache[key]
-            if (!force && hit != null) cachedRows.addAll(hit.second)
-            else { buildingCache.remove(key); toFetch.add(b) }
-        }
-        if (toFetch.isEmpty()) {
-            rooms = cachedRows.sortedBy { it.name }
-            roomsDate = date
-            errorMessage = null
-            staleNote = null
-            isLoading = false
-            directProgress = null
-            return
-        }
-
         isLoading = true
         errorMessage = null
         directProgress = null
         try {
-            // 直查那一档逐楼查、逐楼报进度（楼之间互不影响：某楼查不到就当它没数据）；
-            // 课表那一档一次给全部选中的楼（"某楼不在当天数据里"只是少几间教室，不是整页失败）。
-            val (result, fetched) = if (direct) {
-                val merged = cachedRows.toMutableList()
-                val fetchedRows = mutableListOf<Pair<String, List<RoomInfo>>>()
-                toFetch.forEachIndexed { idx, building ->
-                    if (!latest()) throw CancellationException("superseded")
-                    try {
-                        val rows = source.rooms(
-                            campus = campus,
-                            buildings = setOf(building),
-                            date = date,
-                            direct = true,
-                            force = force,
-                            onProgress = { period, total ->
-                                if (latest()) {
-                                    val progress = (idx * total + period) to (toFetch.size * total)
-                                    viewModelScope.launch { if (latest()) directProgress = progress }
-                                }
-                            },
-                        )
-                        fetchedRows.add(building to rows)
-                        merged.addAll(rows)
-                    } catch (_: NoDataException) {
-                        // 这栋楼教务那边查不到（楼名对不上、当天没有教室数据）⇒ 跳过它。
-                    }
-                }
-                merged.sortedBy { it.name } to fetchedRows
+            val result = if (direct) {
+                queryDirect(gen, campus, date, force)
             } else {
-                source.rooms(campus, active, date, direct = false, force = force) { _, _ -> } to
-                    emptyList<Pair<String, List<RoomInfo>>>()
+                val active = wantedBuildings()
+                if (!force) countQueries(active)
+                // 一次给全部选中的楼："某楼不在当天数据里"只是少几间教室，不是整页失败
+                if (active.isEmpty()) emptyList()
+                else source.rooms(campus, active, date, direct = false, force = force) { _, _ -> }
             }
             if (latest()) {
-                fetched.forEach { (building, rows) ->
-                    if (rows.isNotEmpty()) buildingCache["direct|$campus|$building|$date"] = cacheDay to rows
-                }
                 rooms = result
                 roomsDate = date
                 // 这次拿到的是新数据：上一次失败留下的「可能不是最新」黄条要撤掉（#1026）
@@ -377,7 +323,7 @@ internal class EmptyRoomViewModel(
             // 平时查不到就是这天没有，如实说；下拉刷新时屏上本来有的不能刷没了，接着显示存着的那份
             if (latest()) {
                 val reason = rawError(e)
-                if (force && fallbackToStale(direct, campus, active, date, reason)) {
+                if (force && fallbackToStale(direct, campus, wantedBuildings(), date, reason)) {
                     errorMessage = null
                 } else {
                     errorMessage = reason
@@ -389,13 +335,69 @@ internal class EmptyRoomViewModel(
             // 有缓存就显示缓存（顶部黄条写明原因），没有才整页报错
             if (latest()) {
                 val reason = rawError(e)
-                errorMessage = if (fallbackToStale(direct, campus, active, date, reason)) null else reason
+                errorMessage = if (fallbackToStale(direct, campus, wantedBuildings(), date, reason)) null else reason
             }
         } finally {
             if (latest()) {
                 isLoading = false
+                directBuilding = null
                 directProgress = null
             }
+        }
+    }
+
+    private fun wantedBuildings() = selectedBuildings.filter { it.isNotEmpty() }.toSet()
+
+    /** 学期总结用的本机计数：手动刷新不算，同一次查询（防抖之后）每栋记一次。 */
+    private fun countQueries(buildings: Set<String>) {
+        if (buildings.isEmpty()) return
+        val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            buildings.forEach { runCatching { com.xjtu.toolbox.util.RoomQueries.add(it, account = account) } }
+        }
+    }
+
+    /**
+     * 逐栋直查。每查完一栋就重新看一眼勾选（见 [setSheetSelected]）：新加的接着查，去掉的不再查。
+     * 某栋查不到就当它没数据，不影响别的楼。
+     */
+    private suspend fun queryDirect(gen: Int, campus: String, date: String, force: Boolean): List<RoomInfo> {
+        val today = todayOnCampus().toString()
+        if (directDay != today) {
+            directRows.clear()
+            directDay = today
+        }
+        fun keyOf(building: String) = DirectKey(campus, building, date)
+        // 下拉刷新只重查这时选着的楼，中途加选的照常用存下的
+        val renew = if (force) wantedBuildings() else emptySet()
+        renew.forEach { directRows.remove(keyOf(it)) }
+        var counted = renew
+        val tried = mutableSetOf<String>()
+        while (true) {
+            val wanted = wantedBuildings()
+            countQueries(wanted - counted)
+            counted = counted + wanted
+            fun waiting() = wantedBuildings().filter { keyOf(it) !in directRows && it !in tried }
+            val building = waiting().firstOrNull()
+                ?: return wanted.flatMap { directRows[keyOf(it)].orEmpty() }.sortedBy { it.name }
+            directBuilding = building
+            val rows = try {
+                source.rooms(campus, setOf(building), date, direct = true, force = building in renew) { period, total ->
+                    viewModelScope.launch {
+                        if (gen == generation && directBuilding == building) {
+                            directProgress = (tried.size * total + period) to ((tried.size + waiting().size) * total)
+                        }
+                    }
+                }
+            } catch (_: NoDataException) {
+                // 这栋楼教务那边查不到（楼名对不上、当天没有教室数据）⇒ 跳过它
+                emptyList()
+            }
+            // 已经被新的一轮取代：后面的楼归它查
+            currentCoroutineContext().ensureActive()
+            // 空的不留：下次还要再问
+            if (rows.isNotEmpty()) directRows[keyOf(building)] = rows
+            tried += building
         }
     }
 
@@ -416,6 +418,8 @@ internal class EmptyRoomViewModel(
         val dayText = if (day == todayOnCampus()) CampusStrings.current.dayToday else " ${day.month.ordinal + 1} 月 ${day.day} 日" // l10n-ignore
         return "$dayText ${campusClockText(epochMs)}"
     }
+
+    private data class DirectKey(val campus: String, val building: String, val date: String)
 
     private companion object {
         const val KEY_CAMPUS = "empty_room_last_campus"
