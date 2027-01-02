@@ -15,9 +15,13 @@ class AppSession private constructor(private val startMs: Long, account: String?
     @Volatile
     private var account = account
 
+    @Volatile
+    private var dropped = false
+
     /** 打开时先记一次时刻，免得之后被系统直接杀掉、这一天什么都没留下；退出时再补上最后的时刻和时长。 */
     fun record(endMs: Long? = null) {
-        val start = campusDateTimeOf(JournalClock.nowMs(startMs))
+        if (dropped) return
+        val start = campusDateTimeOf(JournalClock.alignMs(startMs))
         val late = start.hour < DAY_STARTS_AT
         val date = if (late) start.date.minus(1, DateTimeUnit.DAY) else start.date
         val first = start.hour * 60 + start.minute + if (late) DAY_MINUTES else 0
@@ -54,7 +58,8 @@ class AppSession private constructor(private val startMs: Long, account: String?
 
         /** 删掉了 [accountId]：当前这一段要是它的就不记了，免得退到后台时又写出一份。 */
         fun forget(accountId: String) {
-            if (current?.account == accountId) current = null
+            // 打开时那一笔可能还在等对时，也不能再写
+            current?.takeIf { it.account == accountId }?.let { it.dropped = true; current = null }
         }
 
         /** [from]..[to] 之间每天的使用，几台设备合在一起。 */

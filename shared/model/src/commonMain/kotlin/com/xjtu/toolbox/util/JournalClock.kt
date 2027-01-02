@@ -3,6 +3,8 @@ package com.xjtu.toolbox.util
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlin.math.abs
 import kotlin.time.Clock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -20,6 +22,7 @@ object JournalClock {
 
     /** 差这么点不改，免得和手机上看到的钟点对不上。 */
     private const val TOLERANCE_MS = 5 * 60_000L
+    private const val DAY_MS = 24 * 60 * 60_000L
 
     /** 只管这台设备，不进存档和同步。 */
     private val store get() = keyValueStore("usage_device")
@@ -29,16 +32,30 @@ object JournalClock {
         val offset = serverMs - deviceMs
         store.putLong(OFFSET, if (abs(offset) < TOLERANCE_MS) 0 else offset)
         store.putLong(CONFIRMED, serverMs)
+        checks.update { it + 1 }
     }
 
+    /** 每对好一次加一。开着的页面据此重算今天几号。 */
+    val checks = MutableStateFlow(0)
+
     /**
-     * 手机上是 [deviceMs] 时，实际的时刻。没联网时按上次对出来的差算；之后手机时间又被改过，那个差就不对了，
-     * 好在时间不会倒流：早于上次对好的那一刻的不取，剩下的取早的。
+     * 手机上现在是 [deviceMs] 时，实际的时刻。没联网时按上次对出来的差算；之后手机时间又被改过，那个差就不对了，
+     * 好在时间不会倒流：算出来早于上次对好的那一刻就不信，改看手机的，也早就停在那一刻。
+     * 手机慢了一天以上、现在却已经过了那一刻，也当成是调回来了：每次打开都会对，慢着走不到那么远。
      */
     fun nowMs(deviceMs: Long = Clock.System.now().toEpochMilliseconds()): Long {
         val confirmed = store.getLong(CONFIRMED, 0)
-        return listOf(deviceMs + store.getLong(OFFSET, 0), deviceMs).filter { it >= confirmed - TOLERANCE_MS }.minOrNull() ?: confirmed
+        val offset = store.getLong(OFFSET, 0)
+        val earliest = confirmed - TOLERANCE_MS
+        return when {
+            deviceMs + offset >= earliest && !(offset > DAY_MS && deviceMs >= earliest) -> deviceMs + offset
+            deviceMs >= earliest -> deviceMs
+            else -> confirmed
+        }
     }
+
+    /** 手机上早些时候记下的 [deviceMs]，按现在差多少挪过去。不能直接给 [nowMs]，它不认对好之前的时刻。 */
+    fun alignMs(deviceMs: Long): Long = Clock.System.now().toEpochMilliseconds().let { deviceMs + nowMs(it) - it }
 
     fun now(): LocalDateTime = campusDateTimeOf(nowMs())
 
