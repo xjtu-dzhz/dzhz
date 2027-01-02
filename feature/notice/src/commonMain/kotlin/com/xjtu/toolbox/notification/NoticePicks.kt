@@ -54,13 +54,13 @@ private fun noticePicksSpec(strings: NoticeStringsTable) = InsightSpec(
     ttlMs = 3 * 60 * 60 * 1000L,
     busyHint = strings.picksBusyHint,
     instruction = """ // l10n-ignore
-任务：从学校通知里挑出跟这位用户真正相关、值得点开的通知。要快：工具最多调 4 次。
+任务：从学校通知里挑出跟用户真正相关、值得点开的通知。要快：工具最多调 4 次。
 - 范围：给了「来源」就只查这些来源（get_notifications 的 source，一次一个，最多 3 个）；写着「按身份自动」就不给 source 查一次（它按学校系统里的身份合并了教务、书院、学院等来源）；用户记住的学院、书院跟画像不一样时，改用记住的那个当 source 查。
 - 给了「关注主题」就挑最要紧的 1 个主题用 keyword 查一次；其余主题在已拿到的结果里按标题筛。
 - 跳过与身份不符的（研究生院通知之于本科生等）、已过期的活动、纯新闻宣传和人事任免。
-- 最多 6 条，按对他的重要性排；同一件事多个来源只留一条。
+- 最多 6 条，按对用户的重要性排；同一件事多个来源只留一条。
 只输出：
-{"summary":"不超过 30 字的总括","picks":[{"title":"原标题","source":"来源名","date":"yyyy-MM-dd","link":"原链接","why":"不超过 25 字：为什么跟他有关","due":"报名或截止时间 yyyy-MM-dd 或 yyyy-MM-dd HH:mm，没有就 null","level":3}]}
+{"summary":"不超过 30 字的总括","picks":[{"title":"原标题","source":"来源名","date":"yyyy-MM-dd","link":"原链接","why":"不超过 25 字：为什么值得看","due":"报名或截止时间 yyyy-MM-dd 或 yyyy-MM-dd HH:mm，没有就 null","level":3}]}
 level：3 必须处理，2 值得一看，1 顺便知道。没有值得看的就 picks 为空，summary 说一声。
     """.trimIndent(),
 )

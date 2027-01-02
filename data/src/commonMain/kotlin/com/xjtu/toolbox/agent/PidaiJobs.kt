@@ -218,8 +218,8 @@ class PidaiJobs(private val host: PidaiJobHost) {
             tools = tools,
             ttlMs = 0,
             instruction = """
-任务：执行用户交给你的定时任务，结果会作为推送发给他。$note
-没发现值得告诉他的，就输出 {"title":"","body":""}，不要硬凑。
+任务：执行用户交给你的定时任务，结果会作为推送发给用户。$note
+没发现值得说的，就输出 {"title":"","body":""}，不要硬凑。
 只输出：{"title":"不超过 16 字","body":"不超过 150 字"}
             """.trimIndent() + PidaiBriefRules.PLAIN_TEXT_NOTE,
         )
