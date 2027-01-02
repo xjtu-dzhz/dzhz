@@ -347,5 +347,10 @@
   "ktor_sports_title_home": "Campus sports",
   "ktor_enter_demo": "Try Demo Account",
   "ktor_judge_pg_unsupported": "Graduate evaluation not supported yet",
-  "ktor_judge_pg_unsupported_hint": "Please use the Android app for graduate course evaluations."
+  "ktor_judge_pg_unsupported_hint": "Please use the Android app for graduate course evaluations.",
+  "library_reminder_check_in_title": "Check in to your library seat",
+  "library_reminder_return_title": "Return to your library seat",
+  "library_reminder_check_in_text": "If you miss check-in, you can't book online again today",
+  "library_reminder_return_text": "You haven't returned yet. Remember to sign back in",
+  "library_reminder_seat": "Seat {seat} · {text}"
 }

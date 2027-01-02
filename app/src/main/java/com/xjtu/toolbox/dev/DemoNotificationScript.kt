@@ -50,10 +50,10 @@ internal object DemoNotificationScript {
         if (notice == DemoNotice.CHECK_IN || notice == DemoNotice.RETURN) libraryRun++
         when (notice) {
             DemoNotice.CHECK_IN -> ReminderNotifier.notifyLibrary(
-                app, DEMO_ACCOUNT_ID, LibraryReminderWorker.ACTION_CHECK_IN, SEAT, demoScript = true,
+                app, DEMO_ACCOUNT_ID, LibraryReminderPlan.CHECK_IN, SEAT, demoScript = true,
             )
             DemoNotice.RETURN -> ReminderNotifier.notifyLibrary(
-                app, DEMO_ACCOUNT_ID, LibraryReminderWorker.ACTION_RETURN, SEAT, demoScript = true,
+                app, DEMO_ACCOUNT_ID, LibraryReminderPlan.RETURN, SEAT, demoScript = true,
             )
             DemoNotice.SCHEDULE -> ReminderNotifier.notifyScheduleChange(
                 app, "周三 3-4 节「大学物理Ⅱ」改到主楼 B-204", demoScript = true,

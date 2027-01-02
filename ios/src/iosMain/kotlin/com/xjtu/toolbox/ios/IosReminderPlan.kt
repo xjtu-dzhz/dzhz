@@ -14,6 +14,7 @@ import com.xjtu.toolbox.notification.ExamReminderPlan
 import com.xjtu.toolbox.notification.ExamReminders
 import com.xjtu.toolbox.notification.LibraryReminderDeadline
 import com.xjtu.toolbox.notification.LibraryReminderPlan
+import com.xjtu.toolbox.notification.LibraryReminderText
 import com.xjtu.toolbox.notification.LibraryReminderWork
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderState
@@ -236,20 +237,16 @@ internal object IosLibraryReminders {
     /** 还有没等到的提醒；后台检查时值得顺便查一次预约。 */
     fun waiting(accountId: String): Boolean = plan(accountId).any { (it.at ?: 0L) > iosNowMs() }
 
+    /** 文字、时刻、次数和其他端同一份。到点前问不了学校，末尾补一句「办过了请忽略」。 */
     private fun noticesOf(item: LibraryReminderDeadline): List<IosNotice> {
-        val title = LibraryReminderPlan.title(item.action)
-        val done = if (item.action == LibraryReminderPlan.CHECK_IN) IosStrings.current.reminderLibCheckedIn else IosStrings.current.reminderLibReturned
-        val text = LibraryReminderPlan.text(item.action, item.seat) + "。$done"
-        fun notice(id: String, at: Long) = IosNotice(id, title, text, "xjtu://library", at, "library")
-        return if (item.action == LibraryReminderPlan.CHECK_IN) {
-            listOf(notice(ids[0], item.dueAt), notice(ids[1], item.dueAt + LAST_CHECK_IN_MS))
-        } else {
-            listOf(notice(ids[2], item.dueAt))
+        val checkIn = item.action == LibraryReminderPlan.CHECK_IN
+        val done = if (checkIn) IosStrings.current.reminderLibCheckedIn else IosStrings.current.reminderLibReturned
+        val title = LibraryReminderText.title(item.action)
+        val text = LibraryReminderText.text(item.action, item.seat) + "\n" + done
+        return LibraryReminderPlan.ringsFrom(item.action, item.attempt, item.dueAt).mapIndexed { index, at ->
+            IosNotice(if (checkIn) ids[index] else ids[2], title, text, "xjtu://library", at, "library")
         }
     }
-
-    /** 第一次之后再过这么久叫最后一次，合起来是看到预约后的 25 分钟，学校给 30 分钟签到。 */
-    private const val LAST_CHECK_IN_MS = 10 * 60_000L
 
     fun clear(accountId: String) = keyValueStore("library_reminders" + AccountContext.suffixFor(accountId)).clear()
 }

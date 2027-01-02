@@ -65,11 +65,8 @@ internal object ReminderNotifier {
         requestCode = RequestCodes.REMINDER_LIBRARY,
         channel = AppNotificationChannels.CHANNEL_REMINDER,
         icon = R.drawable.ic_notification_seat,
-        title = if (isLibrarySign(action)) AppStrings.current.notifLibSeatTitleSign(action) else AppStrings.current.notifLibSeatTitleOther(action),
-        text = status ?: buildString {
-            seat?.takeIf { it.isNotBlank() }?.let { append(AppStrings.current.notifLibSeatPrefix(it)) }
-            append(if (action == "入馆签到") AppStrings.current.notifLibCheckinWarning else AppStrings.current.notifLibReturnWarning) // l10n-ignore
-        },
+        title = if (isLibrarySign(action)) LibraryReminderText.title(action) else AppStrings.current.notifLibSeatTitleOther(action),
+        text = status ?: LibraryReminderText.text(action, seat),
         route = AppRoute.Library,
         // 离座、取消预约（来自桌面卡片）没办成时不给按钮：点通知进图书馆页再操作
         actions = if (withAction && isLibrarySign(action)) listOf(librarySignAction(context, owner, action, demoScript)) else emptyList(),
@@ -204,7 +201,7 @@ internal object ReminderNotifier {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val label = if (action == LibraryReminderWorker.ACTION_RETURN) AppStrings.current.notifLibBtnReturnSign else AppStrings.current.notifLibVerbCheckIn
+        val label = if (action == LibraryReminderPlan.RETURN) AppStrings.current.notifLibBtnReturnSign else AppStrings.current.notifLibVerbCheckIn
         return NotificationCompat.Action.Builder(0, label, pending).build()
     }
 

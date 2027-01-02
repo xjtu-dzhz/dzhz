@@ -11,6 +11,7 @@ import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.notification.LibraryReminderDeadline
+import com.xjtu.toolbox.notification.LibraryReminderText
 import com.xjtu.toolbox.notification.LibraryReminderWork
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderState
@@ -133,9 +134,10 @@ internal suspend fun collectLibraryWork(id: Int): String = withContext(Dispatche
                 addJsonObject {
                     put("id", LIBRARY_NOTICE)
                     putJsonObject("body") {
-                        put("title", alert.title)
-                        put("detail", alert.text)
-                        put("expandedText", alert.text)
+                        put("title", LibraryReminderText.title(alert.action))
+                        val text = LibraryReminderText.text(alert.action, alert.seat)
+                        put("detail", text)
+                        put("expandedText", text)
                         put("clickUri", checkNotNull(XjtuDeepLink.linkFor(AppRoute.Library)))
                     }
                 }

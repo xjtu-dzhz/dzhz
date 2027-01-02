@@ -347,5 +347,10 @@
   "ktor_sports_title_home": "校园体育",
   "ktor_enter_demo": "进入演示账号",
   "ktor_judge_pg_unsupported": "暂不支持研究生评教",
-  "ktor_judge_pg_unsupported_hint": "研究生评教请在安卓版使用"
+  "ktor_judge_pg_unsupported_hint": "研究生评教请在安卓版使用",
+  "library_reminder_check_in_title": "图书馆座位要入馆签到",
+  "library_reminder_return_title": "图书馆座位要中途返回",
+  "library_reminder_check_in_text": "超时没签到今天就不能再线上预约了",
+  "library_reminder_return_text": "还没返座，记得回去签一下",
+  "library_reminder_seat": "座位 {seat} · {text}"
 }

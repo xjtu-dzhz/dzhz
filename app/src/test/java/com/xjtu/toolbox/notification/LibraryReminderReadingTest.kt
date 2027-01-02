@@ -5,8 +5,8 @@ import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.library.MyBookingInfo
-import com.xjtu.toolbox.notification.LibraryReminderWorker.Companion.ACTION_CHECK_IN
-import com.xjtu.toolbox.notification.LibraryReminderWorker.Companion.MAX_ERROR_RETRIES
+import com.xjtu.toolbox.notification.LibraryReminderPlan.CHECK_IN
+import com.xjtu.toolbox.notification.LibraryReminderPlan.MAX_ERROR_RETRIES
 import com.xjtu.toolbox.notification.LibraryReminderWorker.Companion.readingFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,21 +32,21 @@ class LibraryReminderReadingTest {
 
     @Test
     fun supersededResultIsAskedAgainThenFallsBackToTheNewerRecord() {
-        LibrarySeatStore.save(context, booking("S2", ACTION_CHECK_IN), now = now, fetchedAtMs = now - 10)
+        LibrarySeatStore.save(context, booking("S2", CHECK_IN), now = now, fetchedAtMs = now - 10)
         val old = booking("S1")
         for (attempt in 0 until MAX_ERROR_RETRIES) assertNull(readingFor(context, suffix, old, now - 20, attempt))
 
         val last = readingFor(context, suffix, old, now - 20, MAX_ERROR_RETRIES)
         assertNotNull(last)
         assertEquals("S2", last!!.seat)
-        assertTrue(ACTION_CHECK_IN in last.actions)
+        assertTrue(CHECK_IN in last.actions)
         assertFalse(last.fresh)
     }
 
     @Test
     fun currentResultIsUsedAtOnce() {
-        LibrarySeatStore.save(context, booking("S2", ACTION_CHECK_IN), now = now, fetchedAtMs = now - 20)
-        val reading = readingFor(context, suffix, booking("S1", ACTION_CHECK_IN), now - 10, 0)
+        LibrarySeatStore.save(context, booking("S2", CHECK_IN), now = now, fetchedAtMs = now - 20)
+        val reading = readingFor(context, suffix, booking("S1", CHECK_IN), now - 10, 0)
         assertEquals("S1", reading?.seat)
         assertTrue(reading!!.fresh)
     }

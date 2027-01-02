@@ -104,7 +104,7 @@ object LibraryArrivalWatch {
     private fun waiting(status: String?, actions: Collection<String>): Boolean = when (status) {
         "已预约", "暂离" -> true // l10n-ignore
         "使用中", in INACTIVE_BOOKING_STATUSES -> false // l10n-ignore
-        else -> LibraryReminderWorker.ACTION_CHECK_IN in actions || LibraryReminderWorker.ACTION_RETURN in actions
+        else -> LibraryReminderPlan.CHECK_IN in actions || LibraryReminderPlan.RETURN in actions
     }
 
     /** 先约座后授权时，从当前账号最近的预约接上复查。不能把过期预约重新计满一小时。 */
