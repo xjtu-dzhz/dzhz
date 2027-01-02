@@ -42,6 +42,7 @@ import com.xjtu.toolbox.platform.rememberPhoneDialer
 import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.toDialableTels
 import com.xjtu.toolbox.util.withXianAreaCode
+import io.github.dzhz.ui.adaptive.AdaptiveTwoColumns
 import io.github.dzhz.ui.controls.Avatar
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.Tag
@@ -161,30 +162,48 @@ fun StudentInfoScreen(
                         ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (p != null) {
-                        IdentityCard(p, Modifier.enterOnce())
-                        if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
-                    } else if (profileChecked && retryProfile != null) {
-                        key(accountId) { ProfileRetryCard(retryProfile) { profile = it } }
-                    }
-                    if (sections != null) {
-                        if (sections.public.isNotEmpty()) {
-                            InfoCard(strings.profileEnrollmentSection, Modifier.enterOnce()) {
-                                FieldGrid(sections.public)
-                            }
-                        }
-                        if (sections.personal.isNotEmpty()) {
-                            InfoCard(strings.profileContactSection, Modifier.enterOnce()) {
-                                sections.personal.forEach { MaskedLine(it) }
-                            }
+                    val hasPrimary = p != null || (profileChecked && retryProfile != null)
+                    val primaryColumn: @Composable ColumnScope.() -> Unit = {
+                        if (p != null) {
+                            IdentityCard(p, Modifier.enterOnce())
+                            if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
+                        } else if (profileChecked && retryProfile != null) {
+                            key(accountId) { ProfileRetryCard(retryProfile) { profile = it } }
                         }
                     }
-                    // 只有公开缓存时，完整档案的加载提示和重试入口仍然可见。
-                    when {
-                        ss.loading -> InfoCard(null) { LoadingState(strings.profileLoadingStudentInfo, compact = true) }
-                        ss.error != null -> InfoCard(null) {
-                            ErrorState(ss.error.orEmpty(), onRetry = { ss.load(interactive = true) }, compact = true)
+                    val secondaryColumn: @Composable ColumnScope.() -> Unit = {
+                        if (sections != null) {
+                            if (sections.public.isNotEmpty()) {
+                                InfoCard(strings.profileEnrollmentSection, Modifier.enterOnce()) {
+                                    FieldGrid(sections.public)
+                                }
+                            }
+                            if (sections.personal.isNotEmpty()) {
+                                InfoCard(strings.profileContactSection, Modifier.enterOnce()) {
+                                    sections.personal.forEach { MaskedLine(it) }
+                                }
+                            }
                         }
+                        // 只有公开缓存时，完整档案的加载提示和重试入口仍然可见。
+                        when {
+                            ss.loading -> InfoCard(null) { LoadingState(strings.profileLoadingStudentInfo, compact = true) }
+                            ss.error != null -> InfoCard(null) {
+                                ErrorState(ss.error.orEmpty(), onRetry = { ss.load(interactive = true) }, compact = true)
+                            }
+                        }
+                    }
+                    if (hasPrimary) {
+                        AdaptiveTwoColumns(
+                            first = primaryColumn,
+                            second = secondaryColumn,
+                            modifier = Modifier.fillMaxWidth(),
+                            spacing = 12.dp,
+                            verticalSpacing = 12.dp,
+                            firstWeight = 0.9f,
+                            secondWeight = 1.1f,
+                        )
+                    } else {
+                        secondaryColumn()
                     }
                 }
             }

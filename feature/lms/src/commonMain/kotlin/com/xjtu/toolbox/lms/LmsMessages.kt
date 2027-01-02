@@ -4,18 +4,16 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.page.DockedPageTabs
+import io.github.dzhz.ui.lists.EntryCard
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.rowGroup
 import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.theme.Corners
-import io.github.dzhz.ui.surface.SolidCard
-import io.github.dzhz.ui.lists.EntryCard
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.*
@@ -23,14 +21,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.lms.l10n.LmsStrings
 import com.xjtu.toolbox.lms.l10n.LmsStringsTable
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.todayOnCampus
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.Job
@@ -423,7 +425,6 @@ internal fun LmsMessagesPage(
                 else -> PageList(
                     memory = "lms_messages_${tab.name}",
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 4.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val more = { scope.launch { state.loadMore(source, tab) }; Unit }
                     when (tab) {
@@ -436,6 +437,18 @@ internal fun LmsMessagesPage(
     }
 }
 
+private fun messageDateGroupLabel(timestampMs: Long, fallback: String): String {
+    if (timestampMs <= 0L) return fallback
+    val date = campusDateTimeOf(timestampMs).date
+    val today = todayOnCampus()
+    return if (date.year == today.year) L10nFormat.monthDay(date) else L10nFormat.yearMonthDay(date)
+}
+
+private fun bulletinDateGroupLabel(raw: String, fallback: String): String {
+    val instant = lmsInstant(raw.trim()) ?: return fallback
+    return messageDateGroupLabel(instant.toEpochMilliseconds(), fallback)
+}
+
 private fun androidx.compose.foundation.lazy.LazyListScope.notificationItems(
     state: LmsMessagesState,
     strings: LmsStringsTable,
@@ -444,10 +457,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.notificationItems(
 ) {
     val list = state.notifications.orEmpty()
     if (list.isEmpty() && state.notificationsEnd) item(key = "empty_n") { EmptyLine(strings.emptyMessages) }
-    items(list, key = { "n_${it.id}" }) { n ->
-        // 只有刚点开的那条挂键（见 LmsMessagesState.openedNotification）
-        val sharedKey = if (n.id == state.openedNotification) state.sharedKeyOf(n) else null
-        Box(Modifier.animateItem()) { NotificationRow(n, sharedKey) { onOpen(n) } }
+    val grouped = list.groupBy { messageDateGroupLabel(it.timestamp, strings.tabMessages) }
+    grouped.forEach { (label, rows) ->
+        rowGroup(label, rows, key = { "n_${it.id}" }) { n, shape ->
+            // 只有刚点开的那条挂键（见 LmsMessagesState.openedNotification）
+            val sharedKey = if (n.id == state.openedNotification) state.sharedKeyOf(n) else null
+            NotificationRow(n, sharedKey, shape) { onOpen(n) }
+        }
     }
     if (!state.notificationsEnd && state.canPage) item(key = "more_n") {
         MoreFooter(state.notificationOffset, state.loadingMore, state.moreError, onMore)
@@ -463,7 +479,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
     val list = state.bulletins.orEmpty()
     if (list.isEmpty() && state.bulletinError == null) item(key = "empty_b") { EmptyLine(strings.emptyBulletins) }
     // 公告栏里一条公告只有一行（按 unreadKey 去重过），每行都挂键
-    items(list, key = { "b_${it.unreadKey()}" }) { b -> Box(Modifier.animateItem()) { BulletinRow(b, state.isUnread(b)) { onOpen(b) } } }
+    val grouped = list.groupBy { bulletinDateGroupLabel(it.createdAt, strings.tabBulletin) }
+    grouped.forEach { (label, rows) ->
+        rowGroup(label, rows, key = { "b_${it.unreadKey()}" }) { b, shape ->
+            BulletinRow(b, state.isUnread(b), shape) { onOpen(b) }
+        }
+    }
     // 某一路公告拉不下来：已有的照常显示，这里给重试
     if (state.bulletinError != null || !state.bulletinsEnd) item(key = "more_b") {
         MoreFooter(list.size, state.loadingMore, state.bulletinError ?: state.moreError, onMore)
@@ -495,23 +516,24 @@ private fun MessageRow(
     meta: String,
     unread: Boolean,
     sharedKey: String?,
+    shape: Shape,
     onClick: () -> Unit,
 ) {
-    SolidCard(
-        // 点开时这一行长成详情页顶上的信息卡（一镜到底）；挂在裁切之前，飞的是整块卡
-        Modifier.fillMaxWidth().let { if (sharedKey != null) it.lmsShared(sharedKey, RoundedCornerShape(Corners.Card)) else it },
+    // 点开时这一行长成详情页顶上的信息卡（一镜到底）；挂在裁切之前，飞的是整块行
+    ListRow(
+        title.ifBlank { headline },
+        modifier = Modifier.fillMaxWidth().let { if (sharedKey != null) it.lmsShared(sharedKey, shape) else it },
+        note = listOf(headline.takeIf { title.isNotBlank() }.orEmpty(), meta).filter { it.isNotBlank() }.joinToString(" · "),
+        leading = { IconTile(icon, tint, size = 40.dp) },
+        titleWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+        noteLines = 1,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         onClick = onClick,
-        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        ListRow(
-            title.ifBlank { headline }, note = listOf(headline.takeIf { title.isNotBlank() }.orEmpty(), meta).filter { it.isNotBlank() }.joinToString(" · "),
-            leading = { IconTile(icon, tint, size = 40.dp) }, titleWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal, noteLines = 1, contentPadding = PaddingValues(0.dp),
-        )
-    }
+    )
 }
 
 @Composable
-private fun NotificationRow(n: LmsNotification, sharedKey: String?, onClick: () -> Unit) {
+private fun NotificationRow(n: LmsNotification, sharedKey: String?, shape: Shape, onClick: () -> Unit) {
     val strings = LmsStrings.current
     val (icon, tint) = notificationVisual(n.type)
     val meta = listOfNotNull(
@@ -520,11 +542,11 @@ private fun NotificationRow(n: LmsNotification, sharedKey: String?, onClick: () 
         n.score?.let { strings.scoreLabel(it) },
         n.timestamp.takeIf { it > 0 }?.let { formatLmsTime(kotlin.time.Instant.fromEpochMilliseconds(it).toString()) },
     ).joinToString(" · ")
-    MessageRow(icon, tint, notificationHeadline(n.type, strings), n.title, meta, n.unread, sharedKey, onClick)
+    MessageRow(icon, tint, notificationHeadline(n.type, strings), n.title, meta, n.unread, sharedKey, shape, onClick)
 }
 
 @Composable
-private fun BulletinRow(b: LmsBulletin, unread: Boolean, onClick: () -> Unit) {
+private fun BulletinRow(b: LmsBulletin, unread: Boolean, shape: Shape, onClick: () -> Unit) {
     val strings = LmsStrings.current
     val org = b.courseId == 0
     val meta = listOfNotNull(
@@ -540,6 +562,7 @@ private fun BulletinRow(b: LmsBulletin, unread: Boolean, onClick: () -> Unit) {
         meta = meta,
         unread = unread,
         sharedKey = bulletinCardKey(b),
+        shape = shape,
         onClick = onClick,
     )
 }

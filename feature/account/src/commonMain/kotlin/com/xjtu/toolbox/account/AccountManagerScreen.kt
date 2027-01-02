@@ -26,6 +26,7 @@ import io.github.dzhz.ui.background.pageBackgroundColor
 
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.adaptive.AdaptiveTwoColumns
 import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -168,7 +169,6 @@ fun AccountManagerScreen(
     ) { page ->
         Column(
             modifier = Modifier
-                .readableWidth()
                 .fillMaxSize()
                 // 采样源必须挂在滚动之前：挂在 verticalScroll 后面录下的是整条跟着滚的长内容，
                 // 不是屏幕上这块视口，顶栏按屏幕位置采样就对不上，只剩透明没有模糊
@@ -181,40 +181,49 @@ fun AccountManagerScreen(
         ) {
             Spacer(Modifier.height(page.top))
             notice?.let { StatusNotice(it, onRetryNotice) }
-            ActiveAccountPanel(
-                account = activeAccount,
-                accountCount = accounts.size,
-                busy = pageBusy,
-                accountPhoto = accountPhoto,
-                onAdd = if (canAddAccount) { { if (!pageBusy) showAddSheet = true } } else null
+            AdaptiveTwoColumns(
+                first = {
+                    ActiveAccountPanel(
+                        account = activeAccount,
+                        accountCount = accounts.size,
+                        busy = pageBusy,
+                        accountPhoto = accountPhoto,
+                        onAdd = if (canAddAccount) { { if (!pageBusy) showAddSheet = true } } else null
+                    )
+                },
+                second = {
+                    if (accounts.isEmpty() && canAddAccount) {
+                        EmptyAccountsPanel(
+                            enabled = !pageBusy,
+                            accountPhoto = accountPhoto,
+                            onAdd = { showAddSheet = true }
+                        )
+                    } else if (accounts.isNotEmpty()) {
+                        SmallTitle(strings.savedAccountsHeader(accounts.size))
+                        AccountListPanel(
+                            accounts = accounts,
+                            activeId = activeId,
+                            busyAccountId = busyAccountId,
+                            enabled = !pageBusy,
+                            canManageRealAccounts = canManageRealAccounts,
+                            accountPhoto = accountPhoto,
+                            onSwitch = { account ->
+                                if (account.accountId != activeId && !pageBusy) pendingSwitch = account
+                            },
+                            onEditPassword = { account ->
+                                if (!pageBusy) pendingEditPwd = account
+                            },
+                            onDelete = { account ->
+                                if (!pageBusy) pendingDelete = account
+                            },
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                spacing = 0.dp,
+                firstWeight = 0.9f,
+                secondWeight = 1.1f,
             )
-
-            if (accounts.isEmpty() && canAddAccount) {
-                EmptyAccountsPanel(
-                    enabled = !pageBusy,
-                    accountPhoto = accountPhoto,
-                    onAdd = { showAddSheet = true }
-                )
-            } else if (accounts.isNotEmpty()) {
-                SmallTitle(strings.savedAccountsHeader(accounts.size))
-                AccountListPanel(
-                    accounts = accounts,
-                    activeId = activeId,
-                    busyAccountId = busyAccountId,
-                    enabled = !pageBusy,
-                    canManageRealAccounts = canManageRealAccounts,
-                    accountPhoto = accountPhoto,
-                    onSwitch = { account ->
-                        if (account.accountId != activeId && !pageBusy) pendingSwitch = account
-                    },
-                    onEditPassword = { account ->
-                        if (!pageBusy) pendingEditPwd = account
-                    },
-                    onDelete = { account ->
-                        if (!pageBusy) pendingDelete = account
-                    },
-                )
-            }
 
             toastText?.let { currentToast ->
                 LaunchedEffect(currentToast) {
@@ -591,7 +600,7 @@ private fun StatusNotice(text: String, onRetry: (() -> Unit)? = null) {
     val commonStrings = CommonStrings.current
     NoticeBar(
         text,
-        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         tone = NoticeTone.Info,
         trailing = onRetry?.let { retry -> { TextLink(commonStrings.retry, retry, contentPadding = TextLinkDefaults.TouchPadding) } },
     )

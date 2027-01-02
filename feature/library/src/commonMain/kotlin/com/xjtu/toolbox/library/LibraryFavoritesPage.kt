@@ -10,7 +10,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RemoveCircleOutline
@@ -39,6 +41,10 @@ import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.ReorderRows
+import io.github.dzhz.ui.lists.SwipeAction
+import io.github.dzhz.ui.lists.SwipeRow
+import io.github.dzhz.ui.lists.SwipeRowsState
+import io.github.dzhz.ui.lists.rememberSwipeRowsState
 import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.lists.ListRow
@@ -152,6 +158,7 @@ internal fun LibraryFavoritesPage(
         WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
     }
     val bottomInset = if (tabRoot) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val swipeState = rememberSwipeRowsState()
     PageScaffold(
         title = strings.favoriteSeatsTitle,
         contentWindowInsets = insets,
@@ -183,6 +190,7 @@ internal fun LibraryFavoritesPage(
                 seat = seat,
                 available = availability[seat.key],
                 checking = seat.key in checking,
+                swipeState = swipeState,
                 onPick = { onPick(seat) },
                 onLink = { linkSeat = it },
                 onRemove = { removeSeat = seat },
@@ -274,6 +282,7 @@ private fun FavoriteSeatRow(
     seat: FavoriteSeat,
     available: Boolean?,
     checking: Boolean,
+    swipeState: SwipeRowsState,
     onPick: () -> Unit,
     onLink: (LegacyLink) -> Unit,
     onRemove: () -> Unit,
@@ -285,41 +294,48 @@ private fun FavoriteSeatRow(
         if (vm.canLinkLegacy(seat)) onLink(LegacyLink(seat, vm.selectedAreaCode, vm.currentFavoriteLocation()))
         else showBriefMessage(strings.linkLegacySeatHint)
     }
+    val swipeActions = buildList {
+        add(SwipeAction(strings.unfavoriteSeatDesc, Icons.Default.DeleteOutline, danger = true, run = onRemove))
+        if (legacy) add(SwipeAction(strings.linkLegacySeat, Icons.Default.Link, run = link))
+        else add(SwipeAction(strings.locateFavoriteSeat, Icons.Default.MyLocation, run = onPick))
+    }
     SolidCard(Modifier.fillMaxWidth()) {
-        ListRow(
-            title = strings.favoriteSeatNumber(seat.seatId),
-            note = vm.favoriteNote(seat, strings),
-            onClick = if (legacy) link else onPick,
-            onClickLabel = if (legacy) strings.linkLegacySeat else strings.locateFavoriteSeat,
-            trailing = {
-                Text(
-                    when (available) {
-                        true -> strings.listSeatFree
-                        false -> strings.listSeatUnavailable
-                        null -> if (checking) strings.favoriteStatusLoading else strings.favoriteStatusUnknown
-                    },
-                    style = DzhzTheme.type.note,
-                    color = if (available == true) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
-                )
-                FavoriteSeatMenu(
-                    categories = saved.arrangement.categories,
-                    selected = saved.category(seat),
-                    onCategory = { category ->
-                        vm.updateFavorites { current ->
-                            val arrangement = current.arrangement
-                            if (seat.key !in current.keys) arrangement
-                            else arrangement.copy(categoryBySeat = when {
-                                category == null -> arrangement.categoryBySeat - seat.key
-                                category in arrangement.categories -> arrangement.categoryBySeat + (seat.key to category)
-                                else -> arrangement.categoryBySeat
-                            })
-                        }
-                    },
-                    onLink = link.takeIf { legacy },
-                    onRemove = onRemove,
-                )
-            },
-        )
+        SwipeRow(actions = swipeActions, state = swipeState) {
+            ListRow(
+                title = strings.favoriteSeatNumber(seat.seatId),
+                note = vm.favoriteNote(seat, strings),
+                onClick = if (legacy) link else onPick,
+                onClickLabel = if (legacy) strings.linkLegacySeat else strings.locateFavoriteSeat,
+                trailing = {
+                    Text(
+                        when (available) {
+                            true -> strings.listSeatFree
+                            false -> strings.listSeatUnavailable
+                            null -> if (checking) strings.favoriteStatusLoading else strings.favoriteStatusUnknown
+                        },
+                        style = DzhzTheme.type.note,
+                        color = if (available == true) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
+                    )
+                    FavoriteSeatMenu(
+                        categories = saved.arrangement.categories,
+                        selected = saved.category(seat),
+                        onCategory = { category ->
+                            vm.updateFavorites { current ->
+                                val arrangement = current.arrangement
+                                if (seat.key !in current.keys) arrangement
+                                else arrangement.copy(categoryBySeat = when {
+                                    category == null -> arrangement.categoryBySeat - seat.key
+                                    category in arrangement.categories -> arrangement.categoryBySeat + (seat.key to category)
+                                    else -> arrangement.categoryBySeat
+                                })
+                            }
+                        },
+                        onLink = link.takeIf { legacy },
+                        onRemove = onRemove,
+                    )
+                },
+            )
+        }
     }
 }
 
