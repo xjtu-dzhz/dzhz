@@ -6,16 +6,12 @@ import io.github.dzhz.ui.media.MiniBars
 import io.github.dzhz.ui.media.MiniBar
 import io.github.dzhz.ui.lists.LegendItem
 import io.github.dzhz.ui.lists.Legend
-import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.lists.SectionDivider
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -24,7 +20,7 @@ import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.schedule.TermWeeks
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
-import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 
 @Composable
 internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWeek: Int) {
@@ -35,10 +31,10 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
     val fontScale = LocalDensity.current.fontScale
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(AppStrings.current.sportsDashWeeklyTitle, Modifier.weight(1f), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
-            Text(AppStrings.current.sportsDashWeeklySub, style = DzhzTheme.type.note, color = summary)
+            Text(CampusStrings.current.sportsDashWeeklyTitle, Modifier.weight(1f), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+            Text(CampusStrings.current.sportsDashWeeklySub, style = DzhzTheme.type.note, color = summary)
         }
-        Legend(listOf(LegendItem(AppStrings.current.sportsDashLegendA, primary), LegendItem(AppStrings.current.sportsDashLegendB, bColor)))
+        Legend(listOf(LegendItem(CampusStrings.current.sportsDashLegendA, primary), LegendItem(CampusStrings.current.sportsDashLegendB, bColor)))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = (maxWidth / (40.dp * fontScale.coerceAtLeast(1f))).toInt().coerceIn(3, 7)
             MiniBars(
@@ -46,7 +42,7 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
                     val known = value.complete || week.number in value.observedWeeks
                     MiniBar(
                         listOf(week.a.toFloat() to primary, week.b.toFloat() to bColor), label = "${week.number}", known = known,
-                        note = if (known) AppStrings.current.sportsDashWeekCd(week.number, if (value.complete) "" else AppStrings.current.sportsDashReadPrefix, week.a, week.b) else AppStrings.current.sportsDashWeekSyncCd(week.number),
+                        note = if (known) CampusStrings.current.sportsDashWeekCd(week.number, if (value.complete) "" else CampusStrings.current.sportsDashReadPrefix, week.a, week.b) else CampusStrings.current.sportsDashWeekSyncCd(week.number),
                     )
                 },
                 max = value.weeks.maxOf { it.a + it.b }.coerceAtLeast(3).toFloat(),
@@ -55,10 +51,10 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
         }
         SectionDivider(0.dp, 0.dp, Modifier.padding(top = 2.dp))
         val week = value.weeks[selected - 1]
-        Text(AppStrings.current.sportsDashWeekRange(selected, TermWeeks.dateOf(start, selected, 1), TermWeeks.dateOf(start, selected, 7)), style = DzhzTheme.type.small)
+        Text(CampusStrings.current.sportsDashWeekRange(selected, TermWeeks.dateOf(start, selected, 1), TermWeeks.dateOf(start, selected, 7)), style = DzhzTheme.type.small)
         Text(if (value.complete || selected in value.observedWeeks) {
-            AppStrings.current.sportsDashWeekSummary(if (value.complete) "" else AppStrings.current.sportsDashReadPrefix, week.a, week.b, sportsPoints(week.a + week.b * .5))
-        } else AppStrings.current.sportsDashWeekPending, style = DzhzTheme.type.note, color = summary)
+            CampusStrings.current.sportsDashWeekSummary(if (value.complete) "" else CampusStrings.current.sportsDashReadPrefix, week.a, week.b, sportsPoints(week.a + week.b * .5))
+        } else CampusStrings.current.sportsDashWeekPending, style = DzhzTheme.type.note, color = summary)
     }
 }
 

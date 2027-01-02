@@ -387,7 +387,6 @@
   "ktor_sports_bg_bridge_off": "实验性功能，默认关闭",
   "ktor_sports_bg_bridge_on": "已开启：切到后台时桥接系统定位到学校网页",
   "ktor_sports_bg_bridge_title": "后台定位实验桥",
-  "ktor_sports_dir_live_run_note": "使用学校官方跑步页进行实时乐跑，支持防误触黑屏与后台定位实验桥。",
   "ktor_sports_dir_run": "校园乐跑",
   "ktor_sports_oled_active": "防误触黑屏中",
   "ktor_sports_oled_active_running": "防误触黑屏中 · 跑步进行中",

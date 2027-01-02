@@ -38,7 +38,7 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.morphSource
 import io.github.dzhz.ui.overlay.rememberElementAnchor
 import io.github.dzhz.ui.overlay.rememberMorphSharedText
-import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /**
@@ -74,7 +74,7 @@ internal fun RunMonthCard(label: String, rows: List<SportsRunRecord>, onDetail: 
                 val b = rows.filter { it.kind == SportsRunKind.B }.sumOf { it.count ?: 0 }
                 if (a > 0) RunCountBadge(SportsRunKind.A, a)
                 if (b > 0) RunCountBadge(SportsRunKind.B, b)
-                if (a == 0 && b == 0) Text(AppStrings.current.sportsQRowsCount(rows.size), style = DzhzTheme.type.note, color = summary)
+                if (a == 0 && b == 0) Text(CampusStrings.current.sportsQRowsCount(rows.size), style = DzhzTheme.type.note, color = summary)
             }
             rows.forEach { record -> RunRecordItem(record) { onDetail(record) } }
         }
@@ -84,7 +84,7 @@ internal fun RunMonthCard(label: String, rows: List<SportsRunRecord>, onDetail: 
 @Composable
 private fun RunCountBadge(kind: SportsRunKind, count: Int) {
     val color = runKindColor(kind)
-    Tag(AppStrings.current.sportsQKindCount(kind.name, count), color = color)
+    Tag(CampusStrings.current.sportsQKindCount(kind.name, count), color = color)
 }
 
 @Composable
@@ -141,10 +141,10 @@ internal fun RunRecordItem(record: SportsRunRecord, onDetail: () -> Unit) {
         chevron = true, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE,
         onClick = { if (remote) onDetail() else summary = true },
     )
-    RoundDialog(show = summary, title = AppStrings.current.sportsQSummaryTitle, anchor = anchor, onDismissRequest = { summary = false }) {
+    RoundDialog(show = summary, title = CampusStrings.current.sportsQSummaryTitle, anchor = anchor, onDismissRequest = { summary = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                RunInformationFields(listOf(SportsField(AppStrings.current.sportsQDateLabel,
+                RunInformationFields(listOf(SportsField(CampusStrings.current.sportsQDateLabel,
                     record.title.ifBlank { "${record.monthLabel} ${record.dayLabel}".trim() })) + record.fields)
             }
             PillButton(CommonStrings.current.close, { summary = false }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
@@ -187,7 +187,7 @@ internal fun RunInformationFields(fields: List<SportsField>, title: String = "")
                 }
             }
         }
-        if (fields.isEmpty()) Text(AppStrings.current.sportsNoInfo, Modifier.padding(vertical = 16.dp),
+        if (fields.isEmpty()) Text(CampusStrings.current.sportsNoInfo, Modifier.padding(vertical = 16.dp),
             style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
     }
 }
@@ -197,7 +197,7 @@ internal fun RunInformation(information: SportsInformation, rules: Boolean) {
     val notes = information.fields.filter { it.label in setOf("跑步须知", "跑步提示") } // l10n-ignore
     val data = information.fields - notes.toSet()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        RunInformationFields(data, if (rules) AppStrings.current.sportsQCountsAndProgress else AppStrings.current.sportsQThisRun)
+        RunInformationFields(data, if (rules) CampusStrings.current.sportsQCountsAndProgress else CampusStrings.current.sportsQThisRun)
         notes.forEach { field ->
             SportsCard {
                 Text(field.label, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)

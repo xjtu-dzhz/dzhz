@@ -16,14 +16,14 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import io.github.dzhz.ui.feedback.EmptyState
 import kotlinx.datetime.LocalDate
-import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 
 internal fun LazyListScope.sportsRun(
     page: SportsPage.Run, target: SportsDestination.Run, vm: CampusSportsViewModel,
     kind: SportsRunKind?, onKind: (SportsRunKind?) -> Unit, month: String, onMonth: (String) -> Unit,
 ) {
     if (page.term.isBlank()) {
-        item { EmptyState(AppStrings.current.sportsRunNoTerms) }
+        item { EmptyState(CampusStrings.current.sportsRunNoTerms) }
         return
     }
     if (!target.records) {
@@ -35,7 +35,7 @@ internal fun LazyListScope.sportsRun(
 
 private fun LazyListScope.sportsRunOverview(page: SportsPage.Run, target: SportsDestination.Run, vm: CampusSportsViewModel) {
     page.scoreError?.let { message -> item {
-        RunQueryNotice(AppStrings.current.sportsRunScoreStale, message, { vm.load(refresh = true) })
+        RunQueryNotice(CampusStrings.current.sportsRunScoreStale, message, { vm.load(refresh = true) })
     } }
     page.score?.let { score ->
         item("run-dashboard") {
@@ -47,8 +47,8 @@ private fun LazyListScope.sportsRunOverview(page: SportsPage.Run, target: Sports
             var expanded by rememberSaveable(page.term) { mutableStateOf(false) }
             SolidCard(Modifier.fillMaxWidth()) {
                 ExpandRow(
-                    AppStrings.current.sportsRunSchoolStats, expanded, { expanded = !expanded },
-                    trailing = { Text(if (expanded) AppStrings.current.sportsRunCollapse else AppStrings.current.sportsRunExpand, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted) },
+                    CampusStrings.current.sportsRunSchoolStats, expanded, { expanded = !expanded },
+                    trailing = { Text(if (expanded) CampusStrings.current.sportsRunCollapse else CampusStrings.current.sportsRunExpand, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted) },
                 ) {
                     Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { RunInformationFields(score.fields) }
                 }
@@ -56,7 +56,7 @@ private fun LazyListScope.sportsRunOverview(page: SportsPage.Run, target: Sports
         }
     }
     page.recordsError?.let { message -> item {
-        RunQueryNotice(if (page.records == null) AppStrings.current.sportsRunRecordsUnavail else AppStrings.current.sportsRunRecordsCheck,
+        RunQueryNotice(if (page.records == null) CampusStrings.current.sportsRunRecordsUnavail else CampusStrings.current.sportsRunRecordsCheck,
             message, { vm.load(refresh = true) })
     } }
 }
@@ -66,52 +66,52 @@ private fun LazyListScope.sportsRunRecords(
     month: String, onMonth: (String) -> Unit,
 ) {
     if (page.score != null) page.scoreError?.let { message -> item {
-        RunQueryNotice(AppStrings.current.sportsRunUsingCached, message, { vm.load(refresh = true) })
+        RunQueryNotice(CampusStrings.current.sportsRunUsingCached, message, { vm.load(refresh = true) })
     } }
     page.recordsError?.let { message -> item {
-        RunQueryNotice(AppStrings.current.sportsRunCheckRecords, message, { vm.load(refresh = true) })
+        RunQueryNotice(CampusStrings.current.sportsRunCheckRecords, message, { vm.load(refresh = true) })
     } }
     page.records?.let { records ->
         val allGroups = runRecordGroups(records.items, null, "", page.start)
         val groups = runRecordGroups(records.items, kind, month, page.start)
         item("run-record-filters") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SportsFilters(listOf(AppStrings.current.sportsRunFilterAll, AppStrings.current.sportsRunFilterA, AppStrings.current.sportsRunFilterB),
+                SportsFilters(listOf(CampusStrings.current.sportsRunFilterAll, CampusStrings.current.sportsRunFilterA, CampusStrings.current.sportsRunFilterB),
                     when (kind) { null -> 0; SportsRunKind.A -> 1; SportsRunKind.B -> 2 }) {
                     onKind(when (it) { 1 -> SportsRunKind.A; 2 -> SportsRunKind.B; else -> null })
                 }
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(AppStrings.current.sportsRunRecordsCount(groups.sumOf { it.second.size }), Modifier.weight(1f),
+                    Text(CampusStrings.current.sportsRunRecordsCount(groups.sumOf { it.second.size }), Modifier.weight(1f),
                         style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
-                    RunOptionPicker(month.ifBlank { AppStrings.current.sportsRunAllMonths }, AppStrings.current.sportsRunPickMonth,
-                        listOf("" to AppStrings.current.sportsRunAllMonths) + allGroups.map { it.first to it.first }, month, onMonth)
+                    RunOptionPicker(month.ifBlank { CampusStrings.current.sportsRunAllMonths }, CampusStrings.current.sportsRunPickMonth,
+                        listOf("" to CampusStrings.current.sportsRunAllMonths) + allGroups.map { it.first to it.first }, month, onMonth)
                 }
             }
         }
         if (groups.isEmpty()) item("run-record-empty") {
-            EmptyState(if (records.items.isEmpty()) AppStrings.current.sportsRunEmptyTerm else AppStrings.current.sportsRunEmptyFilter)
-            if (kind != null || month.isNotBlank()) TextLink(AppStrings.current.sportsRunClearFilter, { onKind(null); onMonth("") },
+            EmptyState(if (records.items.isEmpty()) CampusStrings.current.sportsRunEmptyTerm else CampusStrings.current.sportsRunEmptyFilter)
+            if (kind != null || month.isNotBlank()) TextLink(CampusStrings.current.sportsRunClearFilter, { onKind(null); onMonth("") },
                 modifier = Modifier.fillMaxWidth(), contentPadding = TextLinkDefaults.TouchPadding)
         }
         groups.forEach { (label, rows) ->
             item("run-month-$label") { RunMonthCard(label, rows) { vm.open(SportsDestination.RunRecord(it)) } }
         }
         if (records.hasMore) item("run-record-more") {
-            TextLink(if (vm.state.loadingMore) AppStrings.current.sportsRunLoadingMore else AppStrings.current.sportsRunLoadMore, vm::moreRecords,
+            TextLink(if (vm.state.loadingMore) CampusStrings.current.sportsRunLoadingMore else CampusStrings.current.sportsRunLoadMore, vm::moreRecords,
                 enabled = !vm.state.loading, modifier = Modifier.fillMaxWidth(),
                 contentPadding = TextLinkDefaults.TouchPadding)
         }
     }
-    if (page.records == null && page.recordsError == null) item { EmptyState(AppStrings.current.sportsRunNoRecords) }
+    if (page.records == null && page.recordsError == null) item { EmptyState(CampusStrings.current.sportsRunNoRecords) }
 }
 
 /** Keep A/B entries together by month and date; unclassified entries only appear in All. */
-internal fun runRecordGroups(
+fun runRecordGroups(
     records: List<SportsRunRecord>, kind: SportsRunKind?, month: String, start: LocalDate?,
 ): List<Pair<String, List<SportsRunRecord>>> = records
     .filter { kind == null || it.kind == kind }
     .sortedByDescending { runRecordOrder(it, start) }
-    .groupBy { it.monthLabel.ifBlank { AppStrings.current.sportsRunOtherRecords } }
+    .groupBy { it.monthLabel.ifBlank { CampusStrings.current.sportsRunOtherRecords } }
     .filterKeys { month.isBlank() || it == month }
     .map { it.key to it.value }
 

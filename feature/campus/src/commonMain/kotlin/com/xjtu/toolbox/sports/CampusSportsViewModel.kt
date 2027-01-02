@@ -9,16 +9,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.fitness.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
-import java.util.UUID
-import com.xjtu.toolbox.app.l10n.AppStrings
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 
-internal sealed interface SportsDestination {
+sealed interface SportsDestination {
     data object Home : SportsDestination
     data object Fitness : SportsDestination
     data object Standards : SportsDestination
@@ -35,7 +37,7 @@ internal sealed interface SportsDestination {
     data object RunRules : SportsDestination
 }
 
-internal sealed interface SportsPage {
+sealed interface SportsPage {
     data class Notices(val value: List<SportsFitnessRecord>) : SportsPage
     data class Document(val value: SportsFitnessDocument) : SportsPage
     data class QrCode(val value: String) : SportsPage
@@ -52,7 +54,7 @@ internal sealed interface SportsPage {
 internal data class SavedRun(val terms: List<SportsTerm>, val term: String, val score: SportsInformation?,
     val records: SportsRunRecords?, val start: LocalDate?)
 
-internal data class SportsPageState(
+data class SportsPageState(
     val data: SportsPage? = null,
     val loading: Boolean = false,
     val error: String? = null,
@@ -61,9 +63,9 @@ internal data class SportsPageState(
     val savedAt: Long? = null,
 )
 
-internal data class SportsConfirmation(val detail: SportsCourseDetail, val action: SportsCourseAction)
+data class SportsConfirmation(val detail: SportsCourseDetail, val action: SportsCourseAction)
 
-internal class CampusSportsViewModel(
+class CampusSportsViewModel(
     private var source: CampusSportsSource,
     private val writeStore: SportsWriteStore = SportsWriteStore(),
     /** 入学那一年（档案里的年级）；乐跑学期只列这一学年以后的（#940），不知道就不筛。 */ // l10n-ignore
@@ -211,7 +213,7 @@ internal class CampusSportsViewModel(
                     // A detail refresh alone cannot resolve an uncertain write: reload its parent lists too.
                     dataEpoch++
                     pages.keys.filter { it != key }.forEach { pages.remove(it) }
-                    showBriefMessage(AppStrings.current.sportsRefreshed)
+                    showBriefMessage(CampusStrings.current.sportsRefreshed)
                 }
                 // 存盘会让出线程，放在页面状态都换好之后
                 if (target == SportsDestination.Run() && complete && data is SportsPage.Run) {
@@ -223,7 +225,7 @@ internal class CampusSportsViewModel(
             } catch (e: Exception) {
                 if (epoch == dataEpoch) {
                     failure(e)
-                    pages[key] = shown.copy(error = FriendlyError.of(e, AppStrings.current.sportsLoadAction))
+                    pages[key] = shown.copy(error = FriendlyError.of(e, CampusStrings.current.sportsLoadAction))
                 }
             }
         }
@@ -256,26 +258,26 @@ internal class CampusSportsViewModel(
         val score = try { source.runScore(term) } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e is SessionExpiredFailure) throw e
-            scoreError = FriendlyError.of(e, AppStrings.current.sportsReadRunScore)
+            scoreError = FriendlyError.of(e, CampusStrings.current.sportsReadRunScore)
             null
         }
         var recordsError: String? = null
         val records = try { source.runRecords(term, 1) } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e is SessionExpiredFailure) throw e
-            recordsError = FriendlyError.of(e, AppStrings.current.sportsReadRunRecords)
+            recordsError = FriendlyError.of(e, CampusStrings.current.sportsReadRunRecords)
             null
         }
         if (records != null && records.items.isEmpty() && (score?.runCounts?.points ?: 0.0) > 0) {
-            recordsError = AppStrings.current.sportsRecordsMissingDetail
+            recordsError = CampusStrings.current.sportsRecordsMissingDetail
         }
         var calendarError: String? = null
         val start = try {
             terms.firstOrNull { it.id == term }?.let { termStart(it) }
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
-            if (e is com.xjtu.toolbox.auth.AccountSwitchedException) throw e
-            calendarError = FriendlyError.of(e, AppStrings.current.sportsReadTermStart)
+            if (e is AccountSwitchedFailure) throw e
+            calendarError = FriendlyError.of(e, CampusStrings.current.sportsReadTermStart)
             null
         }
         val previousRun = (previous as? SportsPage.Run)?.takeIf {
@@ -285,9 +287,9 @@ internal class CampusSportsViewModel(
             (records == null || previousRun.records != null)) {
             // Score and records are one snapshot; a partial refresh must not mix their totals.
             previousRun.copy(
-                scoreError = scoreError?.let { AppStrings.current.sportsShowingCached(it) }
+                scoreError = scoreError?.let { CampusStrings.current.sportsShowingCached(it) }
                     ?: previousRun.scoreError.takeIf { previousRun.score == null },
-                recordsError = recordsError?.let { AppStrings.current.sportsShowingCached(it) }
+                recordsError = recordsError?.let { CampusStrings.current.sportsShowingCached(it) }
                     ?: previousRun.recordsError.takeIf { previousRun.records == null },
                 start = if (calendarError == null) start else previousRun.start,
                 calendarError = calendarError,
@@ -317,14 +319,14 @@ internal class CampusSportsViewModel(
                     page = more.page, hasMore = more.hasMore && added,
                 )
                 pages[key] = SportsPageState(page.copy(records = merged,
-                    recordsError = if (more.hasMore && !added) AppStrings.current.sportsDupPageError else page.recordsError))
+                    recordsError = if (more.hasMore && !added) CampusStrings.current.sportsDupPageError else page.recordsError))
             } catch (e: CancellationException) {
                 if (epoch == dataEpoch) pages[key] = old
                 throw e
             } catch (e: Exception) {
                 if (epoch == dataEpoch) {
                     failure(e)
-                    pages[key] = old.copy(error = FriendlyError.of(e, AppStrings.current.sportsLoadMoreRecordsAction))
+                    pages[key] = old.copy(error = FriendlyError.of(e, CampusStrings.current.sportsLoadMoreRecordsAction))
                 }
             }
         }
@@ -344,9 +346,9 @@ internal class CampusSportsViewModel(
             pendingWrite = writeStore.read()
             writeUncertain = pendingWrite != null
             reviewedDestination = null
-            showBriefMessage(if (cleared) AppStrings.current.sportsReleasedMsg
-                else AppStrings.current.sportsReleaseConflictMsg)
-        } catch (e: Exception) { showFailure(FriendlyError.of(e, "解除本机办理限制")) } // l10n-ignore
+            showBriefMessage(if (cleared) CampusStrings.current.sportsReleasedMsg
+                else CampusStrings.current.sportsReleaseConflictMsg)
+        } catch (e: Exception) { showFailure(FriendlyError.of(e, CampusStrings.current.sportsReleaseAction)) }
     }
 
     fun enterFitnessService(name: String, target: SportsDestination) {
@@ -364,7 +366,7 @@ internal class CampusSportsViewModel(
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
                 failure(e)
-                showFailure(FriendlyError.of(e, "读取学校功能状态")) // l10n-ignore
+                showFailure(FriendlyError.of(e, CampusStrings.current.sportsReadModuleAction))
             } finally { busy = false }
         }
     }
@@ -391,7 +393,7 @@ internal class CampusSportsViewModel(
                     pendingWrite = existing
                     writeUncertain = true
                     confirmation = null
-                    showBriefMessage("另一个体育页面尚有未核对的办理，请先刷新相关学校记录。") // l10n-ignore
+                    showBriefMessage(CampusStrings.current.sportsPendingElsewhereMsg)
                     return@launch
                 }
                 pendingWrite = pendingWriteValue
@@ -407,13 +409,13 @@ internal class CampusSportsViewModel(
                 confirmation = null
                 dataEpoch++
                 pages.clear()
-                showBriefMessage("操作成功") // l10n-ignore
+                showBriefMessage(CampusStrings.current.sportsActionDoneMsg)
             } catch (e: CancellationException) {
                 writeUncertain = pendingWrite != null
                 throw e
             } catch (e: Exception) {
                 failure(e)
-                if (started && (acknowledged || e is SportsWriteUncertainException || e is com.xjtu.toolbox.auth.AccountSwitchedException)) {
+                if (started && (acknowledged || e is SportsWriteUncertainException || e is AccountSwitchedFailure)) {
                     writeUncertain = true
                     confirmation = null
                 } else if (started) {
@@ -426,7 +428,7 @@ internal class CampusSportsViewModel(
                         confirmation = null
                     }
                 }
-                val message = FriendlyError.of(e, "办理校园体育业务") // l10n-ignore
+                val message = FriendlyError.of(e, CampusStrings.current.sportsSubmitAction)
                 if (confirmation != null) confirmError = message else showBriefMessage(message)
             } finally {
                 if (started) write?.let { writeStore.finish(it) }
@@ -436,12 +438,13 @@ internal class CampusSportsViewModel(
         }
     }
 
+    @OptIn(ExperimentalUuidApi::class)
     private suspend fun pendingFor(selected: SportsConfirmation): PendingSportsWrite = PendingSportsWrite(
         if (selected.action == SportsCourseAction.FAVORITE) "favorite" else "course",
         selected.detail.course.id, selected.detail.termId,
         before = if (selected.action == SportsCourseAction.FAVORITE) selected.detail.favorite.toString()
             else source.courses(selected.detail.termId, SportsCourseList.MINE).items.any { it.id == selected.detail.course.id }.toString(),
-    ).copy(attempt = UUID.randomUUID().toString())
+    ).copy(attempt = Uuid.random().toString())
 
     private fun failure(error: Exception) {
         if (error is SessionExpiredFailure) authExpired = true

@@ -387,7 +387,6 @@
   "ktor_sports_bg_bridge_off": "Experimental feature, off by default",
   "ktor_sports_bg_bridge_on": "On: relays system location to the school page in background",
   "ktor_sports_bg_bridge_title": "Background location bridge",
-  "ktor_sports_dir_live_run_note": "Uses the official school page for live runs with OLED anti-mistouch cover and experimental background location bridge.",
   "ktor_sports_dir_run": "Campus Run",
   "ktor_sports_oled_active": "Anti-mistouch cover active",
   "ktor_sports_oled_active_running": "Anti-mistouch cover · Run in progress",
