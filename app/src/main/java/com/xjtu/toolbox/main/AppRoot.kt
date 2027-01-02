@@ -416,7 +416,7 @@ private fun SessionLaunchEffects(
     // 登录恢复落定前不动（独立窗口交过来时主界面可能刚被重建），和启动意图一个规矩
     ReopenAfterExit(loginState.pendingRetry?.takeIf { !demo && gateReady && it.window == AppWindow.MAIN }) { retry ->
         loginState.pendingRetry = null
-        if (retry.session == loginState.retrySession()) router.open(retry.route)
+        if (retry.session == loginState.retrySession()) router.reopen(retry.route)
     }
 
     if (!demo) {

@@ -270,7 +270,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
 private fun WindowLifetime(window: AppWindow, loginState: com.xjtu.toolbox.auth.AppLoginState, router: AppRouter, topRoute: () -> AppRoute) {
     com.xjtu.toolbox.main.ReopenAfterExit(loginState.pendingRetry?.takeIf { it.window == window.id }) { retry ->
         loginState.pendingRetry = null
-        if (retry.session == loginState.retrySession()) router.open(retry.route)
+        if (retry.session == loginState.retrySession()) router.reopen(retry.route)
     }
     val activity = LocalActivity.current
     val currentTop by rememberUpdatedState(topRoute)
