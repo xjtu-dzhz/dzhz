@@ -60,73 +60,29 @@ val generateBasemapKey = tasks.register<GenerateBasemapKeyTask>("generateBasemap
     outputDir.set(layout.buildDirectory.dir("generated/basemapKey/kotlin"))
 }
 
-// 将同一份 UTF-8 词典嵌入鸿蒙客户端，与 feature/community/build.gradle.kts 同源。
-val embedQaDictionary = tasks.register("embedQaDictionary") {
-    val sources = fileTree(repo.resolve("feature/community/dictionary")) { include("*.json") }
-    val output = layout.buildDirectory.dir("generated/qaDictionary/kotlin").get().asFile
-    inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
-    outputs.dir(output)
-    doLast {
-        val data = sources.files.sortedBy { it.name }.joinToString(",\n", prefix = "{", postfix = "}") { file ->
-            require(file.nameWithoutExtension.matches(Regex("[a-zA-Z]+")))
-            "\"${file.nameWithoutExtension}\":${file.readText()}"
-        }
-        require('$' !in data) { "QA dictionary contains '\$', escape it for Kotlin string literals" }
-        val literal = groovy.json.JsonOutput.toJson(data)
-        output.mkdirs()
-        output.resolve("QaDictionaryData.kt").writeText(
-            "package com.xjtu.toolbox.feedback\n\ninternal const val QA_DICTIONARY_JSON = $literal\n"
-        )
+// 反馈问答的词典，与 feature/community 用同一个生成任务。
+val embedQaDictionary = tasks.register<EmbedJsonTask>("embedQaDictionary") {
+    sources.from(fileTree(repo.resolve("feature/community/dictionary")) { include("*.json") })
+    packageName.set("com.xjtu.toolbox.feedback")
+    constantName.set("QA_DICTIONARY_JSON")
+    outputDir.set(layout.buildDirectory.dir("generated/qaDictionary/kotlin"))
+}
+
+// 公共代码按模块整个编译，模块和文案表都从仓库里找，新增文件、模块不用在这里登记。
+val modules = SharedModules(repo)
+val stringTables = modules.withStrings.map { module ->
+    val names = L10nNames.of(module)
+    tasks.register<GenerateL10nTask>("generate${names.objectName}") {
+        l10nDir.set(module.resolve("src/commonMain/l10n"))
+        packageName.set(names.packageName)
+        objectName.set(names.objectName)
+        outputDir.set(layout.buildDirectory.dir("generated/l10n/${names.objectName}"))
     }
 }
 
-// Use the same locale tables and placeholder checks as the other mobile clients.
-fun stringsTask(module: String, pkg: String, name: String) =
-    tasks.register<GenerateL10nTask>("generate$name") {
-        l10nDir.set(repo.resolve("$module/src/commonMain/l10n"))
-        packageName.set("com.xjtu.toolbox.$pkg.l10n")
-        objectName.set(name)
-        outputDir.set(layout.buildDirectory.dir("generated/l10n/$name"))
-    }
-
-val stringTables = listOf(
-    stringsTask("shared/network", "network", "NetworkStrings"),
-    stringsTask("shared/navigation", "navigation", "NavigationStrings"),
-    stringsTask("shared/data", "shared.data", "SharedDataStrings"),
-    stringsTask("data", "data", "DataStrings"),
-    stringsTask("feature/lms", "lms", "LmsStrings"),
-    stringsTask("feature/schedule", "schedule", "ScheduleStrings"),
-    stringsTask("feature/settings", "settings", "SettingsStrings"),
-    stringsTask("feature/webvpn", "webvpn", "WebVpnStrings"),
-    stringsTask("feature/home", "home", "HomeStrings"),
-    stringsTask("feature/campus", "campus", "CampusStrings"),
-    stringsTask("core", "core", "CoreStrings"),
-    stringsTask("feature/agent", "agent", "AgentStrings"),
-    stringsTask("feature/account", "account", "AccountStrings"),
-    stringsTask("feature/attendance", "attendance", "AttendanceStrings"),
-    stringsTask("feature/community", "community", "CommunityStrings"),
-    stringsTask("feature/jiaocai", "jiaocai", "JiaocaiStrings"),
-    stringsTask("feature/library", "library", "LibraryStrings"),
-    stringsTask("feature/notice", "notice", "NoticeStrings"),
-    stringsTask("feature/score", "score", "ScoreStrings"),
-    stringsTask("shared/designsystem", "ui", "CommonStrings"),
-)
-
-// Compile only dependencies needed by the mobile screens. No generated code is committed.
-val portableSources = tasks.register<Sync>("portableSources") {
-    inputs.file(buildFile)
-    from(repo.resolve("shared/data/src/commonMain/kotlin"))
-    from(repo.resolve("feature/community/src/commonMain/kotlin")) {
-        include("**/feedback/*.kt", "**/community/*.kt", "**/social/MatchScreen.kt")
-        exclude("**/community/CommunityCoil.kt")
-    }
-    from(repo.resolve("data/src/commonMain/kotlin")) {
-        include("**/notification/ExamReminderPlan.kt", "**/notification/ExamReminders.kt", "**/notification/ReminderAccountCleanup.kt")
-        include("**/sports/MobileFitnessPage.kt", "**/notification/CommunityWatch.kt", "**/notification/ReminderState.kt", "**/notification/ReminderRules.kt", "**/notification/LmsNoticeHandoff.kt", "**/notification/LmsNoticeAckState.kt", "**/notification/CampusCardReminder.kt", "**/notification/GradeCursorStore.kt", "**/notification/GradeReminder.kt", "**/notification/CampusReminderWork.kt", "**/notification/ScheduleReminder.kt", "**/notification/ExamChangeTracker.kt", "**/notification/LmsReminder.kt", "**/notification/SelfTodoReminderPlan.kt", "**/notification/SelfTodoReminderBatch.kt", "**/lms/LmsDueStore.kt", "**/lms/LmsDueCollector.kt", "**/lms/LmsHome.kt", "**/lms/LmsTermOrder.kt", "**/ss/SsActivityScreen.kt", "**/ss/SsActivityViewModel.kt", "**/agent/AgentDocumentCache.kt", "**/agent/AgentDocumentPages.kt")
-    }
-    from(repo.resolve("data/src/jvmAndAndroidMain/kotlin")) { include("**/agent/CommunityPostAgentTools.kt") }
-    into(layout.buildDirectory.dir("portable"))
+val shapeSources = tasks.register<Sync>("shapeSources") {
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
+    into(layout.buildDirectory.dir("shapeSources"))
 }
 
 // Licensing changes the resources, never the page or its source set.
@@ -144,24 +100,6 @@ compose.resources {
         sourceSetName = "commonMain",
         directoryProvider = layout.dir(artworkResources.map { it.destinationDir }),
     )
-}
-
-val skikoActuals = tasks.register<Sync>("skikoActuals") {
-    inputs.file(buildFile)
-    into(layout.buildDirectory.dir("skiko-actuals"))
-    from(repo.resolve("data/src/commonMain/kotlin")) {
-        include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfAgentQuery.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt",
-            "**/zyxf/ZyxfBrowseScreen.kt", "**/zyxf/ZyxfBrowseViewModel.kt", "**/zyxf/ZyxfEntryRows.kt")
-    }
-
-    from(repo.resolve("shared/designsystem/src/jvmMain/kotlin")) {
-        exclude("**/LiquidBackground.jvm.kt", "**/Share.jvm.kt", "**/TextFile.jvm.kt", "**/ImageDecode.jvm.kt", "**/HeroImageApi.jvm.kt",
-            "**/CouiEffectSupport.jvm.kt", "**/InputProfile.jvm.kt", "**/PlatformFonts.jvm.kt", "**/Dialer.jvm.kt",
-            "**/SensitiveContent.jvm.kt")
-    }
-    from(repo.resolve("feature/jiaocai/src/jvmMain/kotlin")) {
-        include("**/TextbookStrokePrediction.jvm.kt")
-    }
 }
 
 // Compile the original KMP sources until matching OHOS artifacts are available.
@@ -248,26 +186,23 @@ kotlin {
         commonMain {
             for (module in listOf("ui", "markdown", "rive")) kotlin.srcDir(uiRoot.resolve("$module/src/commonMain/kotlin"))
             kotlin.srcDir(uiRoot.resolve("markdown/src/ohosMain/kotlin"))
-            val modules = listOf("shared/model", "shared/designsystem", "shared/network", "shared/navigation",
-                "thirdparty/pinyin", "feature/game", "feature/home", "feature/schedule", "feature/agent", "core",
-                "feature/campus", "feature/attendance", "feature/account", "feature/score", "feature/webvpn",
-                "feature/notice", "feature/lms", "feature/library", "feature/jiaocai", "feature/settings",
-                "feature/termreport")
-            modules.forEach { kotlin.srcDir(repo.resolve("$it/src/commonMain/kotlin")) }
-            kotlin.srcDir(repo.resolve("feature/agent-rive/src/commonMain/kotlin"))
+            modules.sources("commonMain").forEach { kotlin.srcDir(it) }
             kotlin.srcDir(rootProject.file(".deps/icons"))
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
+            // Coil 没有鸿蒙版，图片由 CommunityPictures.kt、MarkdownPicturesBinding.kt 加载
             kotlin.exclude("**/ui/markdown/GithubCoil.kt")
+            kotlin.exclude("**/community/CommunityCoil.kt")
             kotlin.exclude("**/DefaultMarkdownBackend.kt")
+            // 代码插件还没接入
             kotlin.exclude("**/plugin/PluginUiRenderer.kt")
             kotlin.exclude("**/plugin/UiNodeWireCodec.kt")
             kotlin.exclude("**/plugin/PluginJsPageScreen.kt")
-            kotlin.srcDir(portableSources)
+            kotlin.srcDir(shapeSources)
             kotlin.srcDir(phoneVersion)
-            kotlin.srcDir(embedQaDictionary)
-            kotlin.srcDir(generateBasemapKey)
+            kotlin.srcDir(embedQaDictionary.flatMap { it.outputDir })
+            kotlin.srcDir(generateBasemapKey.flatMap { it.outputDir })
             kotlin.srcDir(embedSearchWords.flatMap { it.outputDir })
-            stringTables.forEach { kotlin.srcDir(it) }
+            stringTables.forEach { table -> kotlin.srcDir(table.flatMap { it.outputDir }) }
             dependencies {
                 implementation("io.github.xjtu-dzhz:material-color-utilities:6.1.0-ohos.1")
                 implementation("io.github.jimmywang0417:miuix-nav:0.9.5-ohos.1-SNAPSHOT")
@@ -289,7 +224,7 @@ kotlin {
         }
         val skikoMain by creating {
             dependsOn(commonMain.get())
-            kotlin.srcDir(repo.resolve("shared/designsystem/src/skikoMain/kotlin"))
+            modules.sources("skikoMain").forEach { kotlin.srcDir(it) }
             kotlin.srcDir(uiRoot.resolve("ui/src/skikoMain/kotlin"))
         }
         ohosMain {
@@ -298,11 +233,9 @@ kotlin {
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("nativeMain") })
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("appleMain") })
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("jvmMain") })
-            kotlin.srcDir(skikoActuals)
             kotlin.srcDir(uiRoot.resolve("ui/src/ohosMain/kotlin"))
             kotlin.srcDir(uiRoot.resolve("rive/src/ohosMain/kotlin"))
-            kotlin.srcDir(repo.resolve("shared/data/src/ktorMain/kotlin"))
-            kotlin.srcDir(repo.resolve("data/src/ktorMain/kotlin"))
+            modules.sources("ktorMain").forEach { kotlin.srcDir(it) }
             dependencies {
                 implementation("org.jetbrains.kotlinx:atomicfu:0.33.0-0.1.0")
                 api("org.jetbrains.compose.export:export:$cmp")

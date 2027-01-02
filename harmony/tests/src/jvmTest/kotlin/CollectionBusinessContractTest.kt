@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.harmony
 
+import kotlin.test.assertNull
 import com.xjtu.toolbox.agent.AgentFileSessions
 import com.xjtu.toolbox.agent.AgentSessionFiles
 import com.xjtu.toolbox.agent.StoredConversation
@@ -23,12 +24,12 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CollectionBusinessContractTest {
@@ -93,7 +94,7 @@ class CollectionBusinessContractTest {
         } finally { legacy.clear() }
     }
 
-    @Test fun courseBatchRetainsUntouchedFieldsAndRollsBackConflictingOwnership() = runBlocking {
+    @Test fun courseEditsNeverTouchAnotherAccountsRowWithTheSameId() = runBlocking {
         val key = KeyValueCustomCourseStore.KEY
         val legacy = keyValueStore("business-courses-${System.nanoTime()}")
         try {
@@ -106,18 +107,19 @@ class CollectionBusinessContractTest {
                 legacy.putStringDurably(key, original.toString())
                 assertEquals(2, courses.getByTerm(course.accountId, term).size)
                 assertNull(courses.saveTogether(listOf(course.copy(courseName = "研讨")), emptyList()) { null })
-                assertEquals(untouched, rows.editRows(key) { find(emptyList(), CollectionRows.id(43L)).single() })
                 val withForeignRow = JsonArray(listOf(AppJson.encodeToJsonElement(course), untouched,
                     AppJson.encodeToJsonElement(course.copy(accountId = "other"))))
                 rows.putStringDurably(key, withForeignRow.toString())
-                val revision = KeyValueCustomCourseStore.revisions.value
-                assertFailsWith<IllegalStateException> { courses.update(course.copy(courseName = "拒绝")) }
-                assertFailsWith<IllegalStateException> { courses.delete(course) }
                 assertFailsWith<IllegalStateException> {
-                    courses.saveTogether(listOf(course.copy(id = 43, courseName = "回滚"), course), emptyList()) { null }
+                    courses.saveTogether(listOf(course.copy(id = 99, courseName = "已删除")), emptyList()) { null }
                 }
-                assertEquals(revision, KeyValueCustomCourseStore.revisions.value)
                 assertEquals(withForeignRow.toString(), rows.getString(key))
+                courses.update(course.copy(courseName = "改名"))
+                courses.delete(course)
+                val left = AppJson.parseToJsonElement(rows.getString(key)!!).jsonArray
+                assertEquals(listOf(AppJson.encodeToJsonElement(course.copy(id = 43)).jsonObject.getValue("id"),
+                    AppJson.encodeToJsonElement(course).jsonObject.getValue("id")), left.map { it.jsonObject.getValue("id") })
+                assertEquals(AppJson.encodeToJsonElement(course.copy(accountId = "other")), left.last())
             }
         } finally {
             legacy.clear()

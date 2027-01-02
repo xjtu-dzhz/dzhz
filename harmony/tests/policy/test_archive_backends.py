@@ -15,7 +15,7 @@ SHARED = REPO / "feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/archive
 class ArchiveBackendPolicyTest(unittest.TestCase):
     def test_archive_source_and_actuals_are_connected(self):
         build = (HARMONY / "client/build.gradle.kts").read_text()
-        self.assertIn('"feature/settings"', build)
+        self.assertIn('modules.sources("commonMain")', build)
         self.assertNotIn('"**/archive/**"', build)
         self.assertIn('kotlin.exclude("**/ui/markdown/GithubCoil.kt")', build)
         expected = set()
