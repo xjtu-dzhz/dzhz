@@ -729,7 +729,8 @@ private fun CommunityEditor(
             if (withTitle) {
                 TextField(
                     value = title,
-                    onValueChange = { if (it.length <= 256) title = it },
+                    onValueChange = { title = it },
+                    maxCount = 256,
                     label = strings.titleLabel,
                     singleLine = true,
                     enabled = !sending,

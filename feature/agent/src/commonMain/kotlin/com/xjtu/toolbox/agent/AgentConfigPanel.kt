@@ -171,7 +171,8 @@ internal fun ConfigPanel(
                     if (host.accountId == com.xjtu.toolbox.account.DEMO_ACCOUNT_ID) {
                         TextField(
                             value = persona,
-                            onValueChange = { persona = it.take(4000); scheduleSave() },
+                            onValueChange = { persona = it; scheduleSave() },
+                            maxCount = 4000,
                             label = "角色提示词（新对话生效）",
                             modifier = Modifier.fieldInCard(),
                             maxLines = 6,

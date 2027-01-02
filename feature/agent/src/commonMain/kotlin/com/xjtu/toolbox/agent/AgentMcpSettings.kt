@@ -132,7 +132,7 @@ private fun McpServerEditor(
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), Arrangement.spacedBy(12.dp)) {
         val field = Modifier.fillMaxWidth()
-        TextField(value = server.name, onValueChange = { edit(server.copy(name = it.take(20))) }, label = "名称（可选）", singleLine = true, modifier = field)
+        TextField(value = server.name, onValueChange = { edit(server.copy(name = it)) }, maxCount = 20, label = "名称（可选）", singleLine = true, modifier = field)
         TextField(value = server.endpoint, onValueChange = { edit(server.copy(endpoint = it)) }, label = "服务地址（https://…/mcp）", singleLine = true, modifier = field)
         TextField(value = server.token, onValueChange = { edit(server.copy(token = it)) }, label = "Bearer 令牌（可选）",
             password = true, singleLine = true, modifier = field)

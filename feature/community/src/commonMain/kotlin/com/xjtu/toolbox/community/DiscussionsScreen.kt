@@ -628,7 +628,8 @@ fun DiscussionComposer(
                 )
                 TextField(
                     value = state.title,
-                    onValueChange = { if (it.length <= 256) onEdit(it, state.body, state.categoryId) },
+                    onValueChange = { onEdit(it, state.body, state.categoryId) },
+                    maxCount = 256,
                     label = strings.titleLabel,
                     singleLine = true,
                     enabled = !state.submitting,

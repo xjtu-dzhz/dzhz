@@ -852,7 +852,8 @@ private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDi
         Column {
             TextField(
                 value = name,
-                onValueChange = { name = it.take(12) },
+                onValueChange = { name = it },
+                maxCount = 12,
                 label = strings.matchFriendRemarkLabel,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
