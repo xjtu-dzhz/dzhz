@@ -15,8 +15,10 @@ import io.github.dzhz.ui.glass.GlassWindow
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import com.xjtu.toolbox.web.ToolboxWebApp
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun main() {
+    // 避开多列瀑布流滚动时的崩溃（#1628），原因和移除条件见安卓的 XjtuApp.onCreate
+    androidx.compose.foundation.ComposeFoundationFlags.isUsingCacheWindowInStaggeredGrids = false
     com.xjtu.toolbox.ui.connectUiStore()
     com.xjtu.toolbox.cache.UpgradeCaches.sweepStores(com.xjtu.toolbox.web.WebBuildConfig.VERSION_NAME)
     com.xjtu.toolbox.cache.SavedPagesHost.open = {
