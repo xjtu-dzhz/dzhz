@@ -185,7 +185,7 @@ function isAppCalendar(calendar: cal.Calendar, accountName: string): boolean {
   return account.type === cal.CalendarType.LOCAL && account.name === accountName
 }
 
-function isSupportedSource(source: string): source is CalendarSourceKind {
+function isSupportedSource(source: string): boolean {
   return source === SOURCE || source === TIMETABLE
 }
 
