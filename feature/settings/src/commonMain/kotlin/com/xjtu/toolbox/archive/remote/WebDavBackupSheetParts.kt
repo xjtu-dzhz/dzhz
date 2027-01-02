@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
@@ -214,9 +215,11 @@ internal fun WebDavCoreActionsSection(
     isProxy: Boolean,
     hasSyncEngine: Boolean,
     pendingConfirmReason: String,
+    hasLeaderboardConflict: Boolean = false,
     canOperate: Boolean,
     onUpload: () -> Unit,
     onSyncNow: (Boolean) -> Unit,
+    onResolveLeaderboardConflict: (LeaderboardIdentityChoice) -> Unit = {},
     onPull: () -> Unit,
 ) {
     val strings = SettingsStrings.current
@@ -268,13 +271,34 @@ internal fun WebDavCoreActionsSection(
         }
         if ((isProxy || hasSyncEngine) && pendingConfirmReason.isNotBlank()) {
             NoticeBar(pendingConfirmReason, tone = NoticeTone.Warning)
-            PillButton(
-                text = strings.webdavConfirmContinueSync,
-                onClick = { onSyncNow(true) },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = canOperate,
-                danger = true,
-            )
+            if (hasLeaderboardConflict) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    PillButton(
+                        text = strings.webdavLeaderboardKeepLocal,
+                        onClick = { onResolveLeaderboardConflict(LeaderboardIdentityChoice.KEEP_LOCAL) },
+                        modifier = Modifier.weight(1f),
+                        enabled = canOperate,
+                        primary = true,
+                    )
+                    PillButton(
+                        text = strings.webdavLeaderboardKeepRemote,
+                        onClick = { onResolveLeaderboardConflict(LeaderboardIdentityChoice.KEEP_REMOTE) },
+                        modifier = Modifier.weight(1f),
+                        enabled = canOperate,
+                    )
+                }
+            } else {
+                PillButton(
+                    text = strings.webdavConfirmContinueSync,
+                    onClick = { onSyncNow(true) },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = canOperate,
+                    danger = true,
+                )
+            }
         }
     }
 }

@@ -8,6 +8,7 @@ import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.archive.sync.SyncTrigger
 import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
 import com.xjtu.toolbox.server.l10n.ServerStrings
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respond
@@ -25,6 +26,11 @@ data class SyncAutoStateDto(
     val syncMedia: Boolean, val syncProfile: Boolean, val pausedAuth: Boolean,
     val lastAtMs: Long, val lastRev: Long, val lastStatus: String,
     val pendingConfirmReason: String, val tested: Boolean, val canUndo: Boolean = false,
+    val pendingConfirmOtherReason: String = "",
+    val pendingConfirmLocalUid: String = "",
+    val pendingConfirmRemoteUid: String = "",
+    val pendingConfirmRemoteIsLegacy: Boolean = false,
+    val pendingLeaderboardChoice: String = "",
 )
 
 @Serializable
@@ -60,9 +66,13 @@ internal data class SyncMetaDto(
 )
 
 @Serializable
-internal data class SyncRunBody(val trigger: String? = null, val manualUpload: Boolean = false, val force: Boolean = false,
+internal data class SyncRunBody(
+    val trigger: String? = null,
+    val manualUpload: Boolean = false,
+    val force: Boolean = false,
     /** 网页上确认时显示的原因。旧网页不带，按已确认处理。 */
     val confirmedReason: String? = null,
+    val leaderboardIdentityChoice: String? = null,
 )
 
 @Serializable
@@ -72,6 +82,10 @@ internal data class SyncRunResultDto(
     val blobsUploaded: Int = 0, val migratedLegacy: Boolean = false, val message: String = "",
     val statusCode: Int? = null, val retryAfterMs: Long = 0L,
     val localAccounts: List<String> = emptyList(), val remoteAccounts: List<String> = emptyList(),
+    val otherConfirmationReason: String? = null,
+    val leaderboardLocalUid: String? = null,
+    val leaderboardRemoteUid: String? = null,
+    val leaderboardRemoteIsLegacy: Boolean = false,
 )
 
 @Serializable
@@ -99,7 +113,10 @@ internal fun Route.syncRoutes(host: ServeSyncHost) {
             val trigger = body.trigger?.trim()?.let { raw ->
                 SyncTrigger.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
             } ?: if (body.manualUpload) SyncTrigger.MANUAL_UPLOAD else SyncTrigger.MANUAL_SYNC
-            call.respond(ApiEnvelope.ok(host.runSync(trigger, body.force, body.confirmedReason).toDto()))
+            val identityChoice = body.leaderboardIdentityChoice?.trim()?.let { raw ->
+                LeaderboardIdentityChoice.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            }
+            call.respond(ApiEnvelope.ok(host.runSync(trigger, body.force, body.confirmedReason, identityChoice).toDto()))
         }
         post("undo") {
             host.undoLastAutoSync().fold(
@@ -159,7 +176,17 @@ private suspend fun ApplicationCall.respondSyncError(err: Throwable, what: Strin
 private fun SyncOutcome.toDto(): SyncRunResultDto = when (this) {
     is SyncOutcome.Synced -> SyncRunResultDto("SYNCED", rev, uploaded, appliedKeys, deletedKeys, appliedFiles, blobsUploaded, migratedLegacy, summary)
     is SyncOutcome.UpToDate -> SyncRunResultDto("UP_TO_DATE", rev, message = ServerStrings.current.syncUpToDate(rev))
-    is SyncOutcome.NeedsConfirmation -> SyncRunResultDto("NEEDS_CONFIRMATION", deletedKeys = deletedKeysCount, message = reason, localAccounts = localAccounts.map(::maskedAccountId), remoteAccounts = remoteAccounts.map(::maskedAccountId))
+    is SyncOutcome.NeedsConfirmation -> SyncRunResultDto(
+        status = "NEEDS_CONFIRMATION",
+        deletedKeys = deletedKeysCount,
+        message = reason,
+        localAccounts = localAccounts.map(::maskedAccountId),
+        remoteAccounts = remoteAccounts.map(::maskedAccountId),
+        otherConfirmationReason = otherConfirmationReason,
+        leaderboardLocalUid = leaderboardLocalUid,
+        leaderboardRemoteUid = leaderboardRemoteUid,
+        leaderboardRemoteIsLegacy = leaderboardRemoteIsLegacy,
+    )
     is SyncOutcome.PausedAuthError -> SyncRunResultDto("PAUSED_AUTH_ERROR", message = message, statusCode = statusCode)
     is SyncOutcome.Skipped -> SyncRunResultDto("SKIPPED", message = reason)
     is SyncOutcome.Failed -> SyncRunResultDto("FAILED", message = message, retryAfterMs = retryAfterMs)

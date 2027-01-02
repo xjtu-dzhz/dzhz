@@ -2,6 +2,7 @@ package com.xjtu.toolbox.archive.remote
 
 import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncOutcome
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
@@ -15,8 +16,23 @@ data class AutoSyncState(
     val lastRev: Long = 0L,
     val lastStatus: String = "",
     val pendingConfirmReason: String = "",
+    val pendingConfirmOtherReason: String = "",
+    val pendingConfirmLocalUid: String = "",
+    val pendingConfirmRemoteUid: String = "",
+    val pendingConfirmRemoteIsLegacy: Boolean = false,
+    val pendingLeaderboardChoice: String = "",
     val testedDest: String = "",
 ) {
+    val hasLeaderboardIdentityConflict: Boolean
+        get() = pendingConfirmLocalUid.isNotBlank() && pendingConfirmRemoteUid.isNotBlank()
+
+    val pendingLeaderboardChoiceEnum: LeaderboardIdentityChoice?
+        get() = LeaderboardIdentityChoice.entries.firstOrNull { it.name == pendingLeaderboardChoice }
+
+    /** 供下一次确认提交精确匹配的账号/删除原因（兼容旧版本仅存 pendingConfirmReason）。 */
+    val effectiveOtherConfirmReason: String
+        get() = pendingConfirmOtherReason.ifBlank { pendingConfirmReason }
+
     /** 打开应用时该不该自动同步一次。选了「仅打开应用」的，来回切应用不必每次都同步。 */
     fun isDueOnOpen(now: Long): Boolean {
         if (!options.enabled || pausedAuth || now < nextRetryAtMs) return false
@@ -39,6 +55,11 @@ internal const val KEY_AUTO_SYNC_LAST_AT_MS = "auto_sync_last_at_ms"
 internal const val KEY_AUTO_SYNC_LAST_REV = "auto_sync_last_rev"
 internal const val KEY_AUTO_SYNC_LAST_STATUS = "auto_sync_last_status"
 internal const val KEY_AUTO_SYNC_PENDING_CONFIRM = "auto_sync_pending_confirm"
+internal const val KEY_AUTO_SYNC_PENDING_OTHER_CONFIRM = "auto_sync_pending_other_confirm"
+internal const val KEY_AUTO_SYNC_PENDING_BOARD_LOCAL_UID = "auto_sync_pending_board_local_uid"
+internal const val KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_UID = "auto_sync_pending_board_remote_uid"
+internal const val KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_LEGACY = "auto_sync_pending_board_remote_legacy"
+internal const val KEY_AUTO_SYNC_PENDING_BOARD_CHOICE = "auto_sync_pending_board_choice"
 internal const val KEY_AUTO_SYNC_TESTED_DEST = "auto_sync_tested_dest"
 
 internal const val MAX_AUTO_SYNC_BACKOFF_MS: Long = 60L * 60_000L
@@ -62,6 +83,11 @@ internal val AUTO_SYNC_RESET_ON_DEST_CHANGE_KEYS = listOf(
     KEY_AUTO_SYNC_LAST_AT_MS,
     KEY_AUTO_SYNC_LAST_STATUS,
     KEY_AUTO_SYNC_PENDING_CONFIRM,
+    KEY_AUTO_SYNC_PENDING_OTHER_CONFIRM,
+    KEY_AUTO_SYNC_PENDING_BOARD_LOCAL_UID,
+    KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_UID,
+    KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_LEGACY,
+    KEY_AUTO_SYNC_PENDING_BOARD_CHOICE,
     KEY_AUTO_SYNC_ENABLED,
 ) + AUTO_SYNC_PAUSE_BACKOFF_KEYS
 
@@ -79,6 +105,11 @@ internal val AUTO_SYNC_ALL_KEYS = listOf(
     KEY_AUTO_SYNC_LAST_REV,
     KEY_AUTO_SYNC_LAST_STATUS,
     KEY_AUTO_SYNC_PENDING_CONFIRM,
+    KEY_AUTO_SYNC_PENDING_OTHER_CONFIRM,
+    KEY_AUTO_SYNC_PENDING_BOARD_LOCAL_UID,
+    KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_UID,
+    KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_LEGACY,
+    KEY_AUTO_SYNC_PENDING_BOARD_CHOICE,
     KEY_AUTO_SYNC_TESTED_DEST,
 )
 
@@ -108,6 +139,11 @@ internal fun loadAutoSyncStateFrom(store: KeyValueStore): AutoSyncState {
         lastRev = store.getString(KEY_AUTO_SYNC_LAST_REV)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
         lastStatus = store.getString(KEY_AUTO_SYNC_LAST_STATUS).orEmpty(),
         pendingConfirmReason = store.getString(KEY_AUTO_SYNC_PENDING_CONFIRM).orEmpty(),
+        pendingConfirmOtherReason = store.getString(KEY_AUTO_SYNC_PENDING_OTHER_CONFIRM).orEmpty(),
+        pendingConfirmLocalUid = store.getString(KEY_AUTO_SYNC_PENDING_BOARD_LOCAL_UID).orEmpty(),
+        pendingConfirmRemoteUid = store.getString(KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_UID).orEmpty(),
+        pendingConfirmRemoteIsLegacy = store.readBool(KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_LEGACY, false),
+        pendingLeaderboardChoice = store.getString(KEY_AUTO_SYNC_PENDING_BOARD_CHOICE).orEmpty(),
         testedDest = store.getString(KEY_AUTO_SYNC_TESTED_DEST).orEmpty(),
     )
 }
@@ -125,7 +161,12 @@ internal fun clearAutoSyncPauseIn(store: KeyValueStore) {
     AUTO_SYNC_PAUSE_BACKOFF_KEYS.forEach { store.remove(it) }
 }
 
-internal fun recordAutoSyncOutcomeTo(store: KeyValueStore, outcome: SyncOutcome, nowMs: Long) {
+internal fun recordAutoSyncOutcomeTo(
+    store: KeyValueStore,
+    outcome: SyncOutcome,
+    nowMs: Long,
+    submittedIdentityChoice: LeaderboardIdentityChoice? = null,
+) {
     val strings = SettingsStrings.current
     val safeNow = nowMs.coerceAtLeast(0L)
     when (outcome) {
@@ -145,6 +186,26 @@ internal fun recordAutoSyncOutcomeTo(store: KeyValueStore, outcome: SyncOutcome,
             val reason = outcome.reason.ifBlank { strings.autoSyncStatusConfirmDeletes(outcome.deletedKeysCount) }
             store.putStringDurably(KEY_AUTO_SYNC_LAST_AT_MS, safeNow.toString())
             store.putStringDurably(KEY_AUTO_SYNC_PENDING_CONFIRM, reason)
+            val otherReason = outcome.otherConfirmationReason.orEmpty()
+            if (otherReason.isNotBlank()) {
+                store.putStringDurably(KEY_AUTO_SYNC_PENDING_OTHER_CONFIRM, otherReason)
+            } else {
+                store.remove(KEY_AUTO_SYNC_PENDING_OTHER_CONFIRM)
+            }
+            if (outcome.hasLeaderboardIdentityConflict) {
+                store.putStringDurably(KEY_AUTO_SYNC_PENDING_BOARD_LOCAL_UID, outcome.leaderboardLocalUid.orEmpty())
+                store.putStringDurably(KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_UID, outcome.leaderboardRemoteUid.orEmpty())
+                store.putStringDurably(KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_LEGACY, outcome.leaderboardRemoteIsLegacy.toString())
+                store.remove(KEY_AUTO_SYNC_PENDING_BOARD_CHOICE)
+            } else {
+                store.remove(KEY_AUTO_SYNC_PENDING_BOARD_LOCAL_UID)
+                store.remove(KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_UID)
+                store.remove(KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_LEGACY)
+                // 双重确认第一步已选定身份，保留该选择供第二步「确认并继续同步」透传，防止死循环。
+                if (submittedIdentityChoice != null) {
+                    store.putStringDurably(KEY_AUTO_SYNC_PENDING_BOARD_CHOICE, submittedIdentityChoice.name)
+                }
+            }
             store.putStringDurably(KEY_AUTO_SYNC_LAST_STATUS, reason)
             clearAutoSyncPauseIn(store)
         }
@@ -171,6 +232,11 @@ private fun recordSuccess(store: KeyValueStore, safeNow: Long, rev: Long, status
     store.putStringDurably(KEY_AUTO_SYNC_LAST_REV, rev.coerceAtLeast(0L).toString())
     store.putStringDurably(KEY_AUTO_SYNC_LAST_STATUS, status)
     store.remove(KEY_AUTO_SYNC_PENDING_CONFIRM)
+    store.remove(KEY_AUTO_SYNC_PENDING_OTHER_CONFIRM)
+    store.remove(KEY_AUTO_SYNC_PENDING_BOARD_LOCAL_UID)
+    store.remove(KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_UID)
+    store.remove(KEY_AUTO_SYNC_PENDING_BOARD_REMOTE_LEGACY)
+    store.remove(KEY_AUTO_SYNC_PENDING_BOARD_CHOICE)
     clearAutoSyncPauseIn(store)
 }
 

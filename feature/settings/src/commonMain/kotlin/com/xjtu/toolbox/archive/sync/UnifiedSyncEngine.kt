@@ -8,6 +8,7 @@ import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.Sha256
 import kotlin.time.Clock
@@ -65,15 +66,28 @@ class UnifiedSyncEngine(
     private var nextRetryAtMs = 0L
 
     /**
-     * [force] 是用户确认过了。[confirmedReason] 是确认时看到的原因，合并后原因变了（又多删了东西）就再问一次；
-     * 不知道看到的是什么时为 null。
+     * [force] 是用户确认过了。[confirmedReason] 是确认时看到的账号/删除原因（结构化的 `otherConfirmationReason`），
+     * 合并后原因变了（又多删了东西）就再问一次；不知道看到的是什么时为 null。
+     * [leaderboardIdentityChoice] 是用户在排行榜身份冲突时显式选择的保留方。
      */
-    suspend fun syncNow(trigger: SyncTrigger, force: Boolean = false, confirmedReason: String? = null): SyncOutcome = mutex.withLock {
+    suspend fun syncNow(
+        trigger: SyncTrigger,
+        force: Boolean = false,
+        confirmedReason: String? = null,
+        leaderboardIdentityChoice: LeaderboardIdentityChoice? = null,
+    ): SyncOutcome = mutex.withLock {
         val config = loadConfig()
         if (config.serverUrl.isBlank()) return@withLock emit(SyncOutcome.Skipped(SettingsStrings.current.syncErrNotConfigured))
         val options = loadOptions()
         checkAutoGate(trigger, options)?.let { return@withLock emit(it) }
-        val outcome = runSyncLoop(config, options, destinationKey(config), force, confirmedReason?.takeIf { it.isNotBlank() })
+        val outcome = runSyncLoop(
+            config,
+            options,
+            destinationKey(config),
+            force,
+            confirmedReason?.takeIf { it.isNotBlank() },
+            leaderboardIdentityChoice,
+        )
         if (outcome is SyncOutcome.Synced || outcome is SyncOutcome.UpToDate) {
             consecutiveFailures = 0
             nextRetryAtMs = 0L
@@ -119,7 +133,12 @@ class UnifiedSyncEngine(
     }
 
     private suspend fun runSyncLoop(
-        config: WebDavConfig, options: SyncOptions, destKey: String, force: Boolean, confirmedReason: String?,
+        config: WebDavConfig,
+        options: SyncOptions,
+        destKey: String,
+        force: Boolean,
+        confirmedReason: String?,
+        leaderboardIdentityChoice: LeaderboardIdentityChoice?,
     ): SyncOutcome {
         var reconcileBaseline: SyncBaseline? = null
         repeat(MAX_LOCK_RETRIES + 1) { attempt ->
@@ -201,6 +220,7 @@ class UnifiedSyncEngine(
                         syncProfile = options.syncProfile,
                         force = force,
                         confirmedReason = confirmedReason,
+                        leaderboardIdentityChoice = leaderboardIdentityChoice,
                         supportsBinaryFiles = provider.supportsBinaryFiles,
                         supportsSessions = provider.supportsSessions,
                         supportsRowFamily = supportsRowFamily,
@@ -211,8 +231,17 @@ class UnifiedSyncEngine(
                 return failWithBackoff(it.message ?: SettingsStrings.current.syncErrMergeFailed, it)
             }
             if (merge is MergeOutcome.NeedsConfirmation) {
+                val conflict = merge.leaderboardIdentityConflict
                 return SyncOutcome.NeedsConfirmation(
-                    merge.reason, merge.deletedKeysCount, merge.localTotalKeys, merge.localAccounts, merge.remoteAccounts,
+                    reason = merge.reason,
+                    deletedKeysCount = merge.deletedKeysCount,
+                    localTotalKeys = merge.localTotalKeys,
+                    localAccounts = merge.localAccounts,
+                    remoteAccounts = merge.remoteAccounts,
+                    otherConfirmationReason = merge.otherConfirmationReason,
+                    leaderboardLocalUid = conflict?.localUid,
+                    leaderboardRemoteUid = conflict?.remoteUid,
+                    leaderboardRemoteIsLegacy = conflict?.isLegacyRemote == true,
                 )
             }
             // 目录一旦升级就保持新版。即使删到只剩一条，离线设备也可能还保有另一条预约；账号同理。

@@ -8,6 +8,7 @@ import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.archive.sync.SyncTrigger
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
 import com.xjtu.toolbox.platform.dataRootOverride
 import java.io.File
 import java.net.ProxySelector
@@ -42,6 +43,7 @@ class SyncRoutesTest {
         var cleared = false
         var lastTrigger: SyncTrigger? = null
         var lastForce: Boolean? = null
+        var lastIdentityChoice: LeaderboardIdentityChoice? = null
         var lastCopiedSlot: DeviceFormFactor? = null
 
         override fun getConfig(): SyncConfigDto = SyncConfigDto(
@@ -102,9 +104,15 @@ class SyncRoutesTest {
             return Result.success(RemoteBackupMeta(exists = true, fileName = "state.json", sizeBytes = 1024L, etag = "\"e2\""))
         }
 
-        override suspend fun runSync(trigger: SyncTrigger, force: Boolean, confirmedReason: String?): SyncOutcome {
+        override suspend fun runSync(
+            trigger: SyncTrigger,
+            force: Boolean,
+            confirmedReason: String?,
+            leaderboardIdentityChoice: LeaderboardIdentityChoice?,
+        ): SyncOutcome {
             lastTrigger = trigger
             lastForce = force
+            lastIdentityChoice = leaderboardIdentityChoice
             return SyncOutcome.Synced(rev = 4L, uploaded = true, appliedKeys = 2, deletedKeys = 0, appliedFiles = 1, summary = "rev 4 done")
         }
 
@@ -181,10 +189,11 @@ class SyncRoutesTest {
             assertTrue(fake.tested)
             assertEquals("state.json", envelopeData(testResp).getValue("fileName").jsonPrimitive.content)
 
-            val runResp = harness.postJson("/api/sync/run", """{"manualUpload":true,"force":true}""")
+            val runResp = harness.postJson("/api/sync/run", """{"manualUpload":true,"force":true,"leaderboardIdentityChoice":"KEEP_REMOTE"}""")
             assertEquals(200, runResp.statusCode())
             assertEquals(SyncTrigger.MANUAL_UPLOAD, fake.lastTrigger)
             assertEquals(true, fake.lastForce)
+            assertEquals(LeaderboardIdentityChoice.KEEP_REMOTE, fake.lastIdentityChoice)
             assertEquals("SYNCED", envelopeData(runResp).getValue("status").jsonPrimitive.content)
             assertFalse(runResp.body().contains(fake.password))
 

@@ -1,37 +1,61 @@
 package com.xjtu.toolbox.game.board
 
 import com.xjtu.toolbox.game.GameStore
-import com.xjtu.toolbox.platform.AnonymousId
+import com.xjtu.toolbox.game.GameSyncContract
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.secureRandomInt
+import com.xjtu.toolbox.platform.synchronizedBlock
+import kotlin.time.Clock
 
 /**
- * 榜单的本地状态：这个设备在这款游戏上用什么名字上榜、以后还要不要再问。
+ * 榜单的本地状态：独立榜单 UID、以及这个玩家在这款游戏上用什么名字上榜、以后还要不要再问。
  *
  * 按游戏分开存：玩家可能想在 2048 上挂真名、在跳一跳上匿名，这是两次独立的选择。
  *
- * 身份用反馈那套匿名 ID（`ANDROID_ID` 哈希，不含学号），一台设备一份——服务端按
- * 「游戏 + 这个 ID」去重，所以同一台设备在同一款游戏里只会有一行，改了名字也是改那一行。
+ * 身份与反馈系统（`feedback/anon_id`）完全解耦，单独保存在 `games/board_uid`，可随 WebDAV 存档跨端迁移。
+ * 旧版本升级且已有榜单偏好（`board_name_*` / `board_silent_*`）时，仅只读一次 `feedback/anon_id` 迁入 `board_uid`；
+ * 若原本没有 `feedback/anon_id` 或为新玩家，则生成完全独立的随机 8 位十六进制匿名 ID。迁移不会写入 `feedback/anon_id`，也不会自动上传本地成绩。
  */
 object LeaderboardStore {
 
     /** 匿名上榜时上传的名字。玩家自定义的名字不允许等于它，见 [Leaderboard.sanitizeName]。 */
     const val ANONYMOUS = "匿名"
 
+    private const val HEX = "0123456789abcdef"
+    private val uidLock = Any()
+
+    internal var legacyAnonIdProvider: () -> String? = {
+        keyValueStore(GameSyncContract.FEEDBACK_STORE_NAME)
+            .getString(GameSyncContract.FEEDBACK_ANON_ID_KEY)
+            ?.takeIf { it.isNotBlank() }
+    }
+    internal var nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() }
+
     /**
-     * 榜单身份 = 一台设备一份的匿名指纹。
+     * 榜单身份 = 独立于反馈系统的匿名 ID，保存在 `games/board_uid`。
      *
      * **为什么不按账户做。** 「同一个账户只有一行」需要用学号派生一个稳定 ID，但学号是公开可枚举的
      * （校区分段 + 年份 + 院系 + 序号），而 App 是公开的、盐就在源码里：拿到榜单库的人把候选挨个
-     * 算一遍就能反查出每行是谁，换什么哈希都一样——实测完整学号在一张消费级显卡上是秒级。
-     * 加迭代只是把成本抬到"天级"，挡得住顺手而为，挡不住铁了心的人。姓名同理，而且姓名还会变。
-     * 要让"按账户"同时反推不出来，输入必须掺进一个**秘密**，而秘密只能靠数据迁移或第三方登录
-     * 跨设备——这两样对一个小游戏排行榜都不划算。
-     *
-     * **所以定成设备级**：换设备就是新的一行，同一个人在两台设备上会有两条记录。
-     * 这是刻意的取舍——上榜这件事上，宁可少一点唯一性，也不引入任何可反查的标识。
+     * 算一遍就能反查出每行是谁。所以排行榜使用独立随机匿名 ID，并可通过 WebDAV 存档在用户自己的设备间迁移。
      *
      * 榜上显示什么仍由玩家自己决定：昵称留空即匿名，那才是「隐藏我是谁」的那一层。
      */
-    fun uid(): String = AnonymousId.get()
+    fun uid(): String {
+        GameStore.getString(GameSyncContract.KEY_LEADERBOARD_UID)?.takeIf { it.isNotBlank() }?.let { return it }
+        return synchronizedBlock(uidLock) {
+            GameStore.getString(GameSyncContract.KEY_LEADERBOARD_UID)?.takeIf { it.isNotBlank() }?.let { return@synchronizedBlock it }
+            val hasLegacyBoardPrefs = GameSyncContract.hasLegacyLeaderboardData(GameStore.keys())
+            val migrated = if (hasLegacyBoardPrefs) {
+                runCatching { legacyAnonIdProvider() }.getOrNull()?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+            val id = migrated ?: generateRandomUid()
+            GameStore.putString(GameSyncContract.KEY_LEADERBOARD_UID, id)
+            GameStore.putString(GameSyncContract.KEY_LEADERBOARD_UID_AT, nowMs().toString())
+            id
+        }
+    }
 
     /** 本机在这款游戏上选过的身份；从没选过返回 null（那就该弹一次询问）。 */
     fun identity(game: String): Identity? {
@@ -62,7 +86,10 @@ object LeaderboardStore {
     /** [name] 为 null 表示匿名上榜；[silent] 为 true 表示以后上榜不再询问。 */
     data class Identity(val name: String?, val silent: Boolean)
 
-    private fun nameKey(game: String) = "board_name_$game"
+    private fun generateRandomUid(): String =
+        buildString(8) { repeat(8) { append(HEX[secureRandomInt(HEX.length)]) } }
 
-    private fun silentKey(game: String) = "board_silent_$game"
+    private fun nameKey(game: String) = GameSyncContract.boardNameKey(game)
+
+    private fun silentKey(game: String) = GameSyncContract.boardSilentKey(game)
 }

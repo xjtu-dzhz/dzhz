@@ -10,6 +10,7 @@ import com.xjtu.toolbox.archive.remote.*
 import com.xjtu.toolbox.archive.sync.*
 import com.xjtu.toolbox.core.net.*
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
 import com.xjtu.toolbox.util.*
 import com.xjtu.toolbox.web.l10n.WebStrings
 import io.ktor.client.HttpClient
@@ -28,6 +29,11 @@ internal data class ServeSyncAutoState(
     val pausedAuth: Boolean = false, val lastAtMs: Long = 0L, val lastRev: Long = 0L,
     val lastStatus: String = "", val pendingConfirmReason: String = "",
     val tested: Boolean = false, val canUndo: Boolean = false,
+    val pendingConfirmOtherReason: String = "",
+    val pendingConfirmLocalUid: String = "",
+    val pendingConfirmRemoteUid: String = "",
+    val pendingConfirmRemoteIsLegacy: Boolean = false,
+    val pendingLeaderboardChoice: String = "",
 )
 
 @Serializable
@@ -87,8 +93,13 @@ internal class ServeRemoteBackupHost(
         override suspend fun clearConfig(): Result<Unit> =
             this@ServeRemoteBackupHost.clearConfig().map { }
 
-        override suspend fun runSync(trigger: SyncTrigger, force: Boolean, confirmedReason: String?): Result<SyncOutcome> =
-            this@ServeRemoteBackupHost.runSync(trigger, force, confirmedReason)
+        override suspend fun runSync(
+            trigger: SyncTrigger,
+            force: Boolean,
+            confirmedReason: String?,
+            leaderboardIdentityChoice: LeaderboardIdentityChoice?,
+        ): Result<SyncOutcome> =
+            this@ServeRemoteBackupHost.runSync(trigger, force, confirmedReason, leaderboardIdentityChoice)
 
         override suspend fun undoLastSync(): Result<String> =
             this@ServeRemoteBackupHost.undoLastSync()
@@ -163,8 +174,18 @@ internal class ServeRemoteBackupHost(
         )
     }
 
-    suspend fun runSync(trigger: SyncTrigger = SyncTrigger.MANUAL_SYNC, force: Boolean = false, confirmedReason: String? = null) = runGuard {
-        val body = buildJsonObject { put("trigger", trigger.name); put("force", force); confirmedReason?.let { put("confirmedReason", it) } }.toString()
+    suspend fun runSync(
+        trigger: SyncTrigger = SyncTrigger.MANUAL_SYNC,
+        force: Boolean = false,
+        confirmedReason: String? = null,
+        leaderboardIdentityChoice: LeaderboardIdentityChoice? = null,
+    ) = runGuard {
+        val body = buildJsonObject {
+            put("trigger", trigger.name)
+            put("force", force)
+            confirmedReason?.let { put("confirmedReason", it) }
+            leaderboardIdentityChoice?.let { put("leaderboardIdentityChoice", it.name) }
+        }.toString()
         parseSyncOutcome(writeSync("/api/sync/run", HttpMethod.Post, body))
     }
 
@@ -205,6 +226,11 @@ internal class ServeRemoteBackupHost(
         configMem.putString("auto_sync_last_rev", a.lastRev.toString())
         configMem.putString("auto_sync_last_status", a.lastStatus)
         configMem.putString("auto_sync_pending_confirm", a.pendingConfirmReason)
+        configMem.putString("auto_sync_pending_other_confirm", a.pendingConfirmOtherReason)
+        configMem.putString("auto_sync_pending_board_local_uid", a.pendingConfirmLocalUid)
+        configMem.putString("auto_sync_pending_board_remote_uid", a.pendingConfirmRemoteUid)
+        configMem.putString("auto_sync_pending_board_remote_legacy", a.pendingConfirmRemoteIsLegacy.toString())
+        configMem.putString("auto_sync_pending_board_choice", a.pendingLeaderboardChoice)
         configRevision += 1
         return cfg
     }
@@ -224,7 +250,14 @@ private fun parseSyncOutcome(d: JsonObject): SyncOutcome {
         "SYNCED" -> SyncOutcome.Synced(rev, d["uploaded"].safeBoolean(), d["appliedKeys"].safeInt(), d["deletedKeys"].safeInt(),
             d["appliedFiles"].safeInt(), d["blobsUploaded"].safeInt(), d["migratedLegacy"].safeBoolean(), msg)
         "UP_TO_DATE" -> SyncOutcome.UpToDate(rev)
-        "NEEDS_CONFIRMATION" -> SyncOutcome.NeedsConfirmation(msg, d["deletedKeys"].safeInt())
+        "NEEDS_CONFIRMATION" -> SyncOutcome.NeedsConfirmation(
+            reason = msg,
+            deletedKeysCount = d["deletedKeys"].safeInt(),
+            otherConfirmationReason = d["otherConfirmationReason"].safeString().ifBlank { null },
+            leaderboardLocalUid = d["leaderboardLocalUid"].safeString().ifBlank { null },
+            leaderboardRemoteUid = d["leaderboardRemoteUid"].safeString().ifBlank { null },
+            leaderboardRemoteIsLegacy = d["leaderboardRemoteIsLegacy"].safeBoolean(false),
+        )
         "PAUSED_AUTH_ERROR" -> SyncOutcome.PausedAuthError(msg, d["statusCode"].safeInt(401))
         "SKIPPED" -> SyncOutcome.Skipped(msg)
         else -> SyncOutcome.Failed(msg.ifBlank { WebStrings.current.serveSyncFailedDefault }, d["retryAfterMs"].safeLong())

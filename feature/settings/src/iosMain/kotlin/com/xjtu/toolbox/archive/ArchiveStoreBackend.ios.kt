@@ -42,8 +42,8 @@ private fun inferValue(raw: String): StoreValue {
         return StoreValue.SetValue(raw.split('\u0000').filter { it.isNotEmpty() })
     }
     raw.toBooleanStrictOrNull()?.let { return StoreValue.B(it) }
-    raw.toIntOrNull()?.let { return StoreValue.I(it) }
-    raw.toLongOrNull()?.let { return StoreValue.L(it) }
-    raw.toFloatOrNull()?.let { return StoreValue.F(it) }
+    raw.toIntOrNull()?.takeIf { it.toString() == raw }?.let { return StoreValue.I(it) }
+    raw.toLongOrNull()?.takeIf { it.toString() == raw }?.let { return StoreValue.L(it) }
+    raw.toFloatOrNull()?.takeIf { it.isFinite() && it.toString() == raw }?.let { return StoreValue.F(it) }
     return StoreValue.S(raw)
 }

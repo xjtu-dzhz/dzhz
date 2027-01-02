@@ -5,6 +5,7 @@ import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import kotlinx.coroutines.CancellationException
@@ -151,8 +152,11 @@ class WebDavSyncStore(
         return tested.isNotEmpty() && tested == destinationKey(record.serverUrl, record.remoteDir, record.username)
     }
 
-    fun recordAutoSyncOutcome(outcome: SyncOutcome, nowMs: Long) =
-        recordAutoSyncOutcomeTo(configStore, outcome, nowMs)
+    fun recordAutoSyncOutcome(
+        outcome: SyncOutcome,
+        nowMs: Long,
+        submittedIdentityChoice: LeaderboardIdentityChoice? = null,
+    ) = recordAutoSyncOutcomeTo(configStore, outcome, nowMs, submittedIdentityChoice)
 
     fun clearAutoSyncPause() = clearAutoSyncPauseIn(configStore)
 

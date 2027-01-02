@@ -78,4 +78,26 @@ class ArchiveStoreBackendJvmTest {
         assertEquals(1_760_000_000_000L, snap.writtenAt["schedule_current_term"])
     }
 
+    @Test
+    fun `inferValue requires lossless round trip for hex uids and numeric nicknames`() = withRoot { root ->
+        File(root, "games.properties").outputStream().use { out ->
+            Properties().apply {
+                setProperty("board_uid_a", "01234567")
+                setProperty("board_uid_b", "1234567f")
+                setProperty("board_uid_c", "1234e567")
+                setProperty("board_name_2048", "007")
+                setProperty("board_silent_2048", "true")
+                setProperty("best_2048", "120")
+            }.store(out, null)
+        }
+
+        val snap = archiveStoreBackend().readStore("games")!!
+        assertEquals(StoreValue.S("01234567"), snap.keys["board_uid_a"])
+        assertEquals(StoreValue.S("1234567f"), snap.keys["board_uid_b"])
+        assertEquals(StoreValue.S("1234e567"), snap.keys["board_uid_c"])
+        assertEquals(StoreValue.S("007"), snap.keys["board_name_2048"])
+        assertEquals(StoreValue.B(true), snap.keys["board_silent_2048"])
+        assertEquals(StoreValue.I(120), snap.keys["best_2048"])
+    }
+
 }

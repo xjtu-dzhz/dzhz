@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.game.GameSyncContract
+
 /** store 名 → 分类表。 */
 object ArchiveRegistry {
 
@@ -102,8 +104,8 @@ object ArchiveRegistry {
         "recent_site_keys",
     )
 
-    /** 「用得怎么样」认的是这台设备装的版本，各台不一样，同步了会互相覆盖。 */
-    private val feedbackDeviceLocalKeys = setOf("prompt_version_seen", "prompt_done_version", "prompt_first_seen")
+    /** 「用得怎么样」认的是这台设备装的版本，各台不一样，同步了会互相覆盖；`anon_id` 是反馈匿名身份，与排行榜身份解耦且只留本机。 */
+    private val feedbackDeviceLocalKeys = setOf("prompt_version_seen", "prompt_done_version", "prompt_first_seen", GameSyncContract.FEEDBACK_ANON_ID_KEY)
 
     /**
      * 值语义是「字符串集合」的键：`store 名（base） → 键名`，键名以 `*` 结尾 = 前缀匹配。
@@ -256,10 +258,15 @@ object ArchiveRegistry {
             }
         }
         if (base == "feedback" && key in feedbackDeviceLocalKeys) return SyncClass.DEVICE_LOCAL
+        if (base == GameSyncContract.STORE_NAME && GameSyncContract.isRunPendingKey(key)) return SyncClass.DEVICE_LOCAL
         // 本机什么时候查过回复、哪几门新成绩还没看，各台各算
         if (base == "feedback" && key == "replies_checked_at" || base == "score_cursor" && key == "new_grade_keys") return SyncClass.DEVICE_LOCAL
         return entryFor(base).syncClass
     }
+
+    /** 是否声明为强制字符串键（导出/导入不猜测数值类型）。 */
+    fun isForcedString(base: String, key: String): Boolean =
+        base == GameSyncContract.STORE_NAME && GameSyncContract.isForcedStringKey(key)
 
     /** 现在只留本机、旧版本还在同步的键：云端那份要原样留着，拿掉的话旧版本会当成被删。 */
     fun isStillSyncedByOldVersions(base: String, key: String): Boolean =

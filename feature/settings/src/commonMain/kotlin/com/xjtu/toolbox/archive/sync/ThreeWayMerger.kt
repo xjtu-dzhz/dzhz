@@ -7,6 +7,9 @@ import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
 import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
+import com.xjtu.toolbox.game.GameSyncContract
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
+import com.xjtu.toolbox.game.LeaderboardIdentityConflict
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
 /** 纯函数 `(base, local, remote)` 三方合并器：零 I/O、零凭据、保护红线与设备本地键。 */
@@ -23,7 +26,18 @@ object ThreeWayMerger {
         }
         val localKv = SyncLocalApply.flattenSharedStores(local.stores, suffixes, config.syncMedia)
         val remoteKv = SyncLocalApply.flattenSharedStores(remote.stores, suffixes, config.syncMedia)
-        val kv = mergeKv(base?.keys.orEmpty(), localKv, remoteKv, allBlobs)
+        val remoteFeedbackAnonId = remote.stores
+            .firstOrNull { it.rawName == GameSyncContract.FEEDBACK_STORE_NAME }
+            ?.keys?.get(GameSyncContract.FEEDBACK_ANON_ID_KEY)
+            ?.let(GameIdentityMerger::rawStringOf)
+        val kv = mergeKv(
+            base = base?.keys.orEmpty(),
+            local = localKv,
+            remote = remoteKv,
+            allBlobs = allBlobs,
+            remoteFeedbackAnonId = remoteFeedbackAnonId,
+            leaderboardIdentityChoice = config.leaderboardIdentityChoice,
+        )
         val profile = mergeProfile(base?.profileKeys.orEmpty(), local.profileKeys, remote.profileKeys, config.syncProfile)
         val keyMutations = kv.mutations + profile.mutations
         val deletedKeys = keyMutations.count { it.value == null }
@@ -53,7 +67,7 @@ object ThreeWayMerger {
         val chats = Deletion(
             sessions.localMutations.count { it.content == null }, local.files.count { SyncSessionMerger.isSessionConvo(it.relPath) },
         )
-        val question = questionBefore(
+        val otherQuestion = questionBefore(
             local, remote,
             listOf(
                 Deletion(deletedKeys, localTotal) to strings::syncConfirmDeletesSettings,
@@ -62,8 +76,35 @@ object ThreeWayMerger {
                 rowsOf(ArchiveRowFamilies.JIAOCAI_SHELF_REL) to strings::syncConfirmDeletesShelf,
             ).filter { it.first.isMany }.map { (deletion, text) -> deletion to text(deletion.deleted, deletion.total) },
         )
-        val answered = config.force && (config.confirmedReason == null || config.confirmedReason == question?.reason)
-        if (question != null && !answered) return question
+        val identityConflict = kv.leaderboardConflict
+        val identityReason = identityConflict?.let { conflict ->
+            if (conflict.isLegacyRemote) {
+                strings.syncConfirmLeaderboardUidLegacyConflict(conflict.localUid, conflict.remoteUid)
+            } else {
+                strings.syncConfirmLeaderboardUidConflict(conflict.localUid, conflict.remoteUid)
+            }
+        }
+        // 使用结构化的 otherConfirmationReason 精确匹配，不解析本地化换行文本。
+        // 确认身份冲突不会静默跳过账号不一致/大量删除确认；反过来 force 也不会静默跳过身份冲突。
+        val otherAnswered = otherQuestion == null || (
+            config.force && (config.confirmedReason == null || config.confirmedReason == otherQuestion.reason)
+            )
+        val identityAnswered = identityConflict == null
+        if (!identityAnswered || !otherAnswered) {
+            val remainingReason = listOfNotNull(
+                identityReason.takeUnless { identityAnswered },
+                otherQuestion?.reason.takeUnless { otherAnswered },
+            ).joinToString("\n")
+            return MergeOutcome.NeedsConfirmation(
+                reason = remainingReason,
+                deletedKeysCount = if (otherAnswered) 0 else otherQuestion?.deletedKeysCount ?: 0,
+                localTotalKeys = if (otherAnswered) 0 else otherQuestion?.localTotalKeys ?: 0,
+                localAccounts = if (otherAnswered) emptyList() else otherQuestion?.localAccounts.orEmpty(),
+                remoteAccounts = if (otherAnswered) emptyList() else otherQuestion?.remoteAccounts.orEmpty(),
+                otherConfirmationReason = if (otherAnswered) null else otherQuestion?.reason,
+                leaderboardIdentityConflict = identityConflict,
+            )
+        }
 
         val mergedBlobs = linkedMapOf<String, SyncBlobRef>().apply {
             putAll(kv.blobRefs)
@@ -161,6 +202,7 @@ object ThreeWayMerger {
         val baseline: Map<String, BaselineKeyEntry>,
         val blobRefs: Map<String, SyncBlobRef>,
         val remoteChanged: Boolean,
+        val leaderboardConflict: LeaderboardIdentityConflict? = null,
     )
 
     private fun mergeKv(
@@ -168,16 +210,39 @@ object ThreeWayMerger {
         local: Map<String, TypedEntry>,
         remote: Map<String, TypedEntry>,
         allBlobs: Map<String, ByteArray>,
+        remoteFeedbackAnonId: String? = null,
+        leaderboardIdentityChoice: LeaderboardIdentityChoice? = null,
     ): KvResult {
         val merged = linkedMapOf<String, TypedEntry>()
         val mutations = mutableListOf<KeyMutation>()
         val baseline = linkedMapOf<String, BaselineKeyEntry>()
         val blobRefs = linkedMapOf<String, SyncBlobRef>()
         var remoteChanged = false
-        for (ek in (local.keys + remote.keys).distinct().sorted()) {
+
+        val localGames = local.values.filter { it.base == GameSyncContract.STORE_NAME && it.suffix.isEmpty() }.associateBy { it.key }
+        val remoteGames = remote.values.filter { it.base == GameSyncContract.STORE_NAME && it.suffix.isEmpty() }.associateBy { it.key }
+        val idResult = if (localGames.isNotEmpty() || remoteGames.isNotEmpty()) {
+            GameIdentityMerger.merge(localGames, remoteGames, remoteFeedbackAnonId, leaderboardIdentityChoice)
+        } else {
+            GameIdentityMerger.MergeResult(emptyMap(), null)
+        }
+        val idWinnerByEk = idResult.identityEntries.entries.associate { (k, e) ->
+            SyncValueCodec.entryKey(e.rawName, k) to e
+        }
+        val idEntryKeys = buildSet {
+            addAll(idWinnerByEk.keys)
+            (local.keys + remote.keys).forEach { ek ->
+                val sample = local[ek] ?: remote[ek] ?: return@forEach
+                if (sample.base == GameSyncContract.STORE_NAME && sample.suffix.isEmpty() && GameSyncContract.isIdentityKey(sample.key)) {
+                    add(ek)
+                }
+            }
+        }
+
+        for (ek in (local.keys + remote.keys + idWinnerByEk.keys).distinct().sorted()) {
             val l = local[ek]
             val r = remote[ek]
-            val winner = SyncValueUnion.merge(l, r) ?: pickKvWinner(base[ek], l, r)
+            val winner = if (ek in idEntryKeys) idWinnerByEk[ek] else (SyncValueUnion.merge(l, r) ?: pickKvWinner(base[ek], l, r))
             if (winner == null) {
                 val sample = l ?: r ?: continue
                 if (l != null && (ArchiveRedLines.isProtected(sample.base) || ArchiveRedLines.isProtected(sample.rawName))) {
@@ -197,7 +262,7 @@ object ThreeWayMerger {
             }
             if (r == null || r.hash != winner.hash) remoteChanged = true
         }
-        return KvResult(merged, mutations, baseline, blobRefs, remoteChanged)
+        return KvResult(merged, mutations, baseline, blobRefs, remoteChanged, idResult.conflict)
     }
 
     private fun pickKvWinner(b: BaselineKeyEntry?, l: TypedEntry?, r: TypedEntry?): TypedEntry? = when {

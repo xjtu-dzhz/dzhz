@@ -8,6 +8,8 @@ import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
+import com.xjtu.toolbox.game.GameStoreChangeNotifier
+import com.xjtu.toolbox.game.GameSyncContract
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 
 internal data class TypedEntry(
@@ -134,7 +136,12 @@ internal object SyncLocalApply {
                 error(strings.syncErrWriteRows(m.relPath))
             }
         }
-    }.also { reloadPersonalSettings() }
+    }.also {
+        reloadPersonalSettings()
+        if (ok.localKeyMutations.any { it.rawName == GameSyncContract.STORE_NAME }) {
+            GameStoreChangeNotifier.notifyChanged()
+        }
+    }
 
     fun flattenSharedStores(
         stores: List<StoreSnapshot>,

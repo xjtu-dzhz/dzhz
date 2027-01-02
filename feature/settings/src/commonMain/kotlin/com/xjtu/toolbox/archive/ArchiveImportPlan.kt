@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.game.LeaderboardIdentityConflict
+
 /**
  * 一次导入的差异（三端弹窗就读这一个）。
  *
@@ -28,6 +30,8 @@ data class ArchiveImportDiff(
     val filesSkipped: Int = 0,
     /** 行族（自建日程、下载任务、书架）逐行比对的结果，弹窗按族说「新增几条日程、替换几条」。 */
     val rows: List<RowFamilyChange> = emptyList(),
+    /** 手动导入（MERGE）检测到排行榜身份冲突时记录详情；弹窗提示用户，本次默认保留本机身份。 */
+    val leaderboardIdentityConflict: LeaderboardIdentityConflict? = null,
 ) {
 
     /** 会写进端内的键数。 */

@@ -4,6 +4,7 @@ import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.archive.sync.SyncTrigger
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import kotlin.time.Clock
 
@@ -11,15 +12,18 @@ internal suspend fun performSyncNow(
     host: RemoteBackupHost,
     trigger: SyncTrigger = SyncTrigger.MANUAL_SYNC,
     force: Boolean = false,
+    leaderboardIdentityChoice: LeaderboardIdentityChoice? = null,
     onChanged: () -> Unit = {},
 ): BackupStatus {
     val strings = SettingsStrings.current
     val previous = host.store.loadAutoSyncState()
+    val effectiveOtherReason = previous.effectiveOtherConfirmReason
+    val effectiveIdentityChoice = leaderboardIdentityChoice ?: previous.pendingLeaderboardChoiceEnum
     val proxy = host.proxySyncActions
     if (proxy != null) {
-        return proxy.runSync(trigger, force, previous.pendingConfirmReason).fold(
+        return proxy.runSync(trigger, force, effectiveOtherReason, effectiveIdentityChoice).fold(
             onSuccess = { outcome ->
-                host.store.recordAutoSyncOutcome(outcome, Clock.System.now().toEpochMilliseconds())
+                host.store.recordAutoSyncOutcome(outcome, Clock.System.now().toEpochMilliseconds(), effectiveIdentityChoice)
                 onChanged()
                 statusForSyncOutcome(outcome)
             },
@@ -28,8 +32,8 @@ internal suspend fun performSyncNow(
     }
     val engine = host.syncEngine ?: return BackupStatus(strings.webdavSyncNotEnabled, BackupStatusTone.INFO)
     val prevPaused = previous.pausedAuth
-    val outcome = engine.syncNow(trigger, force, previous.pendingConfirmReason)
-    host.store.recordAutoSyncOutcome(outcome, Clock.System.now().toEpochMilliseconds())
+    val outcome = engine.syncNow(trigger, force, effectiveOtherReason, effectiveIdentityChoice)
+    host.store.recordAutoSyncOutcome(outcome, Clock.System.now().toEpochMilliseconds(), effectiveIdentityChoice)
     val nextState = host.store.loadAutoSyncState()
     if (prevPaused != nextState.pausedAuth) {
         host.onAutoSyncConfigChanged(nextState.options)

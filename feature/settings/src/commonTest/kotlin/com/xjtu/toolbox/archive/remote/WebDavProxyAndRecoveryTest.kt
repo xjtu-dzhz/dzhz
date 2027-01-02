@@ -25,6 +25,7 @@ import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.core.net.webdav.WebDavObjectResult
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
 import com.xjtu.toolbox.platform.KeyValueStore
 import io.ktor.http.ContentType
 import kotlinx.coroutines.test.runTest
@@ -53,7 +54,12 @@ class WebDavProxyAndRecoveryTest {
                 options: SyncOptions?,
             ): Result<Unit> = Result.success(Unit)
             override suspend fun clearConfig(): Result<Unit> = Result.success(Unit)
-            override suspend fun runSync(trigger: SyncTrigger, force: Boolean, confirmedReason: String?): Result<SyncOutcome> {
+            override suspend fun runSync(
+                trigger: SyncTrigger,
+                force: Boolean,
+                confirmedReason: String?,
+                leaderboardIdentityChoice: LeaderboardIdentityChoice?,
+            ): Result<SyncOutcome> {
                 calls += "sync:$trigger:$force"
                 return Result.success(SyncOutcome.NeedsConfirmation("删除过多", deletedKeysCount = 5))
             }

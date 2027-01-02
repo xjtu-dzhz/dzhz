@@ -28,8 +28,12 @@ object ArchiveImportPrompt {
     fun mergeSummary(diff: ArchiveImportDiff): String {
         val strings = SettingsStrings.current
         val parts = rowParts(diff.rows, replaced = false) + settingParts(added = diff.keysAdded + diff.keysOverwritten, files = diff.filesAdded + diff.filesOverwritten)
-        if (parts.isEmpty()) return strings.archiveMergeNoop
-        return strings.archiveMergeSummary(parts.joinToString(strings.archiveListSeparator), skippedTail(diff))
+        val conflictNote = diff.leaderboardIdentityConflict?.let { conflict ->
+            strings.archiveLeaderboardConflictKeepLocal(conflict.localUid, conflict.remoteUid)
+        }
+        if (parts.isEmpty()) return conflictNote ?: strings.archiveMergeNoop
+        val base = strings.archiveMergeSummary(parts.joinToString(strings.archiveListSeparator), skippedTail(diff))
+        return if (conflictNote != null) "$base\n$conflictNote" else base
     }
 
     /** 替换会发生什么：删掉、改写、新增各多少。 */

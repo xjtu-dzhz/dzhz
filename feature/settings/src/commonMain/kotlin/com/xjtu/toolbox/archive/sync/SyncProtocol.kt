@@ -193,7 +193,14 @@ sealed interface SyncOutcome {
         val localTotalKeys: Int = 0,
         val localAccounts: List<String> = emptyList(),
         val remoteAccounts: List<String> = emptyList(),
-    ) : SyncOutcome
+        val otherConfirmationReason: String? = null,
+        val leaderboardLocalUid: String? = null,
+        val leaderboardRemoteUid: String? = null,
+        val leaderboardRemoteIsLegacy: Boolean = false,
+    ) : SyncOutcome {
+        val hasLeaderboardIdentityConflict: Boolean
+            get() = !leaderboardLocalUid.isNullOrBlank() && !leaderboardRemoteUid.isNullOrBlank()
+    }
 
     data class PausedAuthError(
         val message: String,

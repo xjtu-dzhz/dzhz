@@ -7,6 +7,8 @@ import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
 import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.archive.ArchiveScoreReport
+import com.xjtu.toolbox.game.GameStoreChangeNotifier
+import com.xjtu.toolbox.game.GameSyncContract
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.Sha256
@@ -183,6 +185,9 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         val restored = restore(latest, target, beforeRestore)
         // 中途失败时前面几项可能已经写回去了
         reloadPersonalSettings()
+        if (latest.keys.any { it.rawName == GameSyncContract.STORE_NAME }) {
+            GameStoreChangeNotifier.notifyChanged()
+        }
         if (restored.isSuccess) {
             storage.saveAll(AppJson.encodeToString(entries.drop(1)))
         }

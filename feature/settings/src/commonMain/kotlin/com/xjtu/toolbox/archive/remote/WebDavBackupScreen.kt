@@ -134,9 +134,11 @@ private fun WebDavConfiguredContent(controller: WebDavBackupController) {
         isProxy = controller.proxy != null,
         hasSyncEngine = controller.host.syncEngine != null,
         pendingConfirmReason = autoSyncState.pendingConfirmReason,
+        hasLeaderboardConflict = autoSyncState.hasLeaderboardIdentityConflict,
         canOperate = controller.canOperate,
         onUpload = controller::upload,
-        onSyncNow = controller::syncNow,
+        onSyncNow = { force -> controller.syncNow(force) },
+        onResolveLeaderboardConflict = { choice -> controller.syncNow(force = false, leaderboardIdentityChoice = choice) },
         onPull = controller::pull,
     )
     if (controller.supportsSync) {

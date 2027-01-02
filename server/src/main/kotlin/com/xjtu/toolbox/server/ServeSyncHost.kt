@@ -8,6 +8,7 @@ import com.xjtu.toolbox.archive.remote.WebDavSyncStore
 import com.xjtu.toolbox.archive.sync.*
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.dataRootDir
@@ -32,7 +33,12 @@ interface ServeSyncHost {
     ): SyncConfigDto
     fun clearConfig(): SyncConfigDto
     suspend fun testConnection(): Result<RemoteBackupMeta>
-    suspend fun runSync(trigger: SyncTrigger, force: Boolean, confirmedReason: String? = null): SyncOutcome
+    suspend fun runSync(
+        trigger: SyncTrigger,
+        force: Boolean,
+        confirmedReason: String? = null,
+        leaderboardIdentityChoice: LeaderboardIdentityChoice? = null,
+    ): SyncOutcome
     suspend fun undoLastAutoSync(): Result<String>
     suspend fun listRemoteProfiles(): Result<Map<String, SyncProfileRef>>
     suspend fun copyProfileLayoutFrom(slot: DeviceFormFactor): Result<String>
@@ -91,6 +97,8 @@ class DefaultServeSyncHost(
                 a.options.syncMedia, a.options.syncProfile, a.pausedAuth,
                 a.lastAtMs, a.lastRev, a.lastStatus, a.pendingConfirmReason,
                 syncStore.isCurrentDestinationTested(), engine.canUndoLastSync(),
+                a.pendingConfirmOtherReason, a.pendingConfirmLocalUid, a.pendingConfirmRemoteUid,
+                a.pendingConfirmRemoteIsLegacy, a.pendingLeaderboardChoice,
             ),
         )
     }
@@ -155,11 +163,24 @@ class DefaultServeSyncHost(
     private fun guardStoredDestination(): IllegalArgumentException? =
         destinationGuard.check(syncStore.toWebDavConfig().serverUrl).exceptionOrNull() as? IllegalArgumentException
 
-    override suspend fun runSync(trigger: SyncTrigger, force: Boolean, confirmedReason: String?): SyncOutcome =
+    override suspend fun runSync(
+        trigger: SyncTrigger,
+        force: Boolean,
+        confirmedReason: String?,
+        leaderboardIdentityChoice: LeaderboardIdentityChoice?,
+    ): SyncOutcome =
         if (!StoreWriteGate.allowsWrites) SyncOutcome.Skipped(ServerStrings.current.syncReadOnly)
         else if (guardStoredDestination() != null) SyncOutcome.Skipped(ServeWebDavDestinationGuard.MSG_PRIVATE)
         else if (trigger.name.startsWith("AUTO_") && !syncStore.isCurrentDestinationTested()) SyncOutcome.Skipped(ServerStrings.current.syncSkippedUntested)
-        else engine.syncNow(trigger, force, confirmedReason)
+        else {
+            val savedState = syncStore.loadAutoSyncState()
+            val effectiveChoice = leaderboardIdentityChoice ?: savedState.pendingLeaderboardChoiceEnum
+            val outcome = engine.syncNow(trigger, force, confirmedReason ?: savedState.effectiveOtherConfirmReason, effectiveChoice)
+            if (StoreWriteGate.allowsWrites && outcome is SyncOutcome.NeedsConfirmation && effectiveChoice != null) {
+                syncStore.recordAutoSyncOutcome(outcome, nowMs(), effectiveChoice)
+            }
+            outcome
+        }
 
     override suspend fun undoLastAutoSync(): Result<String> =
         if (!StoreWriteGate.allowsWrites) Result.failure(readOnlyError())

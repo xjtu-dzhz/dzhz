@@ -8,6 +8,7 @@ import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
 import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
+import com.xjtu.toolbox.game.GameSyncContract
 import com.xjtu.toolbox.util.Sha256
 
 /** 将本地快照投影为无凭据、分槽位、媒体去重后的 [SyncBundle] 并判定快速 UpToDate。 */
@@ -78,9 +79,11 @@ internal object SyncBundleBuilder {
             snap.keys.forEach { (k, v) ->
                 val cls = ArchiveRegistry.syncClassForKey(id.base, k)
                 if (cls == SyncClass.CORE_SYNC) {
-                    // 新增的督学名单在比较基线前就统一集合类型，避免网页字符串与 Android 集合反复互相覆盖。
+                    // 新增的督学名单和小游戏强制类型键在比较基线前就统一类型，避免跨端反复互相覆盖。
                     // 其余已发布的 store 沿用旧哈希口径，以免存量基线误判删除。
-                    keys[k] = if (id.base == "pidai_study") StoreArchive.declaredValue(id.base, k, v) else v
+                    keys[k] = if (id.base == "pidai_study" || id.base == GameSyncContract.STORE_NAME) {
+                        StoreArchive.declaredValue(id.base, k, v)
+                    } else v
                     snap.writtenAt[k]?.let { writtenAt[k] = it }
                 } else if (cls == SyncClass.OPTIONAL_HEAVY && id.base == "app_settings") {
                     if (syncMedia) {

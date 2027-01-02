@@ -10,6 +10,7 @@ import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.archive.sync.SyncTrigger
 import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
 
 /** 代理模式（如 serve Web）下由服务端执行同步与配置持久化的操作接口。 */
 interface RemoteProxySyncActions {
@@ -24,8 +25,13 @@ interface RemoteProxySyncActions {
         options: SyncOptions?,
     ): Result<Unit>
     suspend fun clearConfig(): Result<Unit>
-    /** [confirmedReason] 是用户确认时看到的原因，见 [com.xjtu.toolbox.archive.sync.UnifiedSyncEngine.syncNow]。 */
-    suspend fun runSync(trigger: SyncTrigger, force: Boolean = false, confirmedReason: String? = null): Result<SyncOutcome>
+    /** [confirmedReason] 是用户确认时看到的账号/删除原因，见 [com.xjtu.toolbox.archive.sync.UnifiedSyncEngine.syncNow]。 */
+    suspend fun runSync(
+        trigger: SyncTrigger,
+        force: Boolean = false,
+        confirmedReason: String? = null,
+        leaderboardIdentityChoice: LeaderboardIdentityChoice? = null,
+    ): Result<SyncOutcome>
     suspend fun undoLastSync(): Result<String>
     suspend fun listProfiles(): Result<Map<String, SyncProfileRef>>
     suspend fun copyProfileLayoutFrom(slot: DeviceFormFactor): Result<String>

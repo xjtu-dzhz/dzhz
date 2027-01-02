@@ -15,6 +15,7 @@ import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
@@ -226,7 +227,7 @@ internal class WebDavBackupController(
         }
     }
 
-    fun syncNow(force: Boolean) {
+    fun syncNow(force: Boolean, leaderboardIdentityChoice: LeaderboardIdentityChoice? = null) {
         val strings = SettingsStrings.current
         val effectiveForce = shouldForceSyncForDraft(
             requestedForce = force,
@@ -236,8 +237,11 @@ internal class WebDavBackupController(
             draftRemoteDir = remoteDir,
             draftUsername = username,
         )
-        runAction(if (effectiveForce) strings.webdavBusyConfirmSync else strings.webdavBusySync, forceSave = false) { _, _ ->
-            performSyncNow(host, force = effectiveForce) {
+        runAction(
+            if (effectiveForce || leaderboardIdentityChoice != null) strings.webdavBusyConfirmSync else strings.webdavBusySync,
+            forceSave = false,
+        ) { _, _ ->
+            performSyncNow(host, force = effectiveForce, leaderboardIdentityChoice = leaderboardIdentityChoice) {
                 autoSyncTick++
                 onConfigChanged()
             }

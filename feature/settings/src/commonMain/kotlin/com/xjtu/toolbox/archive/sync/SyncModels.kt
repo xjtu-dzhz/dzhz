@@ -6,6 +6,8 @@ import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
+import com.xjtu.toolbox.game.LeaderboardIdentityChoice
+import com.xjtu.toolbox.game.LeaderboardIdentityConflict
 import kotlinx.serialization.json.JsonObject
 
 data class SyncBundle(
@@ -28,6 +30,7 @@ data class MergeConfig(
     val syncProfile: Boolean = true,
     val force: Boolean = false,
     val confirmedReason: String? = null,
+    val leaderboardIdentityChoice: LeaderboardIdentityChoice? = null,
     val supportsBinaryFiles: Boolean = true,
     val supportsSessions: Boolean = true,
     val supportsRowFamily: (String) -> Boolean = { true },
@@ -80,5 +83,7 @@ sealed interface MergeOutcome {
         val localTotalKeys: Int = 0,
         val localAccounts: List<String> = emptyList(),
         val remoteAccounts: List<String> = emptyList(),
+        val otherConfirmationReason: String? = null,
+        val leaderboardIdentityConflict: LeaderboardIdentityConflict? = null,
     ) : MergeOutcome
 }

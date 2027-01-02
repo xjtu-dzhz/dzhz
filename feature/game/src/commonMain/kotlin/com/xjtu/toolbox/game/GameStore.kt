@@ -25,6 +25,10 @@ import com.xjtu.toolbox.util.singletonState
  */
 object GameStore {
 
+    init {
+        GameStoreChangeNotifier.addListener { version++ }
+    }
+
     private fun store() = keyValueStore(GameRecordKeys.STORE)
 
     val titles = mapOf(
@@ -162,6 +166,8 @@ object GameStore {
     fun putBoolean(key: String, value: Boolean) = store().putBoolean(key, value)
 
     fun contains(key: String): Boolean = store().contains(key)
+
+    fun keys(): Set<String> = store().keys()
 
     fun remove(key: String) = store().remove(key)
 }

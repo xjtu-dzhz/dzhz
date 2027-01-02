@@ -1,6 +1,11 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.archive.sync.GameIdentityMerger
+import com.xjtu.toolbox.archive.sync.SyncValueCodec
 import com.xjtu.toolbox.archive.sync.SyncValueUnion
+import com.xjtu.toolbox.archive.sync.TypedEntry
+import com.xjtu.toolbox.game.GameStoreChangeNotifier
+import com.xjtu.toolbox.game.GameSyncContract
 import com.xjtu.toolbox.profile.reloadPersonalSettings
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import com.xjtu.toolbox.util.GameRecordKeys
@@ -122,7 +127,32 @@ object StoreArchive {
      */
     internal fun declaredValue(base: String, key: String, value: StoreValue, fromWeb: Boolean = false): StoreValue = when {
         ArchiveRegistry.isStringSet(base, key) -> asStringSet(value)
+        ArchiveRegistry.isForcedString(base, key) -> asString(value)
+        base == GameSyncContract.STORE_NAME && key.startsWith(GameSyncContract.BOARD_SILENT_PREFIX) -> asBoolean(value)
+        GameRecordKeys.growsOnly(base, key) -> asInt(value)
         fromWeb && value is StoreValue.SetValue -> StoreValue.S(value.v.joinToString(","))
+        else -> value
+    }
+
+    private fun asString(value: StoreValue): StoreValue.S = when (value) {
+        is StoreValue.S -> value
+        is StoreValue.B -> StoreValue.S(value.v.toString())
+        is StoreValue.I -> StoreValue.S(value.v.toString())
+        is StoreValue.L -> StoreValue.S(value.v.toString())
+        is StoreValue.F -> StoreValue.S(value.v.toString())
+        is StoreValue.SetValue -> StoreValue.S(value.v.joinToString(","))
+    }
+
+    private fun asBoolean(value: StoreValue): StoreValue = when (value) {
+        is StoreValue.B -> value
+        is StoreValue.S -> value.v.toBooleanStrictOrNull()?.let { StoreValue.B(it) } ?: value
+        else -> value
+    }
+
+    private fun asInt(value: StoreValue): StoreValue = when (value) {
+        is StoreValue.I -> value
+        is StoreValue.L -> value.v.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.let { StoreValue.I(it.toInt()) } ?: value
+        is StoreValue.S -> value.v.toIntOrNull()?.let { StoreValue.I(it) } ?: value
         else -> value
     }
 
@@ -197,6 +227,11 @@ object StoreArchive {
             diff = diff.copy(keysAdded = extra.keys.size)
         }
 
+        val remoteFeedbackAnonId = validated.records
+            .firstOrNull { it.base == GameSyncContract.FEEDBACK_STORE_NAME && it.suffix.isEmpty() }
+            ?.snapshot?.keys?.get(GameSyncContract.FEEDBACK_ANON_ID_KEY)
+            ?.let(GameIdentityMerger::rawStringOf)
+
         validated.records.forEach record@{ record ->
             val snapshot = record.snapshot
             if (ArchiveRegistry.isExcluded(record.base) || ArchiveRegistry.isExcluded(snapshot.rawName)) return@record
@@ -204,7 +239,51 @@ object StoreArchive {
                 return@record
             }
             val local = target.readStore(snapshot.rawName)
+            if (!mirror && record.base == GameSyncContract.STORE_NAME) {
+                val localGames = local?.keys.orEmpty()
+                    .filterKeys { !GameSyncContract.isRunPendingKey(it) }
+                    .mapValues { (k, v) ->
+                        val norm = declaredValue(record.base, k, v)
+                        TypedEntry(snapshot.rawName, record.base, record.suffix, k, norm, local?.writtenAt?.get(k), SyncValueCodec.hashValue(norm))
+                    }
+                val remoteGames = snapshot.keys
+                    .filterKeys { !GameSyncContract.isRunPendingKey(it) }
+                    .mapValues { (k, v) ->
+                        val norm = declaredValue(record.base, k, v, fromWeb)
+                        TypedEntry(snapshot.rawName, record.base, record.suffix, k, norm, snapshot.writtenAt[k], SyncValueCodec.hashValue(norm))
+                    }
+                val idResult = GameIdentityMerger.merge(
+                    local = localGames,
+                    remote = remoteGames,
+                    remoteFeedbackAnonId = remoteFeedbackAnonId,
+                    identityChoice = null,
+                )
+                if (idResult.conflict != null) {
+                    diff = diff.copy(leaderboardIdentityConflict = idResult.conflict)
+                }
+                idResult.identityEntries.forEach { (key, winner) ->
+                    val existing = localGames[key]
+                    if (existing == null || existing.hash != winner.hash) {
+                        steps += ArchiveImportStep.PutKey(snapshot.rawName, key, winner.value, winner.at)
+                        diff = if (existing == null) diff.copy(keysAdded = diff.keysAdded + 1)
+                        else diff.copy(keysOverwritten = diff.keysOverwritten + 1)
+                    } else {
+                        diff = diff.copy(keysKept = diff.keysKept + 1)
+                    }
+                }
+            }
             snapshot.keys.forEach keyLoop@{ (key, value) ->
+                if (record.base == GameSyncContract.FEEDBACK_STORE_NAME && key == GameSyncContract.FEEDBACK_ANON_ID_KEY) {
+                    diff = diff.copy(keysKept = diff.keysKept + 1)
+                    return@keyLoop
+                }
+                if (record.base == GameSyncContract.STORE_NAME && GameSyncContract.isRunPendingKey(key)) {
+                    diff = diff.copy(keysKept = diff.keysKept + 1)
+                    return@keyLoop
+                }
+                if (!mirror && record.base == GameSyncContract.STORE_NAME && GameSyncContract.isIdentityKey(key)) {
+                    return@keyLoop
+                }
                 val at = snapshot.writtenAt[key]
                 // 归一与落地整条都不许往上抛：归一不了 ⇒ 这一笔不写，计数上等于本端胜。
                 val declared = runCatching { declaredValue(record.base, key, value, fromWeb) }.getOrNull()
@@ -228,7 +307,11 @@ object StoreArchive {
 
             // 镜像档只对「档案里声明过的这个店」对齐：把档案里没有的键删掉（红线清单除外）。
             if (!mirror || local == null) return@record
-            val stale = local.keys.keys.filter { key -> !snapshot.keys.containsKey(key) }
+            val stale = local.keys.keys.filter { key ->
+                !snapshot.keys.containsKey(key) &&
+                    !(record.base == GameSyncContract.FEEDBACK_STORE_NAME && key == GameSyncContract.FEEDBACK_ANON_ID_KEY) &&
+                    !(record.base == GameSyncContract.STORE_NAME && GameSyncContract.isRunPendingKey(key))
+            }
             if (stale.isEmpty()) return@record
             if (ArchiveRedLines.isProtected(record.base) || ArchiveRedLines.isProtected(snapshot.rawName)) {
                 diff = diff.copy(keysProtected = diff.keysProtected + stale.size)
@@ -339,7 +422,16 @@ object StoreArchive {
      * [isCurrent] 变成 false（切了账号）就停下，已经写进去的全部回滚，两档一样。
      */
     fun apply(plan: ArchiveImportPlan, target: ArchiveImportTarget, isCurrent: () -> Boolean = { true }): ImportResult =
-        land(plan, target, isCurrent).also { reloadPersonalSettings() }
+        land(plan, target, isCurrent).also {
+            reloadPersonalSettings()
+            if (it is ImportResult.Ok && it.changedLocal && plan.steps.any { step ->
+                    (step is ArchiveImportStep.PutKey && step.rawName == GameSyncContract.STORE_NAME) ||
+                        (step is ArchiveImportStep.RemoveKey && step.rawName == GameSyncContract.STORE_NAME)
+                }
+            ) {
+                GameStoreChangeNotifier.notifyChanged()
+            }
+        }
 
     private fun land(plan: ArchiveImportPlan, target: ArchiveImportTarget, isCurrent: () -> Boolean): ImportResult {
         if (!isCurrent()) return ImportResult.Failed(SettingsStrings.current.sharedArchiveImportAccountSessionChangedLocalData)
