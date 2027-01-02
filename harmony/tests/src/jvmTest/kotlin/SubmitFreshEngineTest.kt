@@ -17,7 +17,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,6 +62,7 @@ class SubmitFreshEngineTest {
         val freshCreated = AtomicInteger(0)
         val freshHits = AtomicInteger(0)
         val freshClosed = AtomicInteger(0)
+        val freshFinished = CompletableDeferred<Unit>()
         val rollcallUrl = "${LmsLogin.BASE_URL}/api/rollcall/31/answer_number_rollcall"
 
         val sawAckCookieOnGet = AtomicInteger(0)
@@ -136,7 +138,10 @@ class SubmitFreshEngineTest {
                     freshHits.incrementAndGet()
                     baseHandler(this, request)
                 }.also { engine ->
-                    engine.coroutineContext[Job]?.invokeOnCompletion { freshClosed.incrementAndGet() }
+                    engine.coroutineContext.job.invokeOnCompletion {
+                        freshClosed.incrementAndGet()
+                        freshFinished.complete(Unit)
+                    }
                 }
             },
         )
@@ -158,6 +163,8 @@ class SubmitFreshEngineTest {
         assertEquals(200, reply.code)
         assertEquals(1, freshCreated.get())
         assertEquals(1, freshHits.get())
+        // close() 只是开始关闭：请求的超时计时协程在 IO 线程上取消完，引擎的 Job 才结束
+        freshFinished.await()
         assertEquals(1, freshClosed.get())
         assertEquals(1, sawSessionOnPut.get())
         assertEquals(true, pooledHits.get() > 0)
