@@ -368,7 +368,7 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<D
             if (blocker == null) signing = true else vm.toast = blocker
         }
     }
-    RoundSheet(vm.detailId?.let { ShownActivity(it, d, vm.detailError) }, { vm.close() }, title = { it.detail?.base?.title ?: strings.ssDetailTitleFallback }) { shown ->
+    RoundSheet(vm.detailId?.let { ShownActivity(it, d, vm.detailError) }, { vm.close() }, title = { it.detail?.base?.title ?: strings.ssDetailTitleFallback }, halfFirst = false) { shown ->
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
             when {
                 shown.error != null -> ErrorState(shown.error, onRetry = { vm.open(shown.id) }, compact = true)

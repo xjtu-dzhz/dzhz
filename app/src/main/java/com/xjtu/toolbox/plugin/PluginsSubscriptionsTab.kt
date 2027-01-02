@@ -793,49 +793,52 @@ private fun AddSubscriptionDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            TextField(
-                value = rawUrl,
-                onValueChange = {
-                    rawUrl = it
-                    invalidatePreview()
-                },
-                label = AppStrings.current.pluginsSubUrlLabel,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            SwitchPreference(
-                title = AppStrings.current.pluginsSubBetaChannel,
-                checked = trackBeta,
-                onCheckedChange = {
-                    trackBeta = it
-                    invalidatePreview()
-                },
-            )
-            PillButton(
-                text = AppStrings.current.pluginsSubPreviewBtn,
-                onClick = { loadPreview() },
-                enabled = rawUrl.isNotBlank() && !loading,
-                small = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (loading) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    LoadingArc(size = 18.dp)
-                    Text(
-                        text = AppStrings.current.pluginsSubPreviewing,
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted,
-                    )
+            // 键盘开着、预览又出来时放不下：只滚动这一段，按钮一直露着
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextField(
+                    value = rawUrl,
+                    onValueChange = {
+                        rawUrl = it
+                        invalidatePreview()
+                    },
+                    label = AppStrings.current.pluginsSubUrlLabel,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                SwitchPreference(
+                    title = AppStrings.current.pluginsSubBetaChannel,
+                    checked = trackBeta,
+                    onCheckedChange = {
+                        trackBeta = it
+                        invalidatePreview()
+                    },
+                )
+                PillButton(
+                    text = AppStrings.current.pluginsSubPreviewBtn,
+                    onClick = { loadPreview() },
+                    enabled = rawUrl.isNotBlank() && !loading,
+                    small = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (loading) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LoadingArc(size = 18.dp)
+                        Text(
+                            text = AppStrings.current.pluginsSubPreviewing,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
+                        )
+                    }
                 }
-            }
-            error?.takeIf { it.isNotBlank() }?.let { msg ->
-                NoticeBar(text = msg, tone = NoticeTone.Danger)
-            }
-            preview?.let { p ->
-                PreviewCard(p)
+                error?.takeIf { it.isNotBlank() }?.let { msg ->
+                    NoticeBar(text = msg, tone = NoticeTone.Danger)
+                }
+                preview?.let { p ->
+                    PreviewCard(p)
+                }
             }
             DialogButtons(
                 confirm = AppStrings.current.pluginsSubConfirmBtn,

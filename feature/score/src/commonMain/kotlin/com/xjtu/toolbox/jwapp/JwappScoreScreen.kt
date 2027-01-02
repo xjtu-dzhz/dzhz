@@ -755,7 +755,7 @@ fun GpaModeBreakdown(
  * 对不上的课在这里也看得到；已补进上面列表的标「已补全」。
  */
 @Composable
-private fun ReportSheet(
+internal fun ReportSheet(
     show: Boolean,
     termName: String,
     grades: List<com.xjtu.toolbox.score.ReportedGrade>?,
@@ -769,7 +769,7 @@ private fun ReportSheet(
     val commonStrings = CommonStrings.current
     val summary = DzhzTheme.colors.muted
     RoundSheet(show = show, title = strings.scoreReportTitle, onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
             Text(
                 listOf(termName, strings.scoreReportSubtitle).filter { it.isNotBlank() }.joinToString(" · "),
                 style = DzhzTheme.type.note, color = summary, modifier = Modifier.padding(bottom = 10.dp),
