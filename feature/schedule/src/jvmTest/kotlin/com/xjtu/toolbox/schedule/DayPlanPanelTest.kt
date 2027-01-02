@@ -31,6 +31,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.jsonObject
 
@@ -42,12 +43,14 @@ class DayPlanPanelTest {
     private val asked = mutableListOf<String>()
     private val added = mutableListOf<Pair<LocalDate, List<PlanItem>>>()
     private var snapshot by mutableStateOf("今天没有课")
+    private var gate: CompletableDeferred<Unit>? = null
 
     @BeforeTest fun setUp() {
         AgentInsightHub.insights = object : AgentInsights {
             override val available = true
             override suspend fun run(spec: InsightSpec, input: String, force: Boolean, onProgress: (String) -> Unit): InsightOutcome {
                 asked += input
+                gate?.await()
                 return InsightOutcome.Ok(AppJson.parseToJsonElement(PLAN).jsonObject, Clock.System.now().toEpochMilliseconds(), cached = false)
             }
         }
@@ -130,6 +133,23 @@ class DayPlanPanelTest {
         click(strings.dayPlanSubmit)
         assertEquals(2, asked.size)
         assertTrue("2027-01-05" in asked.last())
+        assertTrue(shows(strings.dayPlanTitle(strings.dayTomorrow)))
+    }
+
+    @Test fun oldPlanKeepsItsDateUntilTheNewOneArrives() = panel {
+        click(strings.dayPlanSubmit)
+        click(strings.dayToday)
+        click(strings.dayTomorrow)
+        val waiting = CompletableDeferred<Unit>()
+        gate = waiting
+        click(strings.dayPlanSubmit)
+        assertEquals(2, asked.size)
+        assertTrue(shows(strings.dayPlanTitle(strings.dayToday)), "明天的还没排出来，屏上仍是今天的")
+        click(strings.dayPlanAddEvent)
+        assertEquals(today, added.single().first)
+
+        waiting.complete(Unit)
+        run()
         assertTrue(shows(strings.dayPlanTitle(strings.dayTomorrow)))
     }
 

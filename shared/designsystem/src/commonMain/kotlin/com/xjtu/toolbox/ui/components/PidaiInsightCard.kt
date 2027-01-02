@@ -113,7 +113,7 @@ class InsightState internal constructor(
 }
 
 /**
- * [input] 为 null 表示页面数据还没好，先不动。第一次有了就画缓存，没有或过期了再调一次模型；
+ * [input] 为 null 表示页面数据还没好，先不动。面板一出来先画缓存；第一次有输入时，没有结果或已过期就调一次模型，
  * 之后再变只记下来，等用户点刷新。[auto] 为 false 时第一次也不调（要用户先说话的面板用）。
  */
 @Composable
@@ -132,7 +132,7 @@ fun rememberInsight(spec: InsightSpec, input: String?, auto: Boolean = true): In
         if (!auto || input == null) return@LaunchedEffect
         val hit = state.outcome as? InsightOutcome.Ok
         val fresh = hit != null && state.answered == input && Clock.System.now().toEpochMilliseconds() - hit.at < spec.ttlMs
-        if (!fresh) state.run(force = false)
+        if (!fresh) state.run(input, force = false)
     }
     return state
 }

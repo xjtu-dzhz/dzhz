@@ -155,6 +155,8 @@ internal fun DayPlanPanel(
     }
     // 把排好的加进日程会改动 [snapshot]，不能因此重排；点重新生成时才带上最新的
     val state = rememberInsight(DAY_PLAN, asked?.let { request(it, plannedDate) }, auto = false)
+    // 屏上这份结果排的是哪天：重新提交后、新结果出来之前，还是原来那天
+    val shownDate = remember(state.answered) { plannedDate }
     fun submit() {
         if (state.loading) return
         val said = draft.trim()
@@ -173,8 +175,8 @@ internal fun DayPlanPanel(
     fun addable(item: PlanItem?) = item != null && (item.todo || onAdd != null)
     fun add(indexed: List<Pair<Int, PlanItem>>) {
         val (todos, events) = indexed.partition { it.second.todo }
-        val ok = todos.filter { addTodo(plannedDate, it.second) } + events
-        if (events.isNotEmpty()) onAdd?.invoke(plannedDate, events.map { it.second })
+        val ok = todos.filter { addTodo(shownDate, it.second) } + events
+        if (events.isNotEmpty()) onAdd?.invoke(shownDate, events.map { it.second })
         added = added + ok.map { it.first }
     }
     fun pending(json: JsonObject) = planBlocks(json).map(::planItemOf).withIndex()
@@ -182,7 +184,7 @@ internal fun DayPlanPanel(
     fun nameOf(date: LocalDate) = choices.firstOrNull { it.second == date }?.first ?: date.toString().substring(5).replace('-', '/')
     PidaiInsightPanel(
         // 标题说的是下面排好的那天，输入框里的标记是接下来要排的那天
-        title = strings.dayPlanTitle(nameOf(if (state.outcome != null || state.loading) plannedDate else targetDate)),
+        title = strings.dayPlanTitle(nameOf(if (state.outcome != null) shownDate else if (state.loading) plannedDate else targetDate)),
         state = state,
         hint = strings.dayPlanHint,
         trailing = scope.trailing,
