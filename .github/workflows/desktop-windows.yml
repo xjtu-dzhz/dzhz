@@ -98,6 +98,7 @@ jobs:
             shared/data/build/reports/tests/**
             desktop/build/compose/logs/**
             desktop/build/tmp/prepareStartupImage/*.log
+            desktop/build/tmp/prepareStartupImage/startup.classlist
             desktop/build/compose/tmp/*.args.txt
 
   # 只有真正发版才提权：从 package 的 artifact 取产物挂 Release（CodeRabbit：

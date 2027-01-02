@@ -346,7 +346,7 @@ tasks.register<org.gradle.api.tasks.bundling.Tar>("packageTarGz") {
  * 给 Windows 的免安装目录配上启动加速：试运行一次，把启动用到的类记成 `startup.classlist`，并在启动参数里写上归档的位置。
  * 归档本身由装好的应用在用户电脑上生成，见 `DesktopStartupArchive`。
  *
- * 试运行用独立的空数据目录、停在演示账号的首页，不联网。需要能开窗口的桌面会话。
+ * 试运行用独立的空数据目录、用演示账号打开首页和日程，不联网。需要能开窗口的桌面会话。
  */
 @DisableCachingByDefault(because = "要真的运行一次应用")
 abstract class PrepareStartupImage : DefaultTask() {
@@ -362,7 +362,7 @@ abstract class PrepareStartupImage : DefaultTask() {
         val app = File(image, "app")
         val home = File(temporaryDir, "home").apply { deleteRecursively() }
         val data = File(home, ".local/share/xjtu-dzhz").apply { mkdirs() }
-        File(data, "app_settings.properties").writeText("eula_accepted_version=9999\n")
+        File(data, "app_settings.properties").writeText("eula_accepted_version=9999\ndefault_tab=HOME\n")
         File(data, "demo_account.properties").writeText("selection=active\n")
         val noHosts = File(temporaryDir, "hosts").apply { writeText("") }
         val list = File(temporaryDir, "startup.classlist").apply { delete() }
@@ -373,6 +373,9 @@ abstract class PrepareStartupImage : DefaultTask() {
         val main = launch("run.log", options = "-XX:DumpLoadedClassList=\"$list\"")
         try {
             Thread.sleep(TRAIN_MS)
+            // 默认落在日程页，也有人改成首页，两页的类都要
+            launch("open.log", "xjtu://schedule").waitFor(30, TimeUnit.SECONDS)
+            Thread.sleep(PAGE_MS)
             check(main.isAlive) { "试运行提前退出（${main.exitValue()}），见 ${File(temporaryDir, "run.log")}" }
             // 类清单在进程正常退出时才写完
             launch("quit.log", "--quit").waitFor(30, TimeUnit.SECONDS)
@@ -381,8 +384,10 @@ abstract class PrepareStartupImage : DefaultTask() {
             (main.descendants().toList() + main.toHandle()).forEach { it.destroyForcibly() }
         }
         val names = list.takeIf { it.isFile }?.readLines().orEmpty()
-        // 停在协议页或登录页的话，首页要用的类就没记进去
-        check(names.any { it.startsWith("com/xjtu/toolbox/home/HomeScreenKt") }) { "试运行没有走到首页，共 ${names.size} 行" }
+        // 停在协议页或登录页的话，这两页要用的类就没记进去
+        for (page in listOf("com/xjtu/toolbox/home/HomeScreenKt", "com/xjtu/toolbox/schedule/ScheduleScreenKt")) {
+            check(names.any { it.startsWith(page) }) { "试运行没有打开 $page，共 ${names.size} 行" }
+        }
         list.copyTo(File(app, list.name), overwrite = true)
         val cfg = app.listFiles { file -> file.extension == "cfg" }.orEmpty().single()
         cfg.writeText(cfg.readText().trimEnd() + "\r\njava-options=-XX:SharedArchiveFile=\$APPDIR\\startup.jsa\r\n")
@@ -392,6 +397,7 @@ abstract class PrepareStartupImage : DefaultTask() {
     private companion object {
         /** 留足 CI 机器冷启动、软件渲染的时间。 */
         const val TRAIN_MS = 40_000L
+        const val PAGE_MS = 15_000L
     }
 }
 
