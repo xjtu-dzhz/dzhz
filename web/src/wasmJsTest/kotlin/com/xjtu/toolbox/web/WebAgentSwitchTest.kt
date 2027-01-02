@@ -111,6 +111,17 @@ class WebAgentSwitchTest {
     }
 
     @Test
+    fun newConversationIsOnlyCreatedWhenSomethingIsSent() = runTest {
+        withSession { session ->
+            open(session, "a")
+            session.newSession()
+            assertNull(session.currentSessionId)
+            settle()
+            assertEquals(0, created)
+        }
+    }
+
+    @Test
     fun firstMessageUsesTheConversationBeingCreated() = runTest {
         withSession { session ->
             session.newSession()

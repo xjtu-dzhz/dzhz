@@ -347,6 +347,8 @@ internal data class AgentSessionDto(
     val createdAt: Long,
     val updatedAt: Long,
     val locked: Boolean,
+    /** 一条消息都没有。 */
+    val empty: Boolean,
 )
 
 /** `GET /api/agent/sessions/{id}` 的 `data`：`conversation` 为 `null` = **这条会话不在了**。 */
@@ -430,7 +432,7 @@ internal data class AgentStopBody(val sessionId: String? = null)
 
 // ── 映射与小常量 ──────────────────────────────────────────────────────────
 
-private fun AgentSession.dto() = AgentSessionDto(id, title, createdAt, updatedAt, locked)
+private fun AgentSession.dto() = AgentSessionDto(id, title, createdAt, updatedAt, locked, empty)
 
 private fun StoredMessage.dto() = StoredMessageDto(
     role = role,

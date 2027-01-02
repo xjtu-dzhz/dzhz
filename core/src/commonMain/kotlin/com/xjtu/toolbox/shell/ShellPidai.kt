@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.agent.AgentSession
 import com.xjtu.toolbox.agent.PidaiHome
 import com.xjtu.toolbox.agent.PidaiOrb
 import com.xjtu.toolbox.agent.PidaiStage
@@ -71,7 +72,7 @@ fun ShellPidaiAccessory(stage: PidaiStage, nav: ShellNavState, form: ShellBarAcc
 
 /** 扒在屏幕边上的那只，加上点开的对话卡片。画在 [AppShell] 上面，和它一样铺满窗口。 */
 @Composable
-fun ShellPidaiHost(stage: PidaiStage, nav: ShellNavState, demo: Boolean, open: (AppRoute) -> Unit, chat: @Composable (onNavigate: (AppRoute) -> Unit) -> Unit) {
+fun ShellPidaiHost(stage: PidaiStage, nav: ShellNavState, demo: Boolean, open: (AppRoute) -> Unit, sessions: () -> List<AgentSession> = { emptyList() }, chat: @Composable (onNavigate: (AppRoute) -> Unit) -> Unit) {
     val wide = isWideLayout()
     PidaiStageHost(
         stage = stage,
@@ -80,6 +81,7 @@ fun ShellPidaiHost(stage: PidaiStage, nav: ShellNavState, demo: Boolean, open: (
         demo = demo,
         barClearance = if (wide) 0.dp else BAR_CLEARANCE,
         leftWall = !wide,
+        sessions = sessions,
     ) { onNavigate, _ ->
         // 对话里的弹窗靠 Scaffold 画，卡片在 AppShell 外面，得自带一个；底色和留白由卡片给
         AppPageScaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0)) { chat(onNavigate) }
