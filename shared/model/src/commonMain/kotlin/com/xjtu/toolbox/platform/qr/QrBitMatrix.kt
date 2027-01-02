@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.platform.qr
 
 /** 一个可改的位矩阵 —— zxing 3.5.4 `com.google.zxing.common.BitMatrix` 的移植。 */
-class QrBitMatrix(val width: Int, val height: Int) {
+class QrBitMatrix(override val width: Int, override val height: Int) : QrModules {
 
     private val rowSize: Int = (width + 31) / 32
     private val bits: IntArray = IntArray(rowSize * height)
@@ -13,6 +13,10 @@ class QrBitMatrix(val width: Int, val height: Int) {
     fun copy() = QrBitMatrix(width, height).also { bits.copyInto(it.bits) }
 
     fun get(x: Int, y: Int): Boolean = ((bits[y * rowSize + (x / 32)] ushr (x and 0x1f)) and 1) != 0
+
+    override fun isDark(x: Int, y: Int): Boolean = get(x, y)
+
+    override fun paint(x: Int, y: Int, dark: Boolean) = if (dark) set(x, y) else unset(x, y)
 
     fun set(x: Int, y: Int) {
         bits[y * rowSize + (x / 32)] = bits[y * rowSize + (x / 32)] or (1 shl (x and 0x1f))

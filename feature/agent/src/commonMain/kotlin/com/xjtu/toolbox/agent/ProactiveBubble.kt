@@ -65,7 +65,7 @@ import com.xjtu.toolbox.notification.noticeShortTitle
 enum class ProactiveLevel { OFF, LOW, STANDARD }
 
 /** 这一轮评估时各端手上有的事。拿不到的留空，对应的那条提醒就不触发。 */
-class ProactiveSignals(
+data class ProactiveSignals(
     val balance: Double? = null,
     val nextCourseName: String? = null,
     val minutesToClass: Long? = null,

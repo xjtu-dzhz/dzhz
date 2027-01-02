@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.archive.ArchiveZip
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.archive.ArchiveAccount
 import com.xjtu.toolbox.archive.ArchiveBinaryFile
@@ -393,13 +394,13 @@ private class IosSyncChannel(private val transport: SyncTransport) : SyncTranspo
         throw e
     }
 
-    override fun encode(entries: Map<String, ByteArray>): ByteArray = IosZip.encode(entries)
+    override fun encode(entries: Map<String, ByteArray>): ByteArray = ArchiveZip.encode(entries)
 
     override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> {
         val ours = IosSyncProvider.run?.fetched === bytes
         try {
             // 预览在重组前就筛掉用不上的：别的账号有一份解不开的存储时，不能连自己的也看不了
-            return withContext(Dispatchers.Default) { IosZip.decode(bytes).let { if (ours) it else IosArchive.forPreview(it) } }
+            return withContext(Dispatchers.Default) { ArchiveZip.decode(bytes, iosZipCodec).let { if (ours) it else IosArchive.forPreview(it) } }
         } catch (cancel: CancellationException) {
             if (ours) IosSyncProvider.end()
             throw cancel

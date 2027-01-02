@@ -6,6 +6,7 @@ import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.EventSeat
+import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
@@ -43,7 +44,7 @@ internal class BackgroundCheckRow(
 internal val mobileBackgroundChecks = listOf(
     BackgroundCheckRow(ReminderKind.LIBRARY, { SettingsStrings.current.settingsRemindLibraryDesc }, Icons.Default.EventSeat, SettingsColors.Teal),
     BackgroundCheckRow(ReminderKind.SCHEDULE, { SettingsStrings.current.settingsRemindScheduleDesc }, Icons.Default.CalendarMonth, SettingsColors.Blue),
-    BackgroundCheckRow(ReminderKind.SWIPE, { SettingsStrings.current.mobileBackgroundCheckPreferencesRemindMeNoCardSwipe }, Icons.Default.Notifications, SettingsColors.Green),
+    BackgroundCheckRow(ReminderKind.SWIPE, { SettingsStrings.current.mobileBackgroundCheckPreferencesRemindMeNoCardSwipe }, Icons.Default.HowToReg, SettingsColors.Green),
     BackgroundCheckRow(ReminderKind.LMS, { SettingsStrings.current.settingsRemindLmsDueDesc }, Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo),
     BackgroundCheckRow(ReminderKind.LMS_MESSAGE, { SettingsStrings.current.noticeLmsMessageSummary }, Icons.Default.Notifications, SettingsColors.Indigo),
     BackgroundCheckRow(ReminderKind.GRADE, { SettingsStrings.current.settingsRemindGradeDesc }, Icons.Default.Star, SettingsColors.Purple),
@@ -62,6 +63,10 @@ fun MobileBackgroundCheckPreferences(
     ready: Boolean = true,
     restoresPermissionResult: Boolean = true,
     afterLmsDue: @Composable () -> Unit = {},
+    /** 这一端查的内容和时刻与公共说明不同时，给出自己的说明。 */
+    summaryOf: (ReminderKind) -> String? = { null },
+    /** 卡片最后一行，放这一端才有的系统设置入口。 */
+    footer: @Composable () -> Unit = {},
 ) {
     // Only launchers that restore a pending result may restore a disabled switch.
     var pending by if (restoresPermissionResult) rememberSaveable { mutableStateOf<String?>(null) }
@@ -73,7 +78,7 @@ fun MobileBackgroundCheckPreferences(
     }
     LaunchedEffect(pending, resumeRevision) {
         if (pending == null) return@LaunchedEffect
-        delay(if (resumeRevision > 0) 1_500L else 60_000L)
+        delay(if (resumeRevision > 0) 1_500L else 300_000L)
         pending = null
         showFailure(SettingsStrings.current.notificationPermissionInterrupted)
     }
@@ -92,7 +97,7 @@ fun MobileBackgroundCheckPreferences(
                 title = row.kind.title,
                 enabled = ready && pending == null,
                 loading = pending == row.kind.key,
-                summary = row.summaryFor(separateLmsChannels),
+                summary = summaryOf(row.kind) ?: row.summaryFor(separateLmsChannels),
                 checked = checked(row.kind),
                 startAction = { SettingsIcon(row.icon, row.color) },
                 onCheckedChange = { enabled ->
@@ -114,5 +119,6 @@ fun MobileBackgroundCheckPreferences(
             )
             if (row.kind == ReminderKind.LMS) afterLmsDue()
         }
+        footer()
     }
 }

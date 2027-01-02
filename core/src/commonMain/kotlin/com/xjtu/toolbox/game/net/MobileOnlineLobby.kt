@@ -49,11 +49,16 @@ import io.github.dzhz.ui.theme.DzhzTheme
 /**
  * 手机上的联机大厅：创建或加入房间、房主显示二维码候人、加入方扫码连接。三种棋共用，连上之后把会话交给棋盘页。
  * 流程在 [OnlineLobbyState]；各端只给蓝牙（[host] 与 [bluetooth]）和相机。没有蓝牙的端不显示联机入口。
+ *
+ * @param nearLink 星闪的权限，没有星闪的端不给。不答应也能联机，走蓝牙。
+ * @param grantOnce 系统的一次答复只够连一次（鸿蒙）。加入方扫码耗时较长，改为扫到码、连接之前才问。
  */
 class MobileOnlineLobby(
     override val host: OnlineLobbyHost,
     private val bluetooth: SystemPermission,
     private val camera: QrCamera,
+    private val nearLink: SystemPermission? = null,
+    private val grantOnce: Boolean = false,
 ) : OnlineLobby {
 
     @Composable
@@ -66,18 +71,30 @@ class MobileOnlineLobby(
         hostOptions: (@Composable () -> Unit)?,
     ) {
         val gate = rememberPermissionGate(bluetooth)
+        val nearLinkGate = nearLink?.let { rememberPermissionGate(it) }
 
         // 点了「创建」「加入」才问蓝牙权限，单机和同屏双人碰不到；答复回来之后才真正开房、进扫码
-        fun withBluetooth(action: () -> Unit) = gate.ask { answer ->
-            when {
-                state.stage != LobbyStage.CHOOSE -> Unit
-                answer == PermissionResult.Granted -> action()
-                else -> state.fail(CoreStrings.current.lobbyBluetoothPermission)
+        fun withPermission(useNearLink: Boolean, action: () -> Unit) {
+            val asked = state.stage
+            gate.ask { answer ->
+                when {
+                    state.stage != asked -> Unit
+                    answer != PermissionResult.Granted -> state.fail(CoreStrings.current.lobbyBluetoothPermission)
+                    nearLinkGate == null || !useNearLink -> action()
+                    else -> nearLinkGate.ask { if (state.stage == asked) action() }
+                }
             }
         }
 
-        fun startHost() = state.startHost(kind, ruleParam) { session, hostFirst, rule -> onSessionReady(session, true, hostFirst, rule) }
-        fun join(code: String) = state.startJoinWith(code, kind) { session, hostFirst, rule -> onSessionReady(session, false, hostFirst, rule) }
+        fun startHost() = withPermission(useNearLink = true) {
+            state.startHost(kind, ruleParam) { session, hostFirst, rule -> onSessionReady(session, true, hostFirst, rule) }
+        }
+        fun startJoin() = if (grantOnce) state.beginScanning() else withPermission(useNearLink = false, state::beginScanning)
+        fun join(code: String) {
+            val room = OnlineQrPayload.decode(code)
+            fun connect() = state.startJoinWith(code, kind) { session, hostFirst, rule -> onSessionReady(session, false, hostFirst, rule) }
+            if (grantOnce && room != null) withPermission(useNearLink = room.nearLinkRevision != null, ::connect) else connect()
+        }
         val cancel = {
             state.reset()
             onCancel()
@@ -89,7 +106,7 @@ class MobileOnlineLobby(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 when (stage) {
-                    LobbyStage.CHOOSE -> Choose(state, hostOptions, { withBluetooth(::startHost) }, { withBluetooth(state::beginScanning) })
+                    LobbyStage.CHOOSE -> Choose(state, hostOptions, ::startHost, ::startJoin)
                     LobbyStage.HOST_WAITING -> {
                         RoomCode(state.qrText)
                         Gap(12)

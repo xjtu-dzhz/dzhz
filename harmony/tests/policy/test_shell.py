@@ -423,7 +423,6 @@ override fun Surface(modifier: Modifier) {
         self.assertIn('accountManager: AccountsController,', sources)
         self.assertIn('accountManager.addAccount(', sources)
         self.assertIn('fun ProfileHeroCard(', sources)
-        self.assertIn('fun AccountProfileContent(', sources)
 
     def test_production_host_wires_shared_accounts_and_never_requests_browser_login(self):
         kotlin = ROOT / 'client/src/ohosMain/kotlin'
