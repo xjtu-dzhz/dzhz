@@ -2,8 +2,8 @@ package com.xjtu.toolbox.update
 
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.bulletin.BulletinRules
-import com.xjtu.toolbox.settings.ChangelogGroup
 import com.xjtu.toolbox.settings.ChangelogSource
+import com.xjtu.toolbox.settings.ParsedChangelogVersion
 
 /**
  * 全应用更新日志的读取入口。
@@ -15,21 +15,6 @@ import com.xjtu.toolbox.settings.ChangelogSource
  *
  * ⚠️ 发版前必须为新 versionName 在 `changelog.json` 最前面追加条目；启动期会校验。
  */
-data class VersionChangelog(
-    val items: List<Pair<String, String>>,
-    /**
-     * 发版时**仍然存在**的问题，每条写成一句用户看得懂的话
-     * （「入馆后可能仍显示『取消预约』」）。
-     *
-     * 不是 issue 号：这个列表原样渲染在 What's New 弹窗的「已知问题」下面，
-     * 填 `"39"` 用户看到的就是一个光秃秃的「39」。也不要把这个版本**修好**的
-     * issue 写进来——那是 [items] 的事。
-     */
-    val issues: List<String> = emptyList(),
-    /** 全部改动，按组折叠；有它时 [items] 只是发版时挑出的重点。6.6.7 及以前没有。 */
-    val groups: List<ChangelogGroup> = emptyList(),
-)
-
 object AppChangelog {
 
     private const val CHANGELOG_RESOURCE = "content/changelog.json"
@@ -38,23 +23,21 @@ object AppChangelog {
      * 倒序排列：第一个元素是最新版本。
      * 数据来自 `shared/model/src/commonMain/resources/content/changelog.json`，新增版本只在最前面追加即可。
      */
-    val ENTRIES: List<Pair<String, VersionChangelog>> = loadEntries()
+    val ENTRIES: List<ParsedChangelogVersion> = loadEntries()
 
-    private fun loadEntries(): List<Pair<String, VersionChangelog>> {
+    private fun loadEntries(): List<ParsedChangelogVersion> {
         val stream = AppChangelog::class.java.classLoader?.getResourceAsStream(CHANGELOG_RESOURCE)
             ?: throw IllegalStateException("安装包里没有 $CHANGELOG_RESOURCE（期望来自 shared/model/src/commonMain/resources/$CHANGELOG_RESOURCE）") // l10n-ignore
         val raw = stream.use { it.readBytes().decodeToString() }
-        return ChangelogSource.parseVersions(raw).map { entry ->
-            entry.version to VersionChangelog(items = entry.items, issues = entry.issues, groups = entry.groups)
-        }
+        return ChangelogSource.parseVersions(raw)
     }
 
     /** 当前版本对应的 changelog（找不到时返回 null）。 */
-    val current: VersionChangelog?
-        get() = ENTRIES.firstOrNull { it.first == core(BuildConfig.VERSION_NAME) }?.second
+    val current: ParsedChangelogVersion?
+        get() = ENTRIES.firstOrNull { it.version == core(BuildConfig.VERSION_NAME) }
 
     /** 上次看过 [lastSeen] 之后、到当前版本为止的新条目（最新在前）。 */
-    fun since(lastSeen: String?): List<Pair<String, VersionChangelog>> =
+    fun since(lastSeen: String?): List<ParsedChangelogVersion> =
         since(lastSeen, BuildConfig.VERSION_NAME, ENTRIES)
 
     /**
@@ -65,11 +48,11 @@ object AppChangelog {
     internal fun since(
         lastSeen: String?,
         current: String,
-        entries: List<Pair<String, VersionChangelog>>,
-    ): List<Pair<String, VersionChangelog>> {
-        if (lastSeen == null) return entries.filter { it.first == core(current) }
-        return entries.filter { (ver, _) ->
-            BulletinRules.compareVersions(ver, current) <= 0 && BulletinRules.compareVersions(ver, lastSeen) > 0
+        entries: List<ParsedChangelogVersion>,
+    ): List<ParsedChangelogVersion> {
+        if (lastSeen == null) return entries.filter { it.version == core(current) }
+        return entries.filter {
+            BulletinRules.compareVersions(it.version, current) <= 0 && BulletinRules.compareVersions(it.version, lastSeen) > 0
         }
     }
 

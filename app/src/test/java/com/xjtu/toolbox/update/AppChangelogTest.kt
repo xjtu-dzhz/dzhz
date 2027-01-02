@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.update
 
 import com.xjtu.toolbox.settings.ChangelogSource
+import com.xjtu.toolbox.settings.ParsedChangelogVersion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -8,9 +9,9 @@ import org.junit.Test
 
 class AppChangelogTest {
 
-    private val entries = listOf("5.2.1", "5.2.0", "5.1.1", "5.1.0").map { it to VersionChangelog(emptyList()) }
+    private val entries = listOf("5.2.1", "5.2.0", "5.1.1", "5.1.0").map { ParsedChangelogVersion(it, emptyList()) }
 
-    private fun since(lastSeen: String?, current: String) = AppChangelog.since(lastSeen, current, entries).map { it.first }
+    private fun since(lastSeen: String?, current: String) = AppChangelog.since(lastSeen, current, entries).map { it.version }
 
     @Test
     fun `升到开发版不弹：它的条目还没写全`() {
@@ -43,15 +44,16 @@ class AppChangelogTest {
     fun `随包 JSON 日志与 AppChangelog 一致且格式合法`() {
         val raw = java.io.File("../shared/model/src/commonMain/resources/content/changelog.json").readText(Charsets.UTF_8)
         val parsed = ChangelogSource.parse(raw)
-        val expected = AppChangelog.ENTRIES.map { (version, log) -> ChangelogSource.entry(version, log.items, log.issues, log.groups) }
+        val expected = AppChangelog.ENTRIES.map { ChangelogSource.entry(it.version, it.items, it.issues, it.groups) }
         assertEquals(expected, parsed)
 
-        val versions = AppChangelog.ENTRIES.map { it.first }
+        val versions = AppChangelog.ENTRIES.map { it.version }
         assertTrue("日志不能为空", versions.isNotEmpty())
         assertEquals("版本号必须唯一", versions.size, versions.toSet().size)
         // 兼容历史两段式版本号（如 5.0、4.8）与预发布标识（如 4.0-beta2）
         val versionRegex = Regex("""^\d+(\.\d+){1,2}(-[A-Za-z0-9.]+)?$""")
-        for ((version, log) in AppChangelog.ENTRIES) {
+        for (log in AppChangelog.ENTRIES) {
+            val version = log.version
             assertTrue("版本号格式不合法: $version", versionRegex.matches(version))
             val all = log.items + log.groups.flatMap { it.items }
             assertTrue("$version 没有内容", all.isNotEmpty())

@@ -15,6 +15,9 @@ data class ChangelogGroup(val title: String, val items: List<Pair<String, String
  *
  * 有 [groups] 的版本，[items] 是发版时挑出的重点，直接显示；全部改动在 [groups] 里，按组折叠。
  * 没有 [groups] 的（6.6.7 及以前）[items] 就是全部。
+ *
+ * [issues] 是发版时仍然存在的问题，每条写成一句用户看得懂的话，原样显示在「已知问题」下面；
+ * 不写 issue 号，也不写这一版已经修好的。
  */
 data class ParsedChangelogVersion(
     val version: String,
