@@ -208,7 +208,7 @@
   "list_separator": "、",
   "prompt_version_title": "v{version} 用着还顺手吗？",
   "prompt_received_toast": "已收到，感谢反馈",
-  "feedback_public_warning": "反馈会公开展示，请勿留个人信息。",
+  "feedback_public_warning": "精选反馈会公开，请勿填写个人信息。",
   "prompt_need_detail_label": "在哪个页面、做了什么",
   "prompt_note_optional_label": "备注（选填）",
   "prompt_need_detail_error": "请写明页面和操作",
