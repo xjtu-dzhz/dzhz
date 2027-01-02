@@ -20,6 +20,7 @@
   "dev_add_demo_confirm_summary": "After adding, you can switch to [?Xiaodai?] in Account Management.",
   "dev_add_action": "Add",
   "dev_demo_added_toast": "Added — switch to it in Account Management",
+  "launch_after_ongoing": "This page is still in progress. It will open when you finish",
   "demo_unavailable": "This feature is unavailable in demo mode",
   "demo_week_label": "Week {week}",
   "demo_term_label": "Term {term}",

@@ -20,6 +20,7 @@
   "dev_add_demo_confirm_summary": "添加后可在账号管理中切换到小岱。",
   "dev_add_action": "添加",
   "dev_demo_added_toast": "已添加，可在账号管理中切换",
+  "launch_after_ongoing": "这一页还没结束，结束后再打开",
   "demo_unavailable": "演示模式下该功能暂不可用",
   "demo_week_label": "第 {week} 周",
   "demo_term_label": "{term} 学期",
