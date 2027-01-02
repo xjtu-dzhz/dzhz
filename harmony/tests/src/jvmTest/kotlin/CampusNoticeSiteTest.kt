@@ -44,6 +44,47 @@ class CampusNoticeSiteTest {
         } finally { http.close() }
     }
 
+    /** 两版验证页都要能过；拿到的 client_id 之后按域名带上，不再重复验证。 */
+    @Test fun nativeAdapterPassesSiteChallengeOncePerDomain() = runTest {
+        val scripts = mapOf(
+            "https://new.fixture.invalid/list.htm" to "var challengeId = 'c1'; var a = 7; var b = 5; var operator = '*';",
+            "https://old.fixture.invalid/list.htm" to "var challengeId = 'c1'; var answer = 35;",
+        )
+        for ((url, script) in scripts) {
+            var solved = 0
+            val http = HttpClient(MockEngine { call ->
+                when {
+                    call.url.encodedPath == "/dynamic_challenge" -> {
+                        solved++
+                        assertEquals(HttpMethod.Post, call.method)
+                        val body = (call.body as io.ktor.http.content.TextContent).text
+                        assertTrue("\"challenge_id\":\"c1\"" in body && "\"answer\":35" in body, body)
+                        assertEquals("operator" in script, "\"hash\"" in body)
+                        respond("""{"success":true,"client_id":"ok"}""")
+                    }
+                    call.headers[HttpHeaders.Cookie] == "client_id=ok" -> respond("正文")
+                    else -> respond("<html><script>$script fetch('/dynamic_challenge')</script></html>")
+                }
+            }) { followRedirects = false }
+            try {
+                val pages = KtorNoticePages(http)
+                assertEquals("正文", pages.page(url))
+                assertEquals("正文", pages.page(url))
+                assertEquals(1, solved)
+            } finally { http.close() }
+        }
+    }
+
+    @Test fun challengeThatNeverPassesIsNotHandedOverAsContent() = runTest {
+        val http = HttpClient(MockEngine { call ->
+            if (call.method == HttpMethod.Post) respond("""{"success":false,"message":"Invalid challenge"}""")
+            else respond("<script>var challengeId = 'x'; var answer = 1; '/dynamic_challenge'</script>")
+        }) { followRedirects = false }
+        try {
+            assertFailsWith<Exception> { KtorNoticePages(http).page("https://blocked.fixture.invalid/list.htm") }
+        } finally { http.close() }
+    }
+
     @Test fun splitDatesAndReversePaginationStayOnOrigin() {
         val site = CampusNoticeSite(source)
         val first = site.page(1, { false }) {
