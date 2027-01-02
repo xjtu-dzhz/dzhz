@@ -119,4 +119,17 @@ class CampusCardAnalysisTest {
             ).isEmpty()
         )
     }
+
+    /** 消费排行跨月合计：某个月排在十名以后的那一笔也得算进去。 */
+    @Test
+    fun monthlyMerchants_keepThoseBelowTenth() {
+        fun spend(month: Int, merchant: String, amount: Double) =
+            Transaction(time = "2026-0$month-05 12:00:00", merchant = merchant, amount = -amount)
+        val june = (1..10).map { spend(6, "档口$it", 100.0 + it) } + spend(6, "面馆", 5.0)
+        val months = calculateMonthlyStats(june + spend(7, "面馆", 300.0))
+
+        val noodles = months.flatMap { it.topMerchants }.filter { it.name == "面馆" }
+        assertEquals(305.0, noodles.sumOf { it.totalAmount }, 0.001)
+        assertEquals(2, noodles.sumOf { it.count })
+    }
 }

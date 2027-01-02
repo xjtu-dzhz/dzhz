@@ -100,14 +100,16 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
             ) {
                 TextField(
                     value = title,
-                    onValueChange = { title = it.take(80) },
+                    onValueChange = { title = it },
+                    maxCount = 80,
                     label = strings.todoTitleLabel,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 TextField(
                     value = note,
-                    onValueChange = { note = it.take(500) },
+                    onValueChange = { note = it },
+                    maxCount = 500,
                     label = strings.todoNoteLabel,
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),

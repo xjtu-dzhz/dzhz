@@ -406,7 +406,7 @@ fun HopScreen(
                                 } else null,
                                 FloatingTool(
                                     if (GameSound.enabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                                    if (GameSound.enabled) "关闭音效" else "打开音效",
+                                    "音效", on = GameSound.enabled,
                                 ) { GameSound.enabled = !GameSound.enabled },
                                 FloatingTool(Icons.Default.DeleteOutline, "清除最高分", enabled = canClear, onClick = clear),
                             ),

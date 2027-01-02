@@ -22,8 +22,6 @@
   "dialog_add_title": "添加账号",
   "field_username_label": "学号 / 手机号",
   "field_password_label": "密码",
-  "show_password": "显示密码",
-  "hide_password": "隐藏密码",
   "error_missing_credentials": "请输入学号和密码",
   "dialog_add_confirm": "登录并添加",
   "dialog_switch_title": "切换账号",

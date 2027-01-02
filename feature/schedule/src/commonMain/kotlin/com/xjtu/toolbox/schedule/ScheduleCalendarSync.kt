@@ -835,7 +835,8 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
                 if (target.isAppOwned && (target.calendarId == null || sync.canRename) && sampleKey != null) {
                     TextField(
                         value = alias,
-                        onValueChange = { alias = it.take(32) },
+                        onValueChange = { alias = it },
+                        maxCount = 32,
                         singleLine = true,
                         label = strings.calDialogAliasLabel,
                         enabled = !sync.busy,
@@ -925,7 +926,7 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 if (target != null && (target.calendarId == null || sync.canRename)) {
-                    TextField(value = alias, onValueChange = { alias = it.take(32) }, singleLine = true,
+                    TextField(value = alias, onValueChange = { alias = it }, maxCount = 32, singleLine = true,
                         label = strings.calDialogAliasLabel, enabled = !sync.busy)
                 }
                 val destination = if (target?.calendarId == null && alias.isNotBlank()) proposed

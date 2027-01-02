@@ -54,12 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,7 +77,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.SwapHoriz
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -615,7 +611,6 @@ private fun AddAccountDialog(
     val commonStrings = CommonStrings.current
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var pwdVisible by remember { mutableStateOf(false) }
     var missingError by remember { mutableStateOf(false) }
     // PR T：表单校验失败（学号/密码留空）的错误触感。
     val haptics = io.github.dzhz.ui.rememberHaptics()
@@ -640,16 +635,7 @@ private fun AddAccountDialog(
                 value = password, onValueChange = { password = it; missingError = false },
                 label = strings.fieldPasswordLabel, singleLine = true,
                 modifier = Modifier.fillMaxWidth().sensitive(),
-                visualTransformation = if (pwdVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                trailingIcon = {
-                    AppIconButton(onClick = { pwdVisible = !pwdVisible }, modifier = Modifier.padding(end = 8.dp)) {
-                        Icon(
-                            if (pwdVisible) Icons.Default.Check else Icons.Default.Edit,
-                            contentDescription = if (pwdVisible) strings.hidePassword else strings.showPassword
-                        )
-                    }
-                }
+                password = true,
             )
             if (missingError) {
                 Text(strings.errorMissingCredentials, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
@@ -698,7 +684,6 @@ private fun EditPasswordDialog(
     val strings = AccountStrings.current
     val commonStrings = CommonStrings.current
     var pwd by remember { mutableStateOf("") }
-    var visible by remember { mutableStateOf(false) }
     var emptyError by remember { mutableStateOf(false) }
     RoundDialog(
         show = true,
@@ -711,16 +696,7 @@ private fun EditPasswordDialog(
                 value = pwd, onValueChange = { pwd = it; emptyError = false },
                 label = strings.fieldNewPasswordLabel, singleLine = true,
                 modifier = Modifier.fillMaxWidth().sensitive(),
-                visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                trailingIcon = {
-                    AppIconButton(onClick = { visible = !visible }, modifier = Modifier.padding(end = 8.dp)) {
-                        Icon(
-                            if (visible) Icons.Default.Check else Icons.Default.Edit,
-                            contentDescription = if (visible) strings.hidePassword else strings.showPassword,
-                        )
-                    }
-                }
+                password = true,
             )
             if (emptyError) Text(strings.errorEmptyPassword, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
             DialogButtons(
