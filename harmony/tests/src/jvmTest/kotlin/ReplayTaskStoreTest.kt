@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.harmony
 
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.delay
 import com.xjtu.toolbox.media.DownloadManager
 import com.xjtu.toolbox.media.DownloadEngine
 import com.xjtu.toolbox.media.DownloadFileSystem
@@ -11,10 +13,8 @@ import com.xjtu.toolbox.media.DownloadTask
 import com.xjtu.toolbox.media.JsonDownloadTaskStore
 import com.xjtu.toolbox.platform.CollectionRows
 import com.xjtu.toolbox.platform.ReplayDatabase
-import com.xjtu.toolbox.platform.ReplayRow
 import com.xjtu.toolbox.platform.RowDocuments
 import com.xjtu.toolbox.platform.keyValueStore
-import java.sql.DriverManager
 import java.nio.file.Files
 import kotlin.test.*
 import kotlinx.coroutines.CancellationException
@@ -23,7 +23,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import org.sqlite.SQLiteConfig
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -159,6 +158,7 @@ class ReplayTaskStoreTest {
                 }
                 coroutineScope {
                     val manager = DownloadManager(queue, engine, fs, this)
+                    withTimeout(5_000) { while (queue.getAll().single().status != DownloadStatus.PAUSED) delay(10) }
                     val row = manager.snapshot().tasks.single()
                     assertEquals(DownloadStatus.PAUSED, row.status)
                     assertEquals(240L, row.downloadedSize)
@@ -580,7 +580,7 @@ class CollectionLayoutTest {
             SqliteReplay().use { db ->
                 val store = RowDocuments(db, old) { com.xjtu.toolbox.platform.CollectionRows.Format.JSON }
                 old.putString("items", "[")
-                assertFails { store.getString("items") }
+                assertEquals("[", store.getString("items"), "坏数据原样交回，由读的人处理")
                 assertEquals("[", old.getString("items"))
                 old.putString("items", "[]")
                 assertEquals("[]", store.getString("items"))

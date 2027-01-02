@@ -26,7 +26,7 @@ import kotlinx.serialization.json.JsonPrimitive
 class SyncOtherAccountsTest {
     private val a = ArchiveAccount("2210000001", "_2210000001", "UNDERGRADUATE", 1_000L)
     private val b = ArchiveAccount("2210000002", "_2210000002", "POSTGRADUATE", 2_000L)
-    private val config = WebDavConfig("https://dav.example.com", "dzhz-sync", "alice", "dummy-pw")
+    private var config = WebDavConfig("https://dav.example.com", "dzhz-sync", "alice", "dummy-pw")
     private val destination = "https://dav.example.com|dzhz-sync|alice"
     private val zip = JsonZipCodec()
     private val transport = FakeSyncTransport()
@@ -416,6 +416,8 @@ class SyncOtherAccountsTest {
     fun `旧基线只有整段日程没有按行的记录时，同一条日程以云端为准`() = runTest {
         val phone = client("phone", AccountDevice(listOf(a)).apply { rows = listOf(course(a.accountId, "新地点")) })
         phone.sync()
+        // 旧 Serve 用的目录是旧版建的，没有编号
+        transport.putDirect(SyncPaths.STATE_FILE, AppJson.encodeToString(state().copy(directoryId = "")).encodeToByteArray())
         val serve = client("serve", AccountDevice(listOf(a)).apply { rows = listOf(course(a.accountId, "旧地点")) })
         val store = ArchiveRowFamilies.Family.CUSTOM_COURSES.key
         serve.baseline.save(
@@ -481,6 +483,240 @@ class SyncOtherAccountsTest {
         phone.engine.undoLastAutoSync().getOrThrow()
         phone.sync()
         assertCloudHas(b)
+    }
+
+    @Test
+    fun `新登录的账号同步下来后撤销，云端和其他设备都不删，下次同步取回`() = runTest {
+        val home = homeWithBoth()
+        val phone = client("phone", AccountDevice(listOf(a)))
+        phone.sync()
+        phone.device.saved = listOf(a, b)
+        phone.sync()
+        phone.device.assertHas(b)
+
+        phone.engine.undoLastAutoSync().getOrThrow()
+        assertTrue(phone.device.files.keys.none { it.first == b.suffix })
+        assertTrue(phone.device.rows.of(b.accountId).isEmpty())
+        phone.sync()
+        assertCloudHas(a)
+        assertCloudHas(b)
+        phone.device.assertHas(b)
+        home.sync()
+        home.device.assertHas(b)
+    }
+
+    @Test
+    fun `撤销同步带来的删除，恢复的内容留在本机并补回云端`() = runTest {
+        val home = client("home", AccountDevice(listOf(a)).apply { fill(a) })
+        home.sync()
+        val phone = client("phone", AccountDevice(listOf(a)))
+        phone.sync()
+        home.device.wipe(a)
+        home.sync()
+        phone.sync()
+        assertTrue(phone.device.rows.isEmpty())
+
+        phone.engine.undoLastAutoSync().getOrThrow()
+        phone.sync()
+        phone.device.assertHas(a)
+        assertCloudHas(a)
+    }
+
+    @Test
+    fun `换过同步地址再撤销，新地址上的内容也不删`() = runTest {
+        client("home", AccountDevice(listOf(a)).apply { fill(a) }).sync()
+        val phone = client("phone", AccountDevice(listOf(a)))
+        phone.sync()
+        // 同一个云盘换了域名，基线按地址各记一份
+        config = config.copy(serverUrl = "https://new.example.com")
+        phone.sync()
+
+        phone.engine.undoLastAutoSync().getOrThrow()
+        phone.sync()
+        phone.device.assertHas(a)
+        assertCloudHas(a)
+    }
+
+    @Test
+    fun `撤销同步带来的修改，云端的新内容不被旧的盖掉`() = runTest {
+        val home = client("home", AccountDevice(listOf(a)).apply { fill(a) })
+        home.sync()
+        val phone = client("phone", AccountDevice(listOf(a)))
+        phone.sync()
+        home.device.rows = listOf(course(a.accountId, "主楼"))
+        home.sync()
+        phone.sync()
+
+        phone.engine.undoLastAutoSync().getOrThrow()
+        assertEquals(listOf(course(a.accountId)), phone.device.rows.of(a.accountId))
+        phone.sync()
+        assertEquals(listOf(course(a.accountId, "主楼")), cloudRows().of(a.accountId))
+        assertEquals(listOf(course(a.accountId, "主楼")), phone.device.rows.of(a.accountId))
+    }
+
+    @Test
+    fun `云端目录被清空后同步，本机的不删，重新传上去`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
+        phone.sync()
+        transport.objects.clear()
+        phone.sync()
+        phone.device.assertHas(a)
+        assertCloudHas(a)
+    }
+
+    @Test
+    fun `云端目录被清空后由另一台设备重建，本机多出来的也不删`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
+        phone.sync()
+        val tablet = client("tablet", AccountDevice(listOf(a)))
+        tablet.sync()
+        val added = JsonObject(course(a.accountId) + ("courseName" to JsonPrimitive("后来加的")))
+        phone.device.rows = phone.device.rows + added
+        phone.sync()
+
+        transport.objects.clear()
+        // 平板没有后来加的那条；多同步几次，版本号追上手机记着的
+        repeat(4) {
+            tablet.device.stores["app_settings"] = StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("第$it 次")))
+            tablet.sync()
+        }
+        phone.sync()
+        assertEquals(setOf(course(a.accountId), added), phone.device.rows.of(a.accountId).toSet())
+        assertEquals(setOf(course(a.accountId), added), cloudRows().of(a.accountId).toSet())
+    }
+
+    @Test
+    fun `旧版设备写回时丢了目录编号，删除照常同步`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
+        phone.sync()
+        val tablet = client("tablet", AccountDevice(listOf(a)))
+        tablet.sync()
+        val id = state().directoryId
+        assertTrue(id.isNotEmpty())
+        editCloud { it }
+        transport.putDirect(SyncPaths.STATE_FILE, AppJson.encodeToString(state().copy(directoryId = "")).encodeToByteArray())
+
+        tablet.device.rows = emptyList()
+        tablet.sync()
+        assertEquals(id, state().directoryId)
+        phone.sync()
+        assertTrue(phone.device.rows.isEmpty())
+    }
+
+    @Test
+    fun `编号被旧版设备丢掉期间只下载过一次，接着改，别的设备照常收到`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
+        phone.sync()
+        val tablet = client("tablet", AccountDevice(listOf(a)))
+        tablet.sync()
+        val id = state().directoryId
+        // 旧版设备改了内容并写回，编号没了
+        editCloud { entries ->
+            val path = ArchivePaths.storePath(memory, a.suffix)
+            entries + (path to ArchiveCodec.encodeStore(StoreSnapshot(memory + a.suffix, mapOf("facts" to StoreValue.S("旧版写的"))), memory, a.suffix).encodeToByteArray())
+        }
+        transport.putDirect(SyncPaths.STATE_FILE, AppJson.encodeToString(state().copy(directoryId = "")).encodeToByteArray())
+        tablet.sync()
+        tablet.device.rows = emptyList()
+        tablet.sync()
+
+        assertEquals(id, state().directoryId)
+        phone.sync()
+        assertTrue(phone.device.rows.isEmpty())
+    }
+
+    @Test
+    fun `旧版建的目录没有编号，新版不补发，删除照常同步`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
+        phone.sync()
+        val tablet = client("tablet", AccountDevice(listOf(a)))
+        tablet.sync()
+        transport.putDirect(SyncPaths.STATE_FILE, AppJson.encodeToString(state().copy(directoryId = "")).encodeToByteArray())
+        for (device in listOf(phone, tablet)) {
+            device.baseline.save(destination, checkNotNull(device.baseline.load(destination)).copy(directoryId = ""))
+        }
+
+        tablet.device.rows = emptyList()
+        tablet.sync()
+        assertEquals("", state().directoryId)
+        phone.sync()
+        assertTrue(phone.device.rows.isEmpty())
+    }
+
+    @Test
+    fun `云端有两个账号时目录被清空，也不用换目录，重新传上去`() = runTest {
+        val home = homeWithBoth()
+        transport.objects.clear()
+        // 只登录一个账号的设备先重建，版本比原来低，也不算回退
+        client("phone", AccountDevice(listOf(a)).apply { fill(a) }).sync()
+        home.sync()
+        home.device.assertHas(a)
+        home.device.assertHas(b)
+        assertCloudHas(a)
+        assertCloudHas(b)
+    }
+
+    @Test
+    fun `连着撤销两次，云端都不动，下次同步全部取回`() = runTest {
+        val home = client("home", AccountDevice(listOf(a)).apply { fill(a) })
+        home.sync()
+        val phone = client("phone", AccountDevice(listOf(a)))
+        phone.sync()
+        home.device.rows = listOf(course(a.accountId, "主楼"))
+        home.sync()
+        phone.sync()
+
+        repeat(2) { phone.engine.undoLastAutoSync().getOrThrow() }
+        assertTrue(phone.device.rows.isEmpty())
+        phone.sync()
+        assertEquals(listOf(course(a.accountId, "主楼")), phone.device.rows.of(a.accountId))
+        assertEquals(listOf(course(a.accountId, "主楼")), cloudRows().of(a.accountId))
+    }
+
+    @Test
+    fun `撤销时，以前用过的地址只改确实记着撤销前内容的`() {
+        // 现在的地址：以云端为准；撤掉的新增去掉
+        assertEquals("旧", baselineAfterUndo(saved = "新", now = "新", restored = "旧", current = true))
+        assertEquals(null, baselineAfterUndo(saved = "新", now = "新", restored = null, current = true))
+        // 别的地址记着另一份内容，改了会把本机的修改当成没改过
+        assertEquals("别的", baselineAfterUndo(saved = "别的", now = "新", restored = "旧", current = false))
+        assertEquals("旧", baselineAfterUndo(saved = "新", now = "新", restored = "旧", current = false))
+        // 用户后来自己删了的，撤销前后都没有，删除照样要同步出去
+        assertEquals("新", baselineAfterUndo(saved = "新", now = null, restored = null, current = true))
+    }
+
+    @Test
+    fun `云端有两个账号就升级版本，没有改动也升，旧版设备读不懂会停下`() = runTest {
+        val home = homeWithBoth()
+        assertEquals(MULTI_ACCOUNT_SYNC_VERSION, state().schemaVersion)
+
+        // 升级前留下的目录
+        transport.putDirect(SyncPaths.STATE_FILE, AppJson.encodeToString(state().copy(schemaVersion = 1)).encodeToByteArray())
+        home.baseline.save(destination, checkNotNull(home.baseline.load(destination)).copy(minimumSchemaVersion = 1))
+        home.sync()
+        val version = (AppJson.parseToJsonElement(transport.objects.getValue(SyncPaths.STATE_FILE).bytes.decodeToString()) as JsonObject)
+            .getValue("schemaVersion")
+        // 旧版只认数字 1 和 {"major":2}
+        assertEquals(JsonObject(mapOf("major" to JsonPrimitive(3))), version)
+        assertCloudHas(a)
+        assertCloudHas(b)
+    }
+
+    @Test
+    fun `本机的日程读不出来时，云端那几条不删并取回，以后照常删除`() = runTest {
+        val phone = client("phone", AccountDevice(listOf(a)).apply { fill(a) })
+        phone.sync()
+        val added = JsonObject(course(a.accountId) + ("courseName" to JsonPrimitive("新建的")))
+        phone.device.unreadableCourses = "坏掉的原文"
+        phone.device.rows = listOf(added)
+        phone.sync()
+        assertEquals(setOf(course(a.accountId), added), phone.device.rows.of(a.accountId).toSet())
+        assertEquals(setOf(course(a.accountId), added), cloudRows().of(a.accountId).toSet())
+
+        // 另存的原文一直留着，但这一次已经补回来了
+        phone.device.rows = listOf(added)
+        phone.sync()
+        assertEquals(listOf(added), cloudRows().of(a.accountId))
     }
 
     @Test

@@ -698,11 +698,14 @@ class HarmonyWorkflowGuardrailsTest(unittest.TestCase):
         for action in uses_lines:
             self.assertRegex(action, r"@[0-9a-f]{40}$", f"Unpinned action: {action}")
 
-    def test_release_provenance_waits_for_harmony_assets(self) -> None:
+    def test_release_provenance_survives_harmony_failure(self) -> None:
         text = (WORKFLOW.parent / "build.yml").read_text(encoding="utf-8")
         job = self._extract_block(text, r"^  release-provenance:\n", r"^  [\w-]+:\n")
         self.assertRegex(job, r"needs: \[[^\]]*harmony-release\]")
-        self.assertIn("needs.harmony-release.result != 'success'", job)
+        self.assertIn("if: always()", job)
+        self.assertNotIn("needs.harmony-release.result != 'success'", job)
+        # 没打成时不给旧包出校验和
+        self.assertIn("rm -f release-assets/*.hap release-assets/*.hap.sha256", job)
         self.assertLess(job.index('sha256sum --strict --check "$file.sha256"'), job.index("LC_ALL=C sha256sum"))
 
     def test_no_hardcoded_hapstore_api_keys(self) -> None:

@@ -5,8 +5,17 @@ plugins {
     id("toolbox.kmp.l10n")
 }
 
+// 联网底图的密钥打包时由环境变量给；没有就不用 CARTO，浅色改用 OpenStreetMap
+val generateBasemapKey = tasks.register<GenerateBasemapKeyTask>("generateBasemapKey") {
+    key.set(providers.environmentVariable("CARTO_BASEMAP_KEY").orElse(""))
+    outputDir.set(layout.buildDirectory.dir("generated/basemapKey/kotlin"))
+}
+
 kotlin {
     sourceSets {
+        commonMain {
+            kotlin.srcDir(generateBasemapKey)
+        }
         jvmTest.dependencies {
             implementation(compose.desktop.currentOs)
             implementation(libs.navigationevent.compose)

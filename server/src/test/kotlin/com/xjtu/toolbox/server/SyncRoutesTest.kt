@@ -102,7 +102,7 @@ class SyncRoutesTest {
             return Result.success(RemoteBackupMeta(exists = true, fileName = "state.json", sizeBytes = 1024L, etag = "\"e2\""))
         }
 
-        override suspend fun runSync(trigger: SyncTrigger, force: Boolean): SyncOutcome {
+        override suspend fun runSync(trigger: SyncTrigger, force: Boolean, confirmedReason: String?): SyncOutcome {
             lastTrigger = trigger
             lastForce = force
             return SyncOutcome.Synced(rev = 4L, uploaded = true, appliedKeys = 2, deletedKeys = 0, appliedFiles = 1, summary = "rev 4 done")

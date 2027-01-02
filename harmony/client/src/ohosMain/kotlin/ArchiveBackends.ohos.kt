@@ -25,6 +25,7 @@ import com.xjtu.toolbox.platform.SystemZipCodec
 import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.profile.profileAvatarFileName
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.archive.ArchiveRegistry.Carrier
@@ -450,6 +451,14 @@ internal fun assertArchiveCurrent(epoch: Long, accountIds: Set<String>) = mobile
     }
 }
 
+private fun courseStoreName(owner: String): String =
+    if (owner.isEmpty()) "mobile_schedule_guest" else "mobile_schedule_account_" + base64UrlEncode(owner.encodeToByteArray())
+
+/** 见 [KeyValueCustomCourseStore.discardedRows]，几个账号的合在一起。 */
+internal fun readUnreadableCourses(accounts: List<ArchiveAccount>): String? = (listOf("") + accounts.map { it.accountId })
+    .mapNotNull { KeyValueCustomCourseStore.discardedRows(keyValueStore(courseStoreName(it))) }
+    .joinToString("\n").ifEmpty { null }
+
 internal fun readCustomCourses(
     accounts: List<ArchiveAccount>,
     epoch: Long,
@@ -459,9 +468,7 @@ internal fun readCustomCourses(
     val rows = mutableListOf<JsonElement>()
     for (owner in ownerIds) {
         if (!currentCheck()) throw CancellationException("账号已切换")
-        val name = if (owner.isEmpty()) "mobile_schedule_guest"
-            else "mobile_schedule_account_" + base64UrlEncode(owner.encodeToByteArray())
-        val store = keyValueStore(name) as? CollectionRows.Store ?: continue
+        val store = keyValueStore(courseStoreName(owner)) as? CollectionRows.Store ?: continue
         if (!store.supportsRows("custom_courses")) continue
         rows += mobileAccounts.withIdentityLock {
             check(currentCheck())
