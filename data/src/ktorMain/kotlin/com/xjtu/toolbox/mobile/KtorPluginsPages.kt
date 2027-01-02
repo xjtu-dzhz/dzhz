@@ -1,9 +1,11 @@
 package com.xjtu.toolbox.mobile
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.toArgb
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -19,6 +21,8 @@ import com.xjtu.toolbox.plugin.PluginRecord
 import com.xjtu.toolbox.plugin.demoPluginMarket
 import com.xjtu.toolbox.plugin.demoPluginRecords
 import com.xjtu.toolbox.plugin.demoPluginTags
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +41,7 @@ internal object KtorPluginsSignal {
 internal fun rememberKtorPlugins(context: KtorPageContext): KtorPluginsHandle {
     val workspace = context.workspace
     val open by rememberUpdatedState(context.open)
-    return remember(workspace) {
+    val handle = remember(workspace) {
         workspace.platform.createPlugins(
             navigate = { open(it) },
             onSitesInvalidated = { pluginId ->
@@ -46,6 +50,12 @@ internal fun rememberKtorPlugins(context: KtorPageContext): KtorPluginsHandle {
             },
         )
     }
+    val dark = LocalIsDarkTheme.current
+    val primary = DzhzTheme.colors.accent.toArgb()
+    SideEffect {
+        handle.updateTheme(dark, primary)
+    }
+    return handle
 }
 
 @Composable

@@ -75,6 +75,7 @@ import com.xjtu.toolbox.platform.DeviceCapabilities
 import com.xjtu.toolbox.platform.SystemPermission
 import com.xjtu.toolbox.plugin.MobilePluginHost
 import com.xjtu.toolbox.plugin.PluginArchiveStore
+import com.xjtu.toolbox.plugin.PluginJsBridge
 import com.xjtu.toolbox.plugin.PluginWebTarget
 import com.xjtu.toolbox.plugin.VerifiedWebUiScript
 import com.xjtu.toolbox.qrlogin.QrCamera
@@ -438,6 +439,8 @@ internal interface KtorPluginsHandle {
     suspend fun readSportsRunUi(): VerifiedWebUiScript?
     suspend fun webRecord(pluginId: String): PluginArchiveStore.WebSession
     val supportsJsPlugins: Boolean get() = false
+    val jsBridge: PluginJsBridge? get() = null
+    fun updateTheme(dark: Boolean, primaryColor: Int) {}
     fun onHomePinsEdited(removedIds: Set<String>) {}
 }
 
