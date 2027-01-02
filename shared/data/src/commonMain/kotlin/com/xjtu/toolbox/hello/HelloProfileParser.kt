@@ -19,7 +19,6 @@ fun parseHelloProfile(body: String, siteName: String): HelloProfile {
     val profile = HelloProfile(
         name = stu.str("name"),
         sno = stu.str("sno").ifBlank { stu.str("account") },
-        sex = stu.int("sex"),
         birthdate = stu.str("birthdate"),
         grade = stu.int("grade"),
         campusName = stu.str("campusName"),

@@ -7,59 +7,37 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** #721：字段分级从严、遮挡形状、会话存档的遮挡登记。 */
+/** 收哪些栏目、遮挡形状、会话存档的遮挡登记（#721）。 */
 class StudentInfoPrivacyTest {
 
-    // ── 分级 ──
+    // ── 收哪些栏目 ──
+
+    private fun names(vararg captions: String) =
+        captions.mapNotNull { StudentInfoField.of(it, it, "值") }.map { it.caption to it.level }
 
     @Test
-    fun `公开字段按例子分级`() {
-        for (caption in listOf(
-            "学院", "专业", "班级", "年级", "书院", "校区", "辅导员", "班主任", "姓名", "学号",
-            "院系", "学籍状态", "学生类别", "培养层次", "性别", "在校邮政编码",
-        )) {
-            assertEquals(caption, StudentFieldLevel.PUBLIC, StudentInfoPrivacy.levelOf(caption))
-        }
+    fun `学籍信息公开，本人联系方式和住宿归个人级`() {
+        assertEquals(
+            listOf("学院", "班级", "年级", "学籍状态", "导师姓名").map { it to StudentFieldLevel.PUBLIC },
+            names("院系", "专业班级", "现在年级", "学籍状态", "导师姓名"),
+        )
+        assertEquals(
+            listOf("手机号", "联系电话", "电子信箱", "住宿地址").map { it to StudentFieldLevel.PERSONAL },
+            names("手机号", "联系电话", "电子信箱", "住宿地址"),
+        )
     }
 
+    /** 学工表单里真实存在的栏目名，和收进来的那些只差几个字。 */
     @Test
-    fun `个人字段按例子分级`() {
-        for (caption in listOf("手机号码", "电子邮箱", "电子信箱", "宿舍号", "生源地", "紧急联系电话")) {
-            assertEquals(caption, StudentFieldLevel.PERSONAL, StudentInfoPrivacy.levelOf(caption))
-        }
-    }
-
-    @Test
-    fun `敏感字段按例子分级`() {
-        for (caption in listOf("身份证号", "家庭住址", "血型", "政治面貌", "民族", "宗教信仰", "籍贯", "出生日期")) {
-            assertEquals(caption, StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf(caption))
-        }
-    }
-
-    @Test
-    fun `敏感关键词优先于其他关键词`() {
-        // 「父亲姓名」带「姓名」、「家庭联系电话」带「电话」——敏感词先查，复合字段一律从严
-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("父亲姓名"))
-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("家庭联系电话"))
-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("家长手机号"))
-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("宿舍地址"))
-        // 公开例外：辅导员/班主任的名字与联系方式跟着头衔走
-        assertEquals(StudentFieldLevel.PUBLIC, StudentInfoPrivacy.levelOf("辅导员电话"))
-        assertEquals(StudentFieldLevel.PUBLIC, StudentInfoPrivacy.levelOf("班主任姓名"))
-    }
-
-    @Test
-    fun `认不出的字段一律按敏感`() {
-        for (caption in listOf("未知的字段", "随机栏目XYZ", "新加的信息")) {
-            assertEquals(caption, StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf(caption))
-        }
-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf(""))
-    }
-
-    @Test
-    fun `家庭成员和教育经历整栏从严`() {
-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("姓名", StudentInfoPartScope.RESTRICTED))
-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("联系电话", StudentInfoPartScope.RESTRICTED))
+    fun `其余栏目和认不出的都不收`() {
+        assertEquals(
+            emptyList<Any>(),
+            names(
+                "身份证件号", "性别", "出生日期", "民族", "政治面貌", "生源地(高考时户籍所在地)", "户口所在地", "入学前户口性质",
+                "银行账户", "开户名", "健康状况", "病史", "高考总分", "QQ号", "微信号", "在校邮政编码",
+                "家庭电话", "家庭地址", "紧急联系人电话", "姓名拼音", "入学前单位", "父亲姓名", "新加的栏目", "",
+            ),
+        )
     }
 
     // ── 遮挡 ──

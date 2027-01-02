@@ -111,7 +111,6 @@ import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.plugin.MobilePluginHost
 import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.plugin.VerifiedWebUiScript
-import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.qrlogin.RequestedPermission
 import com.xjtu.toolbox.schedule.ExamItem
@@ -742,7 +741,6 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     }
     override fun currentLaunchGeneration(): Long = Host.launches.generation()
     override fun markLaunchRestored(epoch: Long) = Host.launches.restored(epoch)
-    private var nextPrivacyOwner = 0L
 
     override fun onWorkspaceCreated(epoch: Long, accountId: String, isDemo: Boolean, refreshAppearance: () -> Unit) {
         refreshSyncedAppearance = refreshAppearance
@@ -753,13 +751,6 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     }
 
     override fun acquireWindowBrightness(): () -> Unit = com.xjtu.toolbox.harmony.acquireWindowBrightness()
-    override fun acquireWindowPrivacy(): () -> Unit {
-        val owner = (++nextPrivacyOwner).toString()
-        Host.post("devicePrivacyOn", owner)
-        return { Host.post("devicePrivacyOff", owner) }
-    }
-    override suspend fun verifyDevice(title: String, description: String): DeviceVerificationResult =
-        com.xjtu.toolbox.harmony.verifyDevice(title, description)
     override suspend fun foregroundFix(radius: Int): Pair<Double, Double>? =
         com.xjtu.toolbox.harmony.foregroundFix(radius)
     override suspend fun pickSystemPhotos(maxCount: Int, maxEdge: Int): List<ByteArray> =
