@@ -112,6 +112,8 @@ internal fun ToolboxDesktopApp(
     val agent = if (demo == null) agentHost ?: remember(auth) { DesktopAgentHost(auth) }
     else remember(auth, demo) { DesktopAgentHost(auth, demo = demo, current = { options.demo }) }
 
+    LaunchedEffect(auth) { DesktopNetworkWatch { if (auth.loggedIn) auth.detectAccessMode() }.run() }
+
     val bulletins = remember { DesktopBulletins(scope, fetch = bulletinFetch) }
     LaunchedEffect(bulletins, demo) { if (demo == null) bulletins.check() }
     LaunchedEffect(bulletins, demo, account) { if (demo == null && !account.isNullOrBlank()) bulletins.followInbox() }
