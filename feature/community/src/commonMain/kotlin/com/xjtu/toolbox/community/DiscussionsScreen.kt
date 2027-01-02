@@ -57,7 +57,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import io.github.dzhz.ui.surface.AppCardColor
-import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.controls.AppMultiChipTabRow
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
@@ -214,13 +214,16 @@ fun DiscussionsScreen(
                         // 窄屏顶部用分区胶囊代替原分区菜单，枚举写死不靠网络，第一帧即稳定显示
                         if (!wide) item(key = "sections") {
                             val byName = remember(visibleSections) { visibleSections.associateBy { it.name } }
-                            val selectedSection = state.sections.singleOrNull()?.name.orEmpty()
-                            AppChipTabRow(
+                            AppMultiChipTabRow(
                                 options = listOf("") + visibleSections.map { it.name },
-                                selected = selectedSection,
-                                onSelect = { picked ->
+                                selected = state.sections.map { it.name }.toSet().ifEmpty { setOf("") },
+                                onToggle = { picked ->
                                     val section = byName[picked]
-                                    onSections(if (section == null) emptySet() else setOf(section))
+                                    onSections(when {
+                                        section == null -> emptySet()
+                                        section in state.sections -> state.sections - section
+                                        else -> state.sections + section
+                                    })
                                 },
                                 label = { byName[it]?.title ?: common.all },
                                 bleed = 12.dp,
@@ -625,7 +628,8 @@ fun DiscussionComposer(
                 )
                 TextField(
                     value = state.title,
-                    onValueChange = { if (it.length <= 256) onEdit(it, state.body, state.categoryId) },
+                    onValueChange = { onEdit(it, state.body, state.categoryId) },
+                    maxCount = 256,
                     label = strings.titleLabel,
                     singleLine = true,
                     enabled = !state.submitting,

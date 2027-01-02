@@ -22,8 +22,6 @@
   "dialog_add_title": "Add Account",
   "field_username_label": "Student ID / Phone",
   "field_password_label": "Password",
-  "show_password": "Show password",
-  "hide_password": "Hide password",
   "error_missing_credentials": "Please enter your student ID and password",
   "dialog_add_confirm": "Sign In & Add",
   "dialog_switch_title": "Switch Account",

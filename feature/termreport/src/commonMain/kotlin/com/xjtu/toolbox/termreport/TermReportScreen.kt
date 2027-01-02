@@ -959,7 +959,7 @@ private fun ReportViewer(
                             }?.let { FloatingTool(Icons.Default.Refresh, it, busy = busy, enabled = !busy && !sharing, onClick = onRefresh) },
                             FloatingTool(
                                 if (musicOn) Icons.Default.MusicNote else Icons.Default.MusicOff,
-                                if (musicOn) "关闭背景音乐" else "打开背景音乐",
+                                "背景音乐",
                                 on = musicState == MusicState.PLAYING,
                             ) {
                                 musicManual = true

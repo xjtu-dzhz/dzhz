@@ -156,7 +156,8 @@ private fun PersonaRow(characterId: String) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             io.github.dzhz.ui.fields.TextField(
                 value = draft,
-                onValueChange = { if (it.length <= 500) draft = it },
+                onValueChange = { draft = it },
+                maxCount = 500,
                 label = "留空则按默认语气",
                 singleLine = false,
                 maxLines = 8,

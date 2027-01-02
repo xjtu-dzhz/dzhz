@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.social
 
+import io.github.dzhz.ui.motion.AnimatedBar
 import com.xjtu.toolbox.community.l10n.CommunityStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 
@@ -851,7 +852,8 @@ private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDi
         Column {
             TextField(
                 value = name,
-                onValueChange = { name = it.take(12) },
+                onValueChange = { name = it },
+                maxCount = 12,
                 label = strings.matchFriendRemarkLabel,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
@@ -1108,8 +1110,6 @@ private fun rememberStaggeredEntrance(key: Any, index: Int, durationMillis: Int 
 @Composable
 private fun FacetBar(facet: MatchProfile.Facet, index: Int) {
     val entrance = rememberStaggeredEntrance(facet.label to facet.score, index)
-    val bar = DzhzTheme.colors.accent
-    val track = DzhzTheme.colors.ink.copy(alpha = 0.08f)
 
     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).graphicsLayer { alpha = entrance.value }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1118,12 +1118,7 @@ private fun FacetBar(facet: MatchProfile.Facet, index: Int) {
             Text("${facet.score}%", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(4.dp))
-        Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-            val radius = CornerRadius(size.height / 2)
-            drawRoundRect(track, cornerRadius = radius)
-            val width = size.width * facet.score / 100f * entrance.value
-            if (width > 0f) drawRoundRect(bar, size = Size(width, size.height), cornerRadius = radius)
-        }
+        AnimatedBar(facet.score / 100f, DzhzTheme.colors.accent, trackColor = DzhzTheme.colors.ink.copy(alpha = 0.08f), delayMillis = 70 * index)
         Spacer(Modifier.height(4.dp))
         Text(
             facet.detail,
