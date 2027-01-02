@@ -365,7 +365,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         override fun openPage(spec: KtorBrowserOpenSpec, lmsIdentity: KtorLmsIdentity): MobileEmbeddedBrowserPage {
             val ws = currentWorkspace(spec.epoch, spec.accountId)
             val route = AppRoute.Browser(spec.startUrl, then = spec.thenUrl, external = spec.staticLink)
-            val model = IosBrowserModel(ws, route, faceCheckIn = spec.faceCheckIn)
+            val model = IosBrowserModel(ws, route, faceCheckIn = spec.faceCheckIn, campusOnlyServices = spec.campusOnlyServices)
             model.pageFilter = spec.pageFilter
             return IosEmbeddedBrowserAdapter(model, spec.parent)
         }

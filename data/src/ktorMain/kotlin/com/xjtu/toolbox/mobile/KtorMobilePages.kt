@@ -450,6 +450,9 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
                             epoch = workspace.epoch,
                             accountId = workspace.accountId.takeUnless { workspace.isGuest },
                             handoff = handoff,
+                            campusOnlyServices = workspace.directory?.let { directory ->
+                                { directory.campusOnlyServices(ktorSettings.networkMode) }
+                            },
                         ),
                         workspace.lmsIdentity,
                     )
