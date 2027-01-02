@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.inbox
 
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.lists.ListRow
+import com.xjtu.toolbox.schedule.TermAgenda
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.OnPageSpot
+import com.xjtu.toolbox.nav.PageSpot
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -73,9 +79,6 @@ import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.controls.CountBadge
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.glass.PageScaffold
@@ -116,8 +119,8 @@ fun InboxScreen(
     onAskPidai: ((InboxItem) -> Unit)? = null,
     /** 长按一条学校通知转给小岱。没接小岱的端传 null，长按里不出现这一项。 */
     onForwardToAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
-    /** 本学期开学日期，截止日期旁标「第几周」用；null = 不知道，只标星期。 */
-    termStart: LocalDate? = null,
+    /** 本学期的课，挑时间时显示当天的安排、截止日期旁标「第几周」；null = 不知道，只标星期。 */
+    agenda: TermAgenda? = null,
 ) {
     val strings = NoticeStrings.current
     val common = CommonStrings.current
@@ -161,10 +164,11 @@ fun InboxScreen(
         }
     }
     var refreshing by remember { mutableStateOf(false) }
-    var schoolTodoOpened by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<UiText?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
+    /** 逾期的默认收着，不占着最上面。 */
+    var showOverdue by rememberSaveable { mutableStateOf(false) }
     var detail by remember { mutableStateOf<InboxItem?>(null) }
     var marks by remember { mutableStateOf<RowMarks?>(null) }
     // 弹窗关掉后还要留着画完「缩回那一行」的收起动画：关的是 detail / marks，画的是这两份，演完才清
@@ -186,7 +190,8 @@ fun InboxScreen(
     // 自建待办留在收纳里时靠时间戳判可见，进来时刷一次，别让它悄悄过期
     androidx.compose.runtime.LaunchedEffect(Unit) { SelfTodoStore.publish() }
 
-    val todoIds = todos.map { it.id }
+    // 收着的逾期待办没露出来，不算看过
+    val todoIds = todos.filter { showOverdue || !it.isOverdue(now) }.map { it.id }
     androidx.compose.runtime.LaunchedEffect(tab, todoIds) {
         if (tab == 0 && todoIds.isNotEmpty()) InboxStore.markTodosSeen(todoIds)
     }
@@ -255,13 +260,20 @@ fun InboxScreen(
             shownDetail = item
         } else {
             rowTap.take()
-            // 事务中心是在网页里办的，App 不知道结果：回来时重拉这一类，办完的那条才会消失
-            if (item.category == InboxCategories.SCHOOL_TODO) schoolTodoOpened = true
+            OpenedTodo.category = item.category
             if (item.category == InboxCategories.SCHEDULE && item.id.startsWith("schedule:")) {
                 com.xjtu.toolbox.schedule.ScheduleChangeFocus.request(item.id)
             }
+            PageSpot.request(route)
             onOpen(route)
         }
+    }
+
+    // 自建待办的提醒点进来：打开那一条
+    OnPageSpot(AppRoute.Inbox) { spot ->
+        tab = 0
+        InboxRules.todos(InboxStore.load(), Clock.System.now().toEpochMilliseconds())
+            .firstOrNull { SelfTodoRules.todoIdOf(it.id) == spot }?.let { open(it) }
     }
 
     val settling = io.github.dzhz.ui.page.LocalPageSettling.current
@@ -271,12 +283,10 @@ fun InboxScreen(
         groups.firstOrNull { focus in it.ids }?.let { open(it.latest, it.ids) }
     }
 
-    fun refreshIfBackFromSchoolTodo() {
-        if (!schoolTodoOpened) return
-        schoolTodoOpened = false
+    fun recheckOpened() {
         scope.launch {
             try {
-                source.refreshSchoolTodos(account)
+                OpenedTodo.recheck(source, account)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -285,11 +295,11 @@ fun InboxScreen(
         }
     }
     // 返回时这一页可能是重新组合的（导航栈），也可能一直在、只是恢复（系统转场另开了 Activity）
-    androidx.compose.runtime.LaunchedEffect(Unit) { refreshIfBackFromSchoolTodo() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { recheckOpened() }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refreshIfBackFromSchoolTodo()
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) recheckOpened()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -366,7 +376,24 @@ fun InboxScreen(
                                 )
                             }
                         }
-                        todos.groupBy { todoSection(it, now, strings) }.forEach { (title, list) ->
+                        val (overdue, ahead) = todos.partition { it.isOverdue(now) }
+                        // 逾期的排在还能按时办的后面，点开才列出来
+                        val sections = ahead.groupBy { todoSection(it, now, strings) }.toList() + listOf(strings.sectionOverdue to overdue)
+                        sections.filter { it.second.isNotEmpty() }.forEach { (title, list) ->
+                            if (list === overdue) {
+                                item(key = "overdue_toggle") {
+                                    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), onClick = { showOverdue = !showOverdue }) {
+                                        ListRow(
+                                            strings.overdueCount(overdue.size),
+                                            trailing = {
+                                                if (overdue.any { it.id !in seenAtOpen }) Dot(DzhzTheme.colors.danger, size = 7.dp)
+                                                Text(if (showOverdue) strings.overdueHide else strings.overdueShow, style = DzhzTheme.type.note, color = DzhzTheme.colors.accent)
+                                            },
+                                        )
+                                    }
+                                }
+                                if (!showOverdue) return@forEach
+                            }
                             section(title, list.map {
                                 val kind = if (SelfTodoRules.todoIdOf(it.id) != null) InboxSwipeKind.SELF else InboxSwipeKind.TODO
                                 Entry(
@@ -486,16 +513,17 @@ fun InboxScreen(
             EditDueDialog(
                 title = todo.title,
                 currentDue = SelfTodoRules.dueMillis(todo).takeIf { it > 0 },
-                termStart = termStart,
+                currentStart = SelfTodoRules.startMillis(todo).takeIf { it > 0 },
+                agenda = agenda,
                 onDismiss = { editingDue = null },
-                onConfirm = { due ->
-                    SelfTodoStore.setDue(id, due)
+                onConfirm = { due, start ->
+                    SelfTodoStore.setDue(id, due, start)
                     editingDue = null
                 },
             )
         }
     }
-    if (showAdd) AddTodoSheet(termStart) { showAdd = false }
+    if (showAdd) AddTodoSheet(agenda) { showAdd = false }
 }
 
 private class Entry(
@@ -604,9 +632,10 @@ private fun LazyListScope.section(title: String, entries: List<Entry>) {
 
 private const val DAY_MS = 24 * 60 * 60 * 1000L
 
+/** 自建待办过了截止不消失，单列一组提醒用户去处理。 */
+private fun InboxItem.isOverdue(now: Long) = sticky && expiresAt in 1 until now
+
 private fun todoSection(item: InboxItem, now: Long, strings: NoticeStringsTable) = when {
-    // 自建待办过了截止不消失，单列一组提醒用户去处理
-    item.sticky && item.expiresAt in 1 until now -> strings.sectionOverdue
     item.expiresAt > 0 && item.expiresAt - now < DAY_MS -> strings.sectionDueWithin24h
     else -> strings.tabTodo
 }
@@ -775,8 +804,9 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     }
 
     // 公告正文是 Markdown，列表里只放纯文本摘要
-    val body = remember(item.body, item.category) {
-        (if (item.category == InboxCategories.BULLETIN) markdownSummary(item.body) else item.body).replace('\n', ' ').trim()
+    val shown = item.shownBody()
+    val body = remember(shown, item.category) {
+        (if (item.category == InboxCategories.BULLETIN) markdownSummary(shown) else shown).replace('\n', ' ').trim()
     }
     // 学校不少消息的标题就是系统名，和来源重复，这时直接拿正文当标题
     val titleIsSource = item.title == item.source && body.isNotBlank()
@@ -823,9 +853,6 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
         onDismissRequest = onDismiss,
     ) {
         val school = InboxStore.schoolCategories(data).map { InboxCategory(it, InboxCategories.schoolLabel(it)) }
-        // 小白条留白放进滚动内容末尾，内容才能滚过小白条；读原始 navigationBars，
-        // 外层 PageScaffold 已 consumeWindowInsets，navigationBarsPadding() 在这里会拿到 0（#978）
-        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
             SettingsGroup(strings.tabTodo, InboxCategories.todos, data)
             SettingsGroup(strings.tabMessages, InboxCategories.messages, data)
@@ -843,7 +870,6 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
                 color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 12.dp),
             )
-            Spacer(Modifier.height(navBottom))
         }
     }
 }
@@ -929,7 +955,7 @@ private fun InboxDetailDialog(
                     GithubMarkdown(item.body, textStyle = DzhzTheme.type.small)
                 } else {
                     Text(
-                        item.body.ifBlank { item.title },
+                        item.shownBody().ifBlank { item.title },
                         style = DzhzTheme.type.small,
                     )
                 }

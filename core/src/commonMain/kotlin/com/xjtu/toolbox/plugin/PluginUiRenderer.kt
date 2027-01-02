@@ -66,8 +66,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
-import coil3.compose.AsyncImagePainter
 import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.plugin.api.UiAlign
@@ -295,7 +293,12 @@ private fun PluginStaticDisplayNode(
     modifier: Modifier,
 ) {
     when (node) {
-        is UiImageNode -> PluginImage(node.url, modifier.fillMaxWidth().height(node.heightDp.dp))
+        is UiImageNode -> {
+            val imageModifier = modifier.fillMaxWidth().height(node.heightDp.dp)
+            val renderer = LocalPluginImageRenderer.current ?: pluginImageSource
+            if (renderer != null) renderer.Content(node.url, imageModifier)
+            else PictureBox(PictureState.Failed, imageModifier) {}
+        }
         is UiIconNode -> PluginIcon(node, modifier)
         is UiDividerNode -> SectionDivider(0.dp, 0.dp, modifier)
         is UiSpacerNode -> Column(modifier.height(node.heightDp.dp)) {}
@@ -1719,23 +1722,10 @@ private fun UiTextStyle.toTextStyle(): TextStyle = when (this) {
     UiTextStyle.Caption -> DzhzTheme.type.note
 }
 
-/** 插件给的网络图：没来时是一块呼吸的底色，没拿到是一颗断图标。 */
-@Composable
-private fun PluginImage(url: String, modifier: Modifier) {
-    var state by remember(url) { mutableStateOf(PictureState.Loading) }
-    PictureBox(state, modifier) {
-        AsyncImage(
-            model = url,
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            onState = {
-                state = when (it) {
-                    is AsyncImagePainter.State.Success -> PictureState.Ready
-                    is AsyncImagePainter.State.Error -> PictureState.Failed
-                    else -> PictureState.Loading
-                }
-            },
-        )
-    }
+/** Optional platform image renderer for `UiImageNode` when Coil is unavailable. */
+fun interface PluginImageSource {
+    @Composable
+    fun Content(url: String, modifier: Modifier)
 }
+
+val LocalPluginImageRenderer = compositionLocalOf<PluginImageSource?> { null }

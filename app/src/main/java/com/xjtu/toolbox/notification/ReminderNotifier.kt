@@ -24,11 +24,15 @@ internal object ReminderNotifier {
     private const val TAG_PERSONAL = "personal_reminder"
     private const val EXTRA_OWNER = "xjtu.owner"
 
+    /** 考试通知说的是哪天的考试。 */
+    private const val EXTRA_EXAM_DATE = "xjtu.exam_date"
+
     /** 演示模式的「通知剧本」（开发者选项）：只在演示期间发，退出演示即撤，和真实个人通知分开打标。 */
     private const val TAG_DEMO = "demo_script"
 
     private const val ID_LIBRARY = 3201
     private const val ID_SCHEDULE = 3202
+    /** 旧版所有考试共用的一条；现在一天一条，见 [notifyExam]，这里只用来收掉旧的。 */
     private const val ID_EXAM = 3203
     private const val ID_LMS = 3204
     private const val ID_EXAM_CHANGE = 3205
@@ -61,11 +65,8 @@ internal object ReminderNotifier {
         requestCode = RequestCodes.REMINDER_LIBRARY,
         channel = AppNotificationChannels.CHANNEL_REMINDER,
         icon = R.drawable.ic_notification_seat,
-        title = if (isLibrarySign(action)) AppStrings.current.notifLibSeatTitleSign(action) else AppStrings.current.notifLibSeatTitleOther(action),
-        text = status ?: buildString {
-            seat?.takeIf { it.isNotBlank() }?.let { append(AppStrings.current.notifLibSeatPrefix(it)) }
-            append(if (action == "入馆签到") AppStrings.current.notifLibCheckinWarning else AppStrings.current.notifLibReturnWarning) // l10n-ignore
-        },
+        title = if (isLibrarySign(action)) LibraryReminderText.title(action) else AppStrings.current.notifLibSeatTitleOther(action),
+        text = status ?: LibraryReminderText.text(action, seat),
         route = AppRoute.Library,
         // 离座、取消预约（来自桌面卡片）没办成时不给按钮：点通知进图书馆页再操作
         actions = if (withAction && isLibrarySign(action)) listOf(librarySignAction(context, owner, action, demoScript)) else emptyList(),
@@ -109,6 +110,7 @@ internal object ReminderNotifier {
             title = item.title,
             text = item.text,
             route = if (bus) AppRoute.CampusBus else AppRoute.Venue,
+            spot = if (bus) null else com.xjtu.toolbox.venue.VENUE_ORDERS_SPOT,
             alertOnce = false,
             owner = owner,
         )
@@ -199,7 +201,7 @@ internal object ReminderNotifier {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val label = if (action == LibraryReminderWorker.ACTION_RETURN) AppStrings.current.notifLibBtnReturnSign else AppStrings.current.notifLibVerbCheckIn
+        val label = if (action == LibraryReminderPlan.RETURN) AppStrings.current.notifLibBtnReturnSign else AppStrings.current.notifLibVerbCheckIn
         return NotificationCompat.Action.Builder(0, label, pending).build()
     }
 
@@ -235,13 +237,15 @@ internal object ReminderNotifier {
     /** 自建待办快截止。一条待办一个通知 id，同一条重复提醒时覆盖上一条而不是堆叠。 */
     fun notifyTodo(context: Context, todoId: String, title: String, detail: String): Boolean = post(
         context = context,
-        id = ("self_todo:$todoId").hashCode(),
-        requestCode = RequestCodes.REMINDER_TODO,
+        id = "self_todo:$todoId".hashCode(),
+        // 与通知 id 一致：几条同时在通知栏里时，各开各的
+        requestCode = "self_todo:$todoId".hashCode(),
         channel = AppNotificationChannels.CHANNEL_APP,
         icon = R.drawable.ic_notification_app,
         title = title,
         text = detail,
         route = AppRoute.Inbox,
+        spot = todoId,
     )
 
     /** 屁岱的简报或定时任务结果。[key] 区分是哪一份，同一份覆盖不堆叠；[pushAt] 非空时点开定位到「推送记录」里那条（#194）。 */
@@ -259,18 +263,51 @@ internal object ReminderNotifier {
         extras = pushAt?.let { mapOf(com.xjtu.toolbox.agent.AgentPushFocus.EXTRA_PUSH_AT to it) }.orEmpty(),
     )
 
-    fun notifyExam(context: Context, title: String, detail: String): Boolean = post(
+    /** 有通知权限、考试所在的渠道也没被关。 */
+    fun canPostExam(context: Context): Boolean = canPost(context) && channelShown(context, AppNotificationChannels.CHANNEL_APP)
+
+    /** 考试提醒：同一天的考试只占一条，到开考由系统撤掉。每次到点都要响，前一条还在通知栏也响。 */
+    fun notifyExam(context: Context, owner: String, notice: ExamReminderPlan.Notice): Boolean = postExam(context, owner, notice, alertOnce = false)
+
+    /** 还在通知栏里的那条悄悄换成新的文字；用户已经划掉的不再放回去。 */
+    fun updateExam(context: Context, owner: String, notice: ExamReminderPlan.Notice) {
+        val shown = shownExams(context).firstOrNull { it.id == examId(notice) } ?: return
+        val extras = shown.notification.extras
+        fun shownText(key: String) = extras.getCharSequence(key)?.toString()
+        if (shownText(android.app.Notification.EXTRA_TITLE) == notice.message.title &&
+            shownText(android.app.Notification.EXTRA_TEXT) == examText(notice)) return
+        postExam(context, owner, notice, alertOnce = true)
+    }
+
+    private fun postExam(context: Context, owner: String, notice: ExamReminderPlan.Notice, alertOnce: Boolean): Boolean = post(
         context = context,
-        id = ID_EXAM,
-        requestCode = RequestCodes.REMINDER_EXAM,
+        id = examId(notice),
+        requestCode = examId(notice),
         channel = AppNotificationChannels.CHANNEL_APP,
         icon = R.drawable.ic_notification_app,
-        title = title,
-        text = detail,
+        title = notice.message.title,
+        text = examText(notice),
         route = AppRoute.Schedule,
-        // 每次发都是有新到期的考试，前一条还在通知栏也要响
-        alertOnce = false,
+        spot = notice.message.spot,
+        alertOnce = alertOnce,
+        owner = owner,
+        until = notice.until,
+        marks = mapOf(EXTRA_EXAM_DATE to notice.date.toString()),
     )
+
+    /** 收掉不在 [notices] 里的考试通知：改期、取消、开考了，或者关了提醒。 */
+    fun cancelExamsExcept(context: Context, notices: List<ExamReminderPlan.Notice>) {
+        val kept = notices.map(::examId)
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        shownExams(context).filter { it.id !in kept }.forEach { manager.cancel(it.tag, it.id) }
+    }
+
+    private fun shownExams(context: Context) = context.getSystemService(android.app.NotificationManager::class.java).activeNotifications
+        .filter { it.tag == TAG_PERSONAL && (it.id == ID_EXAM || it.notification.extras.getString(EXTRA_EXAM_DATE) != null) }
+
+    private fun examId(notice: ExamReminderPlan.Notice): Int = ("exam:${notice.date}").hashCode()
+
+    private fun examText(notice: ExamReminderPlan.Notice): String = notice.message.lines.ifEmpty { listOf(notice.message.text) }.joinToString("\n")
 
     /** 考试的时间、考场、座位被改了。和「快考试了」分开发，免得一条盖掉另一条。 */
     fun notifyExamChange(context: Context, changes: List<String>): Boolean {
@@ -286,11 +323,12 @@ internal object ReminderNotifier {
             title = AppStrings.current.notifExamChanged,
             text = changes.first(),
             route = AppRoute.Schedule,
+            spot = com.xjtu.toolbox.schedule.ScheduleSpot.EXAMS,
             style = inbox,
         )
     }
 
-    fun notifyLmsDeadlines(context: Context, items: List<String>, demoScript: Boolean = false): Boolean {
+    fun notifyLmsDeadlines(context: Context, items: List<String>, route: AppRoute = AppRoute.Lms(), demoScript: Boolean = false): Boolean {
         if (items.isEmpty()) return false
         val inbox = NotificationCompat.InboxStyle()
         items.take(5).forEach { inbox.addLine(it) }
@@ -302,7 +340,7 @@ internal object ReminderNotifier {
             icon = R.drawable.ic_notification_app,
             title = if (items.size == 1) AppStrings.current.notifHomeworkDueOne else AppStrings.current.notifHomeworkDueMany(items.size),
             text = items.first(),
-            route = AppRoute.Lms(),
+            route = route,
             style = inbox,
             demoScript = demoScript,
         )
@@ -364,7 +402,7 @@ internal object ReminderNotifier {
     )
 
     /** 学期总结：学期结束后「好了」一次，成绩出齐再「出齐了」一次；[year] 为年度总结（12 月 26 日）。点开去总结页。 */
-    fun notifyTermReport(context: Context, title: String, text: String, year: Boolean = false): Boolean {
+    fun notifyTermReport(context: Context, title: String, text: String, spot: String?, year: Boolean = false): Boolean {
         // 用户关了这个渠道，系统会静默丢掉通知：不算送达，免得把提醒记成已发
         if (!channelShown(context, AppNotificationChannels.CHANNEL_APP)) return false
         return post(
@@ -376,6 +414,7 @@ internal object ReminderNotifier {
         title = title,
         text = text,
         route = AppRoute.TermReport,
+        spot = spot,
         // 「好了」和「成绩出齐了」是两件事：第一条还在通知栏时，第二条也要响一下
         alertOnce = false,
         )
@@ -403,6 +442,8 @@ internal object ReminderNotifier {
         title: String,
         text: String,
         route: AppRoute,
+        /** 点开后停在哪一处，见 [com.xjtu.toolbox.nav.PageSpot]。 */
+        spot: String? = null,
         style: NotificationCompat.Style? = null,
         actions: List<NotificationCompat.Action> = emptyList(),
         extras: Map<String, Long> = emptyMap(),
@@ -412,11 +453,15 @@ internal object ReminderNotifier {
         alertOnce: Boolean = true,
         /** 这条属于哪个账号：发的那一刻换了账号就不发，并记在通知上供 [cancelTimedExcept] 认。 */
         owner: String? = null,
+        /** 到这一刻由系统撤掉。 */
+        until: Long? = null,
+        /** 记在通知上，供以后认出是哪一条。 */
+        marks: Map<String, String> = emptyMap(),
     ): Boolean {
         val generation = options.generation
         // 真实通知只在非演示时发，剧本通知只在演示时发
         if (options.isActive() != demoScript || !canPost(context)) return false
-        val launch = MainActivity.internalLaunchIntent(context, route.id).apply {
+        val launch = MainActivity.internalLaunchIntent(context, com.xjtu.toolbox.nav.PageSpot.address(route, spot)).apply {
             extras.forEach { (k, v) -> putExtra(k, v) }
             if (lmsRecipient != null) {
                 // 通知栏仍按组替换，点击令牌则每次投递独立。action 参与 Intent 匹配，不含账号或目标。
@@ -441,6 +486,8 @@ internal object ReminderNotifier {
             .setContentIntent(pending)
         actions.forEach { builder.addAction(it) }
         if (owner != null) builder.addExtras(android.os.Bundle().apply { putString(EXTRA_OWNER, owner) })
+        if (marks.isNotEmpty()) builder.addExtras(android.os.Bundle().apply { marks.forEach { (k, v) -> putString(k, v) } })
+        if (until != null) builder.setTimeoutAfter((until - System.currentTimeMillis()).coerceAtLeast(1L))
         if (style != null) builder.setStyle(style) else builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
         var posted = false
         options.publishIfCurrent(generation) {

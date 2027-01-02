@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
@@ -35,7 +36,6 @@ import io.github.dzhz.ui.board.rememberBoardLook
 import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import io.github.dzhz.ui.glass.wallpaperGlassHasDetail
-import io.github.dzhz.ui.nav.RecedingContent
 import com.xjtu.toolbox.platform.showBriefMessage
 
 /**
@@ -139,7 +139,7 @@ fun HomeCardGroupScreen(
         },
         // 编辑态的顶栏不需要宿主给按钮：没有 topActions 的端也要画，否则进了编辑态就出不来
         bar = {
-            if (collapsible || board.editShown) RecedingContent(Modifier.padding(sideInsets)) {
+            if (collapsible || board.editShown) Box(Modifier.padding(sideInsets)) {
                 HomeBar(
                     host, refresh, head, scrollState, page, contentTopPadding, topActions, topBarSearch, searching,
                     editing = board.editShown, onSaveEdit = board::saveAndQuitEdit,
@@ -217,14 +217,14 @@ internal fun buildFaces(
             val glance = glances?.firstOrNull { it.route?.id == id && it.route != AppRoute.Schedule }
             // 速览格没接的端（或校园卡、校历这类让给速览格的）照样取全量状态，大卡才有东西可放
             val stat = HomeCards.statOf(id, stats) ?: stats[id]?.takeIf { it.value.isNotBlank() }
-            val value = if (withStats) {
-                stat?.value ?: glance?.let { g -> g.number?.let { yuanText(it.toFloat()) } ?: g.value }
-            } else null
-            val shown = value?.let { HomeStat(it, stat?.detail ?: glance?.caption) }
+            val shown = if (!withStats) null
+                else stat?.let { it.copy(detail = it.detail ?: glance?.caption) } ?: glance?.toStat()
             val click = clicks.getValue(id)
             id to serviceRow(service, colorByKey[id], click).copy(
                 stat = shown?.value,
                 statDetail = shown?.detail,
+                sensitive = shown?.sensitive == true,
+                detailSensitive = shown?.detailSensitive == true,
                 onLink = host::onOpenLink,
                 tone = glance?.tone ?: HomeTone.NORMAL,
                 lines = if (withStats) HomeCards.linesOf(id, stats) else emptyList(),

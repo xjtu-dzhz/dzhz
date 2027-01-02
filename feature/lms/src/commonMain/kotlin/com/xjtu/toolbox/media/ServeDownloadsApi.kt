@@ -1,9 +1,7 @@
 package com.xjtu.toolbox.media
 
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.ServeActionOutcome
 import com.xjtu.toolbox.core.net.serveData
-import com.xjtu.toolbox.core.net.serveOnly
 import com.xjtu.toolbox.core.net.serveWrite
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.lms.l10n.LmsStrings
@@ -17,24 +15,21 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * 下载那一族的取数（`docs/api-contract.md`）—— **只在 serve 形态下存在**。
+ * 下载那一族的取数，走 `:server`（`docs/api-contract.md`）。
  *
  * 为什么它住在 `:feature:lms` 而不是像其余 `Campus*Api` 那样住 `:shared:network`：
  * 这一族的模型（[DownloadTask] / [DownloadStats] / [DownloadDirInfo]）就在本模块里，
  * 而 `:shared:network` 看不见 `:feature:*`（依赖方向是 feature → shared）。为此把模型搬去
  * `:shared:model` 是更大的动作，不值当 —— 这一份 API 跟着它的模型走。
  *
- * campus-api 形态没有这一族（那边点链接是**浏览器自己在下**，服务端不知情）⇒ 一律 [serveOnly]。
  */
 class ServeDownloadsApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) {
 
     /** `GET /api/downloads`：任务全表 + 三个计数 + 目录那一格。 */
     suspend fun list(): ServeDownloadsList {
-        requireServe()
         val data = client.serveData(LmsStrings.of(AppLocale.current).serveListTasks, baseUrl, LIST_PATH)
         val tasks = (data["tasks"] as? JsonArray)?.mapNotNull { element -> (element as? JsonObject)?.toTask() }.orEmpty()
         val dir = data["dir"] as? JsonObject
@@ -64,7 +59,6 @@ class ServeDownloadsApi(
         activityTitle: String? = null,
         activityId: Int? = null,
     ): List<Long> {
-        requireServe()
         val body = buildJsonObject {
             put("url", url)
             cameraType?.let { put("cameraType", it) }
@@ -95,7 +89,6 @@ class ServeDownloadsApi(
      * —— 两种都是结果（[ServeActionOutcome.ok] 与 `message`），不是异常。
      */
     suspend fun delete(taskId: Long, deleteFile: Boolean = true): ServeActionOutcome {
-        requireServe()
         return client.serveWrite(
             baseUrl,
             "$LIST_PATH/$taskId",
@@ -106,15 +99,8 @@ class ServeDownloadsApi(
     }
 
     private suspend fun verb(taskId: Long, verb: String): ServeActionOutcome {
-        requireServe()
         // 三个动词没有请求体（serve 那一侧也不读）；空 JSON 体只是为了让 Content-Type 一致
         return client.serveWrite(baseUrl, "$LIST_PATH/$taskId/$verb", HttpMethod.Post, "{}")
-    }
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) {
-            serveOnly(LmsStrings.of(AppLocale.current).serveOnlyDownloads, "GET/POST /api/downloads{,/progress,/{id}} 与 /{id}/{pause,resume,cancel}") // l10n-ignore
-        }
     }
 
     private companion object {

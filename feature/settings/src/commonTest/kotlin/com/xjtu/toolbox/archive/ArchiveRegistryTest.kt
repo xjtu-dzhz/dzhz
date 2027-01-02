@@ -39,6 +39,11 @@ class ArchiveRegistryTest {
         assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("serve_schedule", "web_schedule_secret"))
         assertTrue(ArchiveRegistry.isExcluded("cas_gate"))
         assertTrue(ArchiveRegistry.isExcluded("agent_config_fallback"))
+        assertTrue(ArchiveRegistry.isExcluded("home_care"))
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("home_care", "late_night"))
+        // 账号删了但留着缓存时，拆不出账号后缀，只剩整个文件名
+        assertTrue(ArchiveRegistry.isExcluded("home_care_2203112345"))
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("home_care_2203112345", "late_night"))
         assertTrue(ArchiveRegistry.isExcluded("plugin_kv_top.dzhz.demo"))
         assertTrue(ArchiveRegistry.isExcluded("plugin_widget_top.dzhz.demo"))
         assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("plugin_kv_top.dzhz.demo", "k"))
@@ -66,12 +71,19 @@ class ArchiveRegistryTest {
     }
 
     @Test
-    fun `手账计数进存档但不自动同步，搬家标记哪儿都不去`() {
+    fun `札记计数进存档但不自动同步，搬家标记哪儿都不去`() {
         for (name in listOf("app_usage", "game_playtime", "zyxf_usage", "room_queries")) {
             assertFalse(ArchiveRegistry.isExcluded(name), name)
             assertEquals(ArchiveRegistry.SyncClass.DEVICE_LOCAL, ArchiveRegistry.syncClassForKey(name, "counts"), name)
         }
         assertTrue(ArchiveRegistry.isExcluded("daily_counters_moved"))
+    }
+
+    @Test
+    fun `札记记录自动同步，设备编号和还没并进去的留在本机`() {
+        assertEquals(ArchiveRegistry.SyncClass.CORE_SYNC, ArchiveRegistry.syncClassForKey("usage_log", "day|1a2b3c4d|2027-01"))
+        assertTrue(ArchiveRegistry.isExcluded("usage_device"))
+        assertTrue(ArchiveRegistry.isExcluded("usage_recent"))
     }
 
     @Test
@@ -162,6 +174,11 @@ class ArchiveRegistryTest {
         ).forEach { store ->
             assertEquals(ArchiveRegistry.SyncClass.DEVICE_LOCAL, ArchiveRegistry.syncClassForKey(store, "k"), store)
         }
+
+        // 看没看过新成绩、什么时候查的回复，各台各算；见过哪些成绩仍然同步
+        assertEquals(ArchiveRegistry.SyncClass.DEVICE_LOCAL, ArchiveRegistry.syncClassForKey("score_cursor", "new_grade_keys"))
+        assertEquals(ArchiveRegistry.SyncClass.CORE_SYNC, ArchiveRegistry.syncClassForKey("score_cursor", "seen_grade_keys"))
+        assertEquals(ArchiveRegistry.SyncClass.DEVICE_LOCAL, ArchiveRegistry.syncClassForKey("feedback", "replies_checked_at"))
 
         listOf("download_tasks", "empty_room_cache", "schedule_cache").forEach { store ->
             assertEquals(ArchiveRegistry.SyncClass.REBUILDABLE, ArchiveRegistry.syncClassForKey(store, "k"), store)

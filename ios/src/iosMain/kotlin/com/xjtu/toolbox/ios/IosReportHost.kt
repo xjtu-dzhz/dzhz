@@ -91,7 +91,7 @@ import platform.WebKit.WKWebsiteDataStore
 import platform.darwin.NSObject
 import com.xjtu.toolbox.ios.l10n.IosStrings
 
-/** 手账页在 iOS 上的那几件事：网页、背景音乐、截图存相册。页面本身在 `:feature:termreport`。 */
+/** 札记页在 iOS 上的那几件事：网页、背景音乐、截图存相册。页面本身在 `:feature:termreport`。 */
 internal class IosReportHost(override val env: TermReportEnv) : TermReportHost {
     /** 安装包里还没有单独的图标文件，二维码中间留空。 */
     override fun logoDataUri(): String? = null
@@ -120,8 +120,8 @@ internal class IosReportHost(override val env: TermReportEnv) : TermReportHost {
 
 private const val HAPTIC_BRIDGE = "dzHaptic"
 
-/** 正在显示的手账。都在主线程上用。 */
-private class IosReportPage(paper: Boolean, events: () -> ReportWebEvents, haptic: () -> Unit) : ReportWebPage {
+/** 正在显示的札记。都在主线程上用。 */
+internal class IosReportPage(paper: Boolean, events: () -> ReportWebEvents, haptic: () -> Unit) : ReportWebPage {
     private var shown: String? = null
 
     // WebKit 对 delegate 是弱引用，这里留着
@@ -154,6 +154,12 @@ private class IosReportPage(paper: Boolean, events: () -> ReportWebEvents, hapti
         opaque = false
         backgroundColor = if (paper) rgb(0xF6, 0xF0, 0xE4) else rgb(0x10, 0x14, 0x26)
         navigationDelegate = navigation
+    }
+
+    fun loadHtml(html: String) {
+        if (shown == html) return
+        shown = html
+        webView.loadHTMLString(html, baseURL = null)
     }
 
     fun load(content: ReportWebContent) {
@@ -290,7 +296,7 @@ private class ReportHaptics(private val tick: () -> Unit) : NSObject(), WKScript
     ) = tick()
 }
 
-/** 手账自己不联网；里面的 https 链接（去 GitHub 点星）交给 Safari，别的一律不跳。 */
+/** 札记自己不联网；里面的 https 链接（去 GitHub 点星）交给 Safari，别的一律不跳。 */
 private class ReportNavigation(
     private val loaded: () -> Unit,
     private val gone: () -> Unit,
@@ -317,7 +323,7 @@ private class ReportNavigation(
 private const val MAX_VOLUME = 0.6f
 private const val PREPARE_TIMEOUT_MS = 20_000L
 
-/** 看手账时循环放的背景音乐。跟着静音开关走，退到后台就停。 */
+/** 看札记时循环放的背景音乐。跟着静音开关走，退到后台就停。 */
 @Composable
 private fun IosReportMusic(songId: Long, playing: Boolean, onStateChange: (MusicState) -> Unit, onFailed: () -> Unit) {
     val report by rememberUpdatedState(onStateChange)

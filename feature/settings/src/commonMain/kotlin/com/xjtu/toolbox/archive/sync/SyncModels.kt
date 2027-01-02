@@ -17,6 +17,8 @@ data class SyncBundle(
     val binaryFiles: List<ArchiveBinaryFile> = emptyList(),
     val blobRefs: Map<String, SyncBlobRef> = emptyMap(),
     val blobBytes: Map<String, ByteArray> = emptyMap(),
+    /** 读云端时摘出来的、不归本机管的内容，不参与合并。 */
+    val held: SyncHeld = SyncHeld(),
 )
 
 data class MergeConfig(
@@ -25,9 +27,12 @@ data class MergeConfig(
     val syncMedia: Boolean = true,
     val syncProfile: Boolean = true,
     val force: Boolean = false,
+    val confirmedReason: String? = null,
     val supportsBinaryFiles: Boolean = true,
     val supportsSessions: Boolean = true,
     val supportsRowFamily: (String) -> Boolean = { true },
+    /** True when the stored profile baseline belongs to a different or untrusted slot. */
+    val profileSlotChanged: Boolean = false,
 )
 
 data class KeyMutation(val rawName: String, val key: String, val value: StoreValue?, val at: Long?)

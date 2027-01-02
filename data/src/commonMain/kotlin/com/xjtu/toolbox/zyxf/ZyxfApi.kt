@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.zyxf
 
+import com.xjtu.toolbox.util.safeDocumentName
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.encodeUrlComponent
@@ -81,7 +82,18 @@ object ZyxfApi {
         val ext: String,
         val mimeType: String,
         val sizeBytes: Long,
-    )
+    ) {
+        /** 存下来用的文件名：资料站给的名字常常不带扩展名，按它另给的 [ext] 补上。 */
+        fun fileName(): String {
+            val suffix = ext.removePrefix(".")
+            val base = safeDocumentName(name)
+            return if (suffix.matches(EXT) && !base.endsWith(".$suffix", ignoreCase = true)) "$base.$suffix" else base
+        }
+
+        private companion object {
+            val EXT = Regex("[a-zA-Z0-9]{1,12}")
+        }
+    }
 
     /** 服务端明确拒绝（带了错误说明）；和连不上的网络错误区分开，前者的说明可以直接给用户看。 */
     class ServerError(message: String) : RuntimeException(message)

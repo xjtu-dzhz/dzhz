@@ -62,7 +62,7 @@ private fun rsaBodyOf(spki: ByteArray): ByteArray {
     return spki.copyOfRange(bits.first + 1, bits.last + 1)
 }
 
-internal actual fun casSha256(message: ByteArray): ByteArray = digest(message, 32) { data, size, out ->
+actual fun casSha256(message: ByteArray): ByteArray = digest(message, 32) { data, size, out ->
     CC_SHA256(data, size.convert(), out)
 }
 
@@ -90,7 +90,7 @@ internal actual fun casAesCbc128(key: ByteArray, iv: ByteArray, input: ByteArray
 }
 
 /** 与其他端一致：逐块用 AES/ECB 生成密钥流，IV 等于密钥。 */
-internal actual fun webVpnAesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray {
+actual fun webVpnAesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray {
     require(key.size == AES_BLOCK)
     val result = ByteArray(input.size)
     var feedback = key.copyOf()

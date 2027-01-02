@@ -14,7 +14,7 @@ class ReportAssetsTest {
         term = KnownTerm("2025-2026-2", "2025-2026 学年春季学期", "2026-03-02", "2026-07-05", 18),
         courses = null, attendance = null, grades = null, todos = null, card = null, fitness = null, games = null, agent = null, usage = null,
         zodiac = "天蝎座",
-        farewell = Farewell(2022, false, LocalDate(2026, 6, 24) to 4849, null, null, null),
+        farewell = Farewell(2022, false, LocalDate(2026, 6, 24) to 4849, null, null),
     ).toHtml()
 
     private val year = YearReport(
@@ -22,12 +22,12 @@ class ReportAssetsTest {
     ).toHtml()
 
     @Test
-    fun `两份手账都带齐自己的样式和脚本`() {
+    fun `两份札记都带齐自己的样式和脚本`() {
         listOf("report.css", "report.js", "scenes.css", "farewell.css", "star-chart.css").forEach {
-            assertTrue(reportAsset(it) in term, "学期手账里没有 $it")
+            assertTrue(reportAsset(it) in term, "学期札记里没有 $it")
         }
         listOf("report.css", "year.css", "year-moments.css", "scenes.css", "report.js").forEach {
-            assertTrue(reportAsset(it) in year, "年度手账里没有 $it")
+            assertTrue(reportAsset(it) in year, "年度札记里没有 $it")
         }
         // 纸色主题靠写在后面盖住深色样式
         assertTrue(year.indexOf(reportAsset("report.css")) < year.indexOf(reportAsset("year.css")))

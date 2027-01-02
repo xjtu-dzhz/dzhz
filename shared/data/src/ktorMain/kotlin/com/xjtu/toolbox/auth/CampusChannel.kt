@@ -4,6 +4,7 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.schedule.SiteSchedules
 import com.xjtu.toolbox.schedule.CLASSROOM_SITE
 import com.xjtu.toolbox.jiaocai1.Jiaocai1Api
+import com.xjtu.toolbox.lms.KtorLmsChannel
 import com.xjtu.toolbox.ss.SsActivityApi
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.http.HttpHeaders
@@ -20,13 +21,16 @@ import kotlinx.io.IOException
  *
  * [interactive] 为假时不弹验证码、不发短信，也不许改数据。
  */
-internal fun CampusSession.channel(type: LoginType, interactive: Boolean = true): SiteChannel =
-    if (type == LoginType.JIAOCAI) TextbookChannel(this) else CampusChannel(this, type, interactive)
+fun CampusSession.channel(type: LoginType, interactive: Boolean = true): SiteChannel = when (type) {
+    LoginType.JIAOCAI -> TextbookChannel(this)
+    LoginType.LMS -> KtorLmsChannel(CampusChannel(this, type, interactive), lmsIdentity)
+    else -> CampusChannel(this, type, interactive)
+}
 
-internal fun CampusSession.classroomChannel(interactive: Boolean): SiteChannel = ClassroomChannel(this, interactive)
+fun CampusSession.classroomChannel(interactive: Boolean): SiteChannel = ClassroomChannel(this, interactive)
 
 /** 考勤门户与智慧教室平台的课表。用户在等时可以弹验证码。 */
-internal fun CampusSession.alternateSchedules(allowPrompt: Boolean = true) = SiteSchedules { key, userInitiated ->
+fun CampusSession.alternateSchedules(allowPrompt: Boolean = true) = SiteSchedules { key, userInitiated ->
     val interactive = userInitiated && allowPrompt
     if (key == CLASSROOM_SITE) classroomChannel(interactive)
     else channel(LoginType.ATTENDANCE, interactive).also { it.ensureLogin() }
@@ -65,7 +69,7 @@ private class CampusChannel(
             val attempts = if (call == SiteCall.SUBMIT) 1 else 2
             repeat(attempts) { attempt ->
                 val login = session.ensure(type, mayPrompt())
-                val response = exchange(login, decorated(login, request), method, followRedirects)
+                val response = exchange(login, decorated(login, request, call), method, followRedirects && call != SiteCall.SUBMIT)
                 currentCoroutineContext().ensureActive()
                 // 刚重登过还是 403，就是没有权限，由取数类解释
                 val denied = attempt > 0 && response.code == 403
@@ -81,12 +85,20 @@ private class CampusChannel(
             throw AuthExpiredException(type.label)
         }
 
-    private fun decorated(login: XJTULogin, request: CasRequest): CasRequest {
+    private fun decorated(login: XJTULogin, request: CasRequest, call: SiteCall): CasRequest {
         val tokens = SiteRules.tokens(login)
         // 表单的 Content-Type 由网络库按正文生成，不能自己写
         val own = if (request.form == null) request.headers
         else request.headers.filterKeys { !it.equals(HttpHeaders.ContentType, ignoreCase = true) }
-        return CasRequest(request.url, own + SiteRules.headers(key) { tokens[it] }, request.form, request.json, request.transcriptPdf)
+        val base = own + SiteRules.headers(key) { tokens[it] }
+        // 一次性提交显式关闭连接复用，避免底层连接池在断链的 keep-alive 连接上静默重发 PUT/POST
+        val headers = if (call == SiteCall.SUBMIT) {
+            base.filterKeys { !it.equals(HttpHeaders.Connection, ignoreCase = true) } +
+                (HttpHeaders.Connection to "close")
+        } else {
+            base
+        }
+        return CasRequest(request.url, headers, request.form, request.json, request.transcriptPdf)
     }
 
     private suspend fun exchange(login: XJTULogin, request: CasRequest, method: String?, follow: Boolean): CasResponse {

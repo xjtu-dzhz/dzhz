@@ -23,7 +23,7 @@ import com.xjtu.toolbox.card.shareImage
 import io.github.dzhz.ui.hapticsAllowed
 import com.xjtu.toolbox.util.recoverFromRendererGone
 
-/** 手账页在安卓上的那几件事：WebView、背景音乐、截图存相册。页面本身在 `:feature:termreport`。 */
+/** 札记页在安卓上的那几件事：WebView、背景音乐、截图存相册。页面本身在 `:feature:termreport`。 */
 @Composable
 internal fun rememberAndroidReportHost(): TermReportHost {
     val context = LocalContext.current

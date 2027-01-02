@@ -5,125 +5,26 @@ import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.card.CampusCardSource
 import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.card.Transaction
-import com.xjtu.toolbox.card.merchantFromResume
-import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.card.coversCurrentCardPeriod
+import com.xjtu.toolbox.card.extendedBack
+import com.xjtu.toolbox.card.withTransactions
 import com.xjtu.toolbox.util.arr
-import com.xjtu.toolbox.util.isNull
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.safeDouble
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeString
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
-import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
 
-/** 校园卡的 campus-api 版取数：给 Web 端用（Android 端走 `:shared:data` 的 `AppCampusCardSource`）。 */
+/** 校园卡的网页端取数，走 `:server`（`docs/api-contract.md`）（Android 端走 `:shared:data` 的 `AppCampusCardSource`）。 */
 class CampusCardNetApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api 形状，serve 模式读 serve 契约的形状。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : CampusCardSource {
 
     override suspend fun card(): CardInfo {
-        // 两个后端的形状不同：campus-api 给 `{card:{…}}`，serve 给**扁平**的一份（见 serveCard）
-        if (mode == ApiMode.SERVE) return serveCard()
-        val data = getData("/api/card/balance")
-        val card = data["card"] as? JsonObject
-            ?: error(NetworkStrings.current.cardMissingField)
-        return CardInfo(
-            account = card["account"].safeString(),
-            name = card["name"].safeString(),
-            studentNo = card["studentNo"].safeString(),
-            balance = card["balance"].safeDouble(),
-            pendingAmount = card["unsettled"].safeDouble(),
-            lostFlag = card["lost"].safeBoolean(),
-            frozenFlag = card["frozen"].safeBoolean(),
-            expireDate = card["expireDate"].safeString(),
-            // 见类 KDoc：显示用的是卡名，不是那个 "800" 编号
-            cardType = card["cardName"].safeString(),
-            // campus-api 不投影学院 ⇒ 留空（不编）
-            department = "",
-        )
-    }
-
-    override suspend fun transactions(
-        from: LocalDate,
-        to: LocalDate,
-        page: Int,
-        pageSize: Int,
-    ): Pair<Int, List<Transaction>> {
-        if (mode == ApiMode.SERVE) return serveTransactions(from, to, page, pageSize)
-        val data = getData(
-            "/api/card/transactions",
-            "from" to from.toString(),
-            "to" to to.toString(),
-            "page" to page.toString(),
-            "size" to pageSize.toString(),
-        )
-        val total = data["total"]?.safeInt() ?: 0
-        val rows = data.arr("rows").orEmpty().mapNotNull { element ->
-            val row = element as? JsonObject ?: return@mapNotNull null
-            val channel = row["channel"].safeString()
-            val merchant = row["merchant"].safeString().takeIf { it.isNotBlank() } ?: merchantFromResume(channel)
-            Transaction(
-                time = row["time"].safeString(),
-                merchant = merchant,
-                // 见类 KDoc：方向在 signed 里，amount 恒为正数
-                amount = row["signed"].safeDouble(),
-                balance = row["balance"].safeDouble(),
-                type = row["type"].safeString(),
-                description = channel,
-            )
-        }
-        return total to rows
-    }
-
-    override suspend fun snapshot(
-        from: LocalDate,
-        to: LocalDate,
-        accountId: String?,
-    ): CampusCardSnapshot? {
-        val held = session ?: return null
-        return held.copy(
-            transactions = held.transactions.filter { tx ->
-                val date = tx.time.take(10)
-                date >= from.toString() && date <= to.toString()
-            },
-        )
-    }
-
-    /** Web 没有首页卡片与桌面小组件要读的那组 key ⇒ 空实现（见类 KDoc）。 */
-    override suspend fun persistCard(card: CardInfo, accountId: String?) = Unit
-
-    override suspend fun persist(
-        card: CardInfo,
-        transactions: List<Transaction>,
-        from: LocalDate,
-        to: LocalDate,
-        accountId: String?,
-    ) {
-        session = CampusCardSnapshot(
-            cardInfo = card,
-            transactions = transactions,
-            rangeStart = from.toString(),
-            rangeEnd = to.toString(),
-            savedAt = Clock.System.now().toEpochMilliseconds(),
-            transactionsComplete = true,
-        )
-    }
-
-    /** 本次会话里最后落盘的那一份；刷新页面即失效。 */
-    private var session: CampusCardSnapshot? = null
-
-    // ─── serve 模式────────────────────────────────────────────
-
-    /** serve 模式 */
-    private suspend fun serveCard(): CardInfo {
         val data = getData("/api/card/balance")
         return CardInfo(
             account = "",
@@ -139,8 +40,7 @@ class CampusCardNetApi(
         )
     }
 
-    /** serve 模式 */
-    private suspend fun serveTransactions(
+    override suspend fun transactions(
         from: LocalDate,
         to: LocalDate,
         page: Int,
@@ -168,21 +68,48 @@ class CampusCardNetApi(
         return total to rows
     }
 
-
-    /** 拆 `{code,data}` 信封；`code!=0` 按体测/校历那套报法显式失败。 */
-    private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject {
-        // serve 契约的信封见 ApiMode / serveData：code == HTTP 状态码、失败文案在 message
-        if (mode == ApiMode.SERVE) return client.serveData(NetworkStrings.current.cardModuleName, baseUrl, path, query.toList())
-        val text = client.get("$baseUrl$path") {
-            query.forEach { (k, v) -> parameter(k, v) }
-        }.bodyAsText()
-        val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.cardModuleName))
-        if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
-            // need-login 也照实报错：Web 端没有 CAS 会话可重登，抛 SessionExpiredFailure 只会让屏白白退页。
-            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.cardModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
-        }
-        return envelope["data"] as? JsonObject
-            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.cardModuleName, text.take(120)))
+    override suspend fun snapshot(
+        from: LocalDate,
+        to: LocalDate,
+        accountId: String?,
+    ): CampusCardSnapshot? {
+        val held = session?.takeIf { sessionOwner == accountId } ?: return null
+        return held.copy(
+            transactions = held.transactions.filter { tx ->
+                val date = tx.time.take(10)
+                date >= from.toString() && date <= to.toString()
+            },
+        )
     }
+
+    /** Web 没有首页卡片与桌面小组件要读的那组 key ⇒ 空实现（见类 KDoc）。 */
+    override suspend fun persistCard(card: CardInfo, accountId: String?) = Unit
+
+    override suspend fun persist(
+        card: CardInfo,
+        transactions: List<Transaction>,
+        from: LocalDate,
+        to: LocalDate,
+        accountId: String?,
+    ) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val held = session?.takeIf { sessionOwner == accountId }
+        sessionOwner = accountId
+        session = (held?.copy(cardInfo = card, savedAt = now) ?: CampusCardSnapshot(cardInfo = card, savedAt = now))
+            .withTransactions(transactions, from, to)
+    }
+
+    override suspend fun persistTransactions(transactions: List<Transaction>, from: LocalDate, to: LocalDate, accountId: String?) {
+        val held = session?.takeIf { sessionOwner == accountId } ?: return
+        session = if (coversCurrentCardPeriod(to)) held.withTransactions(transactions, from, to) else held.extendedBack(transactions, from, to) ?: held
+    }
+
+    /** 本次会话里最后落盘的那一份；刷新页面即失效。 */
+    private var session: CampusCardSnapshot? = null
+
+    /** [session] 是谁的。切了账号不能把两个人的流水并到一起。 */
+    private var sessionOwner: String? = null
+
+    private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject =
+        client.serveData(NetworkStrings.current.cardModuleName, baseUrl, path, query.toList())
 }

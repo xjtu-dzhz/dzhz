@@ -18,7 +18,6 @@ import kotlinx.serialization.json.decodeFromJsonElement
 class CampusJwxtScheduleApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) {
 
     /** 调停补课记录（`ScheduleChangeEvent`）：说明面。 */
@@ -35,7 +34,6 @@ class CampusJwxtScheduleApi(
 
     /** 已合并调停补课的课表（`GET /api/jwxt/schedule?merged=1`）：同一个端点的另一种问法。 */
     suspend fun mergedSchedule(term: String? = null): SourceSchedule {
-        requireServe()
         val code = term?.trim().orEmpty()
         val data = client.serveData(
             NetworkStrings.current.jwxtScheduleLoadMerged,
@@ -54,7 +52,6 @@ class CampusJwxtScheduleApi(
 
     /** 三发取数共用的那一发：`?term=` 空白就整个不发（= 省略），行数组的键名各自不同。 */
     private suspend fun fetch(path: String, term: String?, key: String, what: String): JsonArray {
-        requireServe()
         val code = term?.trim().orEmpty()
         val data = client.serveData(
             what,
@@ -63,12 +60,6 @@ class CampusJwxtScheduleApi(
             listOfNotNull(code.takeIf { it.isNotEmpty() }?.let { TERM_PARAM to it }),
         )
         return data.requireArr(key)
-    }
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) {
-            serveOnly("jwxt schedule", "$SCHEDULE_PATH?merged=1 + $CHANGES_PATH + $EXAMS_PATH + $TEXTBOOKS_PATH")
-        }
     }
 
     private companion object {

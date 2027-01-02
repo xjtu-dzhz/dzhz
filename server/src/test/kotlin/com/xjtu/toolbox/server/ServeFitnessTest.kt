@@ -99,6 +99,36 @@ class ServeFitnessTest {
         assertEquals(401, http.get("/api/fitness/years", bearer = "wrong").statusCode())
     }
 
+    @Test
+    fun `校园体育只读：不给选课开关，也不带口令和学校页面地址`() = withFakeProxy(casEnabled = true) { _ ->
+        val token = AccessToken.newToken()
+        val session = ServeSession()
+        val (server, http) = startEndpointServer(token) {
+            sessionRoutes(session, token)
+            sportsRoutes(session)
+        }
+        started = server
+
+        assertEquals(401, http.get("/api/sports/modules").statusCode(), "没登录校园账号")
+        assertEquals(200, http.postJson(SESSION_PATH + "/login", LOGIN_BODY).statusCode())
+
+        val modules = http.get("/api/sports/modules")
+        assertEquals(200, modules.statusCode())
+        assertEquals("毕业分数", (envelopeData(modules).arrOf("modules").single() as JsonObject).optString("name"))
+        assertFalse(modules.body().contains("fixture-module"), "学校页面地址带登录凭据")
+
+        val courses = envelopeData(http.get("/api/sports/courses?list=MINE"))
+        assertEquals("31", courses.optString("termId"), "不带学期就用当前学期")
+
+        val course = http.get("/api/sports/course?id=9&term=31")
+        assertEquals(200, course.statusCode())
+        val detail = envelopeData(course)
+        assertEquals("羽毛球（夹具）", (detail["course"] as JsonObject).optString("name"))
+        assertEquals(false, detail.optBoolean("canSubmit"))
+        assertEquals(false, detail.optBoolean("canFavorite"))
+        assertFalse(course.body().contains(FitnessFakeUpstream.COURSE_PASS_CODE))
+    }
+
     private fun assertFitnessYear(obj: JsonObject, yearNum: String, name: String, checked: Boolean) {
         assertEquals(yearNum, obj.optString("yearNum"))
         assertEquals(name, obj.optString("name"))

@@ -27,11 +27,15 @@ interface SystemCalendarWriter {
         get() = null
     /** 能不能给课表日程设课前提醒。 */
     val supportsReminders: Boolean get() = false
+    /** 能不能把整学期教务课表批量同步进系统日历。 */
+    val supportsTermSync: Boolean get() = true
     /** 能写入并完整核对专属日历的有限重复系列。 */
     val supportsRecurrence: Boolean get() = false
     suspend fun authorize(readOnly: Boolean): Boolean
     /** 非交互式权限检查（供自动同步使用，不得弹权限框）。 */
     fun hasAuthorization(readOnly: Boolean): Boolean = false
+    /** 确保异步查询权限的平台在自动同步检查前已完成首次读取；未读到时返回 false，避免误记为无权限。 */
+    suspend fun ensureAuthorizationLoaded(): Boolean = true
     suspend fun read(key: CalendarSyncKey): List<CalendarSyncSnapshot>
     suspend fun preview(key: CalendarSyncKey): CalendarSyncReview =
         CalendarSyncReview(read(key))

@@ -2,15 +2,9 @@ package com.xjtu.toolbox.ios
 
 import androidx.compose.runtime.Stable
 import com.xjtu.toolbox.campus.IosCampusSession
-import com.xjtu.toolbox.campus.IosLmsStorage
-import com.xjtu.toolbox.campus.IosSavedFile
 import com.xjtu.toolbox.campus.iosReplayTaskKey
-import com.xjtu.toolbox.campus.lms
 import com.xjtu.toolbox.campus.replayDownloads
-import com.xjtu.toolbox.lms.LmsDownloadJob
-import com.xjtu.toolbox.lms.LmsDownloadResult
 import com.xjtu.toolbox.lms.LmsReplayVideo
-import com.xjtu.toolbox.lms.LmsSource
 import com.xjtu.toolbox.media.DownloadDirInfo
 import com.xjtu.toolbox.media.DownloadEngine
 import com.xjtu.toolbox.media.DownloadFileSystem
@@ -30,7 +24,6 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
@@ -55,17 +48,13 @@ internal val iosDownloadDirInfo = DownloadDirInfo(
     ),
 )
 
-/** 当前账号的学习资料：下载的文件、回放队列、学堂取数。跨页面共用，所以跟着 workspace 只建一份。 */
+/** 当前账号的学习资料：下载的文件、回放队列。跨页面共用，所以跟着 workspace 只建一份。 */
 @Stable
 internal class IosStudy(val workspace: IosWorkspace) {
     val files = IosFiles(workspace)
 
     /** 演示账号没有。 */
     val replays: IosReplays? = workspace.session?.let { IosReplays(workspace, it) }
-
-    val lms: LmsSource? by lazy {
-        replays?.let { queue -> workspace.session?.lms(IosLmsFiles(files, queue)) }
-    }
 }
 
 private var currentStudy: IosStudy? = null
@@ -74,33 +63,13 @@ private var currentStudy: IosStudy? = null
 internal val IosWorkspace.study: IosStudy
     get() = currentStudy?.takeIf { it.workspace === this } ?: IosStudy(this).also { currentStudy = it }
 
-private class IosLmsFiles(private val files: IosFiles, private val replays: IosReplays) : IosLmsStorage {
-    override val pathLabel get() = IosStrings.current.replaysPathLabel
-
-    override suspend fun save(
-        job: LmsDownloadJob,
-        fetch: suspend (write: (ByteArray) -> Unit) -> IosSavedFile,
-    ): LmsDownloadResult = files.saveLms(job, fetch)
-
-    override val replayChanges: Flow<Unit> get() = replays.host.changes
-
-    override suspend fun queueReplays(
-        courseName: String,
-        activityTitle: String,
-        activityId: Int,
-        videos: List<LmsReplayVideo>,
-    ): Int = replays.enqueue(courseName, activityTitle, activityId, videos)
-
-    override suspend fun replayStates(activityId: Int): Map<String, String> = replays.states(activityId)
-}
-
 /** 课堂回放的下载队列。任务表落盘，没下完的留着半截文件，下次接着下。 */
 @Stable
 internal class IosReplays(private val workspace: IosWorkspace, session: IosCampusSession) {
     private val fileSystem = IosReplayFiles(workspace)
     private val transfer = session.replayDownloads(fileSystem::ownsVideo)
 
-    private val manager = DownloadManager(
+    internal val manager = DownloadManager(
         store = JsonDownloadTaskStore(replayTaskStore(workspace.accountId)),
         engine = IosReplayEngine(transfer),
         fileSystem = fileSystem,
@@ -124,7 +93,7 @@ internal class IosReplays(private val workspace: IosWorkspace, session: IosCampu
     }
 
     suspend fun states(activityId: Int): Map<String, String> =
-        manager.getAllTasks().filter { it.activityId == activityId }.sortedBy { it.createTime }.associate { it.videoUrl to it.status }
+        manager.replayDownloadStates(activityId)
 
     /** 下完的回放直接在 App 里播；没下完或不是自己的返回 null。 */
     fun playback(task: DownloadTask): VideoPlayRequest? {
@@ -175,6 +144,8 @@ private class IosReplayEngine(private val transfer: DownloadEngine) : DownloadEn
 private class IosReplayFiles(private val workspace: IosWorkspace) : DownloadFileSystem {
     private val accountRoot = iosDownloadsRoot(workspace.accountId)
     override val downloadRoot = "$accountRoot/$REPLAY_FOLDER"
+
+    override fun ownsPrivateDownload(path: String): Boolean = ownsVideo(path)
 
     fun ownsVideo(path: String): Boolean {
         if (!workspace.isCurrent() || !path.startsWith("$downloadRoot/") || !path.endsWith(".mp4")) return false

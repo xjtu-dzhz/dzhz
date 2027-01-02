@@ -73,7 +73,7 @@ object NoticeWatchScheduler {
         )
 
         // 从未同步过时补一次即时任务。不加速、不精确，等约束满足再跑。
-        if (NoticeWatchStore.lastSyncAt(app) == 0L) {
+        if (NoticeWatchStore.state().lastSyncAt == 0L) {
             val once = OneTimeWorkRequestBuilder<NoticeWatchWorker>()
                 .setConstraints(constraints)
                 .build()

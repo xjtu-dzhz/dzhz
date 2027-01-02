@@ -20,7 +20,7 @@ import kotlin.time.Duration.Companion.minutes
 internal const val LMS_REPLAY_ORIGIN = "https://rms-v5.xjtu.edu.cn"
 
 /** 仅播放页地址依赖学堂登录态，RMS 接口使用回放自身凭据。 */
-internal sealed interface LmsReplayRequest {
+sealed interface LmsReplayRequest {
     val url: String
 
     class Player(activityId: Int) : LmsReplayRequest {

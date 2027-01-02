@@ -43,6 +43,7 @@ import com.xjtu.toolbox.main.AppWindowActivity
 import com.xjtu.toolbox.main.ApplySystemWallpaperAfterTransition
 import com.xjtu.toolbox.main.BarTab
 import com.xjtu.toolbox.main.BottomTab
+import com.xjtu.toolbox.main.HomeReturn
 import com.xjtu.toolbox.main.MainHandoff
 import com.xjtu.toolbox.main.MainTabState
 import com.xjtu.toolbox.main.RegisterAppWindow
@@ -57,7 +58,6 @@ import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.refreshHomeAfterLeaving
 import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -228,13 +228,8 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         }
         // 子页上的悬浮小岱球和大半屏，与主界面同一套：页面登记的面板（通知盘点、排今天…）在这里也点得开
         val pidaiStage = com.xjtu.toolbox.main.rememberPidaiStage(top = { topRoute }, tabTitle = { null })
-        // 问小岱（各页的小岱卡片、「问小岱」「转给小岱」、小岱给的建议）：这里没有底栏，一律就地弹大半屏
-        SideEffect {
-            router.pidaiOverlay = {
-                pidaiStage.hover = true
-                true
-            }
-        }
+        // 问小岱（各页的小岱卡片、「问小岱」「转给小岱」、小岱给的建议）：这里没有底栏，一律就地弹大半屏，页面不让弹的去整页
+        SideEffect { router.pidaiOverlay = pidaiStage::popUp }
         com.xjtu.toolbox.main.ProvidePidaiStage(pidaiStage) {
             Box(Modifier.fillMaxSize().feedPidaiTouch()) {
                 PageHost(backStack, back, screenCornerPx = screenCornerPx, canSwipeBack = backStack::allowsSwipeBack) { expand ->
@@ -273,11 +268,9 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
  */
 @Composable
 private fun WindowLifetime(window: AppWindow, loginState: com.xjtu.toolbox.auth.AppLoginState, router: AppRouter, topRoute: () -> AppRoute) {
-    LaunchedEffect(loginState.pendingRetry) {
-        val retry = loginState.pendingRetry?.takeIf { it.window == window.id } ?: return@LaunchedEffect
+    com.xjtu.toolbox.main.ReopenAfterExit(loginState.pendingRetry?.takeIf { it.window == window.id }) { retry ->
         loginState.pendingRetry = null
-        delay(200)
-        if (retry.session == loginState.retrySession()) router.open(retry.route)
+        if (retry.session == loginState.retrySession()) router.reopen(retry.route)
     }
     val activity = LocalActivity.current
     val currentTop by rememberUpdatedState(topRoute)
@@ -286,6 +279,7 @@ private fun WindowLifetime(window: AppWindow, loginState: com.xjtu.toolbox.auth.
             // 只在真的关窗时收：转屏、改字号重建时窗口 id 沿用，待重开的页面和插件页留给重建后的自己
             if (activity?.isFinishing == true) {
                 releaseWindowState(window.id, loginState)
+                HomeReturn.note(currentTop())
                 refreshHomeAfterLeaving(currentTop())
             }
         }

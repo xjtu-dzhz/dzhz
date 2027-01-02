@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.agent.APP_GUIDE
 import com.xjtu.toolbox.agent.AcademicQueries
 import com.xjtu.toolbox.agent.AgentGradesResult
@@ -24,7 +25,6 @@ import com.xjtu.toolbox.agent.agentSeatLine
 import com.xjtu.toolbox.agent.argStr
 import com.xjtu.toolbox.agent.cachedScheduleLmsLinks
 import com.xjtu.toolbox.agent.fitnessAgentQuery
-import com.xjtu.toolbox.agent.preferredCampus
 import com.xjtu.toolbox.agent.systemCalendarNote
 import com.xjtu.toolbox.agent.yellowPageAgentQuery
 import com.xjtu.toolbox.auth.LoginType
@@ -41,7 +41,7 @@ import com.xjtu.toolbox.campus.schoolCourses
 import com.xjtu.toolbox.campus.timetable
 import com.xjtu.toolbox.emptyroom.text
 import com.xjtu.toolbox.library.LibraryService
-import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.zyxf.ZyxfAgentQuery
@@ -66,14 +66,14 @@ internal class IosAgentSchedule(
 
     suspend fun query(name: String, args: JsonObject): ScheduleAgentResult = ScheduleAgentQueries(
         cache = workspace.cache,
-        custom = { term -> workspace.schedule.customCourses.getByTerm(session.accountId, term) },
-        readHolidays = { workspace.schedule.holidays.peekCached(workspace.cache) },
+        custom = { term -> workspace.customCourses.getByTerm(session.accountId, term) },
+        readHolidays = { workspace.holidays.peekCached(workspace.cache) },
         changes = campus::scheduleChanges,
-        lmsLinks = { cachedScheduleLmsLinks(workspace.cache, session.accountId, workspace::isCurrent) },
+        lmsLinks = { cachedScheduleLmsLinks(workspace.cache, session.accountId, workspace::isCurrent, loadDues = LmsDueStore::load) },
         systemCalendarNote = ::calendarNote,
         nextTermNote = { day -> CalendarAgentQueries(workspace.cache, iosSchoolCalendar()).nextTermNote(day) },
         loadMissing = ::load,
-    ).query(name, args, examSource = timetable, isOnline = workspace.schedule::isOnline, isCurrent = workspace::isCurrent)
+    ).query(name, args, examSource = timetable, isOnline = workspace::isOnline, isCurrent = workspace::isCurrent)
 
     /** 系统日历里的日程，只有用户在设置里允许小岱读才给。 */
     private suspend fun calendarNote(from: LocalDate, days: Int, term: String, start: LocalDate): String {
@@ -82,7 +82,7 @@ internal class IosAgentSchedule(
         val (begin, end) = SystemCalendarRules.queryWindow(from, days)
         val events = IosCalendar.events(begin, end)
         if (events.isEmpty()) return ""
-        return systemCalendarNote(from, days, start, events, workspace.schedule.customCourses.getByTerm(session.accountId, term))
+        return systemCalendarNote(from, days, start, events, workspace.customCourses.getByTerm(session.accountId, term))
     }
 }
 
@@ -108,7 +108,7 @@ internal fun iosAgentQueries(
         { sources, deadline -> iosLatestNotices(sources, deadline) },
         { sources, keyword -> iosNotices.search(sources, keyword) },
     )
-    val lms = LmsAgentQueries(campus.lms, cache, storedDues = { LmsDeadlineCache.load(session.accountId) })
+    val lms = LmsAgentQueries(campus.lms, cache, storedDues = { LmsDueStore.load(session.accountId) })
     val materials = ZyxfAgentQuery(ZyxfTransfer(IosPublicHttp.client))
 
     return AcademicQueries(
@@ -124,7 +124,7 @@ internal fun iosAgentQueries(
                     course, term, cache, session.accountId,
                     source = { schedule.timetable.takeIf { campus.loginProblem(LoginType.JWXT) == null } },
                     isCurrent = current,
-                    online = workspace.schedule.isOnline(),
+                    online = workspace.isOnline(),
                     unavailable = { campus.loginProblem(LoginType.JWXT) ?: ToolReply.failed("get_textbooks", "unavailable") },
                 ),
             )
@@ -132,7 +132,7 @@ internal fun iosAgentQueries(
         notices = notices::query,
         rooms = { args ->
             RoomAgentQueries.query(
-                campus.rooms, args, memory.preferredCampus(), session.cachedProfile()?.campusName,
+                campus.rooms, args, UsualCampus.of(session.accountId),
                 mySeatLine = { agentSeatLine(session.accountId) },
             ).let { ScheduleAgentResult(it.text, it.widget) }
         },

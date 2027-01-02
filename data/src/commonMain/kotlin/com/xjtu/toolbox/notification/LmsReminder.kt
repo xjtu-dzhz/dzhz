@@ -4,10 +4,9 @@ import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxStore
-import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.lms.LMS_MESSAGE_PAGE_SIZE
-import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.lms.LmsDue
+import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsNotification
 import com.xjtu.toolbox.lms.LmsNotificationGroups
 import com.xjtu.toolbox.lms.LmsTodo
@@ -27,9 +26,7 @@ class LmsReminder(
     private val state: ReminderState = ReminderState(),
     private val clock: () -> Instant = { Clock.System.now() },
     private val post: (List<InboxItem>, String) -> Unit = { items, owner -> InboxStore.postDurably(items, owner) },
-    private val setTodos: (List<InboxItem>, String) -> Unit = { items, owner ->
-        InboxStore.setTodosDurably(InboxCategories.LMS, items, owner)
-    },
+    private val save: (List<LmsDue>, String) -> List<LmsDue> = LmsDueStore::save,
 ) {
     internal class Batch(val message: ReminderMessage, val ids: List<String>)
 
@@ -96,10 +93,12 @@ class LmsReminder(
         val fresh = ReminderRules.lmsFresh(items.filterNot { it.exam }, clock()) { it in seen }
         if (fresh.isEmpty()) return null
         val lines = fresh.map { it.second }
+        // 只有一项就直接打开它
+        val only = fresh.singleOrNull()?.first?.let { id -> items.firstOrNull { id.startsWith("${it.courseId}-${it.activityId}-") } }
         return Batch(ReminderMessage(
             tag = ReminderMessage.LMS,
             title = DataStrings.current.lmsReminderDueTitle(lines.size),
-            text = lines.first(), route = AppRoute.Lms(), lines = lines,
+            text = lines.first(), route = AppRoute.Lms(only?.courseId, only?.activityId), lines = lines,
         ), fresh.map { it.first })
     }
 
@@ -162,27 +161,33 @@ class LmsReminder(
         if (delivered) state.commitLmsDelivery(receipt)
     }
 
-    /** 待办包含测试，截止提醒只报作业。 */
-    fun checkDue(todos: List<LmsTodo>, owner: String, expectedGeneration: Int? = null): List<ReminderMessage> =
-        publishDue(LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock()), owner, expectedGeneration, emptySet())
+    internal fun mergeDue(
+        todos: List<LmsTodo>, owner: String, notifications: List<LmsNotification>, observedAt: Instant = clock(),
+    ): List<LmsDue> = LmsDueStore.merge(todos, LmsDueStore.load(owner), observedAt, notifications)
+
+    /** 待办包含测试，截止提醒只报作业。[notifications] 是这一轮取到的学堂消息，待办没给截止时用它补。 */
+    fun checkDue(
+        todos: List<LmsTodo>, owner: String, expectedGeneration: Int? = null,
+        notifications: List<LmsNotification> = emptyList(),
+    ): List<ReminderMessage> =
+        publishDue(mergeDue(todos, owner, notifications), owner, expectedGeneration, emptySet())
 
     suspend fun checkFilteredDue(
         todos: List<LmsTodo>, owner: String, expectedGeneration: Int,
-        current: () -> Boolean, lookup: suspend (Int) -> Set<Int>,
+        current: () -> Boolean, notifications: List<LmsNotification> = emptyList(), lookup: suspend (Int) -> Set<Int>,
     ): List<ReminderMessage> {
-        val items = LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock())
+        val items = mergeDue(todos, owner, notifications)
         val completed = completedDue(items, current, lookup)
         if (!current()) return emptyList()
         return publishDue(items, owner, expectedGeneration, completed)
     }
 
-    private fun publishDue(
+    internal fun publishDue(
         items: List<LmsDue>, owner: String, expectedGeneration: Int?, completed: Set<LmsDue>,
     ): List<ReminderMessage> =
         prepare(ReminderKind.LMS, owner, expectedGeneration) { seen, _ ->
-            val saved = LmsDeadlineCache.save(items, owner) ?: return@prepare emptyList()
             // 和首页、课表使用同一份待办，临时过滤不能触发完成、重开或清除忽略标记。
-            setTodos(OwnInbox.lmsTodos(saved), owner)
+            val saved = save(items, owner)
             listOfNotNull(dueBatch(saved.filterNot { it in completed }, seen))
         }
 

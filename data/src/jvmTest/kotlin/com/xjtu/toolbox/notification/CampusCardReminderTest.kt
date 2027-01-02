@@ -7,10 +7,12 @@ import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.dailySpendRate
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.inbox.shownBody
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.ProcessSnapshotStore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.minus
@@ -239,6 +241,31 @@ class CampusCardReminderTest {
         assertNull(ReminderState(store).recordCampusCardCheck(id, 10.0, null) { error("duplicate") })
     }
 
+    /** 打开「隐藏余额和成绩」后，通知和消息页都不写数字，以前存下的那条也一样；关掉后消息页照常显示。 */
+    @Test
+    fun hiddenAmountsStayOutOfTheNotificationAndTheInbox() {
+        val state = ReminderState(MemoryStore())
+        val host = FakeHost(account = "campus-card-hidden-test")
+        val checks = ReminderChecks(host, state)
+        fun shown() = InboxStore.load(host.account).messages.filter { it.category == InboxCategories.CAMPUS_CARD }.map { it.shownBody() }
+        state.setEnabled(ReminderKind.CAMPUS_CARD, true)
+        try {
+            checks.checkCampusCardBalance(balance = 25.0)
+            assertTrue("25.00" in shown().single())
+
+            PrivateThings.hidesAmounts = true
+            checks.checkCampusCardBalance(balance = 100.0)
+            checks.checkCampusCardBalance(balance = 12.0)
+            assertEquals(2, shown().size)
+            for (text in shown() + host.delivered.last().let { listOf(it.title, it.text) }) {
+                assertFalse(text.any(Char::isDigit), text)
+            }
+        } finally {
+            PrivateThings.hidesAmounts = false
+        }
+        assertTrue(shown().any { "12.00" in it })
+    }
+
     @Test
     fun checkCampusCardBalanceFullLifecycle() {
         val state = ReminderState(MemoryStore())
@@ -247,7 +274,8 @@ class CampusCardReminderTest {
         val txs = recentSpends(days = 8, dailyAmount = 20.0)
         assertEquals(20.0, dailySpendRate(txs)!!, 1e-9)
 
-        // 默认关闭时不提醒
+        // 关着时不提醒
+        state.setEnabled(ReminderKind.CAMPUS_CARD, false)
         checks.checkCampusCardBalance(balance = 50.0, recentTransactions = txs)
         assertTrue(host.delivered.isEmpty())
 

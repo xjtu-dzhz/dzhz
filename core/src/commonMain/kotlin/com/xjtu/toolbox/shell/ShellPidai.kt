@@ -12,6 +12,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.agent.AgentSession
+import com.xjtu.toolbox.agent.PidaiHome
 import com.xjtu.toolbox.agent.PidaiOrb
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.PidaiStageEnv
@@ -19,8 +21,7 @@ import com.xjtu.toolbox.agent.PidaiStageHost
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.agent.ProactiveSource
-import com.xjtu.toolbox.agent.hidesPidai
-import com.xjtu.toolbox.agent.pidaiHiddenByPage
+import com.xjtu.toolbox.agent.pidaiHome
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.adaptive.isWideLayout
@@ -47,7 +48,7 @@ fun rememberShellPidaiStage(nav: ShellNavState, source: ProactiveSource): PidaiS
 /** 站在栏上的那只，交给 [AppShell] 的 `barAccessory`。[openAgent] 是去整页对话。 */
 @Composable
 fun ShellPidaiAccessory(stage: PidaiStage, nav: ShellNavState, form: ShellBarAccessoryForm, demo: Boolean, openAgent: () -> Unit) {
-    if (nav.hidesPidai()) return
+    if (nav.pidaiAt == PidaiHome.None) return
     val side = form == ShellBarAccessoryForm.SIDE
     PidaiOrb(
         voice = null,
@@ -71,15 +72,16 @@ fun ShellPidaiAccessory(stage: PidaiStage, nav: ShellNavState, form: ShellBarAcc
 
 /** 扒在屏幕边上的那只，加上点开的对话卡片。画在 [AppShell] 上面，和它一样铺满窗口。 */
 @Composable
-fun ShellPidaiHost(stage: PidaiStage, nav: ShellNavState, demo: Boolean, open: (AppRoute) -> Unit, chat: @Composable (onNavigate: (AppRoute) -> Unit) -> Unit) {
+fun ShellPidaiHost(stage: PidaiStage, nav: ShellNavState, demo: Boolean, open: (AppRoute) -> Unit, sessions: () -> List<AgentSession> = { emptyList() }, chat: @Composable (onNavigate: (AppRoute) -> Unit) -> Unit) {
     val wide = isWideLayout()
     PidaiStageHost(
         stage = stage,
-        top = nav.subPage(),
+        home = nav.pidaiAt,
         open = open,
         demo = demo,
         barClearance = if (wide) 0.dp else BAR_CLEARANCE,
         leftWall = !wide,
+        sessions = sessions,
     ) { onNavigate, _ ->
         // 对话里的弹窗靠 Scaffold 画，卡片在 AppShell 外面，得自带一个；底色和留白由卡片给
         AppPageScaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0)) { chat(onNavigate) }
@@ -91,10 +93,8 @@ private class ShellStageEnv(private val source: () -> ProactiveSource) : PidaiSt
     override fun pokeLine(): String? = ProactiveRules.pickOnTap(source())?.also(ProactiveRules::markTapped)?.text
 }
 
-private fun ShellNavState.hidesPidai(): Boolean = pidaiHiddenByPage || appRoute()?.let(::hidesPidai) == true
-
-/** 小岱此刻站在栏上。 */
-internal fun ShellNavState.pidaiOnBar(): Boolean = !hidesPidai() && subPage() == null
+/** 当前这一页小岱归位到哪里。 */
+internal val ShellNavState.pidaiAt: PidaiHome get() = pidaiHome(appRoute(), onBar = subPage() == null)
 
 private fun ShellNavState.appRoute(): AppRoute? = (target as? ShellTarget.App)?.route
 

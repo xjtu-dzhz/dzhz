@@ -43,6 +43,18 @@ class AppRouterTest {
     }
 
     @Test
+    fun reopeningAfterExpiryDoesNotPullTheUserBackToABarPage() {
+        val router = router()
+        router.open(AppRoute.Settings)
+        router.reopen(AppRoute.Library)
+        assertEquals(BottomTab.HOME.name, tabs.selectedId)
+        assertEquals(AppRoute.Settings, stack.last())
+
+        router.reopen(AppRoute.Accounts)
+        assertEquals(AppRoute.Accounts, stack.last())
+    }
+
+    @Test
     fun openAsPageKeepsTheWayBackEvenWhenOnTheBar() {
         router().openAsPage(AppRoute.Library)
         assertEquals(BottomTab.HOME.name, tabs.selectedId)
@@ -152,6 +164,16 @@ class AppRouterTest {
         assertTrue(router.tryOpen(AppRoute.Library, asPage = true))
         assertTrue(router.tryOpen(AppRoute.Settings))
         assertEquals(3, handed.size)
+    }
+
+    /** 独立窗口一点通知就被系统关掉，会做到一半的页不能留在里面。 */
+    @Test
+    fun standaloneWindowHandsOngoingPagesBackToTheMainWindow() {
+        val handed = mutableListOf<MainHandoff.Request>()
+        val router = router().apply { offMain = { handed += it } }
+        ongoingRoutes.forEach { assertFalse(router.tryOpen(it, asPage = true)) }
+        assertEquals(ongoingRoutes.map { MainHandoff.Request.Route(it) }, handed.toList<Any>())
+        assertEquals(1, stack.size)
     }
 
     @Test

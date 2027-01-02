@@ -2,10 +2,7 @@ package com.xjtu.toolbox.desktop
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxWidth
+import io.github.dzhz.ui.lists.SettingsCard
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
@@ -31,6 +28,8 @@ import com.xjtu.toolbox.desktop.archive.PendingArchivePlan
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import java.io.File
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.feedback.AppFeedbackSource
+import com.xjtu.toolbox.feedback.joinUsPageOf
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
@@ -40,6 +39,7 @@ import com.xjtu.toolbox.notification.ReminderRules
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.schedule.ScheduleSource
+import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.bundledChangelog
 import com.xjtu.toolbox.settings.DataPrivacySections
@@ -69,10 +69,10 @@ internal class DesktopSettingsHost(
     private val notifyAppearanceChanged: () -> Unit,
     /** 连接模式改完：按新模式重新判校内外（强制直连 / 强制 WebVPN 覆盖自动探测）。 */
     private val notifyNetworkModeChanged: () -> Unit = {},
-    override val agentModelPage: (@Composable (String, () -> Unit) -> Unit)? = null,
-    override val agentAppearanceSection: (@Composable () -> Unit)? = null,
-    override val agentReminderSection: (@Composable () -> Unit)? = null,
+    override val agentSections: AgentSettingsSections? = null,
+    private val readFullName: () -> String = { "" },
 ) : SettingsHost {
+    override val fullName: String get() = readFullName()
 
     /** 版本号显示。 */
     override val versionText: String = "v${DesktopBuildConfig.VERSION_NAME} (desktop)"
@@ -92,12 +92,16 @@ internal class DesktopSettingsHost(
         SettingsRow.NETWORK_MODE,
         SettingsRow.SCHEDULE_SOURCE,
         SettingsRow.HOME_TIPS,
+        SettingsRow.CALL_NAME,
+        SettingsRow.USUAL_CAMPUS,
+        SettingsRow.YEAR_RECORDS,
+        SettingsRow.POLL_POPUPS,
     )
 
     /** 触感与内置浏览器深色这两类桌面没有载体，设置页里没有对应的行。 */
     override val gapNote: String get() = DesktopStrings.current.settingsGapNote
 
-    /** 数据源是 `:app` 的 AppChangelog.kt，随包带上后按同一格式解析（见 `ChangelogSource`）。 */
+    /** 随包的 `content/changelog.json`，见 `ChangelogSource`。 */
     override val changelog: List<ChangelogEntry> = bundledChangelog()
 
     override val scheduleSourceOptions: List<ScheduleSourceOption> =
@@ -108,6 +112,8 @@ internal class DesktopSettingsHost(
     override val serviceIcon: (AppRoute) -> ImageVector = HomeIcons::of
 
     override val noticeSection: (@Composable () -> Unit)? = { DesktopNoticeSection() }
+
+    override val joinUsPage = joinUsPageOf(AppFeedbackSource)
 
     override val dataPrivacySection: (@Composable () -> Unit)? = {
         DesktopDataPrivacySection(allowCredentials = true, onRestored = notifyAppearanceChanged)
@@ -495,17 +501,6 @@ internal fun planOutcomeText(path: File, plan: DesktopArchivePlanOutcome): Strin
         is DesktopArchivePlanOutcome.Failed -> strings.archiveFailedLine(prefix, plan.reason)
     }
 }
-
-/** 设置页分组卡片的外壳（与共享屏的私有 `SettingsCard` 一致）。 */
-@Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    SolidCard(modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Column(content = content)
-    }
-}
-
 internal fun desktopAgentReminderSettings(): List<com.xjtu.toolbox.agent.AgentSetting.Edit> {
     val state = ReminderState()
     return com.xjtu.toolbox.agent.agentReminderSettings(

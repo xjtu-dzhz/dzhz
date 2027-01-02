@@ -24,7 +24,7 @@ import okhttp3.Response
  *
  * - 没下完的写在 `<文件>.part`，旁边 `<文件>.part.tag` 记着服务器给的 ETag / Last-Modified；
  *   续传带 `Range` + `If-Range`，服务器上的文件换了就回整份 200，从头写。
- * - 206 核对 `Content-Range` 的起点，416 核对总大小，对不上就丢掉临时文件从头下一次。
+ * - 能不能接着写由 [DownloadByteRange] 判断（和 iOS、鸿蒙同一份），对不上就丢掉临时文件从头下一次。
  * - 写完核对字节数等于总大小，才把 `.part` 换成正式文件名——正式路径上有文件就是完整的。
  * - 读超时 [READ_TIMEOUT_S] 秒：网断了、认证掉了会在这之后失败，而不是一直卡在「下载中」占着名额。
  * - 协程被取消时同时取消底层请求，卡在读上的线程马上退出，抛 `CancellationException`。
@@ -94,19 +94,21 @@ class HttpDownloadEngine(
             .header("User-Agent", "XJTUToolbox/1.0")
         // 学堂视频和播放器带同样的 Origin / Referer，否则回 403（见 lmsVideoRequestHeaders）
         com.xjtu.toolbox.lms.lmsVideoRequestHeaders(url).forEach { (k, v) -> builder.header(k, v) }
-        if (existing > 0) {
-            builder.header("Range", "bytes=$existing-")
-            validator?.let { builder.header("If-Range", it) }
-        }
+        DownloadByteRange.requestHeaders(existing, validator).forEach { (k, v) -> builder.header(k, v) }
         return client.newCall(builder.build()).executeCancellable { response ->
-            when {
-                // 本地已经够长，Range 越界：总大小对得上就是完整的，否则本地那份不对
-                response.code == 416 && existing > 0 -> {
-                    val total = response.header("Content-Range")?.substringAfter('/', "")?.toLongOrNull()
-                    if (total == existing) Transfer.Done(existing, existing) else Transfer.Restart
-                }
-                !response.isSuccessful -> throw IOException("HTTP ${response.code}: ${response.message}")
-                else -> receive(response, part, tag, existing, onProgress)
+            val plan = DownloadByteRange.response(
+                status = response.code,
+                existing = existing,
+                contentRange = response.header("Content-Range"),
+                contentLength = response.body.contentLength(),
+                etag = response.header("ETag"),
+                lastModified = response.header("Last-Modified"),
+            )
+            when (plan) {
+                is DownloadBodyPlan.Complete -> Transfer.Done(plan.size, plan.size)
+                DownloadBodyPlan.Restart -> Transfer.Restart
+                DownloadBodyPlan.HttpError -> throw IOException("HTTP ${response.code}: ${response.message}")
+                is DownloadBodyPlan.Write -> receive(response, part, tag, plan, onProgress)
             }
         }
     }
@@ -115,26 +117,17 @@ class HttpDownloadEngine(
         response: Response,
         part: File,
         tag: File,
-        existing: Long,
+        plan: DownloadBodyPlan.Write,
         onProgress: suspend (Long, Long) -> Unit,
     ): Transfer {
-        // 服务器不认 Range（或 If-Range 发现文件换了）会回整个文件（200），这时必须从头写
-        val resumed = existing > 0 && response.code == 206
-        val range = response.header("Content-Range")
-        if (resumed) {
-            val start = range?.substringAfter("bytes ", "")?.substringBefore('-')?.toLongOrNull()
-            if (start != existing) return Transfer.Restart
-        }
-        val startBytes = if (resumed) existing else 0L
-        val total = range?.substringAfter('/', "")?.toLongOrNull()
-            ?: response.body.contentLength().takeIf { it >= 0 }?.let { startBytes + it }
-            ?: -1L
-        // 强校验头才能拿来做 If-Range（弱 ETag 不行）
-        val validator = response.header("ETag")?.takeIf { !it.startsWith("W/") } ?: response.header("Last-Modified")
+        // 服务器不认 Range（或 If-Range 发现文件换了）会回整个文件，这时 start 是 0，从头写
+        val startBytes = plan.start
+        val total = plan.total
+        val validator = plan.validator
         var downloaded = startBytes
         RandomAccessFile(part, "rw").use { output ->
             // 先丢弃旧版本内容。发布新校验头后，首次进度回调就可能挂起或取消。
-            if (resumed) output.seek(startBytes) else output.setLength(0)
+            if (startBytes > 0) output.seek(startBytes) else output.setLength(0)
             if (validator != null) tag.writeText(validator) else tag.delete()
             onProgress(startBytes, total)
             response.body.byteStream().use { input ->

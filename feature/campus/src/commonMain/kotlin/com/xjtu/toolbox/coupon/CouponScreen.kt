@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.coupon
 
+import com.xjtu.toolbox.nav.OnPageSpot
+import com.xjtu.toolbox.nav.PageSpot
 import androidx.compose.foundation.layout.Arrangement
 import io.github.dzhz.ui.lists.StatTiles
 import io.github.dzhz.ui.lists.StatItem
@@ -66,9 +68,15 @@ fun CouponScreen(
     onBack: () -> Unit,
     /** 首页摘要回写（见 [CouponViewModel.onSummary]）：Android = `HomeStats.push(…, AppRoute.Coupon, …)` ；桌面/Web 没有那份首页摘要⇒ 默认空实现。 */
     onSummary: (summary: String, detail: String?, count: Int?) -> Unit = { _, _, _ -> },
+    /** 待办回写，见 [CouponViewModel.onLoaded]。 */
+    onLoaded: (CouponFilter, List<CouponRecord>) -> Unit = { _, _ -> },
 ) {
     val authExpiry = LocalAuthExpiry.current
-    val vm: CouponViewModel = viewModel(key = "coupon") { CouponViewModel(source, com.xjtu.toolbox.cache.savedPages(source), onSummary) }
+    fun tabOf(spot: String?) = CouponFilter.entries.firstOrNull { it.name == spot }
+    val vm: CouponViewModel = viewModel(key = "coupon") {
+        CouponViewModel(source, com.xjtu.toolbox.cache.savedPages(source), onSummary, onLoaded, tabOf(PageSpot.take(AppRoute.Coupon)) ?: CouponTodo.firstTab())
+    }
+    OnPageSpot(AppRoute.Coupon) { spot -> tabOf(spot)?.let(vm::selectFilter) }
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Coupon, hasContent = { vm.records.isNotEmpty() }, onBack) } }
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val selectedFilter = vm.filter
@@ -215,7 +223,7 @@ private fun CouponList(
                 statusMessage = statusMessage
             )
         }
-        items(records, key = { it.showCardId.ifBlank { it.sendId } }) { coupon ->
+        items(records, key = { it.listKey }) { coupon ->
             CouponRecordCard(
                 source = source,
                 coupon = coupon,

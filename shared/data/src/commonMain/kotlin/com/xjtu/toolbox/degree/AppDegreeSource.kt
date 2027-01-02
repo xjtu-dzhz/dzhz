@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
  * @param openJwxt 登好教务，[openJwapp] 登好移动教务。
  * @param currentCourses 最近两个有课学期的课表。课表缓存在各端自己那层，拿不到也不影响其他。
  */
-class AppDegreeSource internal constructor(
+class AppDegreeSource(
     private val openJwxt: suspend () -> SiteChannel,
     private val openJwapp: suspend () -> SiteChannel,
     private val trace: (String, Throwable?) -> Unit = { message, failure -> Log.w("Degree", message, failure) },

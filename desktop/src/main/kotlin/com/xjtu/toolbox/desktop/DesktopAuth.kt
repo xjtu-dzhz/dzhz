@@ -1,5 +1,12 @@
 package com.xjtu.toolbox.desktop
 
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Deferred
+import com.xjtu.toolbox.main.SiteLoginHost
+import com.xjtu.toolbox.auth.siteKey
+import com.xjtu.toolbox.auth.SiteLoginGateResult
+import com.xjtu.toolbox.auth.SiteGateLogins
+import com.xjtu.toolbox.auth.LoginType
 import java.io.File
 import com.xjtu.toolbox.platform.dataRootDir
 import com.xjtu.toolbox.library.AppLibrarySource
@@ -11,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountPreferences
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.account.AccountTransactions
 import com.xjtu.toolbox.account.freshRsaPublicKey
@@ -56,7 +64,7 @@ class DesktopAuth(
     private val networkMode: () -> String = { desktopSettings.networkMode },
     /** 实验开关「校外全部经 WebVPN」；同样每次判校内外时现读。 */
     private val allSitesViaWebVpn: () -> Boolean = { desktopSettings.allSitesViaWebVpn },
-) {
+) : SiteLoginHost {
 
     /** 会话管家：双 backend（直连 / WebVPN）、站点注册中心、MFA 状态机宿主。 */
     val sessionManager: SessionManager = SessionManager().apply {
@@ -112,6 +120,15 @@ class DesktopAuth(
         sessionManager.ensureSite(siteKey, userInitiated = true)
     }
 
+    private val siteLogins = SiteGateLogins { activeAccountId.orEmpty() }
+
+    override val accountId: String get() = activeAccountId.orEmpty()
+    override val hasCredentials: Boolean get() = loggedIn
+    override val sessionKey: Any get() = sessionManager
+    override val awaitingMfaInput: StateFlow<Boolean> get() = sessionManager.awaitingMfaInput
+    override fun hasLogin(type: LoginType): Boolean = sessionManager.getSiteOrNull(type.siteKey())?.hasLogin == true
+    override fun siteLogin(type: LoginType): Deferred<SiteLoginGateResult> = siteLogins.start(type, sessionManager)
+
     /** 用户点了「重新认证」：会话还在新鲜窗口内也重新登录一遍（失败就抛给调用方）。 */
     suspend fun reAuthenticate(siteKey: String) {
         withContext(Dispatchers.IO) { sessionManager.ensureSite(siteKey, userInitiated = true, force = true) }
@@ -148,6 +165,7 @@ class DesktopAuth(
 
     fun restore() {
         if (loggedIn) return
+        AccountPreferences.adoptRenamed(accountStore.list().map { it.accountId })
         // 1) 多账号：账号表里有激活账号就直接切进去
         accountStore.activeAccount()?.let { account ->
             adoptAccount(account)
@@ -254,13 +272,27 @@ class DesktopAuth(
         val forced = CampusProbe.forcedAccessMode(networkMode())
         networkJob = prewarmScope.launch {
             previous?.join()
-            CampusProbe.applyAccessMode(sessionManager, forced)
+            accessModeUndecided = !CampusProbe.applyAccessMode(sessionManager, forced)
         }
+    }
+
+    /** 上一次判校内外时没网，结论还是旧的（例如连上了要网页认证的 Wi-Fi）。 */
+    @Volatile
+    internal var accessModeUndecided = false
+        private set
+
+    /** 换了网络：旧连接不再复用，网关会话重新确认，再判一次校内外。 */
+    internal fun onNetworkChanged() {
+        if (!loggedIn) return
+        sessionManager.evictConnections()
+        sessionManager.markWebVpnStale()
+        detectAccessMode()
     }
 
     internal fun cancelPrewarm() {
         prewarmJob?.cancel()
         prewarmJob = null
+        siteLogins.clear()
     }
 
     /** 等后台预热与校内外判定结束。测试用：免得它们在假上游关掉、数据目录复位之后才落盘。 */
@@ -290,6 +322,9 @@ class DesktopAuth(
 
     /** 账号表。 */
     internal val accountStore = AccountStore()
+
+    /** 当前账号登记的姓名，只读本机；没取到过是空串。 */
+    internal fun savedFullName(): String = activeAccountId?.let { accountStore.get(it)?.nickname }.orEmpty().trim()
 
     internal val accountTransactionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val accountSwitchLock = kotlinx.coroutines.sync.Mutex()

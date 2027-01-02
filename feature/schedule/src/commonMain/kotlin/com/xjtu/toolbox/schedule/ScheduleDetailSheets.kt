@@ -32,8 +32,12 @@ import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.overlay.ElementSheet
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.platform.DeviceCapabilities
+import com.xjtu.toolbox.platform.rememberCopyText
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
 import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
@@ -106,6 +110,11 @@ internal fun ExamDetailSheet(
     }
 }
 
+internal fun supportsDirectCalendarOpen(
+    origin: CalendarEventOrigin,
+    capabilities: DeviceCapabilities,
+): Boolean = origin != CalendarEventOrigin.SYSTEM || capabilities.showDirectCalendarEdit
+
 /**
  * 系统日历的一条：看时间地点，去系统日历里改，或存成自建日程（[onSave] 为 null 时不能存）。
  * 订好的场地、要坐的校车也用这张；能移出日程的给 [onRemove]。
@@ -120,13 +129,16 @@ internal fun SystemCalendarEventSheet(
 ) {
     val event = entry.item
     val strings = ScheduleStrings.current
+    val capabilities = LocalDeviceCapabilities.current
+    val copyText = rememberCopyText()
+    val titleText = stripDatePrefix(event.title)
     ElementSheet(
         visible = entry.show.value,
         onDismissRequest = { entry.show.value = false },
         onDismissed = onDismiss,
         anchor = entry.anchor,
         // 格子 / 卡片上的那一行标题飞成弹层标题
-        title = stripDatePrefix(event.title),
+        title = titleText,
     ) {
         DetailFacts {
             FactRow(Icons.Default.CalendarMonth, calendarEventWhenText(event, strings))
@@ -135,21 +147,41 @@ internal fun SystemCalendarEventSheet(
                 CalendarEventOrigin.SYSTEM -> event.calendarName.ifBlank { null }?.let { strings.calendarFromSystem(it) }
                 CalendarEventOrigin.VENUE -> strings.calendarVenueBooking
                 CalendarEventOrigin.BUS -> strings.calendarBusTrip
+                // 待办有自己的详情，不进这张
+                CalendarEventOrigin.TODO -> null
             }
             if (source != null) FactRow(Icons.Default.Event, source)
         }
         Spacer(Modifier.height(14.dp))
-        // 去系统日历：页面马上要换走，不演收起
-        PillButton(
-            text = when (event.origin) {
-                CalendarEventOrigin.SYSTEM -> strings.calendarActionOpenSystem
-                CalendarEventOrigin.VENUE -> strings.calendarActionOpenVenue
-                CalendarEventOrigin.BUS -> strings.calendarActionOpenBus
-            },
-            onClick = { onDismiss(); onOpen() },
-            modifier = Modifier.fillMaxWidth(),
-            primary = true,
-        )
+        if (supportsDirectCalendarOpen(event.origin, capabilities)) {
+            // 去系统日历：页面马上要换走，不演收起
+            PillButton(
+                text = when (event.origin) {
+                    CalendarEventOrigin.SYSTEM, CalendarEventOrigin.TODO -> strings.calendarActionOpenSystem
+                    CalendarEventOrigin.VENUE -> strings.calendarActionOpenVenue
+                    CalendarEventOrigin.BUS -> strings.calendarActionOpenBus
+                },
+                onClick = { onDismiss(); onOpen() },
+                modifier = Modifier.fillMaxWidth(),
+                primary = true,
+            )
+        } else {
+            Text(
+                text = strings.calendarManualEditHint,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
+            )
+            Spacer(Modifier.height(8.dp))
+            PillButton(
+                text = strings.calendarActionCopyTitle,
+                onClick = {
+                    copyText(titleText)
+                    showBriefMessage(strings.calendarTitleCopied)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                primary = true,
+            )
+        }
         if (onSave != null) {
             Spacer(Modifier.height(8.dp))
             PillButton(

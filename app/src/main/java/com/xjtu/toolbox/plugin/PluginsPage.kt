@@ -105,13 +105,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.glass.toPaddingValues
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ExpandOrigins
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** web 插件徽章色。 */
@@ -156,8 +156,8 @@ internal fun PluginsPage(
     var showSettings by remember { mutableStateOf(false) }
     var settingsRevision by remember { mutableIntStateOf(0) }
 
-    val records = if (demo) demoRecords() else manager.records
-    val broken = if (demo) DemoBrokenIds else manager.brokenIds
+    val records = if (demo) demoPluginRecords() else manager.records
+    val broken = if (demo) demoBrokenIds else manager.brokenIds
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -404,112 +404,115 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
     val isWebUi = manifest?.isWebUi ?: entry?.isWebUi ?: false
     RoundSheet(show = true, title = AppStrings.current.pluginsSheetTitle(verb), onDismissRequest = onDismiss, halfFirst = false) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            // 装的是谁：图标、名字与类型、作者与版本（更新时写从哪版到哪版）
-            if (name != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PluginTile(name, entry?.iconName.orEmpty(), isWeb, isWebUi, 48.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+            // 权限和说明可能很长：只滚动这一段，按钮一直露着
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // 装的是谁：图标、名字与类型、作者与版本（更新时写从哪版到哪版）
+                if (name != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PluginTile(name, entry?.iconName.orEmpty(), isWeb, isWebUi, 48.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = name,
+                                    style = DzhzTheme.type.body,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                TypeBadge(isWeb = isWeb, isWebUi = isWebUi)
+                            }
                             Text(
-                                text = name,
-                                style = DzhzTheme.type.body,
-                                fontWeight = FontWeight.SemiBold,
-                                color = cs.ink,
+                                text = listOfNotNull(
+                                    (manifest?.author ?: entry?.author)?.takeIf { it.isNotBlank() },
+                                    version?.let { if (old != null) "v$old → v$it" else "v$it" },
+                                ).joinToString(" · "),
+                                style = DzhzTheme.type.note,
+                                color = cs.muted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
                             )
-                            Spacer(Modifier.width(6.dp))
-                            TypeBadge(isWeb = isWeb, isWebUi = isWebUi)
                         }
+                    }
+                }
+                when {
+                    flow.error != null -> Callout(flow.error.orEmpty(), cs.danger)
+                    flow.committing || manifest == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        LoadingArc(size = 24.dp)
+                        Spacer(Modifier.width(10.dp))
                         Text(
-                            text = listOfNotNull(
-                                (manifest?.author ?: entry?.author)?.takeIf { it.isNotBlank() },
-                                version?.let { if (old != null) "v$old → v$it" else "v$it" },
-                            ).joinToString(" · "),
+                            text = when {
+                                flow.committing -> AppStrings.current.pluginsCommitting(verb)
+                                entry != null -> AppStrings.current.pluginsDownloadingVerifying + if (entry.size > 0) "（${formatByteSize(entry.size)}）…" else "…"
+                                else -> AppStrings.current.pluginsReadingVerifying
+                            },
                             style = DzhzTheme.type.note,
                             color = cs.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-            }
-            when {
-                flow.error != null -> Callout(flow.error.orEmpty(), cs.danger)
-                flow.committing || manifest == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    LoadingArc(size = 24.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = when {
-                            flow.committing -> AppStrings.current.pluginsCommitting(verb)
-                            entry != null -> AppStrings.current.pluginsDownloadingVerifying + if (entry.size > 0) "（${formatByteSize(entry.size)}）…" else "…"
-                            else -> AppStrings.current.pluginsReadingVerifying
-                        },
-                        style = DzhzTheme.type.note,
-                        color = cs.muted,
-                    )
-                }
-                else -> {
-                    // 校验过的包里实际写着什么：简介、能碰什么（更新时标出这次新增的）
-                    manifest.summary.takeIf { it.isNotBlank() }?.let {
-                        Text(text = it, style = DzhzTheme.type.small, color = cs.ink)
-                    }
-                    Column(
-                        Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(text = AppStrings.current.pluginsAccessVerified, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink)
-                        accessLines(manifest, ready.previousRecord?.manifest).forEach { line ->
-                            Column {
-                                Text(
-                                    text = if (line.added) AppStrings.current.pluginsAccessAdded(line.title) else line.title,
-                                    style = DzhzTheme.type.note,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (line.added) cs.accent else cs.ink,
-                                )
-                                Text(text = line.detail, style = DzhzTheme.type.note, color = cs.muted)
+                    else -> {
+                        // 校验过的包里实际写着什么：简介、能碰什么（更新时标出这次新增的）
+                        manifest.summary.takeIf { it.isNotBlank() }?.let {
+                            Text(text = it, style = DzhzTheme.type.small, color = cs.ink)
+                        }
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(text = AppStrings.current.pluginsAccessVerified, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink)
+                            accessLines(manifest, ready.previousRecord?.manifest).forEach { line ->
+                                Column {
+                                    Text(
+                                        text = if (line.added) AppStrings.current.pluginsAccessAdded(line.title) else line.title,
+                                        style = DzhzTheme.type.note,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (line.added) cs.accent else cs.ink,
+                                    )
+                                    Text(text = line.detail, style = DzhzTheme.type.note, color = cs.muted)
+                                }
                             }
                         }
-                    }
-                    val newSensitive = ready.asReview().newSensitiveCapabilities(PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS)
-                    if (newSensitive.isNotEmpty()) {
+                        val newSensitive = ready.asReview().newSensitiveCapabilities(PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS)
+                        if (newSensitive.isNotEmpty()) {
+                            Callout(
+                                text = AppStrings.current.pluginsAccessSensitiveUpgradeWarn(
+                                    count = newSensitive.size,
+                                    caps = newSensitive.joinToString(", "),
+                                ),
+                                color = cs.danger,
+                            )
+                        }
+                        // 风险说明放进提示框：dex 与 App 同权限，红色；web 与网页扩展灰色
                         Callout(
-                            text = AppStrings.current.pluginsAccessSensitiveUpgradeWarn(
-                                count = newSensitive.size,
-                                caps = newSensitive.joinToString(", "),
-                            ),
-                            color = cs.danger,
+                            text = if (manifest.isWebUi) webUiInstallNotice(ready.startsEnabled) else pluginInstallSecurityNotice(manifest.isWeb),
+                            color = if (manifest.isWeb) cs.muted else cs.danger,
                         )
-                    }
-                    // 风险说明放进提示框：dex 与 App 同权限，红色；web 与网页扩展灰色
-                    Callout(
-                        text = if (manifest.isWebUi) webUiInstallNotice(ready.startsEnabled) else pluginInstallSecurityNotice(manifest.isWeb),
-                        color = if (manifest.isWeb) cs.muted else cs.danger,
-                    )
-                    // 市场地址用户可改：不是官方目录时，dex 插件的信任就落在那个第三方目录上，明说
-                    val catalog = remember { PluginCatalogSettings.url }
-                    if (entry != null && !manifest.isWeb && catalog != PluginCatalogSettings.DEFAULT_INDEX_URL) {
-                        Callout(
-                            text = AppStrings.current.pluginsThirdPartyWarning(catalog.substringAfter("://").substringBefore('/')),
-                            color = cs.danger,
-                        )
+                        // 市场地址用户可改：不是官方目录时，dex 插件的信任就落在那个第三方目录上，明说
+                        val catalog = remember { PluginCatalogSettings.url }
+                        if (entry != null && !manifest.isWeb && catalog != PluginCatalogSettings.DEFAULT_INDEX_URL) {
+                            Callout(
+                                text = AppStrings.current.pluginsThirdPartyWarning(catalog.substringAfter("://").substringBefore('/')),
+                                color = cs.danger,
+                            )
+                        }
                     }
                 }
-            }
-            val notes = entry?.notes?.takeIf { it.isNotBlank() }
-            val notesUrl = entry?.notesUrl?.takeIf { it.isNotBlank() }
-            if (flow.error == null && (notes != null || notesUrl != null)) {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(text = if (old != null) AppStrings.current.pluginsWhatsNew else AppStrings.current.pluginsDescription, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink)
-                    notes?.let { Text(text = it, style = DzhzTheme.type.note, color = cs.muted) }
-                    notesUrl?.let { url ->
-                        val uriHandler = LocalUriHandler.current
-                        TextLink(text = AppStrings.current.pluginsViewSource, onClick = { runCatching { uriHandler.openUri(url) } }, chevron = true)
+                val notes = entry?.notes?.takeIf { it.isNotBlank() }
+                val notesUrl = entry?.notesUrl?.takeIf { it.isNotBlank() }
+                if (flow.error == null && (notes != null || notesUrl != null)) {
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(text = if (old != null) AppStrings.current.pluginsWhatsNew else AppStrings.current.pluginsDescription, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink)
+                        notes?.let { Text(text = it, style = DzhzTheme.type.note, color = cs.muted) }
+                        notesUrl?.let { url ->
+                            val uriHandler = LocalUriHandler.current
+                            TextLink(text = AppStrings.current.pluginsViewSource, onClick = { runCatching { uriHandler.openUri(url) } }, chevron = true)
+                        }
                     }
                 }
             }
@@ -574,6 +577,7 @@ private fun AuthorAvatar(record: PluginRecord) {
 /** 插件类型图例：放在插件设置里，每个徽章一行说明。 */
 @Composable
 private fun TypeLegend() {
+    val showDex = LocalDeviceCapabilities.current.showDexPlugins
     Column(
         Modifier.padding(
             horizontal = PreferenceSpec.rowPaddingHorizontal,
@@ -589,20 +593,22 @@ private fun TypeLegend() {
                 color = DzhzTheme.colors.muted,
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TypeBadge(isWeb = false)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = AppStrings.current.pluginsTypeDexBadge,
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
-            )
-            Text(
-                text = AppStrings.current.pluginsTypeDexWarn,
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.danger,
-            )
+        if (showDex) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TypeBadge(isWeb = false)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = AppStrings.current.pluginsTypeDexBadge,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                )
+                Text(
+                    text = AppStrings.current.pluginsTypeDexWarn,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.danger,
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -739,9 +745,11 @@ private fun MarketTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val showDex = LocalDeviceCapabilities.current.showDexPlugins
+    val availableTypes = remember(showDex) { if (showDex) setOf("dex", "web", "web-ui") else setOf("web", "web-ui") }
     var query by rememberSaveable { mutableStateOf("") }
     var sort by remember { mutableStateOf(MarketSort.Hot) }
-    var types by remember { mutableStateOf(setOf("dex", "web", "web-ui")) }
+    var types by remember(availableTypes) { mutableStateOf(availableTypes) }
     var tags by remember { mutableStateOf(emptySet<String>()) }
     var openMenu by remember { mutableStateOf<String?>(null) }
 
@@ -768,8 +776,8 @@ private fun MarketTab(
     }
     LaunchedEffect(settingsRevision) { load(force = settingsRevision > 0) }
 
-    val entries = if (demo) demoMarket() else index?.entries.orEmpty()
-    val allTags = if (demo) DemoTags else index?.tags.orEmpty()
+    val entries = if (demo) demoPluginMarket() else index?.entries.orEmpty()
+    val allTags = if (demo) demoPluginTags else index?.tags.orEmpty()
 
     val shown = entries
         .filter { entry -> entry.type in types }
@@ -786,7 +794,7 @@ private fun MarketTab(
                 MarketSort.Name -> list.sortedBy { it.name }
             }
         }
-    val featured = entries.filter { it.featured }
+    val featured = entries.filter { it.featured && (showDex || it.type != "dex") }
 
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scrollBehavior)
@@ -834,7 +842,7 @@ private fun MarketTab(
                         // 插件类型多选
                         Box {
                             AppFilterChip(
-                                selected = types.size != 3,
+                                selected = types.size != availableTypes.size,
                                 onClick = { openMenu = "type" },
                                 label = AppStrings.current.pluginsTypeLabel,
                                 opensMenu = true,
@@ -844,7 +852,12 @@ private fun MarketTab(
                                 onDismissRequest = { openMenu = null },
                                 morph = MenuMorph.FromTab,
                             ) {
-                                listOf("dex" to AppStrings.current.pluginsTypeDexName, "web" to AppStrings.current.pluginsTypeWebName, "web-ui" to AppStrings.current.pluginsTypeWebuiName).forEach { (value, label) ->
+                                val typeOptions = buildList {
+                                    if (showDex) add("dex" to AppStrings.current.pluginsTypeDexName)
+                                    add("web" to AppStrings.current.pluginsTypeWebName)
+                                    add("web-ui" to AppStrings.current.pluginsTypeWebuiName)
+                                }
+                                typeOptions.forEach { (value, label) ->
                                     check(label, value in types) {
                                         types = if (value in types) types - value else types + value
                                     }
@@ -883,7 +896,7 @@ private fun MarketTab(
                 }
             }
             // 精选只在随便逛的时候出现：一搜一筛就该直接看结果
-            val browsing = query.isBlank() && tags.isEmpty() && types.size == 3
+            val browsing = query.isBlank() && tags.isEmpty() && types.size == availableTypes.size
             if (browsing && featured.isNotEmpty()) {
                 item(key = "featured") {
                     Column(Modifier.animateItem().padding(top = 18.dp)) {
@@ -1219,8 +1232,8 @@ internal fun PluginDetailScreen(
     val manager = remember { PluginManager.get(context) }
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
-    val records = if (demo) demoRecords() else manager.records
-    val broken = if (demo) DemoBrokenIds else manager.brokenIds
+    val records = if (demo) demoPluginRecords() else manager.records
+    val broken = if (demo) demoBrokenIds else manager.brokenIds
     // 冷启动深链进来时列表还没读完：读完之前是「加载中」，不能说插件不在
     var loaded by remember { mutableStateOf(demo || records.isNotEmpty()) }
     if (!demo) LaunchedEffect(Unit) {
@@ -1236,7 +1249,7 @@ internal fun PluginDetailScreen(
     var resolvedUpdateSource by remember(pluginId) { mutableStateOf<PluginUpdateSource?>(null) }
     var market by remember(pluginId) {
         mutableStateOf(
-            if (demo) demoMarket().firstOrNull { it.id == pluginId } else null,
+            if (demo) demoPluginMarket().firstOrNull { it.id == pluginId } else null,
         )
     }
     var marketLoaded by remember(pluginId) { mutableStateOf(demo) }
@@ -2158,151 +2171,6 @@ private fun DetailDialogs(
         )
     }
 }
-
-// ── 假数据：只为看版式 ──────────────────────────────────────────────────────
-
-private val DemoBrokenIds: Set<String> = setOf("com.example.card.watch")
-
-/** 索引根下的 `tags` 数组，市场筛选用。 */
-private val DemoTags: List<String> = listOf("课表", "通知", "学习", "生活", "工具") // l10n-ignore
-
-private fun demoRecord(
-    id: String,
-    name: String,
-    summary: String,
-    isWeb: Boolean,
-    version: String = "1.0.0",
-    versionCode: Int = 1,
-    enabled: Boolean = true,
-    tools: Int = 0,
-    pages: Int = 1,
-): PluginRecord = PluginRecord(
-    id = id,
-    versionCode = versionCode,
-    versionName = version,
-    apk = "$id/$versionCode.apk",
-    root = "$id/1",
-    signerSha256 = "0000000000000000000000000000000000000000000000000000000000000000",
-    enabled = enabled,
-    toolsEnabled = tools > 0,
-    installedAt = 0L,
-    manifest = PluginManifest(
-        apiVersion = 2,
-        id = id,
-        name = name,
-        author = "Hz6826",
-        authorUrl = "https://github.com/Hz6826",
-        projectUrl = "https://github.com/xjtu-dzhz/dzhz",
-        summary = summary,
-        type = if (isWeb) "web" else "dex",
-        version = version,
-        versionCode = versionCode,
-        minAppVersionCode = 101,
-        entryClass = "$id.Plugin",
-        pages = (1..pages).map { PluginPageManifest("page$it", "页面 $it") }, // l10n-ignore
-        tools = (1..tools).map { PluginToolManifest("tool$it", JsonObject(emptyMap())) },
-    ),
-)
-
-internal fun demoRecords(): List<PluginRecord> = listOf(
-    demoRecord(
-        id = "top.dzhz.plugin.sample",
-        name = "示例插件", // l10n-ignore
-        summary = "把课程、考试、成绩、图书馆座位和空教室整理到一页，顺手给小岱加两个只读工具，不碰登录会话也不上传数据", // l10n-ignore
-        isWeb = false,
-        version = "1.1.1",
-        versionCode = 4,
-        tools = 2,
-    ),
-    demoRecord(
-        id = "com.example.library.web",
-        name = "图书馆座位预约", // l10n-ignore
-        summary = "直接在盒子里打开图书馆的预约页，登录状态跟浏览器分开，不和 App 共享任何东西。", // l10n-ignore
-        isWeb = true,
-        version = "2.0.3",
-        versionCode = 11,
-    ),
-    demoRecord(
-        id = "com.example.ics.export",
-        name = "课表导出 ICS", // l10n-ignore
-        summary = "把本学期课表和考试安排导出成标准 ICS，可以导进系统日历、Outlook 或者任何支持订阅的日历应用。", // l10n-ignore
-        isWeb = false,
-        version = "1.0.0-beta.12",
-        versionCode = 7,
-        enabled = false,
-        pages = 2,
-        tools = 1,
-    ),
-    demoRecord(
-        id = "com.example.card.watch",
-        name = "校园卡余额提醒", // l10n-ignore
-        summary = "每天早上八点查一次余额，低于 30 块就用通知栏提醒你去充。", // l10n-ignore
-        isWeb = true,
-        version = "0.9.1",
-        versionCode = 3,
-    ),
-    demoRecord(
-        id = "com.example.pickcourse.radar",
-        name = "选课捡漏雷达", // l10n-ignore
-        summary = "盯住你指定的几门课，有人退课就立刻在通知栏喊你，还能设置只在白天盯、只在某几周盯。", // l10n-ignore
-        isWeb = false,
-        version = "3.2.0",
-        versionCode = 21,
-        tools = 4,
-        pages = 3,
-    ),
-)
-
-private fun demoMarket(): List<MarketEntry> = listOf(
-    MarketEntry(
-        id = "com.example.notice.digest",
-        name = "通知摘要", // l10n-ignore
-        summary = "把一周的校园通知压成五条，睡前推一次。", // l10n-ignore
-        isWeb = false,
-        version = "1.4.0",
-        author = "Hz6826",
-        tags = listOf("学习", "通知"), // l10n-ignore
-        featured = true,
-    ),
-    MarketEntry(
-        id = "com.example.emptyroom.map",
-        name = "空教室地图", // l10n-ignore
-        summary = "按楼栋画一张热力图，一眼看出哪层还有空教室。", // l10n-ignore
-        isWeb = true,
-        version = "0.8.2",
-        author = "Xu Guochao",
-        tags = listOf("学习", "课表"), // l10n-ignore
-        featured = true,
-    ),
-    MarketEntry(
-        id = "com.example.canteen.menu",
-        name = "食堂今日菜单", // l10n-ignore
-        summary = "四个食堂的菜单和排队提示。", // l10n-ignore
-        isWeb = true,
-        version = "2.1.0",
-        author = "Triangle-GitHub",
-        tags = listOf("生活"), // l10n-ignore
-        featured = true,
-    ),
-    MarketEntry(
-        id = "com.example.lms.reminder",
-        name = "作业截止提醒", // l10n-ignore
-        summary = "思源学堂作业截止前一天提醒，已经交过的不吵。", // l10n-ignore
-        isWeb = false,
-        version = "1.0.3",
-        author = "Xu Guochao",
-        tags = listOf("学习", "通知"), // l10n-ignore
-    ),
-    MarketEntry(
-        id = "com.example.bus.live",
-        name = "校车实时位置", // l10n-ignore
-        summary = "校车开到哪了，还有几分钟到站。", // l10n-ignore
-        isWeb = true,
-        version = "1.2.1",
-        author = "Triangle-GitHub",
-        tags = listOf("生活"), // l10n-ignore
-    ),
-)
 
 /** 从网址里取主机名，取不到就原样返回（详情页摘要用）。 */ // l10n-ignore
 private fun webHostOf(url: String): String =

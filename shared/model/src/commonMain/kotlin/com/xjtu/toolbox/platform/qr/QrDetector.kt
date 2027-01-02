@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.platform.qr
 
 /** 三个定位图案与一个校正图案。 */
-internal open class QrResultPoint(val x: Float, val y: Float) {
+open class QrResultPoint(val x: Float, val y: Float) {
 
     override fun toString(): String = "($x,$y)"
 
@@ -57,7 +57,7 @@ internal open class QrResultPoint(val x: Float, val y: Float) {
 }
 
 /** 一个候选/确认的定位图案。见 [QrResultPoint] 的对照表。 */
-internal class QrFinderPattern(
+class QrFinderPattern(
     posX: Float,
     posY: Float,
     val estimatedModuleSize: Float,
@@ -115,9 +115,19 @@ internal class QrAlignmentPattern(
 }
 
 /** 在一行一行的黑白游程里找那三个定位图案（1:1:3:1:1）—— zxing 3.5.4 的`FinderPatternFinder` 的移植。 */
-internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
+class QrFinderPatternFinder(private val image: QrBitMatrix) {
 
     private val possibleCenters = mutableListOf<QrFinderPattern>()
+
+    /** 缺一角时 find 会失败，剩下两角仍可用于桌贴定位块修复。 */
+    fun candidates(): List<QrFinderPattern> {
+        try {
+            find(tryHarder = true)
+        } catch (_: QrNotFoundException) {
+            // Preserve the partial scan.
+        }
+        return possibleCenters
+    }
     private var hasSkipped = false
     private val crossCheckStateCount = IntArray(5)
 
@@ -126,7 +136,7 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
     private var iSkip = 0
     private var done = false
 
-    fun find(tryHarder: Boolean): QrFinderPatternInfo {
+    internal fun find(tryHarder: Boolean): QrFinderPatternInfo {
         val maxI = image.height
         iSkip = 3 * maxI / (4 * MAX_MODULES)
         if (iSkip < MIN_SKIP || tryHarder) iSkip = MIN_SKIP
@@ -556,7 +566,7 @@ internal class QrAlignmentPatternFinder(
 }
 
 /** 定位 → 网格采样 —— zxing 3.5.4 的 `Detector` 的移植。 */
-internal class QrDetector(private val image: QrBitMatrix) {
+class QrDetector(private val image: QrBitMatrix) {
 
     fun detect(tryHarder: Boolean): QrDetectorResult {
         val finder = QrFinderPatternFinder(image)
@@ -784,7 +794,7 @@ internal class QrDetector(private val image: QrBitMatrix) {
 }
 
 /** 一次定位的结果（zxing 的 `DetectorResult` 只留 `bits`，见 [QrDetector] 的对照表）。 */
-internal class QrDetectorResult(val bits: QrBitMatrix)
+class QrDetectorResult(val bits: QrBitMatrix)
 
 /**
  * 从 [from] 起按 [step] 一格格走，[more] 还成立且这一段没数到 [cap] 就记进 [counts]\[[slot]]；返回停下的位置。

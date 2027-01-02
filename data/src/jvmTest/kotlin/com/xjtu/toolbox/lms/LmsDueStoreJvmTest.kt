@@ -3,6 +3,8 @@ package com.xjtu.toolbox.lms
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.platform.CollectionRows
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import com.xjtu.toolbox.util.AppJson
@@ -19,7 +21,7 @@ import java.time.Instant
  */
 class LmsDueStoreJvmTest {
 
-    private val now = Instant.parse("2027-01-10T00:00:00Z")
+    private val now = kotlin.time.Instant.parse("2027-01-10T00:00:00Z")
 
     private fun due(
         courseId: Int = 1,
@@ -184,7 +186,7 @@ class LmsDueStoreJvmTest {
         var found: () -> Unit = {}
         suspend fun requery() = LmsDueCollector.requeryPending(
             account,
-            site = {
+            todos = {
                 asked++
                 found()
                 error("学堂登不上")
@@ -210,6 +212,45 @@ class LmsDueStoreJvmTest {
             assertEquals(3, asked)
         }
         LmsDueCollector.resetRefreshClock()
+    }
+
+    @Test
+    fun 刚交完就回来重查_学校列表还没更新也不改回没交() = withSubmissionStore { _, account ->
+        LmsDueCollector.resetRefreshClock()
+        val later = Instant.now().plusSeconds(3600).toString()
+        LmsDueStore.save(listOf(due(activityId = 1, deadline = later), due(activityId = 2, deadline = later)), account)
+        LmsDueStore.confirmSubmitted(account, 1, 1)
+        val stale = listOf(1, 2).map { LmsTodo(id = it, courseId = 1, courseName = "课程1", type = "homework", title = "作业$it", endTime = later) }
+        suspend fun requery(afterSubmit: Boolean) = LmsDueCollector.requeryPending(
+            account, todos = { stale }, ttl = kotlin.time.Duration.ZERO, afterSubmit = afterSubmit, isCurrent = { true },
+        )
+        fun open() = LmsDueStore.load(account).filter { !it.submitted }.map { it.activityId }
+        runTest {
+            requery(afterSubmit = true)
+            assertEquals(listOf(2), open())
+            // 用户自己下拉的，以学校为准
+            requery(afterSubmit = false)
+            assertEquals(listOf(1, 2), open().sorted())
+        }
+    }
+
+    @Test fun corruptRowsDoNotBlockSavingOrDiscardValidUnknownFields() = withSubmissionStore { _, _ ->
+        val backing = keyValueStore("due-cache")
+        val store = object : KeyValueStore by backing, CollectionRows.Store {
+            override fun supportsRows(key: String) = key == "lms_due_items_v2"
+            override fun <T> editRows(key: String, block: CollectionRows.Editor.() -> T): T = error("Unexpected edit")
+        }
+        val key = "lms_due_items_v2"
+        val fresh = due(activityId = 7)
+        for (bad in listOf("[", "{}")) {
+            backing.putString(key, bad)
+            assertEquals(listOf(fresh), LmsDueStore.saveTo(store, listOf(fresh), now))
+        }
+        val valid = AppJson.encodeToString(due(activityId = 8)).dropLast(1) + ""","future":42}"""
+        backing.putString(key, """[null,{"courseId":[]},$valid]""")
+        val saved = LmsDueStore.saveTo(store, listOf(fresh), now)
+        assertEquals(setOf(7, 8), saved.map { it.activityId }.toSet())
+        assertTrue("future" in backing.getString(key).orEmpty())
     }
 
     private fun withSubmissionStore(test: (java.io.File, String) -> Unit) {

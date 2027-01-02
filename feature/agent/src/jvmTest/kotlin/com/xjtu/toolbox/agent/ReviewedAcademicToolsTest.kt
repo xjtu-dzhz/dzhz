@@ -5,10 +5,9 @@ import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.inbox.SelfTodo
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.profile.StudentFieldLevel
 import com.xjtu.toolbox.profile.StudentInfoCache
-import com.xjtu.toolbox.profile.StudentInfoPrivacy
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.ui.PrivateThings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -78,6 +77,134 @@ class ReviewedAcademicToolsTest {
     }
 
     private fun transcript() = AgentVision.visibleChatHistory(listOf(ChatMessage("user", "query")), false)
+
+    @Test fun readOnlyViewsExcludeSettingsAndUntrustedModuleActionsEvenWithConsent() = runBlocking {
+        val writes = object : AgentTools {
+            override val toolDefinitions = """[{"function":{"name":"save_file"}},{"function":{"name":"add_schedule_event"}}]"""
+            override fun rateLimitKeyOf(toolName: String) = null
+            override suspend fun execute(name: String, argsJson: String): String = fail("module invoked")
+        }
+        val source = AcademicQueries(queries.schedule, queries.grades, settings = settingFixture(), modules = listOf(writes))
+        val automatic = readOnlyAcademicTools(source) { true }
+        val reviewed = readOnlyAcademicTools(source, { true }) { true }
+        for (tools in listOf(automatic, reviewed)) {
+            for (name in listOf("app_setting", "save_file", "add_schedule_event")) {
+                assertFalse(name in tools.toolDefinitions)
+                assertFailsWith<IllegalArgumentException> { tools.execute(name, "{}") }
+            }
+        }
+        assertFalse("get_grades" in automatic.toolDefinitions)
+        assertFailsWith<IllegalArgumentException> { automatic.execute("get_grades", "{}") }
+        assertContains(reviewed.toolDefinitions, "get_grades")
+    }
+
+    @Test fun publicInsightRunsAndChecksResultOwnershipThroughBothWrappers() = runBlocking {
+        var valid = true
+        var guards = 0
+        val source = AcademicQueries(queries.schedule, queries.grades, rooms = {
+            ScheduleAgentResult("rooms", checkBeforeSend = {
+                guards++
+                if (!valid) throw CancellationException("stale room response")
+            })
+        })
+        fun tools() = FilteredAgentTools(
+            CompositeAgentTools(readOnlyAcademicTools(source) { true }, emptyList()),
+            setOf("get_empty_rooms"), StringBuilder(),
+        )
+        assertEquals("ok", AgentRunner(tools(), Wire("get_empty_rooms")).run(transcript(), AgentConfig()))
+        assertTrue(guards > 0)
+        valid = false
+        val rejected = Wire("get_empty_rooms")
+        assertFailsWith<CancellationException> {
+            AgentRunner(tools(), rejected).run(transcript(), AgentConfig())
+        }
+        assertEquals(1, rejected.bodies.size)
+    }
+
+    @Test fun personalReadOnlyQueriesRequirePerSendConsentAndRecheckAccountAfterIt() = runBlocking {
+        for (allow in listOf(false, true)) {
+            val wire = Wire("get_schedule")
+            val approved = mutableListOf<String>()
+            val tools = readOnlyAcademicTools(queries, { true }) { approved += it; allow }
+            val runner = AgentRunner(tools, wire)
+            if (allow) assertEquals("ok", runner.run(transcript(), AgentConfig()))
+            else assertFailsWith<CancellationException> { runner.run(transcript(), AgentConfig()) }
+            assertContains(approved.single(), "synthetic-get_schedule")
+            assertEquals(if (allow) 2 else 1, wire.bodies.size)
+        }
+        val wire = Wire("get_schedule")
+        var current = true
+        val tools = readOnlyAcademicTools(queries, { current }) { current = false; true }
+        assertFailsWith<com.xjtu.toolbox.auth.StaleSessionOperation> {
+            AgentRunner(tools, wire).run(transcript(), AgentConfig())
+        }
+        assertEquals(1, wire.bodies.size)
+    }
+
+    /** 聊天里个人查询和公开查询并用：只在要发出个人结果时问，每次发送都问，内容只列个人结果。 */
+    @Test fun personalResultsAreReviewedOnEverySendWithoutAskingAboutOtherTools() = runBlocking {
+        val wire = Wire("search_campus_guide", "get_schedule", "get_grades")
+        val asked = mutableListOf<String>()
+        fun tools(allow: Boolean) = CompositeAgentTools(
+            readOnlyAcademicTools(queries) { true },
+            listOf(personalAcademicTools(queries, { true }) { asked += it; allow }),
+        )
+        assertEquals("ok", AgentRunner(tools(true), wire).run(transcript(), AgentConfig()))
+        assertEquals(4, wire.bodies.size)
+        assertEquals(2, asked.size)
+        assertContains(asked[0], "synthetic-get_schedule")
+        assertFalse("synthetic-grade" in asked[0])
+        assertContains(asked[1], "synthetic-get_schedule")
+        assertContains(asked[1], "synthetic-grade")
+        for (text in asked) assertFalse("search_campus_guide" in text, text)
+    }
+
+    /** 拒绝以后那份结果不留在历史里：接着聊别的不再拿它来问，也发不出去。 */
+    @Test fun refusedResultsLeaveTheConversation() = runBlocking {
+        var asked = 0
+        val tools = CompositeAgentTools(
+            readOnlyAcademicTools(queries) { true },
+            listOf(personalAcademicTools(queries, { true }) { asked++; false }),
+        )
+        val history = transcript()
+        val refused = Wire("get_grades")
+        assertFailsWith<CancellationException> { AgentRunner(tools, refused).run(history, AgentConfig()) }
+        assertEquals(1, refused.bodies.size)
+        assertFalse("synthetic-grade" in history.toString())
+        history += buildJsonObject { put("role", "user"); put("content", "换个问题") }
+        val next = Wire()
+        assertEquals("ok", AgentRunner(tools, next).run(history, AgentConfig()))
+        assertEquals(1, asked)
+        assertFalse("synthetic-grade" in next.bodies.single().toString())
+    }
+
+    /** 转一道的、编号重复或为空的、来历不明的结果都照样审；只有认得出是别家工具的才略过。 */
+    @Test fun wrappedRepeatedAndUnknownResultsAreStillReviewed() = runBlocking {
+        val asked = mutableListOf<String>()
+        val tools = personalAcademicTools(queries, { true }) { asked += it; true } as ToolResultReview
+        fun calls(vararg calls: Triple<String, String, String>) = buildJsonObject {
+            put("role", "assistant")
+            putJsonArray("tool_calls") {
+                for ((id, name, arguments) in calls) addJsonObject {
+                    put("id", id)
+                    putJsonObject("function") { put("name", name); put("arguments", arguments) }
+                }
+            }
+        }
+        fun result(id: String, text: String) = buildJsonObject { put("role", "tool"); put("tool_call_id", id); put("content", text) }
+        tools.beforeSend(listOf(
+            calls(Triple("0", "web_search", """{"query":"成绩"}""")), result("0", "public"),
+            // 每次回复都从头编号
+            calls(Triple("0", "get_grades", "{}")), result("0", "same id"),
+            calls(Triple("1", "call_tool", """{"name":" get_grades","input":{}}""")), result("1", "padded name"),
+            calls(Triple("2", "call_tool", """{"name":"get\u005fgrades","input":{}}""")), result("2", "escaped name"),
+            calls(Triple("3", "call_tool", "not json")), result("3", "unreadable"),
+            calls(Triple("", "web_search", "{}"), Triple("", "get_grades", "{}")), result("", "blank 1"), result("", "blank 2"),
+            calls(Triple("4", "call_tool", """{"name":"get_campus_bus","input":{}}""")), result("4", "bus"),
+            result("9", "unknown"),
+        ))
+        assertEquals(listOf("same id", "padded name", "escaped name", "unreadable", "blank 1", "blank 2", "unknown"), asked.single().split("\n\n"))
+    }
 
     private val profile = HelloProfile(
         departmentName = "fixture-department", professionName = "fixture-major",
@@ -267,7 +394,6 @@ class ReviewedAcademicToolsTest {
         val fields = AgentToolDeck.parametersOf(definition).getValue("properties").jsonObject.getValue("fields")
             .jsonObject.getValue("items").jsonObject.getValue("enum").jsonArray.map { it.jsonPrimitive.content }
         assertEquals(setOf("学院", "书院", "专业", "班级", "校区", "学制", "年级"), fields.toSet())
-        assertTrue(fields.all { StudentInfoPrivacy.levelOf(it) == StudentFieldLevel.PUBLIC })
         for (bad in listOf("手机", "身份证号", "姓名", "学号", "辅导员电话", "父亲姓名", "学院地址", "院", "*")) {
             assertContains(tools.execute("student_info", """{"fields":["学院","$bad"]}"""), "bad_value")
         }
@@ -297,14 +423,14 @@ class ReviewedAcademicToolsTest {
                     {"caption":"专业类别","code":"专业","value":"unrequested-type"},
                     {"caption":"姓名","code":"name","value":"unrequested-name"},
                     {"caption":"学号","code":"id","value":"unrequested-id"},
-                    {"caption":"班级","code":"class","value":"unrequested-class"},
+                    {"caption":"专业班级","code":"class","value":"unrequested-class"},
                     {"caption":"专业","code":"major","value":"fixture-major"},
-                    {"caption":"学院","code":"department","value":"fixture-department"}
+                    {"caption":"院系","code":"department","value":"fixture-department"}
                 ]"""
             }
             override fun readJson(key: String, ttlMs: Long): String? = error("unexpected read")
             override fun ageMsOfJson(key: String): Long? = error("unexpected age check")
-            override fun writeJson(key: String, json: String): Unit = error("unexpected write")
+            override fun writeJson(key: String, json: String) = assertFalse("学院辅导员电话" in json)
             override fun dropJson(key: String): Unit = error("unexpected delete")
         }
         val bound = AcademicQueries(queries.schedule, queries.grades,
@@ -847,6 +973,21 @@ class ReviewedAcademicToolsTest {
         assertEquals(2, appearance)
         assertEquals(1, network)
         assertContains(settings.read(), "网络模式）：vpn")
+    }
+
+    @Test fun hidingAmountsFromChatNotifiesWidgets() = runBlocking {
+        val store = com.xjtu.toolbox.settings.SettingsStore(AgentMemoryTest.FakeStore())
+        val settings = AgentAppSettings(store, com.xjtu.toolbox.auth.AccountType.UNDERGRADUATE, dispatcher = Dispatchers.Unconfined)
+        val before = PrivateThings.hidesAmounts
+        val seen = mutableListOf<Boolean>()
+        PrivateThings.onHidesAmountsChanged = { seen += PrivateThings.hidesAmounts }
+        try {
+            for (value in listOf("true", "false")) settings.query(buildJsonObject { put("key", "hide_amounts"); put("value", value) })
+            assertEquals(listOf(true, false), seen)
+        } finally {
+            PrivateThings.onHidesAmountsChanged = {}
+            PrivateThings.hidesAmounts = before
+        }
     }
 
     @Test fun sharedPageNavigationResolvesOnlyListedServicesAndRequiresLiveChat() = runBlocking {

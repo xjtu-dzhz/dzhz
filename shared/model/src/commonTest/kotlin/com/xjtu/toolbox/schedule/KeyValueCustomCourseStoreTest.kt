@@ -37,6 +37,20 @@ class KeyValueCustomCourseStoreTest {
     )
 
     @Test
+    fun accountBoundStoreRejectsForeignReadsAndWrites() = runTest {
+        val prefs = MapPrefs()
+        val store = KeyValueCustomCourseStore(prefs, ownerAccountId = "a")
+        val own = course("mine")
+        val id = store.insert(own)
+        val foreign = own.copy(id = id, accountId = "b")
+        assertFailsWith<IllegalArgumentException> { store.insert(foreign) }
+        assertFailsWith<IllegalArgumentException> { store.saveTogether(listOf(foreign), emptyList()) }
+        assertFailsWith<IllegalArgumentException> { store.delete(foreign) }
+        assertFailsWith<IllegalArgumentException> { store.getAll("b") }
+        assertEquals(listOf(own.copy(id = id)), store.getAll("a"))
+    }
+
+    @Test
     fun badRowIsSkippedOthersSurviveAndOriginalIsKept() = runTest {
         val prefs = MapPrefs()
         val store = KeyValueCustomCourseStore(prefs)
@@ -46,10 +60,37 @@ class KeyValueCustomCourseStoreTest {
         prefs.putString(KeyValueCustomCourseStore.KEY, broken)
 
         assertEquals(listOf("高数（假）"), store.getByTerm("a", "t").map { it.courseName })
+        assertEquals(null, KeyValueCustomCourseStore.discardedRows(prefs), "还没写过，坏的那行仍在")
         store.insert(course("线代（假）"))
 
+        assertEquals(broken, KeyValueCustomCourseStore.discardedRows(prefs))
         assertEquals(listOf("高数（假）", "线代（假）"), store.getByTerm("a", "t").map { it.courseName })
         assertEquals(broken, prefs.getString(KeyValueCustomCourseStore.BROKEN_KEY), "读不全的原文要留一份")
+    }
+
+    /** 认得出是谁的哪条日程、只是有一列读不懂的行，多半是别的版本写的。 */
+    private fun foreignRow(accountId: String, id: Int) = """{"id":$id,"accountId":"$accountId","courseName":"别的版本写的","weekBits":"01",""" +
+        """"dayOfWeek":1,"startSection":1,"endSection":2,"termCode":"t","createdAt":5,"startMinuteOfDay":{"at":480}}"""
+
+    @Test
+    fun rowsFromOtherVersionsStayAsTheyAre() = runTest {
+        val prefs = MapPrefs()
+        val store = KeyValueCustomCourseStore(prefs)
+        val key = KeyValueCustomCourseStore.KEY
+        prefs.putString(key, "[${foreignRow("a", 7)},${foreignRow("b", 9)}]")
+
+        val id = store.insert(course("线代（假）"))
+        assertEquals(10L, id, "不能和读不懂的行重号")
+        assertEquals(listOf(id), store.snapshotForAppend("a").map { it.id })
+        store.appendIfUnchanged("a", store.snapshotForAppend("a"), listOf(course("导入的"))) { true }
+        store.getAll("a").forEach { store.delete(it) }
+
+        val rows = prefs.getString(key)!!
+        assertTrue(foreignRow("a", 7) in rows && foreignRow("b", 9) in rows)
+        assertEquals(null, prefs.getString(KeyValueCustomCourseStore.BROKEN_KEY), "没有丢东西，不用另存")
+
+        store.deleteByAccount("a")
+        assertEquals("[${foreignRow("b", 9)}]", prefs.getString(key))
     }
 
     @Test

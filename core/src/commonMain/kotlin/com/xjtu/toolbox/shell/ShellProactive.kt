@@ -17,10 +17,15 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.schedule.CustomCourseStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import com.xjtu.toolbox.agent.AgentNowFacts
 import com.xjtu.toolbox.agent.ChatterFacts
 import com.xjtu.toolbox.agent.ChatterFactsLoader
 import com.xjtu.toolbox.agent.PidaiAppearancePanel
+import com.xjtu.toolbox.agent.PidaiHome
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveLevel
@@ -45,10 +50,21 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.toInstant
 
 /**
- * 桌面和网页上小岱知道的事：都从日程页同步下来的课表缓存里来（下节课、考试、调课、假期），
- * 收纳里的新消息由规则自己读。校园卡、成绩、图书馆这些两端没有本机数据，对应的提醒不会冒。
+ * 小岱从本机缓存里知道的事：下节课、考试、调课、假期都从日程页存下的课表来，学校推来的新消息由规则自己读。
+ * 桌面和网页没有校园卡、成绩、图书馆的本机数据，对应的提醒不会冒；有的端在 [withOwnData] 里补上。
  */
-class ShellProactiveSource(private val host: ScheduleHost, private val accountId: String?) : ProactiveSource {
+open class ShellProactiveSource(
+    private val host: ScheduleHost,
+    private val accountId: String?,
+    private val custom: CustomCourseStore? = null,
+    /** 切走账号之后读到的不算数。 */
+    private val isCurrent: () -> Boolean = { true },
+) : ProactiveSource {
+    private val changes = scheduleDiffStore(accountId ?: AccountContext.activeAccountId)
+
+    /** 这一轮要说的调课。说的时候可能刚好又调了一次，只消掉说过的这一条。 */
+    private val shownChange = MutableStateFlow<ScheduleDiff.PendingChange?>(null)
+
     /** 上一轮评估时读好的：戳它要立刻出话，网页上也没法同步等。 */
     private var facts = ChatterFacts()
 
@@ -60,7 +76,7 @@ class ShellProactiveSource(private val host: ScheduleHost, private val accountId
      */
     override suspend fun signals(): ProactiveSignals {
         val now = read()
-        if (canBubble()) return now
+        if (!isCurrent() || canBubble()) return now
         snapshotFlow { canBubble() }.first { it }
         return read()
     }
@@ -68,25 +84,32 @@ class ShellProactiveSource(private val host: ScheduleHost, private val accountId
     private fun canBubble() = ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
 
     private suspend fun read(): ProactiveSignals = withContext(host.io) {
+        if (!isCurrent()) return@withContext ProactiveSignals()
         val cache = host.cache(accountId)
         val holidays = host.holidays.peekCached(cache)
-        val agenda = TermAgenda.load(cache, custom = null, accountId = accountId, holidays = holidays)
+        val agenda = TermAgenda.load(cache, custom, accountId, holidays)
         val exams = agenda?.let { ScheduleCache.readExams(cache, it.termCode) }.orEmpty()
         facts = ChatterFactsLoader.of(agenda, exams, holidays)
         val now = nowOnCampus()
         val next = agenda?.start?.let { HomeHero.find(agenda.courses, it, holidays.keys, now) }
-        ProactiveSignals(
+        val change = ScheduleDiff.pendingChange(changes)
+        shownChange.value = change
+        val signals = withOwnData(ProactiveSignals(
             nextCourseName = next?.title,
             minutesToClass = next?.startAt?.let { (it.toInstant(CampusTimeZone) - now.toInstant(CampusTimeZone)).inWholeMinutes },
-            examCountdown = ExamCountdown.next(exams),
-            scheduleChange = ScheduleDiff.pending(scheduleDiffStore()),
+            examCountdown = ExamCountdown.next(exams, now),
+            scheduleChange = change?.text,
             inClass = AgentNowFacts.classNow(now, agenda) != null,
             examToday = ExamCountdown.anyOn(exams, now.date),
-        )
+        ))
+        if (isCurrent()) signals else ProactiveSignals()
     }
 
+    /** 补上这一端才有的数据，只读本机。 */
+    protected open suspend fun withOwnData(signals: ProactiveSignals): ProactiveSignals = signals
+
     override fun consumed(id: String) {
-        if (id == "schedule_change") ScheduleDiff.setPending(scheduleDiffStore(), null)
+        if (id == "schedule_change" && isCurrent()) shownChange.getAndUpdate { null }?.let { ScheduleDiff.consumePending(changes, it) }
     }
 }
 
@@ -94,7 +117,7 @@ class ShellProactiveSource(private val host: ScheduleHost, private val accountId
 @Composable
 fun ShellProactiveLoop(stage: PidaiStage, nav: ShellNavState, source: ProactiveSource, account: Any?) {
     LaunchedEffect(Unit) { ChatterFactsLoader.recordOpen() }
-    val onBar = nav.pidaiOnBar()
+    val onBar = nav.pidaiAt == PidaiHome.Bar
     val sheets = LocalOverlayHost.current?.sheets
     LaunchedEffect(stage, onBar, sheets) {
         snapshotFlow { !onBar || stage.hover || sheets?.anyOpen == true }.collect { ProactiveBubbleHost.autoSuppressed = it }
@@ -106,7 +129,7 @@ fun ShellProactiveLoop(stage: PidaiStage, nav: ShellNavState, source: ProactiveS
 @Composable
 fun ShellPidaiBarBubble(stage: PidaiStage, nav: ShellNavState, handles: ShellHandles, open: (AppRoute) -> Unit) {
     val message = ProactiveBubbleHost.message ?: return
-    if (!nav.pidaiOnBar()) return
+    if (nav.pidaiAt != PidaiHome.Bar) return
     val room = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } - 32.dp
     BarBubbleSlot(anchorX = stage.barAnchor.boundsInWindow?.center?.x) { pivot ->
         ShellProactiveBubble(handles, message, room.coerceIn(200.dp, 360.dp), pivot, open, openAgent = { stage.hover = true })
@@ -116,7 +139,7 @@ fun ShellPidaiBarBubble(stage: PidaiStage, nav: ShellNavState, handles: ShellHan
 /** 竖向胶囊旁边的气泡，交给 [AppShell] 的 `sideOverlay`。 */
 @Composable
 fun ShellPidaiSideBubble(stage: PidaiStage, nav: ShellNavState, handles: ShellHandles, open: (AppRoute) -> Unit) {
-    if (!nav.pidaiOnBar()) return
+    if (nav.pidaiAt != PidaiHome.Bar) return
     var origin by remember { mutableStateOf(Offset.Zero) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
         SideBubble(anchor = { stage.barAnchor.boundsInWindow }, overlayOrigin = { origin }) { message, maxWidth, pivot ->

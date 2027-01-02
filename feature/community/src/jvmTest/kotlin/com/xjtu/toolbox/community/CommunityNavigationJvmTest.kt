@@ -230,7 +230,7 @@ class CommunityNavigationJvmTest {
     fun wideSidebarSwitchesSections() = verifyNavigation(width = 900)
 
     @Test
-    fun narrowSectionChipsSwitchDirectlyAndToolbarHasOnlyTwoActions() = verifyNavigation(width = 390)
+    fun narrowSectionChipsToggleAndToolbarHasOnlyTwoActions() = verifyNavigation(width = 390)
 
     private fun verifyNavigation(width: Int) {
         SwingUtilities.invokeAndWait {
@@ -346,7 +346,11 @@ class CommunityNavigationJvmTest {
                     assertTrue(contains("插件发布与反馈说明"))
                     assertEquals(false, contains("怎么查看新版社区"))
 
+                    // 和宽屏一样可以多选，再点一次单独取消
                     click("建议与反馈")
+                    render()
+                    assertEquals(setOf(DiscussionSection.PLUGINS, DiscussionSection.FEEDBACK), sections.value)
+                    click("插件分享")
                     render()
                     assertEquals(setOf(DiscussionSection.FEEDBACK), sections.value)
                     assertTrue(contains("怎么查看新版社区"))

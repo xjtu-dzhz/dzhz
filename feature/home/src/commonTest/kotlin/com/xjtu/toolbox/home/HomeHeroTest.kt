@@ -228,5 +228,5 @@ class HomeHeroTest {
     }
 
     private fun LocalDate.plusDays(days: Int): LocalDate =
-        com.xjtu.toolbox.schedule.civilFromEpochDay(toEpochDays().toLong() + days)
+        LocalDate.fromEpochDays(toEpochDays().toInt() + days)
 }

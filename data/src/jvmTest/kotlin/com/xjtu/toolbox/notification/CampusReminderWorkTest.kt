@@ -23,14 +23,14 @@ class CampusReminderWorkTest {
 
     @BeforeTest @AfterTest fun clear() {
         prefs.clear()
-        com.xjtu.toolbox.lms.LmsDeadlineCache.clear(owner)
+        com.xjtu.toolbox.lms.LmsDueStore.clear(owner)
         GradeCursorStore.clearAccount(owner)
         InboxStore.clearAccount(owner)
     }
 
     @Test fun registrationPreservesDefaultsIntervalsAndGuestIsolation() {
         for (id in listOf(null, "", DEMO_ACCOUNT_ID)) assertTrue(work.plan(id).none { it.enabled })
-        assertEquals(listOf(watch.taskId), work.plan(owner).filter { it.enabled }.map { it.id })
+        assertTrue(work.plan(owner).all { it.enabled })
         assertEquals(6L * 3600000, work.plan(owner).single { it.id == watch.taskId }.intervalMs)
         assertEquals(4L * 3600000, work.plan(owner).single { it.id == CampusWatch.BALANCE.taskId }.intervalMs)
         assertTrue(work.plan(owner).all { it.id > CommunityWatch.ID })
@@ -64,6 +64,7 @@ class CampusReminderWorkTest {
                 grades = { _, _ -> error("grades") }, balance = { _, _ -> error("balance") },
                 active = { opens++; com.xjtu.toolbox.account.Account(accountId = account) }))
         }
+        for (kind in listOf(ReminderKind.LMS, ReminderKind.SCHEDULE, ReminderKind.CAMPUS_CARD)) state.setEnabled(kind, false)
         checkTask(-1)
         checkTask(CampusWatch.LEARNING.taskId)
         checkTask(CampusWatch.TIMETABLE.taskId)
@@ -283,6 +284,7 @@ class CampusReminderWorkTest {
     }
 
     @Test fun learningSubscriptionsShareOneJobButOnlyFetchSelectedStreams() = runBlocking {
+        state.setEnabled(ReminderKind.LMS, false)
         state.setEnabled(ReminderKind.LMS_MESSAGE, true)
         assertEquals(1, work.plan(owner).count { it.id == CampusWatch.LEARNING.taskId && it.enabled })
         var calls = 0
@@ -332,6 +334,16 @@ class CampusReminderWorkTest {
         val failedToken = checkNotNull(LmsNoticeHandoff.tokenFromUri(failedUri))
         assertTrue(receipt(0, false))
         assertNull(LmsNoticeHandoff.forOwner(owner).consume(failedToken))
+    }
+
+    @Test fun aSingleDueHomeworkOpensLmsWithoutExposingTheCourse() {
+        val message = ReminderMessage(
+            tag = ReminderMessage.LMS, title = "作业快截止", text = "第 9 次作业", route = com.xjtu.toolbox.nav.AppRoute.Lms(7, 42),
+        )
+        val output = deliveryBatch(CampusWatch.LEARNING, listOf(message), { true }, null) { _, _ -> }
+        val clickUri = kotlinx.serialization.json.Json.parseToJsonElement(output).jsonObject["notices"]!!
+            .jsonArray.single().jsonObject["body"]!!.jsonObject["clickUri"]!!.jsonPrimitive.content
+        assertEquals(com.xjtu.toolbox.nav.XjtuDeepLink.linkFor(com.xjtu.toolbox.nav.AppRoute.Lms()), clickUri)
     }
 
     @Test fun lmsHandoffStorageFailureFallsBackWithoutBlockingNoticeBatch() {

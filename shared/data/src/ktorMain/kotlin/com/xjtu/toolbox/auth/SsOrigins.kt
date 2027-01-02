@@ -47,6 +47,7 @@ internal class SsOrigins(vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
     override fun header(name: String, value: String): String? = when {
         name.equals(HttpHeaders.Referrer, true) -> super.header(name, value)
         name.equals(HttpHeaders.Accept, true) -> value
+        name.equals(HttpHeaders.Connection, true) && value.equals("close", true) -> "close"
         CasRequest.isAjaxHeader(name, value) -> value
         else -> null
     }
@@ -61,10 +62,8 @@ internal class SsOrigins(vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
             SsActivityEndpoint.entries.forEach { add(it.url) }
             add(SsProfileApi.COMMON_ROLE)
             add("${SsProfileApi.BASE}/${SsProfileApi.FIELD_SET}")
-            for (part in SsProfileApi.Part.entries) {
-                add("${SsProfileApi.BASE}/${part.module}")
-                add("${SsProfileApi.BASE}/${SsProfileApi.dataPath(part)}")
-            }
+            add("${SsProfileApi.BASE}/${SsProfileApi.FORM}")
+            add("${SsProfileApi.BASE}/${SsProfileApi.BASE_INFO}")
         }
         private val image = Regex("""/(?:[a-z0-9_~-]+/)*[a-z0-9_~.-]+\.(?:jpe?g|png|gif|webp|avif)""", RegexOption.IGNORE_CASE)
 

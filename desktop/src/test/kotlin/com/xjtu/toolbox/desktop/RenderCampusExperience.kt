@@ -70,7 +70,7 @@ fun main(args: Array<String>) {
         Transaction(time = "2026-10-${(i % 20 + 1).toString().padStart(2, '0')} ${listOf("07:30", "12:10", "18:00")[i % 3]}:00",
             merchant = listOf("梧桐苑一楼", "康桥苑二楼", "梧桐苑二楼")[i % 3], amount = -(8.0 + i % 16), description = "餐饮消费")
     }
-    val report = requireNotNull(MealReport.build(transactions) { true })
+    val report = requireNotNull(MealReport.build(transactions))
     val notices = listOf(
         Notification("关于本学期课程安排的通知", "https://example.invalid/1", NotificationSource.JWC),
         Notification("大学生创新训练计划报名通知", "https://example.invalid/2", NotificationSource.JWC),
@@ -83,10 +83,10 @@ fun main(args: Array<String>) {
     capture("meal-report.png", 412, 1480) { MealReportPoster(report) }
     capture("notices-light.png", 412, 915) { NotificationScreen(source, onBack = {}) }
     capture("notices-dark.png", 412, 915, dark = true) { NotificationScreen(source, onBack = {}) }
-    capture("sources-light.png", 412, 915, clicks = listOf("选择通知来源")) { NotificationScreen(source, onBack = {}) }
-    capture("sources-dark.png", 412, 915, dark = true, clicks = listOf("选择通知来源")) { NotificationScreen(source, onBack = {}) }
-    capture("sources-merged.png", 412, 915, clicks = listOf("选择通知来源", "研究生院")) { NotificationScreen(source, onBack = {}) }
-    capture("sources-applied.png", 412, 915, clicks = listOf("选择通知来源", "研究生院", "查看 2 个来源")) { NotificationScreen(source, onBack = {}) }
+    capture("sources-light.png", 412, 915, clicks = listOf("管理通知来源")) { NotificationScreen(source, onBack = {}) }
+    capture("sources-dark.png", 412, 915, dark = true, clicks = listOf("管理通知来源")) { NotificationScreen(source, onBack = {}) }
+    capture("sources-merged.png", 412, 915, clicks = listOf("管理通知来源", "综合", "研究生院")) { NotificationScreen(source, onBack = {}) }
+    capture("sources-applied.png", 412, 915, clicks = listOf("管理通知来源", "综合", "研究生院", "查看 2 个来源")) { NotificationScreen(source, onBack = {}) }
     println("Previews: ${output.absolutePath}")
     exitProcess(0)
 }

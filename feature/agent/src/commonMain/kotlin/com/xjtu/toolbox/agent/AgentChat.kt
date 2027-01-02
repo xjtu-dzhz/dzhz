@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.nav.RecedingBody
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -64,6 +65,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.History
+import com.xjtu.toolbox.agent.l10n.AgentStrings
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -334,6 +337,8 @@ internal fun ChatPanel(
                 .then(if (glass) couiChatBackdrop?.recordInto(Modifier) ?: Modifier else Modifier)
                 .background(pageBackgroundColor)
         ) {
+            // 打开下一页时只有对话往后退，输入栏留在原处
+            RecedingBody {
             Box(Modifier.fillMaxSize().clipToBounds()) {
             // 切会话（含首屏「接着聊」）：旧会话淡出、新会话略微上浮淡入
             AnimatedContent(
@@ -364,6 +369,7 @@ internal fun ChatPanel(
             // 不走底栏气泡（会压住输入框），也不打断对话。
             if (!home) {
                 pokeWhisper(Modifier.align(Alignment.BottomCenter).padding(remember { AboveComposer(composerHeight, bottom = 10.dp) { density } }))
+            }
             }
             }
         }
@@ -407,6 +413,19 @@ internal fun ChatPanel(
                 tone = NoticeTone.Info, title = "尚未配置模型", onClick = { onOpenConfig() })
         }
 
+        // 只剩输入栏时看不到主页上的「接着聊」，在输入栏上方留一颗
+        val recent = AgentPageSessions.latest(vm.sessions)
+        AnimatedVisibility(
+            visible = panel?.collapsed == true && home && recent != null && vm.draftContext == null,
+            enter = fadeIn(tween(180)) + androidx.compose.animation.expandVertically(tween(240, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(140)) + androidx.compose.animation.shrinkVertically(tween(220, easing = FastOutSlowInEasing)),
+        ) {
+            if (recent != null) ResumeChatButton(recent, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp)) {
+                vm.switchSession(recent.id)
+                onLeaveHome()
+                panel?.expand(false)
+            }
+        }
         // 「问小岱」带进来的页面内容：输入栏上方一颗标签，发送时随消息带给模型；叉掉就只发输入框里的话
         val draftContext = vm.draftContext
         var shownContextLabel by remember { mutableStateOf("") }
@@ -440,8 +459,8 @@ internal fun ChatPanel(
                 },
             )
         }
-        // 识别走 DeepSeek，没有 Key 就不给麦克风
-        val voice = voiceInput?.takeIf { AgentCapability.VOICE_INPUT in host.honored && config.voiceKey.isNotBlank() }
+        // 识别走 DeepSeek 或端侧离线语音，都没有（或开关关闭）就不给麦克风
+        val voice = voiceInput?.takeIf { AgentCapability.VOICE_INPUT in host.honored && host.voiceAvailable(config) }
         // 推送记录只收小岱推来的消息，不在这里对话：换成一行说明和开新对话的入口
         if (!atHome && vm.currentSessionId == AgentPushFocus.SESSION_ID) {
             PushLogFooter(bottomReserve = bottomReserve, onNewChat = { vm.newSession() })
@@ -496,6 +515,17 @@ internal fun ChatPanel(
         }
     }
 }
+
+/** 回到最近那段对话。 */
+@Composable
+internal fun ResumeChatButton(session: AgentSession, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val strings = AgentStrings.current
+    PillButton(
+        strings.resumeChat(session.title.ifBlank { strings.resumeChatUntitled }), onClick, modifier,
+        tonal = true, small = true, icon = Icons.Outlined.History,
+    )
+}
+
 /** 此刻画的是哪一屏：小岱的主页，还是哪一段对话。 */
 private data class ChatView(val id: String?, val home: Boolean)
 

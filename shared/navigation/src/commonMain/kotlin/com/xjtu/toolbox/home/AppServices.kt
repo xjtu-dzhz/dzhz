@@ -93,7 +93,7 @@ object AppServices {
                     features = listOf(s.appServiceScheduleFeature0, s.appServiceScheduleFeature1)),
                 AppService(AppRoute.EmptyRoom, s.appServiceEmptyRoomTitle, s.appServiceEmptyRoomSubtitle, ServiceCategory.STUDY, listOf("空教室", "自习", "教室"), // l10n-ignore
                     features = listOf(s.appServiceEmptyRoomFeature0)),
-                AppService(AppRoute.Lms(), s.appServiceLmsTitle, s.appServiceLmsSubtitle, ServiceCategory.CLASS, listOf("思源学堂", "lms", "作业", "课件", "新思源", "思源学堂2.0", "lms-new"), // l10n-ignore
+                AppService(AppRoute.Lms(), s.appServiceLmsTitle, s.appServiceLmsSubtitle, ServiceCategory.CLASS, listOf("思源学堂", "lms", "作业", "课件", "新思源", "思源学堂2.0", "lms-new", "录播"), // l10n-ignore
                     features = listOf(s.appServiceLmsFeature0, s.appServiceLmsFeature1)),
                 AppService(AppRoute.SchoolCourse, s.appServiceSchoolCourseTitle, s.appServiceSchoolCourseSubtitle, ServiceCategory.CLASS, listOf("开课", "选课", "查课")), // l10n-ignore
                 AppService(AppRoute.Attendance, s.appServiceAttendanceTitle, s.appServiceAttendanceSubtitle, ServiceCategory.CLASS, listOf("考勤", "考勤查询", "出勤", "迟到", "缺勤", "新考勤", "请假", "病假", "私事假", "销假")), // l10n-ignore
@@ -126,9 +126,9 @@ object AppServices {
                 AppService(AppRoute.Coupon, s.appServiceCouponTitle, s.appServiceCouponSubtitle, ServiceCategory.LIFE, listOf("加餐", "餐券", "食堂"), showOnHome = false), // l10n-ignore
                 AppService(AppRoute.SchoolCalendar, s.appServiceSchoolCalendarTitle, s.appServiceSchoolCalendarSubtitle, ServiceCategory.LIFE, listOf("学期", "周数")), // l10n-ignore
                 AppService(AppRoute.Venue, s.appServiceVenueTitle, s.appServiceVenueSubtitle, ServiceCategory.LIFE, listOf("场馆", "空闲场馆", "羽毛", "网球场"), // l10n-ignore
-                    features = listOf(s.appServiceVenueFeature0, s.appServiceVenueFeature1)),
+                    features = listOf(s.appServiceVenueFeature0)),
                 AppService(AppRoute.Fitness, s.appServiceFitnessTitle, s.appServiceFitnessSubtitle, ServiceCategory.LIFE,
-                    listOf("体测", "体测查询", "体育", "体能", "体育课程", "选课", "乐跑", "跑步记录", "体测预约", "fitness"), // l10n-ignore
+                    listOf("体测", "体测查询", "体育", "体能", "体育课程", "选课", "乐跑", "跑步记录", "fitness"), // l10n-ignore
                     features = listOf(s.appServiceFitnessFeature0, s.appServiceFitnessFeature1, s.appServiceFitnessFeature2, s.appServiceFitnessFeature3, s.appServiceFitnessFeature4)),
                 AppService(AppRoute.YellowPage, s.appServiceYellowPageTitle, s.appServiceYellowPageSubtitle, ServiceCategory.LIFE, listOf("黄页", "电话", "分机")), // l10n-ignore
                 AppService(AppRoute.CampusMap(), s.appServiceCampusMapTitle, s.appServiceCampusMapSubtitle, ServiceCategory.LIFE,
@@ -139,7 +139,7 @@ object AppServices {
                 AppService(AppRoute.WebVpnConverter, s.appServiceWebVpnConverterTitle, s.appServiceWebVpnConverterSubtitle, ServiceCategory.TOOL, listOf("vpn", "webvpn")),
                 AppService(XJTU_LINKS, s.appServiceXjtuLinksTitle, s.appServiceXjtuLinksSubtitle, ServiceCategory.TOOL,
                     listOf("官网", "原网站", "网址", "网站", "链接", "导航", "xjtu-links")), // l10n-ignore
-                AppService(AppRoute.OfficialServices, s.appServiceOfficialServicesTitle, s.appServiceOfficialServicesSubtitle, ServiceCategory.TOOL,
+                AppService(AppRoute.OfficialServices(), s.appServiceOfficialServicesTitle, s.appServiceOfficialServicesSubtitle, ServiceCategory.TOOL,
                     listOf("官方", "服务大厅", "一网通办", "官方服务", "学校服务", "superapp"), // l10n-ignore
                     features = listOf(s.appServiceOfficialServicesFeature0, s.appServiceOfficialServicesFeature1, s.appServiceOfficialServicesFeature2)),
                 AppService(AppRoute.Agent, s.appServiceAgentTitle, s.appServiceAgentSubtitle, ServiceCategory.TOOL, listOf("问小岱", "屁岱", "ai", "助手")), // l10n-ignore
@@ -160,11 +160,11 @@ object AppServices {
                     features = listOf(s.appServiceSsActivityFeature0, s.appServiceSsActivityFeature1, s.appServiceSsActivityFeature2, s.appServiceSsActivityFeature3, s.appServiceSsActivityFeature4, s.appServiceSsActivityFeature5)),
                 AppService(AppRoute.TermReport, s.appServiceTermReportTitle, s.appServiceTermReportSubtitle, ServiceCategory.PLAY,
                     // 改名前叫「学期总结 / 年度总结」：老名字留在搜索词里，搜得到
-                    listOf("学期手账", "年度手账", "手账", "学期总结", "年度总结", "学期报告", "学期回顾", "年终总结", "年度报告", "总结", "回顾"), // l10n-ignore
+                    listOf("学期札记", "年度札记", "札记", "学期手账", "年度手账", "手账", "学期总结", "年度总结", "学期报告", "学期回顾", "年终总结", "年度报告", "总结", "回顾"), // l10n-ignore
                     features = listOf(s.appServiceTermReportFeature0, s.appServiceTermReportFeature1, s.appServiceTermReportFeature2)),
 
                 AppService(AppRoute.DownloadManager(), s.appServiceDownloadManagerTitle, s.appServiceDownloadManagerSubtitle, ServiceCategory.TOOL, listOf("下载", "已下载"), showOnHome = false), // l10n-ignore
-                AppService(AppRoute.Settings, s.appServiceSettingsTitle, s.appServiceSettingsSubtitle, ServiceCategory.TOOL, listOf("偏好", "主题"), showOnHome = false), // l10n-ignore
+                AppService(AppRoute.Settings, s.appServiceSettingsTitle, s.appServiceSettingsSubtitle, ServiceCategory.TOOL, listOf("偏好", "主题", "深色模式", "底栏", "语言"), showOnHome = false), // l10n-ignore
                 AppService(AppRoute.Accounts, s.appServiceAccountsTitle, s.appServiceAccountsSubtitle, ServiceCategory.TOOL, listOf("切换账号", "多账号"), showOnHome = false), // l10n-ignore
                 AppService(AppRoute.Tips, s.appServiceTipsTitle, s.appServiceTipsSubtitle, ServiceCategory.TOOL, listOf("tips", "技巧", "常见问题", "帮助", "新手", "彩蛋"), showOnHome = false), // l10n-ignore
             )

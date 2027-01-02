@@ -98,6 +98,8 @@ class MainActivity : AppWindowActivity() {
         val recipient: String? = null,
         /** 这次启动是校园链接「默认打开」时置下的抑制凭据；结清 / 撤销都交回它。 */
         val hold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold? = null,
+        /** 通知、小组件给的完整地址，带着停在哪一处；真要打开时才用，等登录、等跑步结束都不会过期。 */
+        val address: String? = null,
     )
 
     /** 登录恢复完成（首帧已画出）后为 true，SplashScreen 据此消失。 */
@@ -113,7 +115,7 @@ class MainActivity : AppWindowActivity() {
         lifecycleScope.launch(Dispatchers.Default) { runCatching { com.xjtu.toolbox.agent.bot.warmUpBotEngine() } }
         // 首页统计快照先读进内存：首页（可能在后台预组合）组合时就不同步读盘
         lifecycleScope.launch(Dispatchers.IO) {
-            runCatching { com.xjtu.toolbox.home.HomeStats.preloadSnapshot(applicationContext) }
+            runCatching { com.xjtu.toolbox.home.HomeStats.snapshot(applicationContext) }
             runCatching { com.xjtu.toolbox.hello.HelloProfileStore.preload(applicationContext) }
         }
         // 网页内核的后台准备提前做，第一次打开内置浏览器少等一会儿；等首屏忙完再开始，内存小的手机不做
@@ -141,6 +143,7 @@ class MainActivity : AppWindowActivity() {
                 initialLmsRecipient = request?.recipient,
                 launchOwner = request,
                 schoolLinkHold = request?.hold,
+                launchAddress = request?.address,
                 onInitialRouteConsumed = { consumed ->
                     // 只消费自己那条：IO 上结清期间来的新启动（新对象）不能被旧启动的恢复清掉
                     launchRequest.value = launchRequestAfterConsumed(launchRequest.value, consumed)
@@ -181,6 +184,8 @@ class MainActivity : AppWindowActivity() {
 
     /** 外部深链与阅读入口一律只填草稿；内部路由 extra 仅信任不导出的 [INTERNAL_LAUNCH_ALIAS]。 */
     private fun consumeLaunchIntent(intent: Intent?) {
+        // 小组件列表里点的一行：桌面填进来的别的参数一概不要，按查到的地址重新走一遍
+        com.xjtu.toolbox.widget.WidgetRowList.routeOf(this, intent)?.let { return consumeLaunchIntent(internalLaunchIntent(this, it)) }
         if (handleExternalBrowserBounce(intent)) return
         com.xjtu.toolbox.main.ExternalBrowserReturnBar.clear()
         incomingImages?.cancel()
@@ -233,7 +238,7 @@ class MainActivity : AppWindowActivity() {
         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()
         val extras = intent?.takeIf(::isInternalLaunchIntent)
         val route = deepLink?.route ?: target
-        launchRequest.value = LaunchRequest(route = route, recipient = recipient, hold = hold)
+        launchRequest.value = LaunchRequest(route = route, recipient = recipient, hold = hold, address = internalRoute.takeIf { deepLink == null })
         // 从系统通知点进来：收纳里同一件事一并算看过，不然通知点了、收纳的红点还在
         // 学堂消息等登录恢复并核实收件人后再确认收纳。
         route?.takeIf { recipient == null && extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->

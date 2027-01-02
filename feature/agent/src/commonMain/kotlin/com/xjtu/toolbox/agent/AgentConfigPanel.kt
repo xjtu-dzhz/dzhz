@@ -21,7 +21,6 @@ import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.unit.Dp
@@ -44,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.lists.PageList
 
 @Composable
 internal fun ConfigPanel(
@@ -79,6 +77,7 @@ internal fun ConfigPanel(
     var mcpServers by remember { mutableStateOf(config.mcpServers) }
     var apiFormat by remember { mutableStateOf(config.apiFormat) }
     var voiceInputEnabled by remember { mutableStateOf(config.voiceInputEnabled) }
+    var offlineVoice by remember { mutableStateOf(config.offlineVoice) }
     var offlineOcr by remember { mutableStateOf(config.offlineOcr) }
     var tellNow by remember { mutableStateOf(config.tellNow) }
     val uiPrefs = remember { keyValueStore("agent_config_ui") }
@@ -102,6 +101,7 @@ internal fun ConfigPanel(
             apiFormat = apiFormat,
             persona = persona.trim(),
             voiceInputEnabled = voiceInputEnabled,
+            offlineVoice = offlineVoice,
             offlineOcr = offlineOcr,
             tellNow = tellNow,
         ))
@@ -129,8 +129,8 @@ internal fun ConfigPanel(
     val searchEngineItems = AgentConfig.SEARCH_ENGINES.map { AgentConfig.searchEngineLabel(it) }
     val searchEngineIndex = AgentConfig.SEARCH_ENGINES.indexOf(searchEngine).coerceAtLeast(0)
 
-    LazyColumn(
-        modifier = modifier.overScrollVertical(),
+    PageList(
+        modifier = modifier,
         contentPadding = PaddingValues(top = 4.dp + listTopPadding, bottom = 12.dp + listBottomPadding),
     ) {
         item {
@@ -170,7 +170,8 @@ internal fun ConfigPanel(
                     if (host.accountId == com.xjtu.toolbox.account.DEMO_ACCOUNT_ID) {
                         TextField(
                             value = persona,
-                            onValueChange = { persona = it.take(4000); scheduleSave() },
+                            onValueChange = { persona = it; scheduleSave() },
+                            maxCount = 4000,
                             label = "角色提示词（新对话生效）",
                             modifier = Modifier.fieldInCard(),
                             maxLines = 6,
@@ -188,7 +189,7 @@ internal fun ConfigPanel(
                         label = "API Key *",
                         singleLine = true,
                         modifier = Modifier.fieldInCard().sensitive(),
-                        visualTransformation = PasswordVisualTransformation(),
+                        password = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done
@@ -362,7 +363,8 @@ internal fun ConfigPanel(
             val searchOn = searchEngine != AgentConfig.SEARCH_OFF
             val localOcr = host.supportsOfflineOcr && offlineOcr
             val cloudOcrOn = if (host.supportsOfflineOcr) !offlineOcr else searchOn
-            val voiceOn = supportsVoice && voiceInputEnabled
+            val localVoice = host.supportsOfflineSpeech && offlineVoice
+            val cloudVoiceOn = supportsVoice && voiceInputEnabled && !localVoice
             // 聊天不走 DeepSeek 时要单独一把 Key。框一直在：哪怕两样都关了，也得让人能把填过的 Key 清掉
             val ownKey = provider != AgentConfig.PROVIDER_DEEPSEEK
             SmallTitle("联网与识别")
@@ -390,10 +392,19 @@ internal fun ConfigPanel(
                     if (supportsVoice) {
                         io.github.dzhz.ui.lists.SwitchPreference(
                             title = "语音输入",
-                            summary = "按住小岱或点麦克风说话，由 DeepSeek 识别成文字",
+                            summary = if (localVoice) "按住小岱或点麦克风说话，本机离线识别成文字" else "按住小岱或点麦克风说话，由 DeepSeek 识别成文字",
                             checked = voiceInputEnabled,
                             onCheckedChange = { voiceInputEnabled = it; saveNow() },
                         )
+                        if (host.supportsOfflineSpeech && voiceInputEnabled) {
+                            io.github.dzhz.ui.overlay.AppDropdownPreference(
+                                title = "语音识别方式",
+                                summary = if (localVoice) "本机离线识别，无需密钥" else "将录音发送给 DeepSeek 识别，需要 API Key",
+                                items = listOf("本机离线识别", "DeepSeek 云端识别"),
+                                selectedIndex = if (localVoice) 0 else 1,
+                                onSelectedIndexChange = { offlineVoice = it == 0; saveNow() },
+                            )
+                        }
                     }
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // Key 不在这一端（浏览器）时只报状态，跟 API Key 那一行同理
@@ -407,7 +418,7 @@ internal fun ConfigPanel(
                                 label = "DeepSeek API Key（搜索、识别、语音用）",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().sensitive(),
-                                visualTransformation = PasswordVisualTransformation(),
+                                password = true,
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Password,
                                     imeAction = ImeAction.Done
@@ -419,12 +430,12 @@ internal fun ConfigPanel(
                             listOfNotNull(
                                 "联网搜索（每千次 5 元）".takeIf { searchOn },
                                 "扫描件识别（每千页 1.5 元）".takeIf { cloudOcrOn },
-                                "语音识别".takeIf { voiceOn },
+                                "语音识别".takeIf { cloudVoiceOn },
                             ).joinToString("、")
                         } else {
                             listOfNotNull(
                                 "联网搜索（每千次 5 元）与扫描件识别（每千页 1.5 元）".takeIf { searchOn },
-                                "语音识别".takeIf { voiceOn },
+                                "语音识别".takeIf { cloudVoiceOn },
                             ).joinToString("、")
                         }
                         Text(
@@ -499,7 +510,7 @@ internal fun ConfigPanel(
 @Composable
 private fun AgentMemorySection(host: AgentHost) {
     val memory = remember(host) { host.memory() }
-    var memories by remember { mutableStateOf(memory.all()) }
+    var memories by remember { mutableStateOf(memory.used()) }
     var confirmingClear by remember { mutableStateOf(false) }
     // 清空后下面整块会消失，弹窗放在外面才收得完
     RoundDialog(
@@ -509,7 +520,7 @@ private fun AgentMemorySection(host: AgentHost) {
         DialogButtons("全部清空", {
             confirmingClear = false
             memory.clear()
-            memories = memory.all()
+            memories = memory.used()
         }, cancel = "取消", onCancel = { confirmingClear = false }, danger = true)
     }
     if (memories.isNotEmpty()) {
@@ -525,7 +536,7 @@ private fun AgentMemorySection(host: AgentHost) {
                     ListRow(
                         k, note = v, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE, contentPadding = PaddingValues(vertical = 4.dp),
                         trailing = {
-                            AppIconButton({ memory.forget(k); memories = memory.all() }, danger = true) {
+                            AppIconButton({ memory.forget(k); memories = memory.used() }, danger = true) {
                                 Icon(Icons.Outlined.DeleteOutline, "删除偏好：$k", modifier = Modifier.size(18.dp))
                             }
                         },

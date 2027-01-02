@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.schedule.shortTermName
+import com.xjtu.toolbox.schedule.termTitle
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -84,6 +86,7 @@ private const val SCORE_ENTER_MAX = 12
  * @param source 传 null = 这一端没有 jwapp 会话（只读缓存）；
  * @param jwxt 传 null = 这一端没有教务会话（只出 jwapp 那一份）；
  * @param cache 传 null = 这一端不落盘。
+ * @param newGrades 传 null = 这一端不标新成绩。
  */
 @Composable
 fun JwappScoreScreen(
@@ -93,13 +96,18 @@ fun JwappScoreScreen(
     onOpenTranscript: (() -> Unit)? = null,
     jwxt: JwxtScoreSupplement? = null,
     cache: JwappScoreCache? = null,
+    newGrades: NewGradeMarks? = null,
     sampleReport: Boolean = false,
 ) {
     val strings = ScoreStrings.current
     val commonStrings = CommonStrings.current
     val lang = AppLocale.current
     val vm: JwappScoreViewModel = viewModel {
-        JwappScoreViewModel(source, jwxt, cache)
+        JwappScoreViewModel(source, jwxt, cache, newGrades)
+    }
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
+    LaunchedEffect(vm, pageVisible) {
+        snapshotFlow { pageVisible.value to vm.hasUnmarked }.collect { (visible, _) -> vm.onPageVisible(visible) }
     }
     // 本端能不能「点开一门课看分项」（见 `JwappScoreSource.canFetchScoreDetail` 的 KDoc）：
     // serve 形态没有那一条端点 ⇒ 卡片点了不展开 —— 展开的是一个拿不到数据的格子，只会画出
@@ -199,8 +207,10 @@ fun JwappScoreScreen(
             section(s.scorePidaiCoursesSection, scores, max = 40) { s.scorePidaiCourseLine(it.termCode, it.courseName, it.score, it.coursePoint.toString()) }
         }
     }
-    val groupedTerms = remember(filteredScores, termList, selectedTermIndex, filterTermLabel) {
-        val byCode = filteredScores.groupBy { it.termCode }
+    val groupedTerms = remember(filteredScores, termList, selectedTermIndex, filterTermLabel, vm.newCourses) {
+        // 新出的排在这个学期最前面
+        val rows = filteredScores.sortedByDescending { it.id in vm.newCourses }
+        val byCode = rows.groupBy { it.termCode }
         if (selectedTermIndex == 0) {
             val ordered = termList.mapNotNull { (code, name) ->
                 byCode[code]?.let { Triple(code, name, it) }
@@ -211,8 +221,8 @@ fun JwappScoreScreen(
             }
         } else {
             val (code, name) = termList.getOrNull(selectedTermIndex - 1) ?: ("" to filterTermLabel)
-            if (filteredScores.isEmpty()) emptyList()
-            else listOf(Triple(code, name, filteredScores))
+            if (rows.isEmpty()) emptyList()
+            else listOf(Triple(code, name, rows))
         }
     }
 
@@ -221,7 +231,7 @@ fun JwappScoreScreen(
         if (selectedTermIndex != 0) emptyList()
         else groupedTerms.sortedBy { it.first }.mapNotNull { (_, name, scores) ->
             com.xjtu.toolbox.score.ScoreCalculator.calculateGpaForCourses(scores).takeIf { it.totalCredits > 0 }
-                ?.let { shortTermName(name, strings) to it.gpa }
+                ?.let { shortTermName(name) to it.gpa }
         }
     }
 
@@ -241,7 +251,7 @@ fun JwappScoreScreen(
             }) {
                 Icon(
                     if (gpaSelectMode) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = commonStrings.back
+                    contentDescription = if (gpaSelectMode) commonStrings.close else commonStrings.back
                 )
             }
             },
@@ -282,7 +292,7 @@ fun JwappScoreScreen(
         GpaMappingDialog(show = showGpaTips)
         ReportSheet(
             show = showReport,
-            termName = termList.firstOrNull { it.first == latestTerm }?.second.orEmpty(),
+            termName = termList.firstOrNull { it.first == latestTerm }?.second?.let(::termTitle).orEmpty(),
             grades = vm.reportGrades,
             filled = vm.reportFilled.values.toSet(),
             loading = vm.reportLoading,
@@ -384,7 +394,7 @@ fun JwappScoreScreen(
                                     selected = selectedTermIndex,
                                     onSelect = { selectedTermIndex = it; expandedCourseId = null },
                                     // 只写「2026 夏」这样的简称（见 shortTermName）
-                                    label = { if (it == 0) strings.scoreAllTerms else shortTermName(termList[it - 1].second, strings) },
+                                    label = { if (it == 0) strings.scoreAllTerms else shortTermName(termList[it - 1].second) },
                                     bleed = 16.dp,
                                 )
                             }
@@ -440,7 +450,7 @@ fun JwappScoreScreen(
                             val panel: @Composable () -> Unit = {
                                 Box(Modifier.enterOnce()) {
                                     TermPanel(
-                                        termName = shortTermName(termName, strings),
+                                        termName = shortTermName(termName),
                                         scores = termScores,
                                         // 只看一个学期时上面的总览就是这学期的 GPA，标题行不再重复
                                         showGpa = !single,
@@ -463,6 +473,7 @@ fun JwappScoreScreen(
                                             showCheckbox = gpaSelectMode,
                                             isSelected = isSelected,
                                             isFromReport = isFromReport,
+                                            isNew = scoreItem.id in vm.newCourses,
                                             isUnevaluated = ScoreReportFill.isHidden(scoreItem.score),
                                             expanded = isExpanded,
                                             detail = vm.courseDetails[scoreItem.id],
@@ -621,21 +632,6 @@ fun GpaCard(
     }
 }
 
-/**
- * 胶囊上的学期简称：自然年 + 季节，「2025-2026学年 第一学期」→「2025 秋」、第二学期 →「2026 春」、
- * 夏季小学期 →「2026 夏」。完整名字留在下拉菜单里。认不出的格式原样返回。
- */
-private fun shortTermName(name: String, strings: ScoreStringsTable): String {
-    val match = Regex("""^(\d{4})-(\d{4})学年\s*(.*)$""").find(name.trim()) ?: return name // l10n-ignore
-    val (first, second, rest) = match.destructured
-    return when {
-        "第一" in rest || "秋" in rest -> strings.scoreTermAutumn(first) // l10n-ignore
-        "夏" in rest || "小学期" in rest -> strings.scoreTermSummer(second) // l10n-ignore
-        "第二" in rest || "春" in rest -> strings.scoreTermSpring(second) // l10n-ignore
-        else -> name
-    }
-}
-
 @Composable
 fun GpaMappingDialog(show: MutableState<Boolean>) {
     val strings = ScoreStrings.current
@@ -768,7 +764,7 @@ fun GpaModeBreakdown(
  * 对不上的课在这里也看得到；已补进上面列表的标「已补全」。
  */
 @Composable
-private fun ReportSheet(
+internal fun ReportSheet(
     show: Boolean,
     termName: String,
     grades: List<com.xjtu.toolbox.score.ReportedGrade>?,
@@ -782,7 +778,7 @@ private fun ReportSheet(
     val commonStrings = CommonStrings.current
     val summary = DzhzTheme.colors.muted
     RoundSheet(show = show, title = strings.scoreReportTitle, onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
             Text(
                 listOf(termName, strings.scoreReportSubtitle).filter { it.isNotBlank() }.joinToString(" · "),
                 style = DzhzTheme.type.note, color = summary, modifier = Modifier.padding(bottom = 10.dp),

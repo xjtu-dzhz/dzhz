@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.shell.ShellHomeState
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.BulletinApi
 import com.xjtu.toolbox.bulletin.BulletinRules
@@ -10,6 +11,8 @@ import com.xjtu.toolbox.home.HomeCard
 import com.xjtu.toolbox.home.HomeCards
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeScheduleStats
+import com.xjtu.toolbox.inbox.InboxCategories
+import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.dataRootOverride
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
@@ -27,6 +30,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -143,7 +147,7 @@ class DesktopHomeJvmTest {
         assertEquals("主楼A-101", next.detail)
         assertEquals(AppRoute.Schedule, next.route)
 
-        val state = DesktopHomeState().apply {
+        val state = ShellHomeState().apply {
             this.nextUp = next
             isLoaded = true
             weekNumber = HomeHero.weekNumber(start, today)
@@ -174,7 +178,7 @@ class DesktopHomeJvmTest {
 
     @Test
     fun `如实声明：这一端有哪几块、打不开的入口不画`() = withTempDataRoot {
-        val state = DesktopHomeState()
+        val state = ShellHomeState()
         val host = DesktopHomeHost(
             bulletinHost = offlineBulletins(),
             state = state,
@@ -193,7 +197,7 @@ class DesktopHomeJvmTest {
         host.onQuickRoutesChange(listOf(AppRoute.Library))
         assertEquals(listOf(AppRoute.Library), host.quickRoutes, "置顶后按置顶的来")
         val hidden = DesktopHomeHost(
-            bulletinHost = offlineBulletins(), state = DesktopHomeState(), inboxSummary = null,
+            bulletinHost = offlineBulletins(), state = ShellHomeState(), inboxSummary = null,
             today = { todayOnCampus() }, onNavigate = {}, showQuickActions = false,
         )
         assertEquals(emptyList(), hidden.quickRoutes, "设置里关掉「常用功能」就不画")
@@ -228,7 +232,7 @@ class DesktopHomeJvmTest {
     }
 
     @Test
-    fun `公告：冷启动挑中要弹的那一条，关掉一条按等级记账`() {
+    fun `公告：冷启动挑中要弹的那一条，关掉一条按等级记账`() = withBulletinRoot {
         val infoId = "fixture-info-1"
         val info = DesktopBulletins(
             scope = CoroutineScope(Dispatchers.Unconfined),
@@ -238,7 +242,6 @@ class DesktopHomeJvmTest {
         runBlocking { info.check() }
         assertEquals(listOf("首页公告条（夹具）"), info.heroBulletins.map { it.title })
         assertNull(info.launchBulletin, "INFO 那一条只在公告条上露面，不弹框")
-        assertFalse(info.showLaunchDialog.value)
 
         info.dismissHero(info.heroBulletins.single())
         assertTrue(info.heroBulletins.isEmpty(), "关掉的公告不该还挂在条上")
@@ -253,9 +256,7 @@ class DesktopHomeJvmTest {
         )
         runBlocking { critical.check() }
         assertEquals(criticalId, critical.launchBulletin?.id, "冷启动只弹一条，挑的是等级最高的那条")
-        assertTrue(critical.showLaunchDialog.value)
         critical.dismissDialog(critical.launchBulletin!!)
-        assertFalse(critical.showLaunchDialog.value)
         assertNull(critical.launchBulletin)
         assertFalse(BulletinStore().ackedIds.contains(criticalId), "CRITICAL 的「稍后」不记已确认")
         // 「知道了」才是确认：记已确认，下次冷启动不再弹
@@ -280,12 +281,52 @@ class DesktopHomeJvmTest {
         assertFalse(BulletinStore().dismissedIds.contains(forcedId), "「必须升级」不该被一个 ✕ 永久消掉")
     }
 
+    @Test
+    fun `公告也进待办与消息，在首页关掉后那边算已读`() = withBulletinRoot {
+        val previous = AccountContext.activeAccountId
+        AccountContext.activeAccountId = account
+        try {
+            val host = DesktopBulletins(CoroutineScope(Dispatchers.Unconfined), FIXTURE_VERSION) {
+                fixtureFetch("info", "inbox-fixture", "进收纳的公告")
+            }
+            runBlocking { host.check() }
+            val stored = InboxStore.load(account).messages.single { it.category == InboxCategories.BULLETIN }
+            assertEquals("进收纳的公告", stored.title)
+            host.dismissHero(host.heroBulletins.single())
+            assertTrue(stored.id in InboxStore.load(account).readAt)
+        } finally {
+            AccountContext.activeAccountId = previous
+        }
+    }
+
+    @Test
+    fun `启动后才恢复账号时，公告补进这个账号的收纳`() = withBulletinRoot {
+        val previous = AccountContext.activeAccountId
+        AccountContext.activeAccountId = null
+        try {
+            val host = DesktopBulletins(CoroutineScope(Dispatchers.Unconfined), FIXTURE_VERSION) {
+                fixtureFetch("info", "late-fixture", "晚到的账号也要有")
+            }
+            runBlocking {
+                host.check()
+                AccountContext.activeAccountId = account
+                val following = launch(Dispatchers.Unconfined) { host.followInbox() }
+                assertEquals(listOf("晚到的账号也要有"), InboxStore.load(account).messages.map { it.title })
+                following.cancel()
+            }
+        } finally {
+            AccountContext.activeAccountId = previous
+        }
+    }
+
     private fun withBulletinRoot(block: () -> Unit) {
         val previous = keyValueStoreRootOverride
         keyValueStoreRootOverride = Files.createTempDirectory("desktop-history").toFile()
         try {
             block()
         } finally {
+            // 收纳在内存里还留着一份，不清掉会被同一进程里后跑的登录测试读到
+            for (owner in listOf(null, account)) InboxStore.clearAccount(owner)
             keyValueStoreRootOverride = previous
         }
     }

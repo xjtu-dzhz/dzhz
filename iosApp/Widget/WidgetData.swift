@@ -85,14 +85,19 @@ struct ScheduleSnapshot: Decodable {
 
 struct CardSnapshot: Decodable {
     let savedAt: Double
-    let balance: Double
+    /// 遮住时没有金额。
+    let balance: Double?
     let todaySpend: Double?
+    /// 「隐藏余额和成绩」开着时代替金额显示的字。旧版本写的数据没有这一项，照常显示金额。
+    let mask: String?
+    /// 遮住时读屏念的字。
+    let maskLabel: String?
 
     var savedDate: Date { Date(timeIntervalSince1970: savedAt / 1000) }
 }
 
 enum SharedStore {
-    private static let group = "group.com.xjtu.toolbox"
+    private static let group = "group.com.xjtu.dzhz"
 
     static func schedule() -> ScheduleSnapshot? { load("schedule.json") }
     static func card() -> CardSnapshot? { load("card.json") }

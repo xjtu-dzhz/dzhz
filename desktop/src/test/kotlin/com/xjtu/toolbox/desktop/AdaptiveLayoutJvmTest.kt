@@ -73,8 +73,8 @@ class AdaptiveLayoutJvmTest {
 
     @Test
     fun `协议页横屏从两侧留白上滑也能滚到底`() {
-        // 1280 宽、正文限宽 720：两侧各约 280dp 留白，x=100 落在左边留白里
-        val scene = ImageComposeScene(width = 1280, height = 800, density = Density(1f)) {
+        // 1280 宽、正文限宽 720：两侧各约 280dp 留白，x=100 落在左边留白里。首页只放要点，窗口矮一些才需要滚
+        val scene = ImageComposeScene(width = 1280, height = 400, density = Density(1f)) {
             XJTUToolBoxTheme {
                 CompositionLocalProvider(LocalIsWideLayout provides true) {
                     EulaScreen(onAccept = {})
@@ -91,9 +91,9 @@ class AdaptiveLayoutJvmTest {
                 }
                 return button.config.getOrNull(SemanticsProperties.Disabled) == null
             }
-            assertFalse(acceptEnabled(), "长文协议一进来按钮就可用了，测不出滑动")
+            assertFalse(acceptEnabled(), "协议一进来按钮就可用了，测不出滑动")
             repeat(30) {
-                if (!acceptEnabled()) frames.drag(x = 100f, fromY = 656f, toY = 192f)
+                if (!acceptEnabled()) frames.drag(x = 100f, fromY = 330f, toY = 110f)
             }
             assertTrue(acceptEnabled(), "从左侧留白上滑读不到底，同意按钮一直不可用")
         } finally {

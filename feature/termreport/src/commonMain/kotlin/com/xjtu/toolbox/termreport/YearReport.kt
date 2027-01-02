@@ -6,16 +6,29 @@ import com.xjtu.toolbox.agent.AgentUsage
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.uniqueKey
 import com.xjtu.toolbox.card.categoryOf
+import com.xjtu.toolbox.card.countMeals
+import com.xjtu.toolbox.card.countVisits
+import com.xjtu.toolbox.card.covers
+import com.xjtu.toolbox.card.within
+import com.xjtu.toolbox.card.merchantOf
 import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.schedule.readStaleAs
 import com.xjtu.toolbox.score.ScoreCalculator
-import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.util.PhoneRest
+import com.xjtu.toolbox.util.AppUsage
+import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.campusEpochMsOf
+import com.xjtu.toolbox.util.JournalClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.serialization.Serializable
@@ -34,11 +47,11 @@ object YearReportSchedule {
     fun unlockDate(year: Int) = LocalDate(year, UNLOCK_MONTH, UNLOCK_DAY)
 
     /** 现在能看哪一年的（北京时间）。 */
-    fun availableYear(today: LocalDate = todayOnCampus()): Int =
+    fun availableYear(today: LocalDate = JournalClock.today()): Int =
         if (today >= unlockDate(today.year)) today.year else today.year - 1
 
     /** 统计到哪天：当年的到今天，往年的到 12 月 31 日。 */
-    fun until(year: Int, today: LocalDate = todayOnCampus()): LocalDate =
+    fun until(year: Int, today: LocalDate = JournalClock.today()): LocalDate =
         minOf(today, LocalDate(year, 12, 31))
 }
 
@@ -52,18 +65,34 @@ object YearReportReminder {
     /** 今天该不该为哪一年发：12 月 26 日到次年 1 月底之间、这一年还没发过。返回年份或 null（纯函数，好测）。 */
     internal fun dueYear(today: LocalDate, alreadyNotified: (Int) -> Boolean): Int? {
         val year = YearReportSchedule.availableYear(today)
-        if (year < 2026 || today > LocalDate(year + 1, 1, 31) || alreadyNotified(year)) return null
+        if (year < 2026 || !windowOpen(today) || alreadyNotified(year)) return null
         return year
     }
 
+    /** 今天在不在提醒窗口里：12 月 26 日到次年 1 月底。 */
+    fun windowOpen(today: LocalDate): Boolean = today <= LocalDate(YearReportSchedule.availableYear(today) + 1, 1, 31)
+
+    /** 下一个北京时间 12 月 26 日 9 点，能按点唤醒的端排在这一刻。 */
+    fun nextCheckAt(nowMs: Long): Long {
+        fun nineAm(year: Int) = campusEpochMsOf(LocalDateTime(YearReportSchedule.unlockDate(year), LocalTime(9, 0)))
+        val year = campusDateTimeOf(nowMs).year
+        return nineAm(year).takeIf { it > nowMs } ?: nineAm(year + 1)
+    }
+
     /** 该发就返回那条提醒；发出去之后调 commit 记下，没发出去下一轮再试。 */
-    fun notificationIfDue(account: String?, today: LocalDate = todayOnCampus()): ReportReminder? {
+    fun notificationIfDue(account: String?, today: LocalDate = JournalClock.today()): ReportReminder? {
+        // 关了记录就看不了，不提醒
+        if (!SettingsStore().yearRecords) return null
         fun key(y: Int) = "notified:${account.orEmpty()}:$y"
         val year = dueYear(today) { store.getString(key(it)) != null } ?: return null
-        return ReportReminder("$year 年度手账写好了", "今年的早八、食堂和晚归的夜，都替你收进这几页了") {
+        return ReportReminder("$year 年度札记写好了", "今年的早八、食堂和晚归的夜，都替你收进这几页了", YEAR_SPOT) {
             store.putString(key(year), today.toString())
         }
     }
+
+    /** 删账号时清掉它的记录，键里带着学号。 */
+    fun clearAccount(account: String) =
+        store.keys().filter { it.startsWith("notified:$account:") }.forEach(store::remove)
 }
 
 data class YearReport(
@@ -101,9 +130,15 @@ data class YearReport(
     /** 星座（学籍生日推出，只有 Android 有）与口味画像（省份从学号推），给星盘页用。 */
     val zodiac: String? = null,
     val taste: com.xjtu.toolbox.card.TasteProfile? = null,
-    /** 打破日常的那几次（全年只去过一次的食堂、最贵的一顿、最早的一笔等）。 */
+    /** 打破日常的那几次（全年只去过一次的食堂、最贵的一顿、最早的一顿等）。 */
     val rareMoments: List<RareMoment> = emptyList(),
+    val meals: MealStory? = null,
+    /** 末页牌记上的著者，空着写「你」。 */
+    val author: String = "",
+    /** 这一年里留给自己的一句话，见 [YearNote]。 */
+    val note: String? = null,
 ) {
+    val totals get() = YearTotals(card?.meals, card?.spend, courses?.sections, courses?.courses)
     val days get() = (until.toEpochDays() - from.toEpochDays() + 1).toInt()
 
     /** 这一年的关键词（统一 2 字，适配海报竖排装帧）：哪一项最突出就是哪个词。 */
@@ -321,7 +356,7 @@ internal fun festivals(year: Int): List<Pair<String, LocalDate>> {
     return (fixed + lunar).sortedBy { it.second }
 }
 
-// ── 整年校园卡流水：生成前补一次（见 YearDataFill），存一份 ──
+// ── 整年校园卡流水：校园卡存着的那份够长就用它；存不进去时（见 YearDataFill）另存一份 ──
 
 /** [until]：流水**完整覆盖**到哪天（抓取当天还没过完，不算）。 */
 @Serializable
@@ -329,22 +364,30 @@ internal data class YearCardCache(val until: String, val txs: List<Transaction>)
 
 internal fun yearCardKey(year: Int) = "year_report_card_$year"
 
-internal fun yearCardCache(env: TermReportEnv, account: String?, year: Int): YearCardCache? =
-    runCatching { env.cache(account).readStaleAs<YearCardCache>(yearCardKey(year)) }.getOrNull()
-
-/** 这一年本机能拼出来的全部流水：整年补齐的那份、各学期补齐的、校园卡页快照，按时间+金额+商户去重。 */
-private suspend fun yearTransactions(env: TermReportEnv, account: String?, year: Int, terms: List<KnownTerm>): List<Transaction> {
-    val all = buildList {
-        yearCardCache(env, account, year)?.let { addAll(it.txs) }
-        terms.forEach { t -> termCardTransactions(env, account, t.code)?.let { addAll(it) } }
-        runCatching { env.cardSnapshot(account) }.getOrNull()?.let { addAll(it.transactions) }
-    }
-    return all.distinctBy { it.uniqueKey() }
-        .filter { dateOf(it.time)?.year == year }
-        .sortedBy { it.time }
+/** 从年初到 [end] 完整的流水；没齐是 null，这时拼起来的中间可能缺几个月，说不了「再没去过」「去得最多」。 */
+internal suspend fun yearCardTransactions(env: TermReportEnv, account: String?, year: Int, end: LocalDate): List<Transaction>? {
+    val first = LocalDate(year, 1, 1)
+    runCatching { env.cardSnapshot(account) }.getOrNull()?.takeIf { it.covers(first, end) }?.let { return it.transactions.within(first, LocalDate(year, 12, 31)) }
+    return yearCardCache(env, account, year)?.takeIf { it.until >= end.toString() }?.txs
 }
 
-suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: Boolean = true, today: LocalDate = todayOnCampus()): YearReport =
+private fun yearCardCache(env: TermReportEnv, account: String?, year: Int): YearCardCache? =
+    runCatching { env.cache(account).readStaleAs<YearCardCache>(yearCardKey(year)) }.getOrNull()
+
+internal suspend fun yearCardComplete(env: TermReportEnv, account: String?, year: Int, end: LocalDate): Boolean =
+    yearCardTransactions(env, account, year, end) != null
+
+/** 没齐时，这一年本机能拼出来的全部流水：早先补到一半的、各学期补齐的、校园卡页快照，按时间+金额+商户去重。 */
+private suspend fun yearPartialTransactions(env: TermReportEnv, account: String?, year: Int, terms: List<KnownTerm>): List<Transaction> {
+    val all = buildList {
+        yearCardCache(env, account, year)?.let { addAll(it.txs) }
+        terms.forEach { t -> termCardTransactions(env, account, t.code, t.startDate, t.endDate)?.let { addAll(it) } }
+        runCatching { env.cardSnapshot(account) }.getOrNull()?.let { addAll(it.transactions) }
+    }
+    return all.distinctBy { it.uniqueKey() }.filter { dateOf(it.time)?.year == year }
+}
+
+suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: Boolean = true, today: LocalDate = JournalClock.today()): YearReport =
     withContext(Dispatchers.IO) {
         val account = AccountContext.activeAccountId
         val from = LocalDate(year, 1, 1)
@@ -352,9 +395,11 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
         // 校历只给当前学年：今年 1—7 月那几个学期从内置的往年学期里找（见 knownTermsWithHistory）
         val terms = runCatching { knownTermsWithHistory() }.getOrDefault(emptyList())
             .filter { it.startDate <= until && it.endDate >= from }
-        val txs = runCatching { yearTransactions(env, account, year, terms) }.getOrDefault(emptyList())
+        // 差最后两周不算缺
+        val complete = yearCardTransactions(env, account, year, until.minus(14, DateTimeUnit.DAY))
+        val txs = (complete ?: runCatching { yearPartialTransactions(env, account, year, terms) }.getOrDefault(emptyList())).sortedBy { it.time }
         val courses = runCatching { yearCourses(env, account, terms, from, until) }.getOrNull()
-        val card = runCatching { yearCard(txs, terms, from, until, fullYear = yearCardCache(env, account, year) != null) }.getOrNull()
+        val card = runCatching { yearCard(txs, terms, from, until, fullYear = complete != null) }.getOrNull()
         val usageRows = runCatching { AppUsage.between(from, until) }.getOrDefault(emptyList())
         val agentRows = runCatching { AgentUsage.between(from, until) }.getOrDefault(emptyList())
         val libDays = libraryDays(account, from, until)
@@ -413,7 +458,10 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
                     traces.line(e.date, used)?.let { EventDay(e.date, e.title, line, it, e.kind == YearEvents.Kind.XJTU) }
                 } + listOfNotNull(worldCup)).sortedBy { it.date }
             },
-            lateNight = runCatching { lateNight(usageHours(usageRows), txs, terms) }.getOrNull(),
+            lateNight = runCatching {
+                // 一月一日凌晨的记在前一年最后一天名下
+                lateNight(usageHours(usageRows), txs, terms, PhoneRest.between(from.minus(1, DateTimeUnit.DAY), until.minus(1, DateTimeUnit.DAY), account))
+            }.getOrNull(),
             stays = runCatching { stayDays(year, until, txs) }.getOrDefault(emptyList()),
             trips = tripList,
             // 生日那天有记录就排在「打破日常的几天」最前面
@@ -421,6 +469,13 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             taste = runCatching { com.xjtu.toolbox.card.HometownTaste.profile(provinceOfAccount(account), txs) }.getOrNull(),
             rareMoments = listOfNotNull(runCatching { yearBirthday(env, account, terms, from, until, txs, libDays) }.getOrNull()) +
                 runCatching { rareMoments(txs, libDays) }.getOrDefault(emptyList()),
+            note = YearNote.of(account, year),
+            meals = if (complete == null) null else runCatching {
+                mealStory(txs.filter { tx -> dateOf(tx.time)?.let { it in from..until } == true },
+                    days = (until.toEpochDays() - from.toEpochDays() + 1).toInt(), split = LocalDate(year, 7, 1))
+            }.getOrNull(),
+            // 这里拿不到学校登记的姓名，只用用户自己写过的称呼
+            author = CallNames.of(account, ""),
         )
     }
 
@@ -549,8 +604,8 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
         spend = spent.sumOf { -it.amount },
         monthly = monthly.toList(),
         activeDays = byDay.size,
-        meals = meals.size,
-        topCanteen = meals.groupingBy { canteenOf(it.displayMerchant) }.eachCount().filterKeys { it.isNotBlank() }.top(),
+        meals = countMeals(meals),
+        topCanteen = countVisits(meals, ::mealPlace).top(),
         termDaily = daily(termDays),
         vacationDaily = daily(vacationDays),
         priciestDay = byDay.mapValues { (_, l) -> l.sumOf { -it.amount } }.maxByOrNull { it.value }?.toPair(),
@@ -560,12 +615,19 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
         // 没补过整年、拼出来的流水又从年中才开始：数字偏小。补过整年的，年中才有流水就是真的（比如秋季才入学）
         isPartial = !fullYear && firstDay > from.plus(30, DateTimeUnit.DAY),
         perDay = byDay.mapValues { it.value.size },
-        monthTop = byMonth.mapValues { (_, l) -> l.groupingBy { canteenOf(it.displayMerchant) }.eachCount().filterKeys { it.isNotBlank() }.top() }
+        monthTop = meals.groupBy { dateOf(it.time)!!.monthNumber }.mapValues { (_, l) -> countVisits(l, ::mealPlace).top() }
             .filterValues { it != null }.mapValues { it.value!! },
-        monthMeals = byMonth.mapValues { (_, l) -> l.count { categoryOf(it) == "餐饮" } },
+        monthMeals = byMonth.mapValues { (_, l) -> countMeals(l) },
         topWindow = topWindow(meals),
     )
 }
+
+/**
+ * 这一顿在哪儿吃的；不是吃饭的、流水里没写在哪儿的都是 null。两份札记要写「去了哪儿」只从这里取：
+ * 哪天去洗了澡、在哪个超市买了东西、在补卡机上刷了一笔，都不值得写。
+ */
+internal fun mealPlace(tx: Transaction): String? =
+    if (categoryOf(tx) == "餐饮") merchantOf(tx)?.let(::canteenOf) else null
 
 /** 商户名到「去处」：「康桥苑一楼 03 窗口」→「康桥苑」；拆不出来原样用。 */
 internal fun canteenOf(merchant: String): String {

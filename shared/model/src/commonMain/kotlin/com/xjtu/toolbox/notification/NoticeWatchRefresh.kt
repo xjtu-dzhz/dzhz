@@ -18,9 +18,9 @@ data class NoticeWatchResult(
 /** Shared by the foreground and scheduled callers. Only published batches advance the cursor. */
 class NoticeWatchRefresh(
     private val state: NoticeWatchState,
-    private val lastSync: () -> Long,
+    private val lastSync: () -> Long = state::lastSyncAt,
     private val titles: () -> List<String> = state::cachedTitles,
-    private val saveSync: (Long) -> Unit,
+    private val saveSync: (Long) -> Unit = { state.lastSyncAt = it },
     private val saveTitles: (List<String>) -> Unit = state::saveTitles,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val cardRevision: (() -> String)? = null,

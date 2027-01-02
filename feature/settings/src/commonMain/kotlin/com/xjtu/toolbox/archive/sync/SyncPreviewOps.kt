@@ -78,7 +78,7 @@ internal object SyncPreviewOps {
                 rollbackStore.captureBeforeApply(
                     id = "profile-$nowMs", createdAtMs = nowMs, rev = state.rev, target = target,
                     keyMutations = mutations, fileMutations = emptyList(),
-                    binaryMutations = emptyList(), rowMutations = emptyList(),
+                    binaryMutations = emptyList(), rowMutations = emptyList(), localOnly = true,
                 )
             )
             mutations.forEach { m ->

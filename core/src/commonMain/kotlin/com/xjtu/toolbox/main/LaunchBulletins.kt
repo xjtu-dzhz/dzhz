@@ -18,6 +18,7 @@ import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.settings.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -40,7 +41,8 @@ interface LaunchUpdateHost {
 @Stable
 class LaunchBulletins(
     private val versionName: String,
-    private val versionCode: Int,
+    /** 内部版本号；没有这一项的端（桌面）为 null，只按版本名判断。 */
+    private val versionCode: Int?,
     private val scope: CoroutineScope,
     private val updates: LaunchUpdateHost,
     /** 从服务端取公告原文；取不到返回 null。 */
@@ -103,7 +105,7 @@ class LaunchBulletins(
     /** 查完更新以后换上首页公告条，并挑出要弹框的那一条；有就弹并返回 true。 */
     fun present(items: List<Bulletin>): Boolean {
         applyHero(items)
-        show(BulletinRules.pickLaunchDialog(hero) ?: return false)
+        show(BulletinRules.pickLaunchDialog(hero, SettingsStore().skipPollPopups) ?: return false)
         return true
     }
 
@@ -152,7 +154,7 @@ class LaunchBulletins(
         )
     }
 
-    private fun dismissDialog(bulletin: Bulletin) {
+    fun dismissDialog(bulletin: Bulletin) {
         // 只有「必须升级」那一条要记账（推迟到下次冷启动），判据在 `:feature:home` 的 `BulletinFeed`
         if (bulletin.level == BulletinLevel.FORCE_UPDATE) {
             BulletinFeed.dismissDialog(store, bulletin)
@@ -161,7 +163,7 @@ class LaunchBulletins(
         closeDialog()
     }
 
-    private fun confirmDialog(bulletin: Bulletin) {
+    fun confirmDialog(bulletin: Bulletin) {
         closeDialog()
         if (bulletin.level == BulletinLevel.FORCE_UPDATE) {
             updates.openUpdate(bulletin.url)

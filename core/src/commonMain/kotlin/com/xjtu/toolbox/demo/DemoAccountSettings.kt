@@ -84,7 +84,7 @@ fun rememberGuestSettingsHost(
     return remember(version, uri, dataPrivacySection) {
         object : SettingsHost {
             override val versionText = version
-            override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.DYNAMIC_COLOR, SettingsRow.NAV_STYLE)
+            override val honoredRows = setOf(SettingsRow.POLL_POPUPS, SettingsRow.DARK_MODE, SettingsRow.DYNAMIC_COLOR, SettingsRow.NAV_STYLE)
             override val changelog = emptyList<ChangelogEntry>()
             override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
             override val noticeSection = null
@@ -112,7 +112,8 @@ fun DeveloperOptions(
     fun close() {
         if (master || options.disable()) onBack() else showFailure(CommonStrings.current.saveFailed)
     }
-    BackHandler { if (confirming) confirming = false else close() }
+    // 没有别的事要做时不拦，由外面那层接返回手势
+    BackHandler(enabled = confirming || !master) { if (confirming) confirming = false else close() }
     SettingsSubPage(title = strings.devOptionsTitle, onBack = ::close) {
         if (!forced) SettingsCard {
             SwitchPreference(title = strings.devOptionsTitle, checked = master, onCheckedChange = { master = it })
@@ -142,6 +143,8 @@ fun DeveloperOptions(
 }
 
 fun SettingsHost.withDemoCapabilities(): SettingsHost = object : SettingsHost by this {
+    override val account = com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+    override val fullName = com.xjtu.toolbox.demo.DemoScheduleSource.NAME
     override val accountType = com.xjtu.toolbox.auth.AccountType.UNDERGRADUATE
     override val honoredRows = this@withDemoCapabilities.honoredRows + SettingsRow.SCHEDULE_ATTENDANCE - setOf(
         SettingsRow.NETWORK_MODE, SettingsRow.SCHEDULE_SOURCE,
@@ -149,5 +152,6 @@ fun SettingsHost.withDemoCapabilities(): SettingsHost = object : SettingsHost by
     override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
     override val noticeSection = null
     override val dataPrivacySection = null
+    override val joinUsPage = null
     override val onNetworkModeChanged = null
 }

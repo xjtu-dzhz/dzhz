@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.card.MealFacts
+import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.account.AccountContext
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -79,6 +81,10 @@ data class HomeGlanceItem(
     val number: Double? = null,
     val tone: HomeTone = HomeTone.NORMAL,
     val route: AppRoute? = null,
+    /** [value] 是余额或分数，跟着「隐藏余额和成绩」遮住。 */
+    val sensitive: Boolean = number != null,
+    /** [caption] 里写着这类内容，同上。 */
+    val captionSensitive: Boolean = false,
 )
 
 /** 「下一项安排」那一格的内容。 */
@@ -121,7 +127,10 @@ interface HomeHost {
     val audience: AccountType
 
     /** 问候里的名字（空 = 只问候，不写名字）。 */
-    val greetingName: String
+    val greetingName: String get() = CallNames.of(studySeatAccount, fullName)
+
+    /** 学校登记的姓名，没有是空串。怎么称呼由 [CallNames] 定。 */
+    val fullName: String get() = ""
 
     /** 日期那一行的文案（例如「10月12日 星期一」）。 */
     val dateLabel: String
@@ -167,6 +176,9 @@ interface HomeHost {
 
     /** 饭点、空堂这类顺带一提的建议，只在头部小行空着时出；null = 此刻没有。 */
     val hint: String? get() = null
+
+    /** 从本机流水看出来的吃饭情况；这一端没有校园卡流水是 null。 */
+    val meals: MealFacts? get() = null
 
     /** 速览格的内容（空 = 不画这一排）。 */
     val glances: List<HomeGlanceItem> get() = emptyList()

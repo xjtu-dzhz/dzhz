@@ -20,11 +20,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.util.toJavaTime
@@ -81,25 +79,25 @@ internal class AndroidAgentHost(
             com.xjtu.toolbox.yellowpage.appYellowPageApi(context, demo.student.studentId)
         }
         val wechat = WeChatSearchTools()
+        val campus = AgentToolRegistry(
+            // 每次重建：env 里的 DataCache 绑的是创建时的账号（见 AgentViewModel）。
+            env = AndroidAgentToolEnv(context, loginState),
+            host = this,
+            allowInteractiveLogin = interactiveLogin,
+            ocrKey = config.webSearchKey,
+        )
         return CompositeAgentTools(
-            primary = AgentToolRegistry(
-                // 每次重建：env 里的 DataCache 绑的是创建时的账号（见 AgentViewModel）。
-                env = AndroidAgentToolEnv(context, loginState),
-                host = this,
-                allowInteractiveLogin = interactiveLogin,
-                ocrKey = config.webSearchKey,
-            ),
-            // 各 feature 自带的工具（只实现 :shared:model 的 AgentTools），在入口这里并进来
-            extras = listOfNotNull(
-                WeatherAgentTools(refresh = interactiveLogin),
-                com.xjtu.toolbox.inbox.SelfTodoAgentTools,
-                com.xjtu.toolbox.campusmap.CampusMapAgentTools(locate = { AgentLocation.current(context) }),
+            primary = campus,
+            extras = sharedAgentTools(
+                refreshWeather = interactiveLogin,
+                bus = com.xjtu.toolbox.bus.appBusApi,
+                locate = { AgentLocation.current(context) },
+                degree = loginState.sessionManager?.let { com.xjtu.toolbox.degree.DegreeAgentTools(com.xjtu.toolbox.degree.appDegreeSource(context, it)) },
+                venue = loginState.sessionManager?.let { com.xjtu.toolbox.venue.venueAgentTools(it, interactiveLogin) },
+                web = config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, localFetch = wechat::readArticle, own = campus::ownIdentity) },
+            ) + listOf(
                 PidaiTaskAgentTools,
-                CommunityPostAgentTools,
-                com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.appBusApi),
-                loginState.sessionManager?.let { com.xjtu.toolbox.degree.DegreeAgentTools(com.xjtu.toolbox.degree.appDegreeSource(context, it)) },
-                loginState.sessionManager?.let { com.xjtu.toolbox.venue.venueAgentTools(it, interactiveLogin) },
-                config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, localFetch = wechat::readArticle) },
+                CommunityPostAgentTools(captureSession()),
                 wechat,
                 // 已启用且允许小岱调用的插件工具；定义来自 plugin.json，不加载 dex
                 com.xjtu.toolbox.plugin.PluginAgentTools(
@@ -118,7 +116,7 @@ internal class AndroidAgentHost(
                 .also { com.xjtu.toolbox.auth.checkSessionGuard() }
         }
 
-    /** 「我的」学生资料工具：公开字段直接读，个人级每次确认，敏感级不返回（#721）。 */ // l10n-ignore
+    /** 「我的」学生资料工具：公开字段直接读，个人级每次确认（#721）。 */ // l10n-ignore
     override fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools =
         StudentInfoAgentTools(
             fetch = { if (demo != null) com.xjtu.toolbox.profile.StudentInfoSource.demo(demo.student) else com.xjtu.toolbox.profile.StudentInfoSource.fetch(loginState) },
@@ -153,8 +151,10 @@ internal class AndroidAgentHost(
 
     /** 打招呼用缓存昵称，退一站通姓名。 */ // l10n-ignore
     override val greetingName: String
-        get() = demo?.student?.name ?: loginState.cachedNickname.orEmpty()
-            .ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() }
+        get() = com.xjtu.toolbox.profile.CallNames.of(
+            accountId,
+            demo?.student?.name ?: loginState.cachedNickname.orEmpty().ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() },
+        )
 
     override val loginKey: String get() = if (demo != null) accountId else "${loginState.isLoggedIn}|${loginState.activeUsername}"
 
@@ -234,7 +234,7 @@ internal class AndroidAgentHost(
 
     // ── 图片：远程图引擎 + 附件那几件 ─────────────────────────────────────────
 
-    override val images: AgentImageLoader = AndroidAgentImages
+    override val images: AgentImageLoader get() = androidAgentImages
 
     override fun imageFileExists(path: String): Boolean = File(path).isFile
 
@@ -417,49 +417,25 @@ private fun writeAgentImage(
 
 // ── 回复里的远程图─────────────────────
 
-/** 回复里的远程图。 */ // l10n-ignore
-private object AndroidAgentImages : AgentImageLoader {
-    private const val MAX_BYTES = 8L * 1024 * 1024
-    private const val TARGET_PX = 1080
-
-    private val cache = object : android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
-    private val failed = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-    private val client by lazy {
-        // 图片地址是模型给的：走和联网搜索同一套公网策略，不让它摸到内网
-        AgentWeb.applyPublicNetworkPolicy(HttpClients.base.newBuilder())
-            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-            .build()
-    }
-
-    override fun cached(url: String): ImageBitmap? = cache.get(url)?.asImageBitmap()
-
-    override fun hasFailed(url: String): Boolean = url in failed
-
-    override suspend fun load(url: String): ImageBitmap? {
-        if (!url.startsWith("https://") || url in failed) return null
-        cache.get(url)?.let { return it.asImageBitmap() }
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = client.newCall(okhttp3.Request.Builder().url(url).get().build()).execute().use { resp ->
-                    val len = resp.body?.contentLength() ?: -1L
-                    if (!resp.isSuccessful || len > MAX_BYTES) return@use null
-                    resp.body?.bytes()?.takeIf { it.size <= MAX_BYTES }
-                } ?: return@runCatching null
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                var sample = 1
-                while (bounds.outWidth / sample > TARGET_PX * 2) sample *= 2
-                BitmapFactory.decodeByteArray(
-                    bytes, 0, bytes.size,
-                    BitmapFactory.Options().apply { inSampleSize = sample },
-                )
-            }.getOrNull()?.also { cache.put(url, it) }?.asImageBitmap() ?: null.also { failed.add(url) }
-        }
-    }
+private val androidAgentImageClient by lazy {
+    // 图片地址是模型给的：走和联网搜索同一套公网策略，不让它摸到内网
+    AgentWeb.applyPublicNetworkPolicy(HttpClients.base.newBuilder())
+        .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
 }
+
+/** 回复里的远程图。各个小岱页面共用一份缓存。 */
+private val androidAgentImages = NetworkAgentImageLoader(
+    fetchBytes = { url, maxBytes ->
+        withContext(Dispatchers.IO) {
+            androidAgentImageClient.newCall(okhttp3.Request.Builder().url(url).get().build()).execute().use { resp ->
+                val len = resp.body.contentLength()
+                if (!resp.isSuccessful || len > maxBytes) null else resp.body.bytes()
+            }
+        }
+    },
+)
 
 // ── 首屏那几张卡片的本地数据快照────────
 

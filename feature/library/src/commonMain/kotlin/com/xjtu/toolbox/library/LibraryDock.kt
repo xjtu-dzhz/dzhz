@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
+import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.PillButton
@@ -167,6 +168,7 @@ internal fun LibraryDock(
     onRecommendPick: (SeatRecommendation) -> Unit,
     action: DockAction,
     busy: Boolean,
+    running: String?,
     onAction: (DockAction) -> Unit,
     onBookingAction: (label: String, url: String) -> Unit,
     modifier: Modifier = Modifier,
@@ -240,7 +242,7 @@ internal fun LibraryDock(
                     androidx.compose.animation.SizeTransform(clip = false) { _, _ -> DOCK_SIZE_SPEC }
             },
             label = "dockButton",
-        ) { a -> DockButton(a, busy, onAction, onBookingAction) }
+        ) { a -> DockButton(a, busy, running, onAction, onBookingAction) }
     }
 }
 
@@ -310,7 +312,7 @@ private fun BookingRow(
                 AppIconButton(onClick = { open = true }, enabled = !busy) {
                     Icon(Icons.Default.MoreHoriz, contentDescription = strings.moreBookingActionsDesc, tint = muted)
                 }
-                AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, morph = MenuMorph.FromTab) {
                     extraActions.forEach { (label, url) ->
                         option(label) { onBookingAction(label, url) }
                     }
@@ -355,9 +357,12 @@ private fun SelectedSeatRow(seat: DockSeat, onToggleFavorite: (String) -> Unit, 
 private fun BookingActionsRow(
     action: DockAction.BookingActions,
     busy: Boolean,
+    running: String?,
     onBookingAction: (label: String, url: String) -> Unit,
 ) {
     val strings = LibraryStrings.current
+    // 提交中写在点的那一个上；从「更多」里点的，这两个只是不能再点
+    fun phase(label: String) = if (running == label) ButtonPhase.Busy else ButtonPhase.Idle
     val primary = action.primary
     val cancel = action.cancel
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -367,7 +372,8 @@ private fun BookingActionsRow(
                 onClick = { onBookingAction(primary.first, primary.second) },
                 modifier = Modifier.weight(if (cancel != null) 1.6f else 1f),
                 primary = true,
-                phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle,
+                enabled = !busy || running == primary.first,
+                phase = phase(primary.first),
                 busyText = strings.submitting,
             )
         }
@@ -377,9 +383,8 @@ private fun BookingActionsRow(
                 onClick = { onBookingAction(cancel.first, cancel.second) },
                 modifier = Modifier.weight(1f),
                 danger = true, tonal = true,
-                // 有主操作时进行中只显示在主操作上
-                enabled = !busy || primary == null,
-                phase = if (busy && primary == null) ButtonPhase.Busy else ButtonPhase.Idle,
+                enabled = !busy || running == cancel.first,
+                phase = phase(cancel.first),
                 busyText = strings.submitting,
             )
         }
@@ -391,12 +396,13 @@ private fun BookingActionsRow(
 private fun DockButton(
     action: DockAction,
     busy: Boolean,
+    running: String?,
     onAction: (DockAction) -> Unit,
     onBookingAction: (label: String, url: String) -> Unit,
 ) {
     val strings = LibraryStrings.current
     if (action is DockAction.BookingActions) {
-        BookingActionsRow(action, busy, onBookingAction)
+        BookingActionsRow(action, busy, running, onBookingAction)
         return
     }
     val label = when (action) {

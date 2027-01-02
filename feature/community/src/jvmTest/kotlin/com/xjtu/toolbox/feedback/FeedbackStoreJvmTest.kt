@@ -1,11 +1,22 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.AppUsage
+import com.xjtu.toolbox.util.campusEpochMsOf
+import com.xjtu.toolbox.util.todayOnCampus
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.minus
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 /** 反馈的本地账本（[FeedbackStore]）在 JVM 上的口径。 */
 class FeedbackStoreJvmTest {
@@ -15,6 +26,7 @@ class FeedbackStoreJvmTest {
     @BeforeTest
     fun clearStore() {
         raw.clear()
+        keyValueStore("usage_device").remove("anon_id")
     }
 
     @Test
@@ -87,31 +99,50 @@ class FeedbackStoreJvmTest {
     }
 
     @Test
-    fun `弹问卷的闸门：没配后端不弹、新版本刚装不弹、用得太少不弹、记过账就不再弹`() {
-        assertFalse(
-            FeedbackStore.shouldPrompt(versionCode = 90, usageCount = 100, isConfigured = true),
-            "新版本第一次见到 ⇒ 只记下装上的时间，满 3 天才问",
-        )
+    fun `问用得怎么样：没配后端不问，新版本刚见到不问，问过的版本不再问`() {
+        assertFalse(FeedbackStore.shouldPrompt(versionCode = 90, isConfigured = true), "没有使用记录，新版本要满 18 天")
         // 89 版很早以前就装上了
         raw.putString("prompt_version_seen", "89:0")
-        assertFalse(
-            FeedbackStore.shouldPrompt(versionCode = 89, usageCount = 100, isConfigured = false),
-            "后端没配 ⇒ 从不弹（搬迁前读的是 FeedbackApi.isConfigured）",
-        )
-        assertFalse(
-            FeedbackStore.shouldPrompt(versionCode = 89, usageCount = 7, isConfigured = true),
-            "用了不到 8 次 ⇒ 不弹",
-        )
-        assertTrue(
-            FeedbackStore.shouldPrompt(versionCode = 89, usageCount = 8, isConfigured = true),
-            "够次数、没记过账、距上次超过两周 ⇒ 该弹",
-        )
-        FeedbackStore.markPrompted(versionCode = 89)
-        assertFalse(
-            FeedbackStore.shouldPrompt(versionCode = 89, usageCount = 100, isConfigured = true),
-            "这个版本已经问过 ⇒ 不再问",
-        )
-        assertEquals("89", raw.getString("prompt_done_version"))
+        assertFalse(FeedbackStore.shouldPrompt(versionCode = 89, isConfigured = false))
+        assertTrue(FeedbackStore.shouldPrompt(versionCode = 89, isConfigured = true))
+        FeedbackStore.markPrompted(versionCode = 89, answered = true)
+        assertFalse(FeedbackStore.shouldPrompt(versionCode = 89, isConfigured = true))
+    }
+
+    @Test
+    fun `划掉没答的要再隔 18 天，升级不让没问过的人重新算`() {
+        // 时间停在昨天零点前一秒：店里若有哪处还看真实时间，日期就对不上
+        val today = todayOnCampus().minus(1, DateTimeUnit.DAY)
+        val store = FeedbackStore("feedback", object : Clock {
+            override fun now() = Instant.fromEpochMilliseconds(campusEpochMsOf(LocalDateTime(today, LocalTime(23, 59, 59))))
+        })
+        fun ago(days: Int) = today.minus(days, DateTimeUnit.DAY)
+        AccountContext.activeAccountId = "feedback-declined"
+        try {
+            for (n in 1..20) {
+                AppUsage.add("launch", 1, ago(n))
+                AppUsage.add("open:score", 2, ago(n))
+            }
+            raw.putString("prompt_version_seen", "89:0")
+            store.markPrompted(versionCode = 88, answered = false)
+            assertEquals("1|$today", raw.getString("prompt_declined"))
+            fun askedAgo(days: Int) {
+                raw.putString("prompt_last_at", campusEpochMsOf(LocalDateTime(ago(days), LocalTime(12, 0))).toString())
+                raw.putString("prompt_declined", "1|${ago(days)}")
+            }
+            askedAgo(17)
+            assertFalse(store.shouldPrompt(versionCode = 89, isConfigured = true))
+            askedAgo(18)
+            assertTrue(store.shouldPrompt(versionCode = 89, isConfigured = true))
+        } finally {
+            AccountContext.activeAccountId = null
+        }
+
+        raw.clear()
+        raw.putString("prompt_version_seen", "89:0")
+        store.versionSeen(90)
+        raw.putString("prompt_version_seen", "90:${campusEpochMsOf(LocalDateTime(ago(3), LocalTime(12, 0)))}")
+        assertTrue(store.shouldPrompt(versionCode = 90, isConfigured = true))
     }
 
     @Test
@@ -120,7 +151,16 @@ class FeedbackStoreJvmTest {
         assertEquals(8, id.length, "8 位（搬迁前是 UUID 的前 8 位十六进制）")
         assertTrue(id.all { it in "0123456789abcdef" }, "十六进制：$id")
         assertEquals(id, FeedbackStore.anonId(), "已经落盘 ⇒ 每次都一样")
-        assertEquals(id, raw.getString("anon_id"))
+        assertEquals(id, keyValueStore("usage_device").getString("anon_id"))
+        assertNull(raw.getString("anon_id"), "这份会进存档，写了会盖掉别的设备的")
+    }
+
+    @Test
+    fun `匿名标识：旧版本存下的接着用，之后同步来别的也不变`() {
+        raw.putString("anon_id", "0123abcd")
+        assertEquals("0123abcd", FeedbackStore.anonId())
+        raw.putString("anon_id", "ffffffff")
+        assertEquals("0123abcd", FeedbackStore.anonId())
     }
 
     @Test

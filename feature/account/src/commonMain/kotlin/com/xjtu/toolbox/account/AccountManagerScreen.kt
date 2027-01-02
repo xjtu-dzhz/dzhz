@@ -2,7 +2,6 @@ package com.xjtu.toolbox.account
 
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.lists.ListRow
-import io.github.dzhz.ui.controls.HoverTip
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.LocalContentColor
@@ -27,6 +26,8 @@ import io.github.dzhz.ui.background.pageBackgroundColor
 
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.adaptive.AdaptiveTwoColumns
+import io.github.dzhz.ui.adaptive.WideContentMaxWidth
 import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -54,12 +55,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,7 +78,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.SwapHoriz
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -173,7 +170,6 @@ fun AccountManagerScreen(
     ) { page ->
         Column(
             modifier = Modifier
-                .readableWidth()
                 .fillMaxSize()
                 // 采样源必须挂在滚动之前：挂在 verticalScroll 后面录下的是整条跟着滚的长内容，
                 // 不是屏幕上这块视口，顶栏按屏幕位置采样就对不上，只剩透明没有模糊
@@ -185,40 +181,55 @@ fun AccountManagerScreen(
 
         ) {
             Spacer(Modifier.height(page.top))
-            notice?.let { StatusNotice(it, onRetryNotice) }
-            ActiveAccountPanel(
-                account = activeAccount,
-                accountCount = accounts.size,
-                busy = pageBusy,
-                accountPhoto = accountPhoto,
-                onAdd = if (canAddAccount) { { if (!pageBusy) showAddSheet = true } } else null
-            )
-
-            if (accounts.isEmpty() && canAddAccount) {
-                EmptyAccountsPanel(
-                    enabled = !pageBusy,
+            val hasSecondColumn = accounts.isNotEmpty() || canAddAccount
+            notice?.let { StatusNotice(it, onRetryNotice, wide = hasSecondColumn) }
+            val activePanel: @Composable () -> Unit = {
+                ActiveAccountPanel(
+                    account = activeAccount,
+                    accountCount = accounts.size,
+                    busy = pageBusy,
                     accountPhoto = accountPhoto,
-                    onAdd = { showAddSheet = true }
+                    onAdd = if (canAddAccount) { { if (!pageBusy) showAddSheet = true } } else null
                 )
-            } else if (accounts.isNotEmpty()) {
-                SmallTitle(strings.savedAccountsHeader(accounts.size))
-                AccountListPanel(
-                    accounts = accounts,
-                    activeId = activeId,
-                    busyAccountId = busyAccountId,
-                    enabled = !pageBusy,
-                    canManageRealAccounts = canManageRealAccounts,
-                    accountPhoto = accountPhoto,
-                    onSwitch = { account ->
-                        if (account.accountId != activeId && !pageBusy) pendingSwitch = account
+            }
+            if (hasSecondColumn) {
+                AdaptiveTwoColumns(
+                    first = { activePanel() },
+                    second = {
+                        if (accounts.isEmpty() && canAddAccount) {
+                            EmptyAccountsPanel(
+                                enabled = !pageBusy,
+                                accountPhoto = accountPhoto,
+                                onAdd = { showAddSheet = true }
+                            )
+                        } else if (accounts.isNotEmpty()) {
+                            SmallTitle(strings.savedAccountsHeader(accounts.size))
+                            AccountListPanel(
+                                accounts = accounts,
+                                activeId = activeId,
+                                busyAccountId = busyAccountId,
+                                enabled = !pageBusy,
+                                canManageRealAccounts = canManageRealAccounts,
+                                accountPhoto = accountPhoto,
+                                onSwitch = { account ->
+                                    if (account.accountId != activeId && !pageBusy) pendingSwitch = account
+                                },
+                                onEditPassword = { account ->
+                                    if (!pageBusy) pendingEditPwd = account
+                                },
+                                onDelete = { account ->
+                                    if (!pageBusy) pendingDelete = account
+                                },
+                            )
+                        }
                     },
-                    onEditPassword = { account ->
-                        if (!pageBusy) pendingEditPwd = account
-                    },
-                    onDelete = { account ->
-                        if (!pageBusy) pendingDelete = account
-                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    spacing = 0.dp,
                 )
+            } else {
+                Column(Modifier.readableWidth()) {
+                    activePanel()
+                }
             }
 
             toastText?.let { currentToast ->
@@ -226,7 +237,7 @@ fun AccountManagerScreen(
                     kotlinx.coroutines.delay(1800)
                     toastText = null
                 }
-                StatusNotice(text = currentToast.resolve())
+                StatusNotice(text = currentToast.resolve(), wide = hasSecondColumn)
             }
 
             Spacer(Modifier.height(28.dp))
@@ -586,19 +597,18 @@ private fun AccountIconAction(
     tint: Color = Color.Unspecified,
     danger: Boolean = false,
 ) {
-    HoverTip(contentDescription, enabled = enabled) {
-        AppIconButton(onClick, enabled = enabled, danger = danger) {
-            Icon(icon, contentDescription = contentDescription, tint = tint.takeOrElse { LocalContentColor.current }, modifier = Modifier.size(20.dp))
-        }
+    AppIconButton(onClick, enabled = enabled, danger = danger) {
+        Icon(icon, contentDescription = contentDescription, tint = tint.takeOrElse { LocalContentColor.current }, modifier = Modifier.size(20.dp))
     }
 }
 
 @Composable
-private fun StatusNotice(text: String, onRetry: (() -> Unit)? = null) {
+private fun StatusNotice(text: String, onRetry: (() -> Unit)? = null, wide: Boolean = false) {
     val commonStrings = CommonStrings.current
     NoticeBar(
         text,
-        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        (if (wide) Modifier.readableWidth(WideContentMaxWidth) else Modifier.readableWidth())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         tone = NoticeTone.Info,
         trailing = onRetry?.let { retry -> { TextLink(commonStrings.retry, retry, contentPadding = TextLinkDefaults.TouchPadding) } },
     )
@@ -615,7 +625,6 @@ private fun AddAccountDialog(
     val commonStrings = CommonStrings.current
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var pwdVisible by remember { mutableStateOf(false) }
     var missingError by remember { mutableStateOf(false) }
     // PR T：表单校验失败（学号/密码留空）的错误触感。
     val haptics = io.github.dzhz.ui.rememberHaptics()
@@ -640,16 +649,7 @@ private fun AddAccountDialog(
                 value = password, onValueChange = { password = it; missingError = false },
                 label = strings.fieldPasswordLabel, singleLine = true,
                 modifier = Modifier.fillMaxWidth().sensitive(),
-                visualTransformation = if (pwdVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                trailingIcon = {
-                    AppIconButton(onClick = { pwdVisible = !pwdVisible }, modifier = Modifier.padding(end = 8.dp)) {
-                        Icon(
-                            if (pwdVisible) Icons.Default.Check else Icons.Default.Edit,
-                            contentDescription = if (pwdVisible) strings.hidePassword else strings.showPassword
-                        )
-                    }
-                }
+                password = true,
             )
             if (missingError) {
                 Text(strings.errorMissingCredentials, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
@@ -698,7 +698,6 @@ private fun EditPasswordDialog(
     val strings = AccountStrings.current
     val commonStrings = CommonStrings.current
     var pwd by remember { mutableStateOf("") }
-    var visible by remember { mutableStateOf(false) }
     var emptyError by remember { mutableStateOf(false) }
     RoundDialog(
         show = true,
@@ -711,16 +710,7 @@ private fun EditPasswordDialog(
                 value = pwd, onValueChange = { pwd = it; emptyError = false },
                 label = strings.fieldNewPasswordLabel, singleLine = true,
                 modifier = Modifier.fillMaxWidth().sensitive(),
-                visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                trailingIcon = {
-                    AppIconButton(onClick = { visible = !visible }, modifier = Modifier.padding(end = 8.dp)) {
-                        Icon(
-                            if (visible) Icons.Default.Check else Icons.Default.Edit,
-                            contentDescription = if (visible) strings.hidePassword else strings.showPassword,
-                        )
-                    }
-                }
+                password = true,
             )
             if (emptyError) Text(strings.errorEmptyPassword, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
             DialogButtons(

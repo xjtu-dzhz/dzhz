@@ -28,7 +28,11 @@ class CommunityWatchTest {
         override fun keys(): Set<String> = map.keys.toSet()
     }
 
-    private val store = MemoryStore()
+    // 各条测试自己打开要用的那一路
+    private val store = MemoryStore().apply {
+        putBoolean("enabled_community_reply", false)
+        putBoolean("enabled_community_mention", false)
+    }
     private val delivered = mutableListOf<String>()
     private val watch = CommunityWatch(store) { batch, owner -> delivered += batch.map { "$owner/${it.id}" } }
     private fun event(id: String, kind: CommunityActivityKind = REPLY) =
@@ -37,7 +41,14 @@ class CommunityWatchTest {
     private suspend fun poll(vararg items: CommunityActivity, owner: String = "a", login: String = "alice") =
         watch.collect(owner, login, { true }) { Result.success(items.toList()) }
 
-    @Test fun defaultsAndAndroidKeys() = runBlocking {
+    @Test fun bothAreOnUntilTurnedOff() {
+        val fresh = MemoryStore()
+        assertEquals(setOf(REPLY, MENTION), CommunityWatch(fresh).switches())
+        ReminderState(fresh).setEnabled(ReminderKind.COMMUNITY_REPLY, false)
+        assertEquals(setOf(MENTION), CommunityWatch(fresh).switches())
+    }
+
+    @Test fun switchesAndAndroidKeys() = runBlocking {
         assertFalse(watch.task().enabled)
         watch.collect("a", "alice", { true }) { error("disabled") }
         val android = ReminderState(store)

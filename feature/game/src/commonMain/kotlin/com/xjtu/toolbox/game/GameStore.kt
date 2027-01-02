@@ -5,8 +5,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.game.blocks.BlocksMode
 import com.xjtu.toolbox.game.blocks.blocksRecordId
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.util.GameRecordKeys
+import com.xjtu.toolbox.util.UsageLog
 import com.xjtu.toolbox.util.singletonState
 
 /**
@@ -16,13 +19,13 @@ import com.xjtu.toolbox.util.singletonState
  *
  * 唯一的例外是分数类游戏的**全服榜**：够上榜的成绩会由 [com.xjtu.toolbox.game.board.Leaderboard]
  * 另发一份到自建服务端，上传的只有游戏、分数、名字和一个设备级匿名 ID。这份记录仍是本地的
- * 权威——榜拉不到、网断了都不影响这里的数字，对弈类战绩则始终不出设备。
+ * 权威——榜拉不到、网断了都不影响这里的数字，对弈类战绩则始终不发给我们。
+ *
+ * 用户自己开了同步时，几台设备的成绩会合到一起：最高分取大的，战绩相加，键名见 [GameRecordKeys]。
  */
 object GameStore {
 
-    private const val PREFS = "games"
-
-    private fun store() = keyValueStore(PREFS)
+    private fun store() = keyValueStore(GameRecordKeys.STORE)
 
     val titles = mapOf(
         AppRoute.GameMerge.id to "合成西交大", AppRoute.Game2048.id to "GPA 2048",
@@ -45,9 +48,7 @@ object GameStore {
         }
         if (game in listOf(GameIds.GOMOKU, GameIds.GO, GameIds.XIANGQI)) {
             val modes = listOf("easy", "hard", "hell", "local", "online")
-            val wins = modes.sumOf { wins(game, it) }
-            val losses = modes.sumOf { losses(game, it) }
-            val draws = modes.sumOf { draws(game, it) }
+            val (wins, losses, draws) = results(game, modes)
             return if (wins + losses + draws > 0) "$wins 胜 · $losses 负 · $draws 和" else "继续对弈"
         }
         val best = if (game == GameIds.BLOCKS) com.xjtu.toolbox.game.blocks.BlocksMode.entries.maxOf { bestScore(com.xjtu.toolbox.game.blocks.blocksRecordId(it)) } else bestScore(game)
@@ -66,42 +67,74 @@ object GameStore {
 
     // ── 分数类（2048、合成西交大…）──
 
-    fun bestScore(game: String): Int = store().getInt("best_$game", 0)
+    fun bestScore(game: String): Int = store().let { it.getInt(bestKey(it, game), 0) }
 
     /** 只增不减：传进来的分数低于已有记录时什么都不做，调用方不必自己比。 */
     fun submitScore(game: String, score: Int) {
         val s = store()
-        if (score > s.getInt("best_$game", 0)) {
-            s.putInt("best_$game", score)
+        val key = bestKey(s, game)
+        if (score > s.getInt(key, 0)) {
+            s.putInt(key, score)
             version++
         }
     }
 
+    private fun bestKey(store: KeyValueStore, game: String): String =
+        "best_$game".let { GameRecordKeys.sharedKey(it, generation(store, it)) }
 
-    fun wins(game: String, difficulty: String): Int = store().getInt(resultKey(game, difficulty, GameResult.WIN), 0)
+    private fun generation(store: KeyValueStore, record: String): Int = store.getInt(GameRecordKeys.clearedKey(record), 0)
 
-    fun losses(game: String, difficulty: String): Int = store().getInt(resultKey(game, difficulty, GameResult.LOSS), 0)
+    // ── 对弈类 ──
 
-    fun draws(game: String, difficulty: String): Int = store().getInt(resultKey(game, difficulty, GameResult.DRAW), 0)
+    fun wins(game: String, difficulty: String): Int = results(game, listOf(difficulty)).first
+
+    fun losses(game: String, difficulty: String): Int = results(game, listOf(difficulty)).second
+
+    fun draws(game: String, difficulty: String): Int = results(game, listOf(difficulty)).third
+
+    /** 几个难度合计的胜、负、和。 */
+    fun results(game: String, difficulties: List<String>): Triple<Int, Int, Int> {
+        val s = store()
+        // 网页上列一次键要扫整个 localStorage，只列一次
+        val keys = s.keys()
+        fun sum(result: GameResult) = difficulties.sumOf { total(s, keys, resultKey(game, it, result)) }
+        return Triple(sum(GameResult.WIN), sum(GameResult.LOSS), sum(GameResult.DRAW))
+    }
+
+    /** [record] 这一代的总数：分设备之前的累计，加上每台设备各自记的。最高分没有分设备的键，就是它本身。 */
+    private fun total(store: KeyValueStore, keys: Set<String>, record: String): Int {
+        val generation = generation(store, record)
+        val ofDevices = GameRecordKeys.devicePrefix(record, generation)
+        return store.getInt(GameRecordKeys.sharedKey(record, generation), 0) +
+            keys.filter { it.startsWith(ofDevices) }.sumOf { store.getInt(it, 0) }
+    }
 
     fun recordResult(game: String, difficulty: String, result: GameResult) {
-        val key = resultKey(game, difficulty, result)
         val s = store()
+        val record = resultKey(game, difficulty, result)
+        val key = GameRecordKeys.devicePrefix(record, generation(s, record)) + UsageLog.deviceId()
         s.putInt(key, s.getInt(key, 0) + 1)
         version++
     }
 
     internal fun hasRecord(record: LocalGameRecord): Boolean {
-        val storage = store()
-        return record.keys.any { storage.contains(it) }
+        val s = store()
+        val keys = s.keys()
+        return record.keys.any { total(s, keys, it) > 0 }
     }
 
+    /**
+     * 先换代再删：中途被杀也已经清掉了。只删原来的键，还没升级的设备靠它知道清过；
+     * 各代的留着不算，删得多了，别的设备同步时会停下来要用户确认。
+     */
     internal fun clearRecord(record: LocalGameRecord) {
+        if (!hasRecord(record)) return
         val storage = store()
-        val keys = record.keys.filter { storage.contains(it) }
-        if (keys.isEmpty()) return
         try {
-            keys.forEach(storage::remove)
+            for (key in record.keys) {
+                storage.putInt(GameRecordKeys.clearedKey(key), generation(storage, key) + 1)
+                storage.remove(key)
+            }
         } finally {
             version++
         }

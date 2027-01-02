@@ -2,7 +2,6 @@ package com.xjtu.toolbox.browser
 
 import android.content.Context
 import android.graphics.Color
-import android.net.Uri
 import android.view.ContextThemeWrapper
 import android.webkit.WebView
 
@@ -46,39 +45,6 @@ object WebViewNightMode {
     private const val HAS_JS =
         "(function(){return !!(window.DarkReader && window.DarkReader.enable);})()"
 
-    /** 每个网站自己的选择（主机名 → 开 / 关），没选过的跟随设置里的总开关（#552）。 */
-    private val sites by lazy { com.xjtu.toolbox.platform.keyValueStore("browser_dark_sites") }
-
-    private fun hostOf(url: String?): String? =
-        runCatching { Uri.parse(url.orEmpty()).host?.lowercase() }.getOrNull()?.takeIf { it.isNotBlank() }
-
-    /** 这个网页在深色模式下要不要变暗：网站单独选过的优先，否则看总开关。 */
-    fun enabledFor(url: String?): Boolean {
-        val host = hostOf(url)
-        val site = host?.let { sites.getString(it) }
-        return when (site) {
-            "on" -> true
-            "off" -> false
-            else -> com.xjtu.toolbox.settings.SettingsStore().browserFollowDark
-        }
-    }
-
-    /** 只对当前网站生效的开关；与总开关一致时不单独记，之后改总开关它也跟着走。 */
-    fun setEnabledFor(url: String?, enabled: Boolean) {
-        val host = hostOf(url) ?: return
-        val follow = com.xjtu.toolbox.settings.SettingsStore().browserFollowDark
-        val value = if (enabled == follow) null else if (enabled) "on" else "off"
-        sites.putString(host, value)
-        // 文档开始脚本要在 JS 里按主机名判断，得能列出单独选过的网站
-        val index = overriddenHosts().toMutableSet().apply { if (value == null) remove(host) else add(host) }
-        sites.putString(INDEX_KEY, index.joinToString(",").ifEmpty { null })
-    }
-
-    private const val INDEX_KEY = "__hosts"
-
-    private fun overriddenHosts(): List<String> =
-        sites.getString(INDEX_KEY).orEmpty().split(',').filter { it.isNotBlank() }
-
     /** 专给网页用的主题，和 Activity 的分开：换它的深浅不影响 App 界面。 */
     private class PageContext(base: Context, dark: Boolean) : ContextThemeWrapper(base, themeOf(dark))
 
@@ -88,7 +54,7 @@ object WebViewNightMode {
     /** 建 WebView 用的 Context：深浅按首个网址要不要变暗定（跟 App 主题与网站选择，不跟系统）。 */
     fun themed(context: Context, url: String?, dark: Boolean): Context = PageContext(context, wanted(url, dark))
 
-    private fun wanted(url: String?, dark: Boolean): Boolean = dark && enabledFor(url) && !shouldSkip(url)
+    private fun wanted(url: String?, dark: Boolean): Boolean = dark && BrowserPreferences.enabled(url) && !BrowserPreferences.shouldSkip(url)
 
     /** 内核支持、且 WebView 是用 [themed] 建的，才能用自带变暗。 */
     private fun usesNative(view: WebView): Boolean = view.context is PageContext &&
@@ -115,8 +81,7 @@ object WebViewNightMode {
         earlyScripts.remove(view)?.remove()
         if (!dark || usesNative(view)) return
         val follow = com.xjtu.toolbox.settings.SettingsStore().browserFollowDark
-        val hosts = overriddenHosts()
-        fun list(v: String) = hosts.filter { sites.getString(it) == v }.joinToString(",", "[", "]") { "\"${it.replace("\"", "")}\"" }
+        fun list(on: Boolean) = BrowserPreferences.overrides(on).joinToString(",", "[", "]") { "\"${it.replace("\"", "")}\"" }
         val js = """
             (function(){
               try {
@@ -125,7 +90,7 @@ object WebViewNightMode {
                 if (!h || u === 'about:blank') return;
                 if (['login.xjtu.edu.cn','cas.xjtu.edu.cn','identity1.xjtu.edu.cn','org.xjtu.edu.cn'].indexOf(h) >= 0) return;
                 if (u.indexOf('captcha') >= 0 || u.indexOf('geetest') >= 0) return;
-                var on = ${list("on")}, off = ${list("off")};
+                var on = ${list(true)}, off = ${list(false)};
                 var want = on.indexOf(h) >= 0 ? true : off.indexOf(h) >= 0 ? false : $follow;
                 if (!want) return;
                 if (!window.DarkReader) {
@@ -168,21 +133,5 @@ object WebViewNightMode {
         val text = view.context.assets.open(ASSET).bufferedReader().use { it.readText() }
         libraryJs = text
         return text
-    }
-
-    /** 登录 / 验证码页反色会毁掉二维码和识别图，保持原站浅色。 */
-    fun shouldSkip(url: String?): Boolean {
-        val raw = url.orEmpty()
-        if (raw.isBlank() || raw == "about:blank") return true
-        val host = runCatching { Uri.parse(raw).host.orEmpty().lowercase() }.getOrDefault("")
-        // `identity1` 是统一认证的 broker 中间站：lms-h5 这类新站点先跳到它、再由它转 CAS，
-        // 一路都是登录页（含扫码图），一并按浅色原样显示。
-        if (host == "login.xjtu.edu.cn" || host == "cas.xjtu.edu.cn" ||
-            host == "identity1.xjtu.edu.cn" || host == "org.xjtu.edu.cn"
-        ) {
-            return true
-        }
-        val lower = raw.lowercase()
-        return "captcha" in lower || "geetest" in lower
     }
 }

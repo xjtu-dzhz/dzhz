@@ -11,12 +11,13 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-/** 手动下拉允许交互，首页和从事务网页返回时只静默刷新。 */
+/** 手动下拉允许交互，首页和从待办点出去再回来时只静默刷新。 */
 internal class SchoolInboxSource(
     private val connect: suspend (account: String?, interactive: Boolean) -> SchoolInboxTransport?,
     private val dispatcher: CoroutineDispatcher,
     private val requeryLibraryBooking: (suspend () -> Unit)? = null,
-    private val requeryHomework: (suspend () -> Unit)? = null,
+    /** 参数是能不能弹登录。 */
+    private val requeryHomework: (suspend (interactive: Boolean) -> Unit)? = null,
     private val silent: Boolean = false,
     private val publishIfCurrent: (() -> Unit) -> Unit = { it() },
     private val core: SchoolInboxCore = SchoolInboxCore(),
@@ -55,9 +56,14 @@ internal class SchoolInboxSource(
         return true
     }
 
-    override suspend fun refreshSchoolTodos(account: String?) {
-        val transport = connect(account, false) ?: return
-        withContext(dispatcher) { core.refreshTodos(transport, account, publishIfCurrent) }
+    override suspend fun recheck(category: String, account: String?) {
+        when (category) {
+            InboxCategories.SCHOOL_TODO -> {
+                val transport = connect(account, false) ?: return
+                withContext(dispatcher) { core.refreshTodos(transport, account, publishIfCurrent) }
+            }
+            InboxCategories.LMS -> withContext(SilentReAuth()) { requeryHomework?.invoke(false) }
+        }
     }
 
     override fun isDue(account: String?, now: Long): Boolean =
@@ -67,7 +73,7 @@ internal class SchoolInboxSource(
         // 有座位待办时顺带现查一次，签过到的马上消失；作业同理，在电脑或学堂网页上交的只有现查才知道
         try {
             if (!data.todos[InboxCategories.LIBRARY].isNullOrEmpty()) requeryLibraryBooking?.invoke()
-            if (!data.todos[InboxCategories.LMS].isNullOrEmpty()) requeryHomework?.invoke()
+            if (!data.todos[InboxCategories.LMS].isNullOrEmpty()) requeryHomework?.invoke(true)
         } catch (e: Exception) {
             // 用户取消了登录验证：剩下的不再查，否则又弹一次
             if (e !is AuthenticationCancelled) throw e

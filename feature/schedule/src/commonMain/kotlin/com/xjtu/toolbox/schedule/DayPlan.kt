@@ -140,25 +140,29 @@ internal fun DayPlanPanel(
     val lang = AppLocale.current
     var draft by rememberSaveable { mutableStateOf("") }
     var target by rememberSaveable(today.toString()) { mutableStateOf(today.toString()) }
-    var asked by rememberSaveable(today.toString()) { mutableStateOf<String?>(null) }
+    // 提交那一刻的话和日期：之后换日期、改字都不动已经排好的，再提交才换
+    var asked by rememberSaveable { mutableStateOf<String?>(null) }
+    var planned by rememberSaveable { mutableStateOf(today.toString()) }
     var picking by remember { mutableStateOf(false) }
     var choosingDay by remember { mutableStateOf(false) }
     val targetDate = remember(target) { LocalDate.parse(target) }
-    val state = rememberInsight(
-        DAY_PLAN,
-        asked?.let { said ->
-            buildString {
-                append("目标日期：$targetDate ${dayLabel(targetDate, today)}\n") // l10n-ignore
-                append("用户说：${said.ifBlank { "（仅整理已确认的固定安排）" }}\n") // l10n-ignore
-                if (targetDate != today) append("（那天的课和考试请自己查；下面是今天的情况，供参考）\n") // l10n-ignore
-                append(snapshot)
-            }
-        },
-    )
+    val plannedDate = remember(planned) { LocalDate.parse(planned) }
+    fun request(said: String, date: LocalDate) = buildString {
+        append("目标日期：$date ${dayLabel(date, today)}\n") // l10n-ignore
+        append("用户说：${said.ifBlank { "（仅整理已确认的固定安排）" }}\n") // l10n-ignore
+        if (date != today) append("（那天的课和考试请自己查；下面是今天的情况，供参考）\n") // l10n-ignore
+        append(snapshot)
+    }
+    // 把排好的加进日程会改动 [snapshot]，不能因此重排；点重新生成时才带上最新的
+    val state = rememberInsight(DAY_PLAN, asked?.let { request(it, plannedDate) }, auto = false)
+    // 屏上这份结果排的是哪天：重新提交后、新结果出来之前，还是原来那天
+    val shownDate = remember(state.answered) { plannedDate }
     fun submit() {
-        val text = draft.trim()
-        // 同一句话、同一天再点一次 = 重排（不然只会拿回缓存）
-        if (text == asked) state.refresh() else asked = text
+        if (state.loading) return
+        val said = draft.trim()
+        asked = said
+        planned = target
+        state.run(request(said, targetDate))
     }
     val choices = remember(today, strings, lang) { dayChoices(today, strings, lang) }
     val presets = remember(strings) { dayPlanPresets(strings) }
@@ -171,16 +175,16 @@ internal fun DayPlanPanel(
     fun addable(item: PlanItem?) = item != null && (item.todo || onAdd != null)
     fun add(indexed: List<Pair<Int, PlanItem>>) {
         val (todos, events) = indexed.partition { it.second.todo }
-        val ok = todos.filter { addTodo(targetDate, it.second) } + events
-        if (events.isNotEmpty()) onAdd?.invoke(targetDate, events.map { it.second })
+        val ok = todos.filter { addTodo(shownDate, it.second) } + events
+        if (events.isNotEmpty()) onAdd?.invoke(shownDate, events.map { it.second })
         added = added + ok.map { it.first }
     }
     fun pending(json: JsonObject) = planBlocks(json).map(::planItemOf).withIndex()
         .mapNotNull { (i, it) -> it?.takeIf { addable(it) && i !in added }?.let { i to it } }
-    // 排的是哪天，标题和输入框里的标记都跟着说
-    val dayName = choices.firstOrNull { it.second == targetDate }?.first ?: target.substring(5).replace('-', '/')
+    fun nameOf(date: LocalDate) = choices.firstOrNull { it.second == date }?.first ?: date.toString().substring(5).replace('-', '/')
     PidaiInsightPanel(
-        title = strings.dayPlanTitle(dayName),
+        // 标题说的是下面排好的那天，输入框里的标记是接下来要排的那天
+        title = strings.dayPlanTitle(nameOf(if (state.outcome != null) shownDate else if (state.loading) plannedDate else targetDate)),
         state = state,
         hint = strings.dayPlanHint,
         trailing = scope.trailing,
@@ -197,7 +201,7 @@ internal fun DayPlanPanel(
                 submitLabel = strings.dayPlanSubmit,
                 leading = {
                     Box {
-                        InsightToken(dayName) { choosingDay = true }
+                        InsightToken(nameOf(targetDate)) { choosingDay = true }
                         AppDropdownMenu(
                             expanded = choosingDay,
                             onDismissRequest = { choosingDay = false },

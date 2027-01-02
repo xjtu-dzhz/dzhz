@@ -5,7 +5,12 @@ import com.xjtu.toolbox.community.l10n.CommunityStringsTable
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 import io.github.dzhz.ui.feedback.ClosedState
+import io.github.dzhz.ui.background.pageBackgroundColor
+import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.page.PageLevelContent
+import io.github.dzhz.ui.page.rememberPageLevel
+import io.github.dzhz.ui.page.underPageLevel
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.controls.PictureChoices
 import androidx.compose.ui.unit.DpSize
@@ -48,6 +53,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -65,6 +72,7 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
@@ -82,6 +90,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -101,13 +110,13 @@ import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.surface.bleed
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.github.dzhz.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.campusDateTimeOf
-import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
@@ -155,12 +164,15 @@ private val CATEGORY_STYLES = mapOf(
     "待改进" to Category(Icons.Outlined.Tune, Color(0xFFA86A0C), Color(0xFFF2B85A), CommunityStringsTable::feedbackPromptImprove, CommunityStringsTable::feedbackTemplateImprove), // l10n-ignore
     "新点子" to Category(Icons.Outlined.Lightbulb, Color(0xFF6259C9), Color(0xFFB3ADF0), CommunityStringsTable::feedbackPromptIdea, CommunityStringsTable::feedbackTemplateIdea), // l10n-ignore
     "其他" to Category(Icons.Outlined.ChatBubbleOutline, Color(0xFF4D7090), Color(0xFF9DB8D0), CommunityStringsTable::feedbackPromptOther, CommunityStringsTable::feedbackTemplateOther), // l10n-ignore
+    // 只在「我的反馈」里出现，写作卡里选不到
+    FeedbackStore.JOIN_US to Category(Icons.Outlined.GroupAdd, Color(0xFF2E7D5B), Color(0xFF8FD3B4), CommunityStringsTable::joinUsIntro, CommunityStringsTable::joinUsIntroHint),
 )
 
 private fun categoryLabel(category: String, strings: CommunityStringsTable): String = when (FeedbackStore.normalizeCategory(category)) {
     "有bug" -> strings.feedbackCatBug // l10n-ignore
     "待改进" -> strings.feedbackCatImprove // l10n-ignore
     "新点子" -> strings.feedbackCatIdea // l10n-ignore
+    FeedbackStore.JOIN_US -> strings.joinUsTicket
     else -> strings.feedbackCatOther
 }
 
@@ -207,7 +219,8 @@ fun FeedbackScreen(
     var pollTick by remember { mutableStateOf(0) }
 
     val tabs = remember(polls) { FeedbackTab.entries.filter { it != FeedbackTab.POLLS || polls != null } }
-    var tabName by rememberSaveable { mutableStateOf(FeedbackTab.ASK.name) }
+    // 有没看过的回复就先看回复
+    var tabName by rememberSaveable { mutableStateOf(if (unread.isEmpty()) FeedbackTab.ASK.name else FeedbackTab.MINE.name) }
     val tab = FeedbackTab.valueOf(tabName)
     var qaQuery by rememberSaveable { mutableStateOf("") }
     /** 「大家在问」按哪一类筛；null 是全部。 */
@@ -231,6 +244,12 @@ fun FeedbackScreen(
     var freshThisVisit by remember { mutableStateOf(emptySet<String>()) }
     // 提交归页面管，不归表单：表单一切页签就离开组合，发到一半的请求不能跟着取消
     val submission = rememberSaveable(store, saver = AskSubmission.saver(store)) { AskSubmission(store) }
+    LaunchedEffect(PageChangeReport.pending) {
+        PageChangeReport.take()?.let {
+            submission.append(it)
+            tabName = FeedbackTab.ASK.name
+        }
+    }
 
     /** 每次进页面、每次下拉都拉一次回复和问答：回复按工单号查，问答整份拉。 */
     suspend fun reload() {
@@ -275,10 +294,23 @@ fun FeedbackScreen(
     }
 
     val openDetail: (FeedbackDetail) -> Unit = { detail = it }
+    // 演示账号的反馈不真发，也就不收申请
+    var joining by rememberSaveable { mutableStateOf(false) }
+    val joinLevel = rememberPageLevel(joining)
+    val focus = LocalFocusManager.current
+    val openJoin: (() -> Unit)? = if (store === FeedbackStore.demo) null else ({
+        // 键盘还开着就收起来，不然字会打进被盖住的反馈框
+        focus.clearFocus()
+        joining = true
+    })
+    // 申请也是一条工单。按发出去的那一刻刷新，不按返回：可能还在发送就先返回了
+    LaunchedEffect(JoinUsDraft.sentTicket) { tickets = store.tickets() }
     val openCommunity = { onOpenCommunity?.invoke() ?: onOpenUrl(FEEDBACK_DISCUSSIONS_URL) }
 
+    Box(Modifier.fillMaxSize()) {
     PageScaffold(
         title = strings.feedbackCenterTitle,
+        modifier = Modifier.underPageLevel(joinLevel),
         // 顶栏返回键与返回手势一致：从提反馈页跳到「大家在问」的，先回提反馈页
         onBack = {
             if (qaFromAsk && tabName == FeedbackTab.QA.name) backFromQa() else onBack()
@@ -341,6 +373,7 @@ fun FeedbackScreen(
                                     onOpenDetail = openDetail,
                                     onOpenAllQa = { qaQuery = ""; qaCategory = null; qaFromAsk = true; tabName = FeedbackTab.QA.name },
                                     onOpenMine = { tabName = FeedbackTab.MINE.name },
+                                    onJoinUs = openJoin,
                                     onAbout = { showAbout = true },
                                     onOpenCommunity = openCommunity,
                                     onOpenUrl = onOpenUrl,
@@ -376,8 +409,27 @@ fun FeedbackScreen(
         detail?.let { lastDetail = it }
         lastDetail?.let { DetailSheet(it, replies, publicQa, show = detail != null, onDismiss = { detail = null }) }
     }
+    PageLevelContent(joinLevel, onBack = { joining = false }) { JoinUsPage(source) { joining = false } }
+    }
 
     if (showAbout) AboutDialog { showAbout = false }
+}
+
+/** 从反馈中心打开的「加入我们」。 */
+@Composable
+private fun JoinUsPage(source: FeedbackSource, onBack: () -> Unit) {
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
+    PageScaffold(title = CommunityStrings.current.joinUsTitle, onBack = onBack, scrollBehavior = scrollBehavior) { page ->
+        val list = rememberLazyListState()
+        ReportScrollPosition(list, scrollBehavior)
+        Box(Modifier.fillMaxSize().background(pageBackgroundColor), contentAlignment = Alignment.TopCenter) {
+            PageList(
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().padding(top = page.top).imePadding(),
+                state = list,
+                contentPadding = PaddingValues(bottom = 24.dp),
+            ) { item(key = "form") { JoinUsForm(source) } }
+        }
+    }
 }
 
 // ───────────────────────────────────────────── 提反馈
@@ -410,6 +462,13 @@ internal class AskSubmission(val store: FeedbackStore) {
     }
 
     fun discardSnapshot() { snapshot = null }
+
+    /** 把 [text] 接在正在写的后面，已经有了就不重复加。 */
+    fun append(text: String) {
+        if (text !in content) content = listOf(content.trim(), text).filter { it.isNotEmpty() }.joinToString("\n\n")
+        store.draft = content
+        sentTicket = null
+    }
 
     fun details(read: (() -> String)?): String? {
         if (!attachDiagnostics || read == null) return null
@@ -448,11 +507,12 @@ private fun LazyListScope.askTab(
     onOpenDetail: (FeedbackDetail) -> Unit,
     onOpenAllQa: () -> Unit,
     onOpenMine: () -> Unit,
+    onJoinUs: (() -> Unit)?,
     onAbout: () -> Unit,
     onOpenCommunity: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
-    item(key = "form") { AskForm(source, publicQa, onSubmitted, submission, submitScope, onOpenDetail, onOpenAllQa, onOpenMine) }
+    item(key = "form") { AskForm(source, publicQa, onSubmitted, submission, submitScope, onOpenDetail, onOpenAllQa, onOpenMine, onJoinUs) }
     item(key = "links") {
         val strings = CommunityStrings.current
         FooterLinks(
@@ -474,6 +534,8 @@ private fun AskForm(
     onOpenDetail: (FeedbackDetail) -> Unit,
     onOpenAllQa: () -> Unit,
     onOpenMine: () -> Unit,
+    /** 「加入我们」；null 就没有这一行。 */
+    onJoinUs: (() -> Unit)?,
 ) {
     val store = submission.store
     val strings = CommunityStrings.current
@@ -530,15 +592,13 @@ private fun AskForm(
             ?.let { "$text\n\n$DIAGNOSTICS_SEPARATOR\n$it" } ?: text
         val sentCategory = submission.category
         submitScope.launch {
-            val ticket = store.newTicket()
             // 请求发出去就收不回：退出页面也等它回来，把工单记下，不然回复查不到、再发就是重复的一条
             val result = withContext(NonCancellable) {
                 AskInFlight.text = text
                 try {
                     runCatching {
-                        source.submit(ticket = ticket, category = sentCategory, content = payload, contact = "", anonId = store.anonId())
+                        store.send(source, sentCategory, text, sent = payload)
                     }.onSuccess {
-                        store.addTicket(FeedbackStore.Ticket(ticket, sentCategory, text, Clock.System.now().toEpochMilliseconds()))
                         if (store.draft.trim() == text) store.draft = ""
                     }
                 } finally {
@@ -546,7 +606,7 @@ private fun AskForm(
                 }
             }
             submission.submitting = false
-            result.onSuccess {
+            result.onSuccess { ticket ->
                 onSubmitted()
                 // 只清发出去的那份草稿、只给它挂回执：发送期间又写了新内容的留着，
                 // 也不能让新内容的发送键亮「已发送」——它还没发
@@ -593,6 +653,12 @@ private fun AskForm(
             SentReceipt(shownTicket, onOpenMine = onOpenMine)
         }
         error?.let { Text(it, style = DzhzTheme.type.small, color = DzhzTheme.colors.danger, modifier = Modifier.padding(horizontal = 4.dp)) }
+        // 放在「大家在问」上面，第一屏就看得到；开始写反馈就收起，不夹在正文和相似问题中间
+        if (onJoinUs != null) AnimatedVisibility(submission.content.isBlank(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            SolidCard(Modifier.fillMaxWidth()) {
+                ArrowPreference(strings.joinUsTitle, onJoinUs, summary = strings.joinUsSummary, startAction = { CategoryIcon(FeedbackStore.JOIN_US, size = 32.dp) })
+            }
+        }
         // 边写边查重：已经有回答的，提交前就看到；还没开始写就给几条常问的。两处用的都是「大家在问」的那张卡
         val similar = remember(submission.content, publicQa) { searchQa(submission.content, publicQa, drafting = true) }
         val (title, shown) = when {
@@ -747,19 +813,21 @@ private fun AboutDialog(onDismiss: () -> Unit) {
     val strings = CommunityStrings.current
     RoundSheet(show = true, title = strings.aboutBoxLink, onDismissRequest = onDismiss, halfFirst = false) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                strings.aboutBoxSummary,
-                style = DzhzTheme.type.small,
-                color = summary,
-            )
-            Text(strings.aboutBoxTipsHeading, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-            listOf(
-                strings.aboutBoxTip1,
-                strings.aboutBoxTip2,
-                strings.aboutBoxTip3,
-                strings.aboutBoxTip4,
-                strings.aboutBoxTip5,
-            ).forEach { Text("· $it", style = DzhzTheme.type.note, color = summary) }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    strings.aboutBoxSummary,
+                    style = DzhzTheme.type.small,
+                    color = summary,
+                )
+                Text(strings.aboutBoxTipsHeading, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                listOf(
+                    strings.aboutBoxTip1,
+                    strings.aboutBoxTip2,
+                    strings.aboutBoxTip3,
+                    strings.aboutBoxTip4,
+                    strings.aboutBoxTip5,
+                ).forEach { Text("· $it", style = DzhzTheme.type.note, color = summary) }
+            }
             PillButton(text = strings.gotItAction, onClick = onDismiss, primary = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
         }
     }
@@ -781,7 +849,7 @@ private fun LazyListScope.qaTab(
     if (items.isEmpty()) {
         item(key = "state") {
             when {
-                loading -> SkeletonList(rows = 4, rowHeight = 88.dp)
+                loading -> SkeletonList(Modifier.bleed(16.dp), rows = 4, rowHeight = 88.dp)
                 failed -> ErrorState(message = lexicon.labels.loadError, onRetry = onRetry, modifier = Modifier.fillMaxWidth().height(280.dp))
                 else -> EmptyState(title = lexicon.labels.emptyListTitle, subtitle = lexicon.labels.emptyListHint, modifier = Modifier.fillMaxWidth().height(280.dp))
             }

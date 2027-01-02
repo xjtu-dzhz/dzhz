@@ -45,6 +45,7 @@ import com.xjtu.toolbox.agent.ProactiveMessage
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.BottomBarTabs
+import com.xjtu.toolbox.home.HomeHost
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ButtonZoom
@@ -74,7 +75,7 @@ class HomeTabFrame(
     /** 搜索是不是打开着。 */
     val searching: Boolean,
     val searchBar: @Composable () -> Unit,
-    val searchResults: @Composable (topPadding: Dp) -> Unit,
+    val searchResults: @Composable (topPadding: Dp, home: HomeHost) -> Unit,
     val topActions: @Composable () -> Unit,
 )
 
@@ -146,7 +147,7 @@ fun MobileMainScreen(
         MainHomeSearchBar(search.state, search.style, search.query, { search.query = it },
             search.expanded, { search.keyboard?.hide() }, search::cancel)
     }
-    val homeSearchBody: @Composable (Dp) -> Unit = { top -> HomeSearchResults(top, search, router, searchHost) }
+    val homeSearchBody: @Composable (Dp, HomeHost) -> Unit = { top, home -> HomeSearchResults(top, search, router, searchHost, home) }
     // 只在首页自己在最上面时拦返回：搜索页留在下面时，返回归上面那一页
     BackHandler(enabled = search.expanded && LocalPageVisible.current.value) { search.cancel() }
     LaunchedEffect(bar) {
@@ -172,6 +173,7 @@ fun MobileMainScreen(
     // 小岱球的大半屏和语音是全局一份（子页悬浮球也用，见 PidaiStage）；切 tab 时收起大半屏
     val pidaiStage = LocalPidaiStage.current
     LaunchedEffect(Unit) { snapshotFlow { tabs.selectedId }.collect { pidaiStage.hover = false } }
+    SideEffect { pidaiStage.barGone = search.expanded }
 
     // 在小岱页（大半屏也算）、或任意半屏抽屉盖着底栏时不自动冒泡（会遮输入框 / 被抽屉盖住看不见）。
     // 只拦「还没冒出来的」主动提醒；已经冒出来的剪贴板气泡由安卓的 ClipboardLinkWatcher 在抽屉开着时换成底部消息条。

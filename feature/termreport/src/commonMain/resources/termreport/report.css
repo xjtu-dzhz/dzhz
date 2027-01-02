@@ -1,3 +1,5 @@
+/* 两份札记共用的几样颜色：这里是深色的，纸色的在 year.css */
+:root{--ink:#fff;--ink2:rgba(255,255,255,.62);--line:rgba(255,255,255,.18);--sheet:rgba(255,255,255,.07);--dot:#1B1A26}
 html,body{margin:0;height:100%;background:#0E1122;color:#fff;font-family:-apple-system,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 main{height:100%;overflow-y:scroll;scroll-snap-type:y mandatory;scroll-behavior:smooth;overscroll-behavior-y:contain}
 main::-webkit-scrollbar{width:0;height:0}
@@ -311,3 +313,48 @@ section{padding-top:max(env(safe-area-inset-top),var(--safe-top,48px));padding-b
 body.sharing .pbar,body.sharing .chev,body.sharing .drawer{display:none!important}
 @media (prefers-reduced-motion:reduce){#intro{display:none}.pz-orb{transform:scale(1);opacity:.85}.pz-kw{opacity:.22!important;transform:none!important}.pz-card,.pz-title,.pz-why,.pz-meta,.pz-hl li{opacity:1!important;transform:none!important;filter:none!important}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.r{opacity:1!important;transform:none!important}section .vbars .bar{height:calc(var(--v) * 80px)}section .hbar .fill{width:calc(var(--v) * 100%)}section .seg i{width:var(--w)}section .hrs i{height:calc(var(--v) * 100%)}section .heat rect{opacity:1}}
+/* ── 两份札记共用的几页 ── */
+/* 页脚小注 */
+.fnote{margin-top:16px;padding-top:7px;border-top:1px solid var(--line);font-size:11px;line-height:1.6;color:var(--ink2)}
+/* 先猜再翻：没翻开时只有名字；分享、导出时直接翻开 */
+.gs-q{margin-top:14px;font-size:28px;line-height:1.35;font-weight:800;color:var(--ink)}
+.gs-l{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0 0}
+.gs-o{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:72px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--sheet);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.gs-o span{font-size:17px;font-weight:700;overflow-wrap:anywhere}
+.gs-o em{font-style:normal;font-size:13px;color:var(--ink2);visibility:hidden}
+.gs-o.pick{border-style:dashed;border-color:var(--ink2)}
+.gs-a{margin:16px 0 0;font-size:17px;font-weight:700;color:var(--ink);visibility:hidden}
+.gs.open em,.gs.open .gs-a,body.frozen .gs em,body.frozen .gs-a,body.sharing .gs em,body.sharing .gs-a{visibility:visible}
+.gs.open .right,body.frozen .gs .right,body.sharing .gs .right{border:1px solid var(--a);box-shadow:inset 0 0 0 1px var(--a)}
+/* 几点吃饭：一条时间轴三个点，实心大点是一般 */
+.mc{margin:16px 0 0}
+.mc-h{display:flex;align-items:baseline;justify-content:space-between;color:var(--ink)}
+.mc-h b{font-size:15px}.mc-h span{font-size:13px;color:var(--ink2)}
+.mc-h em{font-style:normal;font-size:24px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+.mc-x{position:relative;height:2px;margin:14px 7px 12px;background:var(--line)}
+.mc-x i{position:absolute;top:-4px;width:8px;height:8px;margin-left:-5px;border-radius:50%;box-sizing:content-box;border:1px solid var(--a);background:var(--dot)}
+.mc-x i.u{top:-7px;width:14px;height:14px;margin-left:-8px;background:var(--a)}
+.mc-l{display:flex;justify-content:space-between;font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums}
+/* 食堂小票：两份札记里都是一张白纸 */
+.rc{position:relative;width:min(100%,300px);margin:0 auto 8px;box-sizing:border-box;padding:22px 20px 20px;background:#FFFEFB;color:#2B2622;font-family:"Courier New","Noto Sans Mono CJK SC",monospace;box-shadow:0 10px 26px rgba(80,60,30,.14)}
+.rc::before,.rc::after{content:"";position:absolute;left:0;right:0;height:6px;background:linear-gradient(135deg,#FFFEFB 4px,transparent 0),linear-gradient(225deg,#FFFEFB 4px,transparent 0);background-size:8px 8px}
+.rc::before{top:-6px;transform:scaleY(-1)}.rc::after{bottom:-6px}
+.rc-t{text-align:center;font-size:18px;font-weight:700}.rc-s{margin:2px 0 12px;text-align:center;font-size:12px}
+.rc table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.75;font-variant-numeric:tabular-nums}
+.rc th{font-weight:400;border-bottom:1px dashed rgba(43,38,34,.4)}
+.rc th,.rc td{padding:0;text-align:right;vertical-align:top;white-space:nowrap}
+.rc th:first-child,.rc td:first-child{width:99%;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.rc th+th,.rc td+td{padding-left:12px}
+.rc .sum td{border-top:1px dashed rgba(43,38,34,.4);font-weight:700}
+.rc-e{margin:12px 0 10px;text-align:center;font-size:12px}
+.rc-b{height:30px;margin:0 auto;width:78%;background:repeating-linear-gradient(90deg,#2B2622 0 2px,transparent 2px 3px,#2B2622 3px 4px,transparent 4px 7px,#2B2622 7px 10px,transparent 10px 12px)}
+.rc-seal{position:absolute;right:14px;bottom:20px;padding:4px 10px;background:#FFFEFB;border:2px solid #C84B31;border-radius:6px;color:#C84B31;font-size:18px;font-weight:700;letter-spacing:.14em;transform:rotate(-12deg)}
+body.private .rc .sens{background:rgba(43,38,34,.16)}
+/* 版权页的牌记 */
+.cp{display:flex;flex-direction:column;align-items:center;font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;color:var(--ink)}
+.cp-f{position:relative;box-sizing:border-box;height:min(56vh,430px);padding:26px 20px;display:flex;flex-direction:column;justify-content:space-between;gap:18px;writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl;border:3px solid var(--ink);outline:1px solid var(--ink);outline-offset:-9px;background:var(--sheet)}
+.cp-f b,.cp-f span{font-size:17px;font-weight:500;letter-spacing:.22em;line-height:1.5}
+.cp-f strong{align-self:center;font-size:52px;font-weight:700;letter-spacing:.3em;margin-bottom:-.3em;line-height:1.3}
+.cp-f .cp-a{align-self:flex-end}
+.cp-f i{position:absolute;left:22px;bottom:24px;padding:6px 4px;border-radius:3px;background:#B8392F;color:#FFF8EC;font-size:14px;font-style:normal;letter-spacing:.1em;line-height:1.15}
+.cp p{margin:22px 0 0;font-size:13px;line-height:1.9;text-align:center;color:var(--ink2)}

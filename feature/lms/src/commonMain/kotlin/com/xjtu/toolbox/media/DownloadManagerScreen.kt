@@ -467,9 +467,10 @@ fun DownloadManagerScreen(
 
 
             pendingDelete?.let { request ->
-                RoundDialog(show = true, title = strings.deleteDownloadTitle, onDismissRequest = { pendingDelete = null }) {
-                    Text(strings.deleteDownloadConfirm(request.name), style = DzhzTheme.type.small)
-                    Spacer(Modifier.height(16.dp))
+                RoundDialog(
+                    show = true, title = strings.deleteDownloadTitle, summary = strings.deleteDownloadConfirm(request.name),
+                    onDismissRequest = { pendingDelete = null },
+                ) {
                     DialogButtons(
                         common.delete,
                         {

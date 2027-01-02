@@ -87,8 +87,8 @@ internal class ServeRemoteBackupHost(
         override suspend fun clearConfig(): Result<Unit> =
             this@ServeRemoteBackupHost.clearConfig().map { }
 
-        override suspend fun runSync(trigger: SyncTrigger, force: Boolean): Result<SyncOutcome> =
-            this@ServeRemoteBackupHost.runSync(trigger, force)
+        override suspend fun runSync(trigger: SyncTrigger, force: Boolean, confirmedReason: String?): Result<SyncOutcome> =
+            this@ServeRemoteBackupHost.runSync(trigger, force, confirmedReason)
 
         override suspend fun undoLastSync(): Result<String> =
             this@ServeRemoteBackupHost.undoLastSync()
@@ -163,8 +163,8 @@ internal class ServeRemoteBackupHost(
         )
     }
 
-    suspend fun runSync(trigger: SyncTrigger = SyncTrigger.MANUAL_SYNC, force: Boolean = false) = runGuard {
-        val body = buildJsonObject { put("trigger", trigger.name); put("force", force) }.toString()
+    suspend fun runSync(trigger: SyncTrigger = SyncTrigger.MANUAL_SYNC, force: Boolean = false, confirmedReason: String? = null) = runGuard {
+        val body = buildJsonObject { put("trigger", trigger.name); put("force", force); confirmedReason?.let { put("confirmedReason", it) } }.toString()
         parseSyncOutcome(writeSync("/api/sync/run", HttpMethod.Post, body))
     }
 

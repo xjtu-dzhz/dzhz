@@ -1,6 +1,6 @@
 # 校园体育
 
-Android 的「校园体育」：体育课程、乐跑、体质测试。沿用 `AppRoute.Fitness` 和 `fitness` 业务会话；首页体测摘要、小岱查询、学期手账和桌面 / Web 的体测成绩页仍走原来的 `FitnessSource` / `FitnessApi`，桌面 / Web 没有写入入口。
+「校园体育」：体育课程、乐跑、体质测试。各端用同一套页面，沿用 `AppRoute.Fitness` 和 `fitness` 业务会话；首页体测摘要、小岱查询和学期札记仍走原来的 `FitnessSource`。实时乐跑只有 Android 和鸿蒙有。网页端只读：没有选课和收藏、体测二维码、学校页面入口，数据由 `:server` 的 `/api/sports` 提供（`CampusSportsNetApi`）。
 
 ## 范围
 
@@ -18,7 +18,10 @@ Android 的「校园体育」：体育课程、乐跑、体质测试。沿用 `A
 
 - `:shared:model` `CampusSportsModels.kt`：模型、`CampusSportsSource`、不确定写入异常。
 - `:shared:data` `CampusSportsApi`（解析学校合同）、`CampusSportsTransport`（会话、加密、请求）、`FitnessProtocol`（v3 加密与签名）。
-- `app/.../sports/`：页面、ViewModel、`SportsWriteStore`（待核对写入日志）、`SportsRunWebScreen`。
+- `:feature:campus` `sports/`：页面（入口 `CampusSportsPages`）、ViewModel、`SportsWriteStore`（待核对写入日志）。
+- `app/.../sports/`：Android 入口 `CampusSportsScreen`、文件形式的写入日志、实时乐跑 `SportsRunWebScreen`。其余各端的写入日志用 `KeyValueSportsWriteJournal`。
+- `data/src/ktorMain/.../sports/KtorCampusSportsPage.kt`：iOS、鸿蒙的入口，以及鸿蒙实时乐跑的防误触黑屏、后台定位和实况窗。
+- 传输：Android 和桌面是 `CampusSportsHttp`，iOS、鸿蒙是 `KtorSports`；两边都不重放写请求。
 - WebView 账号存储清理：`util/WebViewAccountStorage.kt`。
 
 缓存、ViewModel、传输实例按账号切换代数隔离，切换后到达的旧响应丢弃。

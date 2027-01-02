@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.page.rememberPageLevel
+import io.github.dzhz.ui.page.PageLevelContent
 import io.github.dzhz.ui.surface.bleed
 import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.overlay.RoundSheet
@@ -15,12 +17,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.platform.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -122,13 +118,37 @@ fun AgentScreen(
         }
     }
 
-    // 多会话持久化：加载会话列表并恢复最近会话，换账号时重新加载
+    val panel = LocalAgentPanel.current
+
+    // 多会话持久化：加载会话列表，换账号时重新加载
     LaunchedEffect(host.accountId) {
         vm.bind(host.sessions())
         config = host.loadConfig()
         // 刻意不再「没配 key 就自动跳设置页」：那样每次进来都是一屏表单，
         // 既没解释为什么，也让人以为点错了。改为正常进对话界面，
         // 由输入栏上方的提示条说明情况并提供入口（见 ChatPanel 的 needsSetup）。
+    }
+
+    if (panel != null) {
+        // 停到舞台在打开那一刻定好的那段；正在回答的、给别的页面让位时留着半句话的，就停在原来那段
+        LaunchedEffect(panel.opening) {
+            val opening = panel.opening ?: return@LaunchedEffect
+            panel.opening = null
+            if (vm.isLoading || vm.draft != null || vm.draftImages.isNotEmpty()) return@LaunchedEffect
+            atHome = false
+            if (opening.sessionId != null) vm.switchSession(opening.sessionId)
+            else if (vm.messages.isNotEmpty()) vm.newSession()
+        }
+        // 停在一段对话上就展开，不把它藏在输入栏后面
+        LaunchedEffect(panel, home) { if (!atHome && vm.messages.isNotEmpty()) panel.expand(false) }
+        DisposableEffect(panel) {
+            panel.recordClose = {
+                val id = vm.currentSessionId.takeIf { !atHome && vm.messages.isNotEmpty() }
+                // 只是看了眼推送记录的不算，原来聊着的那段还接得上
+                if (id != AgentPushFocus.SESSION_ID) AgentPageSessions.closed(id, kotlin.time.Clock.System.now().toEpochMilliseconds())
+            }
+            onDispose { panel.recordClose = null }
+        }
     }
 
     // 从主动提醒气泡进来时，**开一个新会话**并把提醒作为真实的第一条用户消息发出去。
@@ -147,6 +167,7 @@ fun AgentScreen(
             return@LaunchedEffect
         }
         showConfig = false
+        val chatting = !atHome && vm.messages.isNotEmpty()
         atHome = false
         fromHome = false
         val page = pending.label.takeIf { pending.fromPage }
@@ -161,7 +182,13 @@ fun AgentScreen(
                 vm.messages.isNotEmpty() -> vm.newSession()
             }
         }
-        if (page == null && (!pending.keepSession || vm.contextExhausted ||
+        if (pending.followUp && !(panel != null && chatting)) {
+            // 不在卡片里：眼前这段刚聊过就接着，眼前没有对话的接刚聊过的那段（卡片里打开时已经停好了）
+            val resume = AgentPageSessions.resumable(vm.sessions, kotlin.time.Clock.System.now().toEpochMilliseconds())
+                .takeIf { panel == null && (!chatting || it == vm.currentSessionId) }
+            if (resume != null) vm.switchSession(resume) else if (vm.messages.isNotEmpty()) vm.newSession()
+        }
+        if (page == null && (!pending.keepSession && !pending.followUp || vm.contextExhausted ||
                 vm.currentSessionId == AgentPushFocus.SESSION_ID)) vm.newSession()
         if (pending.draftOnly || !config.isConfigured) {
             host.deleteImageFiles(vm.draftImages)
@@ -209,7 +236,6 @@ fun AgentScreen(
             showContextExhaustedDialog = true
         }
     }
-    val panel = LocalAgentPanel.current
     // 宽屏下会话列表是常驻左栏，根本没有「抽屉开没开」这回事。卡片里放不下左栏，按窄屏来
     val isWide = io.github.dzhz.ui.adaptive.isWideLayout() && panel == null
     if (panel != null) {
@@ -232,13 +258,9 @@ fun AgentScreen(
     // 以前这里会自己建一个没有顶栏在用的 MIUIX 行为，列表照样挂着它，手指上滑会被它吃掉，
     // 小岱的列表于是只能下滑。
     val effectiveScrollBehavior = scrollBehavior
-    // 历史对话菜单是弹窗，返回键它自己收
-    BackHandler(enabled = showConfig || showContextExhaustedDialog || panel == null && fromHome && !home) {
-        when {
-            showContextExhaustedDialog -> showContextExhaustedDialog = false
-            showConfig -> showConfig = false
-            else -> atHome = true
-        }
+    // 历史对话是底部面板，返回键它自己收
+    BackHandler(enabled = showContextExhaustedDialog || !showConfig && panel == null && fromHome && !home) {
+        if (showContextExhaustedDialog) showContextExhaustedDialog = false else atHome = true
     }
     fun leaveHome() {
         if (home) fromHome = true
@@ -252,7 +274,7 @@ fun AgentScreen(
         drawerOpen = false
     }
 
-    // 顶栏按钮都在右边：历史对话、新对话、设置；历史对话从按钮下方弹出菜单。两种宿主形态共用同一份，
+    // 顶栏按钮都在右边：历史对话、新对话、设置；历史对话在底部面板里。两种宿主形态共用同一份，
     // tab 模式下交给 MainScreen 的顶栏。lambda 捕获的是委托属性，状态变化时宿主自己重组。
     // 设置页打开时宿主顶栏被盖住（没有 [overlays] 的端盖不住，所以回调里也要拦）。
     // 宽屏的历史对话常驻左栏，不送开关按钮。
@@ -262,25 +284,22 @@ fun AgentScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!isWide) {
-                // 菜单和按钮在同一个 Box 里：弹窗锚在按钮上
-                Box {
-                    GlassToolbarActionButton(onClick = { if (!showConfig) drawerOpen = !drawerOpen }) {
-                        Icon(Icons.Default.History, contentDescription = if (drawerOpen) "收起历史对话" else "历史对话")
-                    }
-                    SessionMenu(
-                        expanded = drawerOpen,
-                        sessions = vm.sessions,
-                        currentId = vm.currentSessionId,
-                        onDismiss = { drawerOpen = false },
-                        onSelect = { vm.switchSession(it); leaveHome(); drawerOpen = false },
-                        onLongPress = {
-                            actionTarget = it
-                            actionMode = 0
-                            drawerOpen = false
-                        },
-                        onNewChat = { startNewChat() },
-                    )
+                GlassToolbarActionButton(onClick = { if (!showConfig) drawerOpen = !drawerOpen }) {
+                    Icon(Icons.Default.History, contentDescription = if (drawerOpen) "收起历史对话" else "历史对话")
                 }
+                SessionSheet(
+                    show = drawerOpen,
+                    sessions = vm.sessions,
+                    currentId = vm.currentSessionId,
+                    onDismiss = { drawerOpen = false },
+                    onSelect = { vm.switchSession(it); leaveHome(); drawerOpen = false },
+                    onLongPress = {
+                        actionTarget = it
+                        actionMode = 0
+                        drawerOpen = false
+                    },
+                    onNewChat = { startNewChat() },
+                )
             }
             GlassToolbarActionButton(onClick = { if (!showConfig) startNewChat() }) {
                 Icon(Icons.Default.Add, contentDescription = "新对话")
@@ -305,15 +324,11 @@ fun AgentScreen(
     }
 
     // 全屏层：设置二级页。
+    val configLevel = rememberPageLevel(showConfig)
     val overlayContent: @Composable () -> Unit = {
-        Box(Modifier.fillMaxSize()) {
-            AnimatedVisibility(
-                visible = showConfig,
-                enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(200)),
-                exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180)),
-            ) {
-              // 设置页自己铺实底盖住聊天，看不到壁纸：不按壁纸页画白标题
-              io.github.dzhz.ui.background.OpaquePageOverWallpaper {
+        PageLevelContent(configLevel, onBack = { showConfig = false }) {
+            // 设置页自己铺实底盖住聊天，看不到壁纸：不按壁纸页画白标题
+            io.github.dzhz.ui.background.OpaquePageOverWallpaper {
                 AgentSettingsPage(
                     config = config,
                     host = host,
@@ -331,7 +346,6 @@ fun AgentScreen(
                         )
                     },
                 )
-              }
             }
         }
     }
@@ -365,7 +379,12 @@ fun AgentScreen(
             )
 
             if (showPushPreferences && pushPreferences != null) {
-                RoundSheet(show = true, title = "推送设置", onDismissRequest = { showPushPreferences = false }) {
+                RoundSheet(
+                    show = true,
+                    title = "推送设置",
+                    onDismissRequest = { showPushPreferences = false },
+                    sideMargin = 0.dp,
+                ) {
                     Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { pushPreferences() }
                 }
             }
@@ -378,7 +397,7 @@ fun AgentScreen(
                         2 -> "删除对话？"
                         else -> target.title
                     },
-                    summary = if (actionMode == 2) "「${target.title}」将被彻底清除，无法恢复。" else null,
+                    summary = if (actionMode == 2) "「${target.title}」删除后无法恢复。" else null,
                     onDismissRequest = { actionTarget = null },
                 ) {
                     when (actionMode) {
@@ -471,11 +490,3 @@ class AgentOverlays {
         content?.invoke()
     }
 }
-
-/** 远程工具参数里疑似的个人信息，只用来在确认框里提醒，不拦截。 */
-internal fun personalDataHints(arguments: String): List<String> = listOfNotNull(
-    "手机号".takeIf { Regex("""(?<!\d)1[3-9]\d{9}(?!\d)""").containsMatchIn(arguments) },
-    "身份证号".takeIf { Regex("""(?<!\d)\d{17}[\dXx](?!\d)""").containsMatchIn(arguments) },
-    // 10 位、以年级开头；秒级时间戳以 17 开头，不会误报
-    "学号".takeIf { Regex("""(?<!\d)[2-4]\d{9}(?!\d)""").containsMatchIn(arguments) },
-)

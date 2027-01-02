@@ -2,8 +2,11 @@ package com.xjtu.toolbox.archive.sync
 
 import com.xjtu.toolbox.archive.ArchiveAccount
 import com.xjtu.toolbox.archive.ArchiveBinaryFile
+import com.xjtu.toolbox.archive.ArchiveBinaryPaths
 import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchiveImportTarget
+import com.xjtu.toolbox.archive.ArchivePaths
+import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
@@ -61,28 +64,27 @@ data class SyncBlobRef(
     val mime: String = "application/octet-stream",
 )
 
+/** 同一节次有几条分钟预约，只认节次的旧版会把它们压成一条。 */
 internal const val MINUTE_SYNC_VERSION = 2
+
+/** 云端不止一个账号。没有账号记录的旧版会把自己没登录的账号当成被删了，再从云端删掉。 */
+internal const val MULTI_ACCOUNT_SYNC_VERSION = 3
 
 /**
  * v1 的读取器只解码 Int，从不检查它的值。直接写数字 2 仍会让旧端合并并覆盖多条预约。
- * v2 开始用结构化版本号，旧端在读取 state.json 时即停止，不能进入合并或发布阶段。
+ * v2 开始用结构化版本号，不认识的旧端在读取 state.json 时即停止，不能进入合并或发布阶段。
  */
 private object SyncVersionSerializer : JsonTransformingSerializer<Int>(Int.serializer()) {
     private val legacy = JsonPrimitive(1)
-    private val current = JsonPrimitive(MINUTE_SYNC_VERSION)
-    private val header = JsonObject(mapOf("major" to current))
+    private val headers = (MINUTE_SYNC_VERSION..MULTI_ACCOUNT_SYNC_VERSION).map(::JsonPrimitive)
+        .associateWith { JsonObject(mapOf("major" to it)) }
 
-    override fun transformSerialize(element: JsonElement): JsonElement = when (element) {
-        legacy -> legacy
-        current -> header
-        else -> error(SettingsStrings.current.syncErrUnsupportedVersion)
-    }
+    override fun transformSerialize(element: JsonElement): JsonElement =
+        if (element == legacy) legacy else headers[element] ?: error(SettingsStrings.current.syncErrUnsupportedVersion)
 
-    override fun transformDeserialize(element: JsonElement): JsonElement = when (element) {
-        legacy -> legacy
-        header -> current
-        else -> error(SettingsStrings.current.syncErrUnsupportedVersion)
-    }
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        if (element == legacy) legacy
+        else headers.entries.firstOrNull { it.value == element }?.key ?: error(SettingsStrings.current.syncErrUnsupportedVersion)
 }
 
 @Serializable
@@ -98,6 +100,8 @@ data class SyncState(
     val blobs: Map<String, SyncBlobRef> = emptyMap(),
     val accountIds: List<String> = emptyList(),
     val previousSharedPaths: List<String> = emptyList(),
+    /** 这个目录第一次建的时候定下的编号，清空重建后会变。旧版本建的没有，旧版本写回时也会丢掉，是空串；不给已有的目录补发新的。 */
+    val directoryId: String = "",
 )
 
 /** 单个形态槽位（mobile-compact / tablet-wide / desktop-web）的布局配置载荷。 */
@@ -124,14 +128,29 @@ data class SyncBaseline(
     val profileSha256: String = "",
     val keys: Map<String, BaselineKeyEntry> = emptyMap(),
     val profileKeys: Map<String, BaselineKeyEntry> = emptyMap(),
+    /** Slot ID associated with [profileKeys]; empty on legacy baselines recorded before slot tracking. */
+    val profileFormFactor: String = "",
     val files: Map<String, String> = emptyMap(),
     val binaryHashes: Map<String, String> = emptyMap(),
     val rowHashes: Map<String, String> = emptyMap(),
     val accountIds: List<String> = emptyList(),
     val sessionsSkipped: Boolean = false,
+    /** 存的时候本机有哪些账号。旧版本没有记（null），那时的基线里可能混着别的账号的内容，见 [SyncScope.rebase]。 */
+    val localAccountIds: List<String>? = null,
     /** 已确认的远端版本下限。旧快照缺失的预约不能当成用户删除。 */
     val minimumSchemaVersion: Int = 1,
-)
+    /** 存的时候 [SyncSnapshotProvider.unreadableCourses] 的摘要。变了就是又有日程读不出来了，见 [SyncScope.rebase]。 */
+    val unreadableCourses: String? = null,
+    /** 存的时候 [SyncState.directoryId] 是什么。 */
+    val directoryId: String = "",
+) {
+    /**
+     * [state] 还是不是上次同步的那个目录。清空后由别的设备重建、或者还原成更早的备份，版本号会变小或编号不同，
+     * 那里缺的内容不是谁删的，不能再拿这份基线去比。
+     */
+    internal fun isOf(state: SyncState): Boolean =
+        state.rev >= rev && (state.directoryId.isEmpty() || directoryId == state.directoryId)
+}
 
 @Serializable
 data class SyncOptions(
@@ -152,6 +171,9 @@ enum class SyncTrigger {
 }
 
 sealed interface SyncOutcome {
+    /** 本机数据真的动了，界面和小组件要重读。 */
+    val changedLocal: Boolean get() = false
+
     data class Synced(
         val rev: Long,
         val uploaded: Boolean,
@@ -161,7 +183,9 @@ sealed interface SyncOutcome {
         val blobsUploaded: Int = 0,
         val migratedLegacy: Boolean = false,
         val summary: String = "",
-    ) : SyncOutcome
+    ) : SyncOutcome {
+        override val changedLocal: Boolean get() = appliedKeys + deletedKeys + appliedFiles > 0
+    }
 
     data class UpToDate(val rev: Long) : SyncOutcome
 
@@ -184,6 +208,8 @@ sealed interface SyncOutcome {
         val message: String,
         val retryAfterMs: Long = 0L,
         val cause: Throwable? = null,
+        /** 写回本机时中途失败，前面几项可能已经写进去了。 */
+        override val changedLocal: Boolean = false,
     ) : SyncOutcome
 }
 
@@ -193,6 +219,8 @@ interface SyncZipCodec {
 }
 
 interface SyncBaselineStorage {
+    /** 存着基线的全部地址，换过地址的旧基线也在内。 */
+    fun destinations(): Set<String>
     fun load(destinationKey: String): SyncBaseline?
     fun save(destinationKey: String, baseline: SyncBaseline)
     fun clear(destinationKey: String)
@@ -210,6 +238,9 @@ data class SyncSourceSnapshot(
     val files: List<ArchiveFile>,
 )
 
+/** 各端都有的两类文件：小岱对话、课表缓存。都按账号分目录，没登录时的也有自己的后缀。 */
+private val SYNCED_FOLDERS = listOf("agent_sessions", "schedule")
+
 interface SyncSnapshotProvider {
     val createdBy: String
     val appVersion: String
@@ -224,6 +255,25 @@ interface SyncSnapshotProvider {
     fun readFiles(): List<ArchiveFile>
     fun readBinaryFiles(): List<ArchiveBinaryFile>
     fun importTarget(): ArchiveImportTarget
+
+    /** 自建日程读不出、又被后来的写入丢掉时，另存的原文；没有是 null。少掉的那些行不是用户删的。 */
+    val unreadableCourses: String? get() = null
+
+    /** 这个账号是不是本机的。没有账号表的端自己认。 */
+    fun ownsAccount(accountId: String, accounts: List<ArchiveAccount>): Boolean = accounts.any { it.accountId == accountId }
+
+    /** 这个后缀的存储和文件是不是本机的。 */
+    fun ownsSuffix(suffix: String, accounts: List<ArchiveAccount>): Boolean = accounts.any { it.suffix == suffix }
+
+    /**
+     * 本机认不认识这份存储、这个文件：写得进去，下次也读得出来才算。
+     * 不认识的不参与合并，在云端原样留着，所以拿不准时宁可说不认识。[base] 是去掉账号后缀的存储名。
+     */
+    fun acceptsStore(base: String, suffix: String): Boolean = true
+    fun acceptsFile(suffix: String, relPath: String): Boolean =
+        if (suffix.isEmpty()) ArchiveRowFamilies.of(relPath) != null
+        else relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL || SYNCED_FOLDERS.any { ArchivePaths.isJsonIn(it, relPath) }
+
     fun isNetworkAllowed(wifiOnly: Boolean): Boolean = true
 }
 

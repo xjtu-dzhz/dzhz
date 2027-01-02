@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.util.GameRecordKeys
+
 /** store 名 → 分类表。 */
 object ArchiveRegistry {
 
@@ -39,11 +41,14 @@ object ArchiveRegistry {
     const val WEBDAV_SYNC_STORE = "webdav_sync"
     const val WRITTEN_AT_STORE = "archive_written_at"
 
-    /** 手账计数的旧数据在这台设备上并过没有（见 `DailyCounters`），带到别的设备上就不对了。 */
+    /** 札记计数的旧数据在这台设备上并过没有（见 `DailyCounters`），带到别的设备上就不对了。 */
     const val COUNTERS_MOVED_STORE = "daily_counters_moved"
 
+    /** 这台设备在札记记录里的编号（见 `UsageLog`），带到别的设备上，两台会写同一份；还有每台手机单独打开的熄屏记录。 */
+    const val USAGE_DEVICE_STORE = "usage_device"
+
     /** 端内私有、永不进档案的前缀（与 `WrittenAtKeys.kt` 保持一致）。 */
-    private val excludedPrefixes = listOf("plugin_kv_", "plugin_widget_")
+    private val excludedPrefixes = listOf("plugin_kv_", "plugin_widget_", "mobile_schedule_", "home_care", "usage_recent")
 
     /** 端内私有、永不进档案。 */
     private val excludedNames = setOf(
@@ -56,6 +61,8 @@ object ArchiveRegistry {
         WEBDAV_SYNC_STORE,
         WRITTEN_AT_STORE,
         COUNTERS_MOVED_STORE,
+        USAGE_DEVICE_STORE,
+        SharedArchiveImport.LEDGER_STORE,
     )
 
     private val appSettingsProfileSlotKeys = setOf(
@@ -97,6 +104,9 @@ object ArchiveRegistry {
         "recent_site_keys",
     )
 
+    /** 「用得怎么样」认的是这台设备装的版本，各台不一样，同步了会互相覆盖。 */
+    private val feedbackDeviceLocalKeys = setOf("prompt_version_seen", "prompt_done_version", "prompt_first_seen")
+
     /**
      * 值语义是「字符串集合」的键：`store 名（base） → 键名`，键名以 `*` 结尾 = 前缀匹配。
      *
@@ -125,7 +135,7 @@ object ArchiveRegistry {
         "reminder_watch" to setOf("seen_exam_*", "cursor_lms*"),
     )
 
-    /** 手账计数：一份 JSON 存着这台设备的累计，两台设备整份互相覆盖只会算错，不自动同步。 */
+    /** 分设备之前的札记计数：一份 JSON 存着这台设备的累计，两台设备整份互相覆盖只会算错，不自动同步。新的记在 `usage_log`。 */
     val usageCounters = setOf("app_usage", "game_playtime", "zyxf_usage", "room_queries")
 
     private val table: Map<String, Entry> = buildMap {
@@ -145,6 +155,7 @@ object ArchiveRegistry {
         put(WEBDAV_SYNC_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
         put(WRITTEN_AT_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true, syncClass = SyncClass.EXCLUDED))
         put(COUNTERS_MOVED_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
+        put(USAGE_DEVICE_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
         // 后续自定义/混搭主题包预留，路径 `global/files/themes/<themeId>/theme.json` 及旁侧图片/字体。
         put("themes", Entry(Scope.GLOBAL, Carrier.FILES, syncClass = SyncClass.OPTIONAL_HEAVY))
 
@@ -200,6 +211,12 @@ object ArchiveRegistry {
         for (name in usageCounters) {
             put(name, Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
         }
+        // 札记的按天记录：每台设备一个月一份，各写各的，可以同步；这两天的还没并进去，只留在本机
+        put("usage_log", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        // 订过的场馆（一个订单一条）、留给年底的自己的一句话（一年一条）
+        put("venue_log", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        put("year_note", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        put("usage_recent", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, excluded = true))
         put("empty_room_cache", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, rebuildable = true))
         put("campus_card", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("campus_card_data_cache", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
@@ -214,6 +231,10 @@ object ArchiveRegistry {
         put("score_cursor", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("schedule_cache", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, rebuildable = true))
         put("self_todos", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        // 称呼和常用校区
+        put("personal", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        // 首页关心的话：昨晚用到几点、这周说过哪几句，只留在本机
+        put("home_care", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, excluded = true))
         // 学业进度里用户自己确认的抵扣；进度本身每次现查，不落盘。
         put("degree", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         // 分享给小岱的材料：只存文字和图片路径，图片文件不随档案走。
@@ -236,8 +257,19 @@ object ArchiveRegistry {
                 else -> SyncClass.CORE_SYNC
             }
         }
+        if (base == "feedback" && key in feedbackDeviceLocalKeys) return SyncClass.DEVICE_LOCAL
+        // 没打完的一局：同步过去，别的设备打开这款游戏会以为是自己上次异常退出
+        if (isPendingRun(base, key)) return SyncClass.DEVICE_LOCAL
+        // 本机什么时候查过回复、哪几门新成绩还没看，各台各算
+        if (base == "feedback" && key == "replies_checked_at" || base == "score_cursor" && key == "new_grade_keys") return SyncClass.DEVICE_LOCAL
         return entryFor(base).syncClass
     }
+
+    /** 现在只留本机、旧版本还在同步的键：云端那份要原样留着，拿掉的话旧版本会当成被删。 */
+    fun isStillSyncedByOldVersions(base: String, key: String): Boolean =
+        base in usageCounters || base == "feedback" && key in feedbackDeviceLocalKeys || isPendingRun(base, key)
+
+    private fun isPendingRun(base: String, key: String) = base == GameRecordKeys.STORE && key.startsWith(GameRecordKeys.RUN_PENDING)
 
     /** 是否凭据族：默认不进档案，除非显式开关。 */
     fun isCredential(base: String): Boolean =

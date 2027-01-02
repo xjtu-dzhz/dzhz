@@ -12,7 +12,9 @@ import com.xjtu.toolbox.card.MealReport
 import com.xjtu.toolbox.card.Transaction
 
 import com.xjtu.toolbox.card.categorizeSpending
+import com.xjtu.toolbox.card.analyzeMealTimes
 import com.xjtu.toolbox.card.categoryOf
+import com.xjtu.toolbox.card.mealSlotOf
 import com.xjtu.toolbox.card.uniqueKey
 
 
@@ -25,11 +27,13 @@ import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.AppUsage
 import com.xjtu.toolbox.util.CampusTimeZone
-import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.util.JournalClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
@@ -80,6 +84,8 @@ data class TermReport(
     val previous: PreviousTerm? = null,
     /** 毕业那学期才有：抛帽和「在交大的最后一次」。 */
     val farewell: Farewell? = null,
+    /** 版权页上写谁著：用户给自己写过的称呼，没写过就是空的。 */
+    val author: String = "",
 ) {
     val termName get() = term.name
     val start get() = term.startDate
@@ -237,7 +243,14 @@ data class CardStats(
     val quietStreak: Pair<LocalDate, Int>? = null,
     /** 是否仅为不完整的快照流水（未拉满整学期且起始日明显晚于开学）。 */
     val isPartial: Boolean = false,
-)
+    /** 支出一共多少笔。 */
+    val swipes: Int = 0,
+    /** 吃饭的几页；整学期的流水齐了才有，缺一截就算不准。 */
+    val eating: MealStory? = null,
+) {
+    /** 最常去的食堂。有「先猜一下」那页就用它的结果；干饭账单只认带食堂名的商户，两边可能不是同一家。 */
+    val topCanteen: Pair<String, Int>? get() = eating?.canteens?.firstOrNull() ?: meal?.canteen
+}
 
 data class GameStats(
     val minutes: Long,
@@ -368,7 +381,7 @@ suspend fun knownTerms(): List<KnownTerm> = withContext(Dispatchers.IO) {
 /**
  * 往年的学期：校历接口只给当前学年，过去的学年写死在这里（开学日、周数都是教务给的值），
  * 和 [YearEvents] 一样每年年底追加上一学年。所有人一样，不看个人缓存、不用联网。
- * 2025 秋季学期留着给年度手账算 1 月的课，往期列表从 [HISTORY_FLOOR] 开始。
+ * 2025 秋季学期留着给年度札记算 1 月的课，往期列表从 [HISTORY_FLOOR] 开始。
  */
 internal val BUILTIN_TERMS: List<KnownTerm> = listOf(
     builtinTerm("2025-2026-1", LocalDate(2025, 9, 8), 19),
@@ -384,7 +397,7 @@ internal const val HISTORY_FLOOR = "2025-2026-2"
 
 /**
  * 校历（当前学年，连同本机记过的）+ 内置的往年学期 + 问教务补到的（兜底：内置表还没追加的年份）。
- * 只在往期列表和年度手账里用；首页「最近结束的学期」、成绩出齐提醒仍只看校历。暑假（`-4`）不收。
+ * 只在往期列表和年度札记里用；首页「最近结束的学期」、成绩出齐提醒仍只看校历。暑假（`-4`）不收。
  */
 suspend fun knownTermsWithHistory(base: List<KnownTerm>? = null): List<KnownTerm> = withContext(Dispatchers.IO) {
     val calendar = base ?: knownTerms()
@@ -407,9 +420,9 @@ internal fun rememberResolved(t: KnownTerm) {
 
 /**
  * [history] 为真时，[TermStatus.allEnded]（往期列表）带上往年的学期：从 [HISTORY_FLOOR] 起，不列小学期
- * （只有几周、内容太薄；年度手账里照样算它的课）。[TermStatus.ended] 始终只看校历。
+ * （只有几周、内容太薄；年度札记里照样算它的课）。[TermStatus.ended] 始终只看校历。
  */
-suspend fun termStatus(today: LocalDate = todayOnCampus(), history: Boolean = false): TermStatus {
+suspend fun termStatus(today: LocalDate = JournalClock.today(), history: Boolean = false): TermStatus {
     val all = knownTerms()
     val current = all.firstOrNull { today >= it.startDate && today <= it.endDate }
     val ended = all.filter { it.endDate < today }.maxByOrNull { it.start }
@@ -455,11 +468,10 @@ private suspend fun previousTermStats(
     val prev = previousRegularTerm(calendar, term) ?: return null
     // 金额只在上学期的流水确定是整学期的时候才比：补齐过整学期，或校园卡页那份快照明确覆盖了开学到期末。
     // 只查过开学一周的快照也能过 isPartial（首笔在开学两周内），按整学期周数一折算就错了
-    // 覆盖检查和统计用同一次读到的快照：分两次读，中间校园卡页存了一份更短的，统计出来的就是部分流水
-    val snap = if (termCardTransactions(env, account, prev.code) == null) runCatching { env.cardSnapshot(account) }.getOrNull() else null
-    val fullTerm = termCardTransactions(env, account, prev.code) != null ||
-        snap?.let { s -> s.transactionsComplete && s.rangeStart.isNotBlank() && s.rangeStart <= prev.start && s.rangeEnd >= prev.end } == true
-    val card = if (fullTerm) runCatching { cardStats(env, account, prev.code, prev.startDate, prev.endDate, snap) }.getOrNull() else null
+    val fullTerm = termCardTransactions(env, account, prev.code, prev.startDate, prev.endDate)
+    // 学校可能已经把那学期前面的清掉了，查全了也只有后半段：开学两周内没有流水就不比
+    val fromStart = fullTerm.orEmpty().any { tx -> dateOf(tx.time)?.let { it <= prev.startDate.plus(14, DateTimeUnit.DAY) } == true }
+    val card = if (fromStart) runCatching { cardStats(env, account, prev.code, prev.startDate, prev.endDate) }.getOrNull() else null
     val courses = runCatching { courseStats(env, account, prev.code, prev.weeks) }.getOrNull()
     if (card == null && courses == null) return null
     return PreviousTerm(
@@ -528,6 +540,8 @@ suspend fun loadTermReport(
         insights = runCatching { crossInsights(env, account, term, courses, card, study) }.getOrDefault(emptyList()),
         previous = runCatching { previousTermStats(env, account, term, calendar) }.getOrNull(),
         farewell = runCatching { farewellOf(env, account, term) }.getOrNull(),
+        // 这里拿不到学校登记的姓名，只用用户自己写过的称呼
+        author = CallNames.of(account, ""),
     )
 }
 
@@ -539,18 +553,18 @@ private suspend fun farewellOf(env: TermReportEnv, account: String?, term: Known
     val pg = AccountContext.activeAccountType == com.xjtu.toolbox.auth.AccountType.POSTGRADUATE
     val ceremony = YearEvents.graduation[years.grade + years.schoolingYears]
         ?.let { if (pg) it.postgradDay to it.postgrad else it.undergradDay to it.undergrad }
-    // 学期补齐的流水只到学期结束；校园卡页那份快照可能更新，两份合起来看最后刷在哪
-    val txs = (termCardTransactions(env, account, term.code).orEmpty() + runCatching { env.cardSnapshot(account) }.getOrNull()?.transactions.orEmpty())
+    // 学期补齐的流水只到学期结束；校园卡页那份快照可能更新，两份合起来看最后一顿在哪
+    val txs = (termCardTransactions(env, account, term.code, term.startDate, term.endDate).orEmpty() + runCatching { env.cardSnapshot(account) }.getOrNull()?.transactions.orEmpty())
         .distinctBy { it.uniqueKey() }.filter { tx -> dateOf(tx.time)?.let { it >= term.startDate } == true }
-    val (meal, swipe) = lastSwipesOf(txs, todayOnCampus())
-    return Farewell(years.grade, pg, ceremony, lastClassOf(env, account, term), meal, swipe)
+    val meal = lastMealOf(txs, JournalClock.today())
+    return Farewell(years.grade, pg, ceremony, lastClassOf(env, account, term), meal)
 }
 
 /** 生日落在这学期里、那天又有记录时的那一句（见 [birthdayDay]）。 */
 private suspend fun termBirthday(env: TermReportEnv, account: String?, term: KnownTerm): BirthdayDay? {
     val birth = env.birthday(account) ?: return null
     val day = birthdayIn(birth, term.startDate, term.endDate) ?: return null
-    val txs = termCardTransactions(env, account, term.code)
+    val txs = termCardTransactions(env, account, term.code, term.startDate, term.endDate)
         ?: runCatching { env.cardSnapshot(account) }.getOrNull()?.transactions.orEmpty()
     val area = com.xjtu.toolbox.library.LibraryLog.readCards(account)
         .firstOrNull { dateOf(it.date) == day }
@@ -560,7 +574,7 @@ private suspend fun termBirthday(env: TermReportEnv, account: String?, term: Kno
 
 /** 这学期的口味画像（[com.xjtu.toolbox.card.HometownTaste]，和校园卡页同一份判据）。 */
 private suspend fun termTaste(env: TermReportEnv, account: String?, term: KnownTerm): com.xjtu.toolbox.card.TasteProfile {
-    val txs = (termCardTransactions(env, account, term.code)
+    val txs = (termCardTransactions(env, account, term.code, term.startDate, term.endDate)
         ?: runCatching { env.cardSnapshot(account) }.getOrNull()?.transactions.orEmpty())
         .filter { tx -> dateOf(tx.time)?.let { it in term.startDate..term.endDate } == true }
     return com.xjtu.toolbox.card.HometownTaste.profile(provinceOfAccount(account), txs)
@@ -646,7 +660,7 @@ private suspend fun dailyActivity(env: TermReportEnv, account: String?, code: St
     com.xjtu.toolbox.util.LmsSubmitLog.all(account)
         .forEach { bump(localOf(it.submittedAt).date, 3) }
     val cardPerDay = HashMap<LocalDate, Int>()
-    (termCardTransactions(env, account, code) ?: env.cardSnapshot(account)?.transactions)
+    (termCardTransactions(env, account, code, start, until) ?: env.cardSnapshot(account)?.transactions)
         ?.forEach { tx -> dateOf(tx.time)?.let { cardPerDay.add(it, 1) } }
     cardPerDay.forEach { (d, c) -> bump(d, c.coerceAtMost(6)) }
     AppUsage.between(start, until).filter { it.second == "launch" }
@@ -667,7 +681,7 @@ private suspend fun crossInsights(
 ): List<CrossInsight> = buildList {
     val start = term.startDate
     val end = term.endDate
-    val txs = (termCardTransactions(env, account, term.code)
+    val txs = (termCardTransactions(env, account, term.code, start, end)
         ?: env.cardSnapshot(account)?.transactions).orEmpty()
         .filter { tx -> dateOf(tx.time)?.let { it in start..end } == true && tx.amount < 0 }
     val meals = txs.filter { categoryOf(it) == "餐饮" && it.time.length >= 16 }
@@ -687,9 +701,8 @@ private suspend fun crossInsights(
         val mealDays = meals.mapNotNull { dateOf(it.time) }.toSet()
         val earlyWithMeal = earlyDates.filter { it in mealDays }
         if (earlyWithMeal.size >= 6) {
-            val breakfastDates = meals.filter {
-                val h = it.time.drop(11).take(2).toIntOrNull() ?: -1
-                h in 5..9
+            val breakfastDates = meals.filter { tx ->
+                tx.time.drop(11).take(2).toIntOrNull()?.let(::mealSlotOf) == "早餐"
             }.mapNotNull { dateOf(it.time) }.toSet()
             val earlyBf = earlyWithMeal.count { it in breakfastDates }
             val pct = earlyBf * 100 / earlyWithMeal.size
@@ -743,11 +756,8 @@ private suspend fun crossInsights(
         val windowStart = exStart.plus(-7, DateTimeUnit.DAY)
         val libCards = com.xjtu.toolbox.library.LibraryLog.readCards(account)
             .filter { c -> dateOf(c.date)?.let { it in windowStart..exEnd } == true }
-        val examNightMeals = meals.count { tx ->
-            val d = dateOf(tx.time) ?: return@count false
-            val h = tx.time.drop(11).take(2).toIntOrNull() ?: return@count false
-            d in windowStart..exEnd && (h >= 22 || h in 0..3)
-        }
+        val examNightMeals = analyzeMealTimes(meals.filter { tx -> dateOf(tx.time)?.let { it in windowStart..exEnd } == true })
+            .first["夜宵"]?.count ?: 0
         val parts = buildList {
             if (libCards.size >= 3) add("约了 ${libCards.size} 次图书馆座位")
             if (examNightMeals >= 3) add("吃了 $examNightMeals 顿夜宵")
@@ -961,27 +971,22 @@ internal fun todoStats(account: String?, start: LocalDate, until: LocalDate): To
     )
 }
 
-/** [snapshot]：调用方已经读过的快照（要和它自己的覆盖检查用同一份）；不给就现读。 */
 private suspend fun cardStats(
     env: TermReportEnv,
     account: String?,
     code: String,
     start: LocalDate,
     until: LocalDate,
-    snapshot: com.xjtu.toolbox.card.CampusCardSnapshot? = null,
 ): CardStats? {
-    // 优先用生成前补齐的整学期流水；没补过才用校园卡页那份快照（可能只有最近几页）
-    val fullTerm = termCardTransactions(env, account, code)
-    val snap = if (fullTerm == null) snapshot ?: env.cardSnapshot(account) else null
-    val source = fullTerm ?: snap?.transactions ?: return null
+    // 没齐才用存着的那部分（可能只有最近一段）
+    val fullTerm = termCardTransactions(env, account, code, start, until)
+    val source = fullTerm ?: env.cardSnapshot(account)?.transactions ?: return null
     fun dateOf(tx: Transaction) = dateOf(tx.time)
     val txs = source.filter { tx -> dateOf(tx)?.let { it in start..until } == true }
     val spent = txs.filter { it.amount < 0 }
     if (spent.isEmpty()) return null
     val firstDate = txs.mapNotNull(::dateOf).min()
-    val snapCovered = snap != null && snap.transactionsComplete && snap.rangeStart.isNotBlank() &&
-        snap.rangeStart <= start.toString() && snap.rangeEnd >= until.toString()
-    val isPartial = fullTerm == null && !snapCovered && firstDate > start.plus(14, DateTimeUnit.DAY)
+    val isPartial = fullTerm == null && firstDate > start.plus(14, DateTimeUnit.DAY)
     val byDay = spent.groupBy { dateOf(it)!! }
     // 相邻两个刷卡日之间空了几天；开学前、期末后不算
     val quiet = byDay.keys.sorted().zipWithNext().maxByOrNull { (a, b) -> b.toEpochDays() - a.toEpochDays() }
@@ -997,7 +1002,7 @@ private suspend fun cardStats(
         activeDays = byDay.size,
         monthly = spent.groupBy { it.time.take(7) }.map { (m, l) -> m to l.sumOf { -it.amount } }.sortedBy { it.first },
         categories = categorizeSpending(txs).toList().take(5),
-        meal = MealReport.build(txs) { categoryOf(it) == "餐饮" },
+        meal = MealReport.build(txs),
         priciest = spent.minByOrNull { it.amount },
         priciestDay = byDay.mapValues { (_, l) -> l.sumOf { -it.amount } }.maxByOrNull { it.value }?.toPair(),
         topWeekday = byDay.entries.groupBy { it.key.dayOfWeek.ordinal }
@@ -1008,6 +1013,12 @@ private suspend fun cardStats(
         perWeekday = (0..6).map { d -> byDay.filterKeys { it.dayOfWeek.ordinal == d }.values.sumOf { l -> l.sumOf { -it.amount } } },
         quietStreak = quiet,
         isPartial = isPartial,
+        swipes = spent.size,
+        // isPartial 只看开头缺没缺；这几页要从开学到结束都有
+        eating = if (fullTerm == null) null else {
+            val days = (until.toEpochDays() - start.toEpochDays() + 1).toInt()
+            mealStory(txs, days, split = start.plus(days / 2, DateTimeUnit.DAY))
+        },
     )
 }
 

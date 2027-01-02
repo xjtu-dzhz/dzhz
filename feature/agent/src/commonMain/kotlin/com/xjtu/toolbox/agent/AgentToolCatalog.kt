@@ -6,7 +6,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 // read_zyxf_file 与 get_lms_activity 读附件共用的参数说明
-private const val DOC_READ_NOTE = "auto 文字优先，扫描页能 OCR 就转文字、否则给页面图；doc(x)/ppt(x)/xlsx 取正文，图片直接看。读过的有缓存。"
+private const val DOC_READ_NOTE = "auto 文字优先，扫描页能 OCR 就转文字、否则给页面图；docx/pptx/xlsx 取正文，老式 doc/ppt 能 OCR 才读得了，图片直接看。读过的有缓存。"
 private const val DOC_PAGES_PROP = "页码从 1 起：5、3-5、1,3,7-8。缺省：前 2 页。PDF 文字最多 20 页、页面图最多 4 页；其他长文本按段号。"
 private const val DOC_MODE_PROP = "PDF：info=每页首行；search=按 query 找页；text=只要文字；images=页面图（公式、图表）；auto=默认。"
 private const val DOC_QUERY_PROP = "mode=search 的检索词。"
@@ -60,11 +60,11 @@ fun agentToolDefinitions(
         )))
     arr.add(agentTool("get_empty_rooms",
         "空闲教室，可按教学楼、日期、节次筛选；有起点时按步行距离由近到远，只查最近的 5 栋。" +
-            "结果首行写明起点和校区的来历（given/origin/preference/profile/default）以及当前节次；用户标记过「我坐这儿」时带 my_seat（哪间、能坐到几点）。" +
+            "结果首行写明起点和校区的来历（given/origin/setting/courses/profile/default）以及当前节次；用户标记过「我坐这儿」时带 my_seat（哪间、能坐到几点）。" +
             "能坐到几点按当天课表算，课表里没有的临时借用（考试、活动）看不到。",
         agentParams(*buildList {
             add("from" to agentStrProp(if (!roomLocation) "起点：楼名、教室、食堂、宿舍。需提供地点名称。" else "起点：楼名、教室（主楼A-403）、食堂、宿舍、「我的位置」。缺省：不给 campus 和 building 时为用户此刻位置（能定位的端）。"))
-            add("campus" to agentEnumProp("缺省：起点所在校区，其次偏好里的校区、学籍校区，都没有为兴庆校区。", "兴庆校区", "雁塔校区", "曲江校区", "创新港校区"))
+            add("campus" to agentEnumProp("缺省：起点所在校区，其次用户的常用校区。", "兴庆校区", "雁塔校区", "曲江校区", "创新港校区"))
             add("building" to agentStrProp("楼名，课表、地图的叫法都认，如 主楼A、中心二楼、1号巨构。缺省：全校区。"))
             add("date" to agentStrProp("今天/明天/yyyy-MM-dd。缺省：今天。"))
             add("view" to if (!liveRoomStatus) agentEnumProp("按课表查询空闲节次，不代表现场占用。", "auto", "slots") else agentEnumProp("slots=按课表的全天各节空闲，可查未来；status=此刻实时占用，仅今天且仅兴庆、雁塔、创新港；both=两者；auto=自动。", "auto", "slots", "status", "both"))
@@ -74,7 +74,7 @@ fun agentToolDefinitions(
             add("until" to agentStrProp("HH:mm，只要从现在起能一直坐到这个时刻的，仅今天。"))
             add("room" to agentStrProp("教室名，如 主楼A-403：只看这一间今天能坐到几点，正在上课的也给。"))
             if (AgentCapability.STUDY_SEAT in honored) {
-                add("seat" to agentEnumProp("set=记下用户坐在 room 这间（同时只记一间，当天有效，有课前 10 分钟提醒）；clear=取消。用户要求时才用，执行前会弹窗让用户确认。", "set", "clear"))
+                add("seat" to agentEnumProp("set=记下用户坐在 room 这间（同时只记一间，当天有效，有课前 10 分钟提醒）；clear=取消。用户要求时才用。", "set", "clear"))
             }
         }.toTypedArray())))
     arr.add(agentTool("get_attendance",
@@ -104,14 +104,14 @@ fun agentToolDefinitions(
             "limit" to agentIntProp("条数，默认 10，上限 20。"),
         )))
     arr.add(agentTool("advisor_contact",
-        "我的辅导员、班主任的电话和办公室（来自学籍档案）。",
+        "我的辅导员、班主任的姓名、电话和办公室（来自学籍档案）。",
         agentParams()))
     arr.add(agentTool("preference",
         "本机长期记住的用户偏好与个人信息：列出、写入、改名或删除，返回改后的完整清单。" +
-            "键名为校区、学院、专业、年级、书院的条目会覆盖学校系统里的信息。",
+            "键名为学院、专业、年级、书院的条目会覆盖学校系统里的信息。常用校区和怎么称呼用户不记在这里，在应用设置里改。",
         agentParams(
             "action" to agentEnumProp("list=只列出。缺省：按 key/value 写入或删除。", "list"),
-            "key" to agentStrProp("偏好名。与已有键相同或互相包含（所在校区/校区）时覆盖那一条。"),
+            "key" to agentStrProp("偏好名。与已有键相同或互相包含（喜欢的食堂/食堂）时覆盖那一条。"),
             "value" to agentStrProp("内容，一句。缺省：删除这一条。"),
             "old_key" to agentStrProp("改名时的旧键名。"),
         )))
@@ -154,7 +154,7 @@ fun agentToolDefinitions(
     arr.add(agentTool("get_library",
         "图书馆：本人当前座位预约和各区域空座；给 area 返回该区域的空座和平面图。需图书馆登录。",
         agentParams(
-            "campus" to agentEnumProp(if (!switchLibraryCampus) "仅查询图书馆账号的当前校区，不切换校区。" else "缺省：偏好里的校区，没有时为账号在图书馆系统里的当前校区。", "兴庆", "雁塔", "创新港"),
+            "campus" to agentEnumProp(if (!switchLibraryCampus) "仅查询图书馆账号的当前校区，不切换校区。" else "缺省：账号在图书馆系统里的当前校区。", "兴庆", "雁塔", "创新港"),
             "area" to agentStrProp("区域名，模糊，如 北楼二层外文库。缺省：列出全部区域和空座数。"),
         )))
     arr.add(agentTool("list_zyxf",

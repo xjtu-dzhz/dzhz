@@ -25,6 +25,7 @@ import androidx.compose.ui.util.trace
 import com.xjtu.toolbox.cache.SavedPagesHost
 import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.RefreshHomeOnReturn
+import com.xjtu.toolbox.main.HomeReturn
 import com.xjtu.toolbox.main.LocalPidaiStage
 import com.xjtu.toolbox.main.LoginGate
 import com.xjtu.toolbox.main.SiteLoginHost
@@ -65,7 +66,7 @@ interface MobilePageHost {
  */
 val LocalAppNavBack = staticCompositionLocalOf<() -> Unit> { error(CoreStrings.current.errorNavBackMissing) }
 
-/** 横向手势归页面自己用的（翻页、网页横滚、小游戏、手账）：关掉页内右滑返回，屏幕边缘的系统返回照常。 */
+/** 横向手势归页面自己用的（翻页、网页横滚、小游戏、札记）：关掉页内右滑返回，屏幕边缘的系统返回照常。 */
 private val noSwipeBack: Set<KClass<out AppRoute>> = setOf(
     AppRoute.Jiaocai1Reader::class, AppRoute.Browser::class, AppRoute.TermReport::class,
     AppRoute.GameMerge::class, AppRoute.GameBlocks::class, AppRoute.GameHop::class,
@@ -150,7 +151,10 @@ fun MobileNavHost(
             pages(expand)
         }
     }
-    RefreshHomeOnReturn({ backStack.lastOrNull() as? AppRoute }, onReturnHome)
+    RefreshHomeOnReturn({ backStack.lastOrNull() as? AppRoute }) { from ->
+        HomeReturn.note(from)
+        onReturnHome(from)
+    }
 }
 
 /**

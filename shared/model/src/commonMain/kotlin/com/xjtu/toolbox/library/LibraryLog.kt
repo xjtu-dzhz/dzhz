@@ -4,8 +4,12 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.JournalClock
+import com.xjtu.toolbox.util.UsageLog
+import com.xjtu.toolbox.util.campusEpochMsOf
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlinx.serialization.Serializable
-import kotlin.time.Clock
 
 /** 「我的预约」页上的一张预约卡（当前那张或历史卡）：哪天、哪个馆、哪个区域的哪个座、什么结果。 */
 @Serializable
@@ -42,10 +46,9 @@ object LibraryLog {
     const val ENDED = "结束"
 
     /** 最多保留多少天。 */
-    const val KEEP_DAYS = 400
-    private const val KEEP_MS = KEEP_DAYS * 24L * 3600 * 1000
-    private const val MAX_CARDS = 800
-    private const val MAX_MARKS = 4000
+    const val KEEP_DAYS = UsageLog.KEEP_DAYS
+    private const val MAX_CARDS = 1600
+    private const val MAX_MARKS = 8000
     private val lock = Any()
 
     /** 各账号上一次写进去的预约卡，内容一样就不再读写盘。 */
@@ -71,12 +74,12 @@ object LibraryLog {
     @kotlin.concurrent.Volatile
     var markBackend: MarkBackend? = null
 
-    fun recordCards(account: String?, cards: List<LibraryCard>, now: Long = Clock.System.now().toEpochMilliseconds()) {
+    fun recordCards(account: String?, cards: List<LibraryCard>) {
         if (cards.isEmpty()) return
         val id = account.orEmpty()
         synchronizedBlock(lock) {
             if (lastCards[id] == cards) return@synchronizedBlock
-            val oldest = dateBefore(now, KEEP_MS)
+            val oldest = JournalClock.keepSince()?.toString().orEmpty()
             val merged = LinkedHashMap<String, LibraryCard>()
             readCards(account).filter { it.date >= oldest }.forEach { merged[it.key] = it }
             // 同一张卡后来的状态覆盖先前的（已预约 → 使用中 → 已完成）；馆名没认出来时沿用旧的
@@ -94,7 +97,7 @@ object LibraryLog {
         seat: String?,
         status: String?,
         desk: Boolean = false,
-        now: Long = Clock.System.now().toEpochMilliseconds(),
+        now: Long = JournalClock.nowMs(),
     ) {
         val id = account.orEmpty()
         synchronizedBlock(lock) {
@@ -115,10 +118,11 @@ object LibraryLog {
             if (last != null && last.area == mark.area && last.seat == mark.seat && last.status == mark.status && last.desk == mark.desk) {
                 return@synchronizedBlock
             }
-            if (backend?.append(name, mark, now - KEEP_MS, MAX_MARKS) != true) {
+            val oldest = JournalClock.keepSince()?.let { campusEpochMsOf(LocalDateTime(it, LocalTime(0, 0))) } ?: 0
+            if (backend?.append(name, mark, oldest, MAX_MARKS) != true) {
                 // 只读界面可把损坏记录显示为空，写入时必须保留原文，且不能缓存未写入的状态。
                 val previous = readMarksOrNull(account) ?: return@synchronizedBlock
-                val list = (previous.filter { now - it.at < KEEP_MS } + mark).takeLast(MAX_MARKS)
+                val list = (previous.filter { it.at > oldest } + mark).takeLast(MAX_MARKS)
                 store(account).putString(KEY_MARKS, AppJson.encodeToString(list))
             }
             lastMark[id] = mark
@@ -132,9 +136,6 @@ object LibraryLog {
 
     private fun readMarksOrNull(account: String?): List<LibraryMark>? =
         runCatching { AppJson.decodeFromString<List<LibraryMark>>(store(account).getString(KEY_MARKS) ?: "[]") }.getOrNull()
-
-    private fun dateBefore(now: Long, ms: Long): String =
-        kotlin.time.Instant.fromEpochMilliseconds(now - ms).toString().take(10)
 
     private const val KEY_CARDS = "cards"
     private const val KEY_MARKS = "marks"

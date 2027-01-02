@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.mobile.KtorPluginsSignal
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
-import com.xjtu.toolbox.campus.iosWebVpn
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.home.HomeQuickRoutes
 import com.xjtu.toolbox.inbox.SelfTodo
@@ -43,9 +43,7 @@ import com.xjtu.toolbox.plugin.MAX_PACKAGE_ENTRIES
 import com.xjtu.toolbox.plugin.MarketArtifactSelector
 import com.xjtu.toolbox.plugin.MarketEntry
 import com.xjtu.toolbox.plugin.MarketIndex
-import com.xjtu.toolbox.plugin.MobilePluginDetailScreen
 import com.xjtu.toolbox.plugin.MobilePluginToolsScreen
-import com.xjtu.toolbox.plugin.MobilePluginsPage
 import com.xjtu.toolbox.plugin.PLUGIN_ID_PATTERN
 import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.plugin.PluginBlobCache
@@ -87,8 +85,6 @@ import com.xjtu.toolbox.plugin.isSafePluginPath
 import com.xjtu.toolbox.plugin.kmpPluginUserProfileError
 import com.xjtu.toolbox.plugin.kmpPluginUserProfileJson
 import com.xjtu.toolbox.plugin.requireCurrent
-import com.xjtu.toolbox.plugin.webTarget
-import com.xjtu.toolbox.plugin.webVpnEnabled
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatFixed
@@ -128,8 +124,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -256,28 +250,13 @@ private val hostCacheLock = NSRecursiveLock()
 private var cachedWorkspace: IosWorkspace? = null
 private var cachedHost: IosPluginHost? = null
 
-internal object IosPluginSignals {
-    private val _agentHandoffRevision = MutableStateFlow(0)
-    val agentHandoffRevision = _agentHandoffRevision.asStateFlow()
-
-    private val _homePinsRevision = MutableStateFlow(0)
-    val homePinsRevision = _homePinsRevision.asStateFlow()
-
-    private val _scheduleDraftRevision = MutableStateFlow(0)
-    val scheduleDraftRevision = _scheduleDraftRevision.asStateFlow()
-
-    fun bumpAgentHandoff() { _agentHandoffRevision.update { it + 1 } }
-    fun bumpHomePins() { _homePinsRevision.update { it + 1 } }
-    fun bumpScheduleDraft() { _scheduleDraftRevision.update { it + 1 } }
-}
-
 @Composable
-private fun rememberIosPluginHost(context: IosPageContext): IosPluginHost {
-    val host = remember(context.workspace) { obtainIosPluginHost(context) }
+private fun rememberIosPluginHost(workspace: IosWorkspace, open: (AppRoute) -> Unit): IosPluginHost {
+    val host = remember(workspace) { obtainIosPluginHost(workspace, open) }
     val dark = LocalIsDarkTheme.current
     val primary = DzhzTheme.colors.accent.toArgb()
     SideEffect {
-        host.attachNavigator(context.open)
+        host.attachNavigator(open)
         host.updateTheme(dark, primary)
     }
     return host
@@ -301,17 +280,17 @@ internal fun ensureIosPluginHost(workspace: IosWorkspace): IosPluginHost {
     }
 }
 
-private fun obtainIosPluginHost(context: IosPageContext): IosPluginHost {
+private fun obtainIosPluginHost(workspace: IosWorkspace, open: (AppRoute) -> Unit): IosPluginHost {
     hostCacheLock.lock()
     try {
         val current = cachedHost
-        if (cachedWorkspace === context.workspace && current != null) {
-            current.attachNavigator(context.open)
+        if (cachedWorkspace === workspace && current != null) {
+            current.attachNavigator(open)
             return current
         }
         current?.dispose()
-        val created = IosPluginHost(context.workspace, context.open)
-        cachedWorkspace = context.workspace
+        val created = IosPluginHost(workspace, open)
+        cachedWorkspace = workspace
         cachedHost = created
         return created
     } finally {
@@ -358,7 +337,7 @@ private fun triggerIosHaptic(style: String): Boolean {
 /**
  * Bounded raw-DEFLATE + CRC32 codec backed by Apple's system `zlib`.
  */
-private val iosZipCodec = object : BoundedZip.Codec {
+internal val iosZipCodec: BoundedZip.Codec = object : BoundedZip.Codec {
     override fun inflateRaw(input: ByteArray, offset: Int, length: Int, emit: (ByteArray, Int) -> Unit) {
         if (length <= 0) return
         memScoped {
@@ -1646,7 +1625,7 @@ internal class IosPluginHost(
         val context = contextJson.take(MAX_HANDOFF_CONTEXT_CHARS).takeIf { it.isNotBlank() }
         return withContext(Dispatchers.Main) {
             handoffs.request(pluginId, boundedPrompt, context) {
-                IosPluginSignals.bumpAgentHandoff()
+                KtorPluginsSignal.changed()
                 openRouteCallback(AppRoute.Agent)
             }
         }
@@ -1686,7 +1665,7 @@ internal class IosPluginHost(
         val encoded = buildJsonArray { current.forEach { add(JsonPrimitive(it)) } }.toString()
         homePinsStore.putString(pluginId, encoded)
         iosSettings.pinnedQuickRoutes = settingsPinned
-        IosPluginSignals.bumpHomePins()
+        KtorPluginsSignal.changed()
         return buildJsonObject {
             put("ok", true)
             put("target", target)
@@ -1696,7 +1675,7 @@ internal class IosPluginHost(
 
     /** Only remove shortcuts the editor actually showed, even while the plugin catalog is loading. */
     fun onHomePinsEdited(removedIds: Set<String>) {
-        if (removedIds.isEmpty()) return IosPluginSignals.bumpHomePins()
+        if (removedIds.isEmpty()) return KtorPluginsSignal.changed()
         for (pluginId in homePinsStore.keys()) {
             val existing = readStoredHomePins(pluginId)
             val filtered = existing.filterNot { target ->
@@ -1711,7 +1690,7 @@ internal class IosPluginHost(
                 }
             }
         }
-        IosPluginSignals.bumpHomePins()
+        KtorPluginsSignal.changed()
     }
 
     private fun defaultPluginRouteId(pluginId: String): String {
@@ -1794,7 +1773,7 @@ internal class IosPluginHost(
             put("createdAtMs", Clock.System.now().toEpochMilliseconds())
         }
         if (!scheduleDrafts.offer(pluginId, epoch, draft)) return pluginErrorJson("session_expired")
-        IosPluginSignals.bumpScheduleDraft()
+        KtorPluginsSignal.changed()
         openRouteCallback(AppRoute.Schedule)
         return buildJsonObject {
             put("ok", true)
@@ -1919,90 +1898,24 @@ internal class IosPluginHost(
 }
 
 @Composable
-internal fun IosPluginsPage(context: IosPageContext) {
-    val host = rememberIosPluginHost(context)
-    MobilePluginsPage(
-        host = host,
-        onBack = context.back,
-        onOpenDetail = { pluginId -> context.open(AppRoute.PluginDetail(pluginId)) },
-    )
-}
-
-@Composable
-internal fun IosPluginDetailPage(context: IosPageContext, pluginId: String) {
-    val host = rememberIosPluginHost(context)
-    MobilePluginDetailScreen(
-        host = host,
-        pluginId = pluginId,
-        onBack = context.back,
-    )
-}
-
-@Composable
-internal fun IosPluginToolsPage(context: IosPageContext, pluginId: String) {
-    val host = rememberIosPluginHost(context)
+internal fun IosPluginToolsPage(workspace: IosWorkspace, pluginId: String, onBack: () -> Unit, onOpen: (AppRoute) -> Unit) {
+    val host = rememberIosPluginHost(workspace, onOpen)
     MobilePluginToolsScreen(
         host = host,
         pluginId = pluginId,
-        onBack = context.back,
+        onBack = onBack,
     )
 }
 
 @Composable
-internal fun IosPluginWebPage(context: IosPageContext, pluginId: String) {
-    val host = rememberIosPluginHost(context)
-    var session by remember(host, pluginId) { mutableStateOf<PluginArchiveStore.WebSession?>(null) }
-    var error by remember(host, pluginId) { mutableStateOf<String?>(null) }
-    var targetUrl by remember(host, pluginId) { mutableStateOf<String?>(null) }
-    var title by remember(host, pluginId) { mutableStateOf(IosStrings.current.pluginsWebTitle) }
-
-    LaunchedEffect(host, pluginId) {
-        error = null
-        targetUrl = null
-        try {
-            val opened = withContext(Dispatchers.IO) { host.archiveStore.openWeb(pluginId) }
-            title = opened.record.manifest.name.ifBlank { IosStrings.current.pluginsWebTitle }
-            if (context.demo != null && opened.record.webVpnEnabled()) {
-                error = IosStrings.current.pluginsWebDemoVpnBlocked
-                return@LaunchedEffect
-            }
-            val target = opened.record.webTarget(
-                gatewayOrigin = IOS_WEBVPN_GATEWAY_ORIGIN,
-                throughGateway = iosWebVpn::toVpnUrl,
-                demo = context.demo != null,
-            )
-            session = opened
-            targetUrl = target.url
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (failure: Exception) {
-            error = failure.message?.takeIf { it.isNotBlank() } ?: IosStrings.current.commonLoadFailed
-        }
-    }
-
-    val activeSession = session
-    LaunchedEffect(activeSession) {
-        if (activeSession != null) {
-            activeSession.awaitRemoval()
-            context.back()
-        }
-    }
-
-    val url = targetUrl
-    if (url != null && error == null) {
-        IosBrowserPage(context, AppRoute.Browser(url = url, external = true))
-    } else {
-        PluginWebStatusPage(
-            title = title,
-            error = error,
-            onBack = context.back,
-        )
-    }
-}
-
-@Composable
-internal fun IosPluginRunPage(context: IosPageContext, pluginId: String, pageId: String) {
-    val host = rememberIosPluginHost(context)
+internal fun IosPluginRunPage(
+    workspace: IosWorkspace,
+    pluginId: String,
+    pageId: String,
+    onBack: () -> Unit,
+    onOpen: (AppRoute) -> Unit,
+) {
+    val host = rememberIosPluginHost(workspace, onOpen)
     var reloadTick by remember(host, pluginId, pageId) { mutableIntStateOf(0) }
     var readyRecord by remember(host, pluginId, pageId, reloadTick) { mutableStateOf<PluginRecord?>(null) }
     var loadError by remember(host, pluginId, pageId, reloadTick) { mutableStateOf<String?>(null) }
@@ -2044,14 +1957,14 @@ internal fun IosPluginRunPage(context: IosPageContext, pluginId: String, pageId:
             pluginId = loaded.id,
             pageId = targetPage,
             screenUxLeases = host.screenUxLeases,
-            onBack = context.back,
+            onBack = onBack,
             onReload = { reloadTick++ },
         )
     } else {
         PluginWebStatusPage(
             title = title,
             error = loadError,
-            onBack = context.back,
+            onBack = onBack,
         )
     }
 }

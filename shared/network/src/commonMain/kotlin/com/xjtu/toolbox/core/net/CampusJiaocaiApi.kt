@@ -11,16 +11,13 @@ import io.ktor.client.HttpClient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** 教材中心（`jiaocai.lib.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [JiaocaiSource]。 */
+/** 教材中心（`jiaocai.lib.xjtu.edu.cn`）的网页端取数，走 `:server`（`docs/api-contract.md`），实现 [JiaocaiSource]。 */
 class CampusJiaocaiApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : JiaocaiSource {
 
     override suspend fun search(keyword: String): List<JiaocaiBook> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.jiaocaiSearch, baseUrl, SEARCH_PATH, listOf(KEYWORD_PARAM to keyword))
         return data.arr("books").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
@@ -42,7 +39,6 @@ class CampusJiaocaiApi(
     }
 
     override suspend fun fetchSsno(book: JiaocaiBook): String? {
-        requireServe()
         val data = client.serveData(
             NetworkStrings.current.jiaocaiGetSsno,
             baseUrl,
@@ -55,10 +51,6 @@ class CampusJiaocaiApi(
         )
         // `null`、空串或缺字段都当「这本书没有开放本地全文」。
         return data["ssno"].safeStringOrNull()?.takeIf { it.isNotBlank() }
-    }
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("textbook search", "$SEARCH_PATH + $SSNO_PATH")
     }
 }
 

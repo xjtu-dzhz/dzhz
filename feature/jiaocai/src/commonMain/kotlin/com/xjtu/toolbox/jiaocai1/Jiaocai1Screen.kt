@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.jiaocai1
 
 import androidx.compose.foundation.layout.Arrangement
+import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.lists.PageList
@@ -81,6 +82,7 @@ import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStringsTable
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.ui.components.BelowTopBar
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.page.AppTabPager
 import kotlin.time.Clock
@@ -201,7 +203,7 @@ fun Jiaocai1BrowseContent(
     // 分类树什么时候出现：没限定分类，并且关键词为空或者还没按下检索。
     val showBrowse = vm.cls.isBlank() && (vm.keyword.isBlank() || vm.result == null) &&
         !vm.loading && vm.error == null
-    run {
+    BelowTopBar {
         SearchTab(
             showBrowse = showBrowse,
             browse = {
@@ -461,7 +463,7 @@ private fun SearchTab(
                 var choosing by remember { mutableStateOf(false) }
                 Box {
                     AppFilterChip(choosing, { choosing = true }, strings.filterByField(field.localizedLabel(strings)), opensMenu = true)
-                    AppDropdownMenu(choosing, { choosing = false }) { Jiaocai1SearchField.entries.forEach { one -> option(one.localizedLabel(strings), selected = one == field) { onFieldChange(one) } } }
+                    AppDropdownMenu(choosing, { choosing = false }, morph = MenuMorph.FromTab) { Jiaocai1SearchField.entries.forEach { one -> option(one.localizedLabel(strings), selected = one == field) { onFieldChange(one) } } }
                 }
                 if (clsName.isNotBlank()) {
                     // 整条链路，太长时中间折成「…」
@@ -649,9 +651,8 @@ private fun CategoryTab(
     val strings = JiaocaiStrings.current
     // 上次失败的留给用户点重试：每次切过来都自动重来，会反复登录学校
     LaunchedEffect(vm, active) { if (active && vm.categoryErrorText == null) vm.loadCategories() }
-    BackHandler(enabled = vm.categoryPath.isNotEmpty()) {
-        vm.categoryPath = vm.categoryPath.dropLast(1)
-    }
+    val goUp = { vm.categoryPath = vm.categoryPath.dropLast(1) }
+    BackHandler(enabled = vm.categoryPath.isNotEmpty(), onBack = goUp)
 
     Column(Modifier.fillMaxSize()) {
         when {
@@ -674,6 +675,7 @@ private fun CategoryTab(
                     contentKey = { path -> path.joinToString("/") { it.id } },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     label = "jiaocai1Category",
+                    onBack = goUp.takeIf { vm.categoryPath.isNotEmpty() },
                 ) { path ->
                     CategoryLevel(
                         path = path,

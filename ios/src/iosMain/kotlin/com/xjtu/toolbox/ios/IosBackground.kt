@@ -1,8 +1,14 @@
+@file:OptIn(ExperimentalUuidApi::class)
+
 package com.xjtu.toolbox.ios
 
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.campus.IosReminderReader
+import com.xjtu.toolbox.campus.iosBus
 import com.xjtu.toolbox.campus.iosCommunityReader
 import com.xjtu.toolbox.campus.iosReminderNotices
 import com.xjtu.toolbox.campus.readSilently
@@ -15,12 +21,12 @@ import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.XjtuDeepLink
-import com.xjtu.toolbox.notification.CampusCardReminder
+import com.xjtu.toolbox.notification.CampusReminderWork
 import com.xjtu.toolbox.notification.CampusWatch
 import com.xjtu.toolbox.notification.CommunityWatch
-import com.xjtu.toolbox.notification.GradeCursorStore
-import com.xjtu.toolbox.notification.GradeReminder
-import com.xjtu.toolbox.notification.LmsReminder
+import com.xjtu.toolbox.notification.ExamReminders
+import com.xjtu.toolbox.notification.NoticeActions
+import com.xjtu.toolbox.notification.NoticeHandoff
 import com.xjtu.toolbox.notification.NoticePresentation
 import com.xjtu.toolbox.notification.NoticeWatchRefresh
 import com.xjtu.toolbox.notification.NoticeWatchSchedule
@@ -28,8 +34,9 @@ import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderMessage
 import com.xjtu.toolbox.notification.ReminderState
+import com.xjtu.toolbox.notification.ReportReminders
 import com.xjtu.toolbox.notification.ScheduleReminder
-import com.xjtu.toolbox.notification.optionalReminderRead
+import com.xjtu.toolbox.schedule.TermCalendarAutoSync
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
@@ -37,6 +44,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
@@ -61,7 +69,7 @@ internal object IosBackground {
     private const val TAG = "IosBackground"
 
     /** 与 Info.plist 的 `BGTaskSchedulerPermittedIdentifiers` 一致；不一致时系统不接受登记，后台检查不会运行。 */
-    private const val REFRESH_ID = "com.xjtu.toolbox.refresh"
+    private const val REFRESH_ID = "com.xjtu.dzhz.refresh"
 
     /** 系统大约给 30 秒：检查最多用 24 秒，之后还有 [IosRefreshRound.SETTLE_MS] 收尾，合起来不超过 27 秒。 */
     private const val BUDGET_MS = 24_000L
@@ -110,13 +118,28 @@ internal object IosBackground {
     fun clearAccount(accountId: String) = IosRefreshRound.store(accountId).clear()
 }
 
+private fun ReminderMessage.toNotice() = IosNotice(
+    id = "now:$key",
+    title = title,
+    body = lines.ifEmpty { listOf(text) }.joinToString("\n", limit = 6),
+    // 带课程编号的学堂链接不能公开传，统一到学堂首页
+    link = XjtuDeepLink.linkFor(if (route is AppRoute.Lms) AppRoute.Lms() else route, spot) ?: "xjtu://inbox",
+    thread = tag,
+)
+
+/** 札记提醒的规则在公共层，这里只接缓存和系统通知。 */
+internal fun IosWorkspace.reportReminders() = ReportReminders(
+    accountId, { cache }, isCurrent = { demo == null && isCurrent() && !IosSystem.inDemo() },
+) { message ->
+    IosNotify.post(message.toNotice()) { block -> publishIfCurrent { if (!IosSystem.inDemo()) block() } }
+}
+
 /**
  * 一轮后台检查。全程静默：用单独的只读会话，不弹登录、不要验证码；
  * 哪一项失败就跳过，不在这一轮里重试。
  */
 internal object IosRefreshRound {
     private const val TAG = "IosRefresh"
-    private const val NOTICE_SYNCED = "last_sync_at"
 
     /** 收尾只读写本机，给个上限，免得日历库卡住时拖过系统的时限。 */
     const val SETTLE_MS = 3_000L
@@ -136,10 +159,16 @@ internal object IosRefreshRound {
             launch { step("学校通知") { schoolNotices(session) } } // l10n-ignore
             if (session != null) {
                 launch { step("社区") { community(session) } } // l10n-ignore
+                launch { step("校车") { buses(session, this@coroutineScope) } } // l10n-ignore
+                launch { step("年度札记") { workspaceOf(session, this@coroutineScope).reportReminders().year() } } // l10n-ignore
                 step("教务与校园卡") { campus(session, this) } // l10n-ignore
             }
         }
     }
+
+    /** 没有界面，但日程宿主、缓存都从它这里取，和前台读写的是同一份。 */
+    private fun workspaceOf(session: IosCampusSession, scope: CoroutineScope) =
+        IosWorkspace(iosAccounts, LocalDemoAccountSettings(), session, null, scope) {}
 
     private suspend fun step(name: String, block: suspend () -> Unit) = try {
         block()
@@ -147,6 +176,16 @@ internal object IosRefreshRound {
         throw cancelled
     } catch (failure: Exception) {
         Log.w(TAG, "$name 本轮跳过：${failure.message}") // l10n-ignore
+    }
+
+    /** 每周重复的校车，每天核对一次时刻表，提醒跟着重排。 */
+    private suspend fun buses(session: IosCampusSession, scope: CoroutineScope) {
+        if (!BusTrips.needsCheck(session.accountId)) return
+        val checked = runCatching { BusTrips.checkNearDays(session.accountId, iosBus) }
+        (checked.exceptionOrNull() as? CancellationException)?.let { throw it }
+        // 没查成的，提醒也往后排过了
+        IosSystem.sync(workspaceOf(session, scope))
+        checked.getOrThrow()
     }
 
     // ── 要登录的几项 ──
@@ -162,8 +201,7 @@ internal object IosRefreshRound {
         if (due.isEmpty() && !library) return
         if (!session.canRefreshSilently()) return
 
-        // 没有界面，但日程宿主、缓存都从它这里取，和前台读写的是同一份
-        val workspace = IosWorkspace(iosAccounts, LocalDemoAccountSettings(), session, null, scope) {}
+        val workspace = workspaceOf(session, scope)
         val round = CampusRound(workspace, session, state)
         try {
             session.readSilently(enabled = { !IosSystem.inDemo() }) { reader ->
@@ -231,97 +269,73 @@ internal object IosRefreshRound {
             session.publishIfCurrent { if (!IosSystem.inDemo()) block() }
         }
 
+        private val work = CampusReminderWork(state)
+        private fun owns() = !IosSystem.inDemo() && session.isCurrent()
+
         private suspend fun timetable(reader: IosReminderReader) {
-            val reading = ScheduleReminder.read(reader.timetable) { term -> reader.schedule(term) }
-            val reminder = ScheduleReminder(state)
-            val messages = reminder.check(
-                reading, owner, workspace.cache,
-                current = { current(ReminderKind.SCHEDULE) },
-                holidays = { workspace.schedule.holidays.peekCached(workspace.cache) },
+            work.scheduleBatch(
+                owner, ::owns, cache = { workspace.cache },
+                holidays = { workspace.holidays.peekCached(it) },
                 scheduleChanged = { changed = true },
                 examsChanged = { changed = true },
-            )
-            for (message in messages) {
-                // 临考提醒已经按时刻提前排给系统了，这里只记成提醒过
-                if (message.tag == ReminderMessage.EXAM || send(message)) reminder.delivered(message)
-                else reminder.undelivered(message, owner)
-            }
-            check(reading.schedule != null || reading.exams != null) { IosStrings.current.bgScheduleExamsMissing }
+                // 临考提醒按时刻提前排给系统，这里只更新依据，结束时重排
+                planExams = { reading, exams ->
+                    ExamReminders(owner, state).observe(reading.term, exams, reading.confirmed, iosNowMs())
+                    changed = true
+                    true
+                },
+            ) {
+                ScheduleReminder.read(reader.timetable) { term -> reader.schedule(term) }.also {
+                    check(it.schedule != null || it.exams != null) { IosStrings.current.bgScheduleExamsMissing }
+                }
+            }?.deliver(::send)
+            // 开了自动同步的，不用等打开日程页，系统日历跟着改。没变化时不写；每轮都核对，上次写到一半断了的这次补上
+            TermCalendarAutoSync.run(owner, workspace.cache, IosCalendar.source, Dispatchers.IO, ::owns)
         }
 
         private suspend fun grades(reader: IosReminderReader) {
             val terms = reader.grades()
+            work.collectBatch(CampusWatch.GRADES, owner, ::owns, { terms }, { null })?.deliver(::send)
             if (!current(ReminderKind.GRADE)) return
-            var fresh = 0
-            val message = GradeReminder(state).check(terms, owner) { fresh = it } ?: return
-            // 没发出去就记着门数，下次打开由小岱说
-            if (!send(message) && fresh > 0) GradeCursorStore.addPending(fresh, owner)
+            // iPhone 原先没有札记提醒，升级前就结束了的学期不补发
+            workspace.reportReminders().afterGrades(terms, skipEnded = true) { reader.timetable }
         }
 
         private suspend fun learning(reader: IosReminderReader) {
-            val reminders = LmsReminder(state)
-            val dueGeneration = state.generation(ReminderKind.LMS)
-            val messageGeneration = state.generation(ReminderKind.LMS_MESSAGE)
-            fun fresh(kind: ReminderKind) = !IosSystem.inDemo() && session.isCurrent() &&
-                state.lmsCurrent(kind, dueGeneration, messageGeneration)
-            val wantDue = current(ReminderKind.LMS)
-            val wantMessages = current(ReminderKind.LMS_MESSAGE)
-            val todos = if (wantDue) optionalReminderRead("作业") { reader.lmsTodos() } else null // l10n-ignore
-            val inbox = if (!wantMessages) null else optionalReminderRead("学堂消息") { // l10n-ignore
-                val enabled = { fresh(ReminderKind.LMS_MESSAGE) }
-                reminders.recentNotifications(enabled) { offset -> reader.lmsNotifications(offset, enabled) }
-            }
-            val visible = inbox?.let {
-                reminders.visibleMessages(it, wantDue, { fresh(ReminderKind.LMS_MESSAGE) }, reader::completedHomework)
-            }
-            val messages = buildList {
-                if (todos != null && fresh(ReminderKind.LMS)) {
-                    addAll(reminders.checkFilteredDue(todos, owner, dueGeneration,
-                        { fresh(ReminderKind.LMS) }, reader::completedHomework))
-                }
-                if (visible != null && fresh(ReminderKind.LMS_MESSAGE)) addAll(reminders.checkMessages(visible, owner, messageGeneration))
-            }
-            for (message in messages) {
-                val kind = if (message.tag == ReminderMessage.LMS) ReminderKind.LMS else ReminderKind.LMS_MESSAGE
-                val delivered = IosNotify.post(message.toNotice()) { submit ->
-                    session.publishIfCurrent {
-                        if (!IosSystem.inDemo() && state.lmsCurrent(kind, dueGeneration, messageGeneration)) submit()
-                    }
-                }
-                reminders.onDelivery(message, delivered)
-            }
-            check(todos != null || inbox != null) { IosStrings.current.bgLmsNoResponse }
+            work.learningBatch(owner, ::owns) { _, due, messages, reminders ->
+                work.readLearning(
+                    owner, reminders, due, messages, reader::lmsTodos,
+                    { offset -> reader.lmsNotifications(offset, messages) }, reader::completedHomework,
+                ).also { check(it.todos != null || it.messages != null) { IosStrings.current.bgLmsNoResponse } }
+            }?.deliver(::send)
         }
 
         private suspend fun balance(reader: IosReminderReader) {
-            val (card, transactions) = reader.balance()
-            if (!current(ReminderKind.CAMPUS_CARD)) return
-            IosSystem.onCardBalance(workspace, card.balance, transactions)
-            CampusCardReminder(state).check(card.balance, card.pendingAmount, transactions, owner)?.let { send(it) }
+            work.collectBatch(CampusWatch.BALANCE, owner, ::owns, { null }, {
+                reader.balance().also { (card, transactions) ->
+                    if (current(ReminderKind.CAMPUS_CARD)) IosSystem.onCardBalance(workspace, card.balance, transactions)
+                }
+            })?.deliver(::send)
         }
 
         /** 已经在闸机签过、返过座的，把排好的提醒撤掉。 */
         suspend fun library(reader: IosReminderReader) {
+            val askedAt = iosNowMs()
             val booking = reader.libraryBooking().getOrThrow()
-            IosSystem.recordLibraryBooking(workspace, booking)
-            changed = true
+            // 和图书馆页、首页记进同一份，页面再把手里的旧预约发一遍时认得出来。
+            // 座位和提醒要么都记下、要么都不记：只记了座位就被叫停的话，下次查到同一份也不会再补提醒
+            withContext(NonCancellable) {
+                if (!withContext(Dispatchers.Main) { saveIosLibrary(workspace, booking, askedAt) }) return@withContext
+                IosSystem.recordLibraryBooking(workspace, booking)
+                changed = true
+            }
         }
     }
 
-    private fun ReminderMessage.toNotice() = IosNotice(
-        id = "now:$key",
-        title = title,
-        body = lines.ifEmpty { listOf(text) }.joinToString("\n", limit = 6),
-        // 带课程编号的学堂链接不能公开传，统一到学堂首页
-        link = XjtuDeepLink.linkFor(if (route is AppRoute.Lms) AppRoute.Lms() else route) ?: "xjtu://inbox",
-        thread = tag,
-    )
-
     // ── 不用登录学校的两项 ──
 
-    private suspend fun schoolNotices(session: IosCampusSession?) {
-        val store = keyValueStore(NoticeWatchState.PREFS)
-        val state = NoticeWatchState(store)
+    suspend fun schoolNotices(session: IosCampusSession?) {
+        val state = NoticeWatchState()
         if (!NoticeWatchSchedule.enabled(state)) return
         val publish: (() -> Unit) -> Unit = { block ->
             val unlessDemo = { if (!IosSystem.inDemo()) block() }
@@ -329,16 +343,19 @@ internal object IosRefreshRound {
         }
         NoticeWatchRefresh(
             state,
-            lastSync = { store.getLong(NOTICE_SYNCED, 0L) },
-            saveSync = { store.putLong(NOTICE_SYNCED, it) },
+            // 首页的通知卡读这一份
+            cardRevision = { iosNowMs().toString() },
         ).refresh(
             force = false,
             publishIfCurrent = publish,
             post = { items -> InboxStore.post(items.map(OwnInbox::notice), session?.accountId) },
             published = { poll, _ ->
                 NoticePresentation.from(poll?.toPush.orEmpty())?.let { batch ->
+                    // 通知里不放网址，只放一次性的凭据；点开时按它取出原文，取不到就进通知列表
+                    val target = NoticeActions { Uuid.random().toString() }.prepare("xjtu://notification", batch)
+                    val saved = runCatching { NoticeHandoff.forOwner(session?.accountId).save(target) }.isSuccess
                     IosNotify.post(
-                        IosNotice("now:notice", batch.title, batch.lines.joinToString("\n"), "xjtu://notification", thread = "notice"),
+                        IosNotice("now:notice", batch.title, batch.lines.joinToString("\n"), if (saved) target.click else "xjtu://notification", thread = "notice"),
                         publish,
                     )
                 }

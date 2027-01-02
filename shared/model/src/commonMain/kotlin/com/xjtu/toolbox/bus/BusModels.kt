@@ -33,6 +33,9 @@ data class BusRun(
     val isTight: Boolean get() = seats > 0 && seatsLeft * 5 < seats
 }
 
+/** [from] 到 [to] 当天的最后一班，两头是校区简称。[time] 是在 [from] 上车的时刻，经停的车比始发晚。 */
+data class LastRun(val from: String, val to: String, val time: String, val run: BusRun)
+
 /** 校车取数端口。 */
 interface BusSource {
     suspend fun runs(date: LocalDate): List<BusRun>
@@ -45,6 +48,9 @@ object BusRules {
     /** 校区名不是站名：兴庆校区的站叫思源中心、思源南广场，雁塔校区的叫医学行政楼。 */
     private val ALIASES = mapOf("兴庆" to listOf("思源"), "雁塔" to listOf("医学"))
     private val ROUTE_SEPARATOR = Regex("""\s*(?:到|至|→|->|-|\s)\s*""")
+
+    /** 校车连着的校区，两两都是一个方向；创新港和兴庆之间走的人最多，排在前面。 */
+    private val DIRECTIONS = listOf("创新港" to "兴庆", "创新港" to "雁塔", "兴庆" to "雁塔").flatMap { (a, b) -> listOf(a to b, b to a) }
 
     private fun terms(query: String): List<String> {
         val whole = query.trim()
@@ -92,6 +98,31 @@ object BusRules {
             hour < 18 -> "下午"
             else -> "晚上"
         }
+    }
+
+    /** 是不是同一趟：线路、起点、发车时刻都一样。车牌每天可能不同，不算。 */
+    fun sameDeparture(a: BusRun, b: BusRun): Boolean = a.time == b.time && a.lineName == b.lineName && a.from == b.from
+
+    /** 同一段路在 [run] 前后相近的几班，按时刻排；同一时刻发两辆的只留一辆。 */
+    fun nearby(runs: List<BusRun>, run: BusRun, each: Int = 2): List<BusRun> {
+        val same = runs.filter { it.from == run.from && it.to == run.to }.distinctBy { it.time to it.lineName }.sortedBy { it.time }
+        return same.filter { it.time < run.time }.takeLast(each) + same.filter { it.time > run.time }.take(each)
+    }
+
+    /** 在 [campus] 上车的时刻；上游没写这一站的，用始发时刻。 */
+    private fun boardingTime(run: BusRun, campus: String): String = run.stops.firstOrNull { stopMatches(it, campus) }?.time ?: run.time
+
+    /** 每个方向的最后一班，没有车的方向不列；同一时刻有几辆的取余座多的。[runs] 要是同一天的全部班次。 */
+    fun lastRuns(runs: List<BusRun>): List<LastRun> = DIRECTIONS.mapNotNull { (from, to) ->
+        runs.filter { runsBetween(it, from, to) }.map { LastRun(from, to, boardingTime(it, from), it) }
+            .maxWithOrNull(compareBy({ it.time }, { it.run.seatsLeft }))
+    }
+
+    /** [run] 开走后，当天从它的起点校区到终点校区没有别的车了。两头认不出校区的不算。 */
+    fun isLast(run: BusRun, runs: List<BusRun>): Boolean {
+        val first = run.stops.firstOrNull() ?: return false
+        val (from, to) = DIRECTIONS.firstOrNull { (from, to) -> stopMatches(first, from) && stopMatches(run.stops.last(), to) } ?: return false
+        return runs.none { runsBetween(it, from, to) && boardingTime(it, from) > run.time }
     }
 
     /** 同一分钟算还没走：人可能正在上车。 */

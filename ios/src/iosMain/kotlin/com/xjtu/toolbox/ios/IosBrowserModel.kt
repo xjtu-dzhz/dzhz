@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.attendance.FaceCheckInPolicy
+import kotlinx.coroutines.cancel
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +28,7 @@ import com.xjtu.toolbox.campus.browserCookies
 import com.xjtu.toolbox.campus.browserUsesGateway
 import com.xjtu.toolbox.campus.iosWebVpn
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.officialservices.CampusOnlyServices
 import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
@@ -84,6 +87,7 @@ internal class IosBrowserModel(
     private val workspace: IosWorkspace,
     private val route: AppRoute.Browser,
     val faceCheckIn: Boolean = false,
+    private val campusOnlyServices: (suspend () -> CampusOnlyServices?)? = null,
 ) : ViewModel() {
     private val startUrl = normalize(route.url)
     private val document = BrowserDocument(startUrl)
@@ -168,6 +172,9 @@ internal class IosBrowserModel(
     /** 刚发起的加载就是换成 HTTPS 的那一跳。用标记认，不比网址：WebKit 会给网址补斜杠、改转义。 */
     private var upgrading = false
 
+    /** 校外从移动交大点开时要改走网关的服务（#1207）；不在移动交大、在校内时是 null。 */
+    private var campusServices: CampusOnlyServices? = null
+
     init {
         IosBrowserData.opened(this)
         if (!faceCheckIn) {
@@ -217,9 +224,21 @@ internal class IosBrowserModel(
                 gatewayLogin = session != null && BrowserPreferences.allowsGatewayLogin(address, restricted = false)
                 upgradedHosts.clear()
                 if (upgrade) loadUpgraded(resolved.url) else load(address)
+                if (CampusOnlyServices.isSuperapp(address)) findCampusServices()
             } finally {
                 if (mine == turn) preparing = false
             }
+        }
+    }
+
+    /** 判断在不在校外要联网，不让网页等它；判断完给眼下这页补上脚本。 */
+    private fun findCampusServices() {
+        viewModelScope.launch {
+            val found = campusOnlyServices?.invoke()
+            if (closed || !workspace.isCurrent()) return@launch
+            campusServices = found
+            installScripts()
+            if (found != null) webView.evaluateJavaScript(CampusOnlyServices.NETWORK_CHECK_JS, completionHandler = null)
         }
     }
 
@@ -250,9 +269,17 @@ internal class IosBrowserModel(
         val target = request.URL?.absoluteString.orEmpty()
         when {
             closed || browserHost(target).isEmpty() || pageFilter?.invoke(target) == false -> Unit
+            openCampusOnly(target) -> Unit
             directoryCampusLink(url, target) != null -> enter(target, then = "", explicit = false)
             else -> webView.loadRequest(request)
         }
+    }
+
+    /** 移动交大里点开了校外打不开的服务：换成网关地址重新进。 */
+    private fun openCampusOnly(target: String): Boolean {
+        val gateway = campusServices?.gatewayUrl(webView.URL?.absoluteString, target, iosWebVpn::toVpnUrl) ?: return false
+        enter(gateway, then = "", explicit = true)
+        return true
     }
 
     // ── WebKit 回调 ──────────────────────────────
@@ -262,7 +289,7 @@ internal class IosBrowserModel(
         val allow = WKNavigationActionPolicy.WKNavigationActionPolicyAllow
         if (closed || !workspace.isCurrent()) return cancel
         val target = action.request.URL?.absoluteString ?: return cancel
-        if (faceCheckIn && (!faceNavigationAllowed(target) || action.targetFrame == null ||
+        if (faceCheckIn && (!FaceCheckInPolicy.isNavigationAllowed(target) || action.targetFrame == null ||
                 action.shouldPerformDownload || isBrowserOneShotDownload(target))) {
             if (action.targetFrame?.mainFrame != false) {
                 stopFaceCamera()
@@ -295,6 +322,7 @@ internal class IosBrowserModel(
         // 没有目标框架的是要开新窗口，放行后由 openHere 接手
         val frame = action.targetFrame ?: return allow
         if (!frame.mainFrame) return allow
+        if (openCampusOnly(target)) return cancel
 
         if (tapped && directoryCampusLink(url, target) != null) {
             // 从「网站导航」点进校内网站：先补好登录态，由 App 重新发起
@@ -318,7 +346,9 @@ internal class IosBrowserModel(
     }
 
     private var faceVisible = false
-    private var faceCameraRequested = false
+    /** 开过相机就算，到换页、切走为止：网页拍完会先关相机再提交，这时还不能离开。 */
+    var faceCameraRequested = false
+        private set
 
     fun faceResponseBlocked() {
         if (closed || !faceCheckIn) return
@@ -343,7 +373,7 @@ internal class IosBrowserModel(
     }
 
     fun canRequestFaceCamera(): Boolean = faceCheckIn && faceVisible && !closed && workspace.isCurrent() &&
-        !provisional && shown && failure == null && faceStudentPage(webView.URL?.absoluteString)
+        !provisional && shown && failure == null && FaceCheckInPolicy.isStudentPage(webView.URL?.absoluteString)
 
     fun started() {
         stopFaceCamera()
@@ -434,7 +464,7 @@ internal class IosBrowserModel(
     private fun sync() {
         if (closed || preparing) return
         // pushState / replaceState 不触发新文档回调，地址离开学生页时也必须停止已有视频轨道。
-        if (faceCameraRequested && !faceStudentPage(webView.URL?.absoluteString)) stopFaceCamera()
+        if (faceCameraRequested && !FaceCheckInPolicy.isStudentPage(webView.URL?.absoluteString)) stopFaceCamera()
         if (webView.loading) {
             progress = webView.estimatedProgress.toFloat()
         } else {
@@ -614,6 +644,7 @@ internal class IosBrowserModel(
         )
         add(IosBrowserScripts.back, mainFrameOnly = true)
         add(IosBrowserScripts.POST_FORM, mainFrameOnly = false)
+        if (campusServices != null) add(CampusOnlyServices.NETWORK_CHECK_JS, mainFrameOnly = true)
         if (darkTheme) IosBrowserScripts.darkEarly()?.let { add(it, mainFrameOnly = false) }
     }
 
@@ -653,8 +684,10 @@ internal class IosBrowserModel(
         }
     }
 
-    private fun release() {
+    /** 不会再回到这一页了：停掉、解除回调，网页随后被系统收走。 */
+    fun release() {
         if (closed) return
+        viewModelScope.cancel()
         faceVisibility(false)
         closed = true
         events.close()
@@ -671,8 +704,6 @@ internal class IosBrowserModel(
         }
         IosBrowserData.closed(this)
     }
-
-    override fun onCleared() = release()
 
     private companion object {
         fun normalize(raw: String): String {

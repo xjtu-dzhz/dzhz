@@ -1,8 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.serveData
-import com.xjtu.toolbox.core.net.serveOnly
 import com.xjtu.toolbox.core.net.serveWrite
 import com.xjtu.toolbox.core.net.toolboxJson
 import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
@@ -18,14 +16,13 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 
 /**
- * 教材全文库那一族的取数（`docs/api-contract.md`）—— **只在 serve 形态下存在**。
+ * 教材全文库那一族的取数，走 `:server`（`docs/api-contract.md`）。
  *
  * 为什么它住在 `:feature:jiaocai` 而不是像其余 `Campus*Api` 那样住 `:shared:network`：
  * 书架那一格（[Jiaocai1ShelfRecord]）与两屏的模型都在本模块里，而 `:shared:network` 看不见
  * `:feature:*`（依赖方向是 feature → shared）。为此把模型搬去 `:shared:model` 是更大的动作，
  * 不值当 —— 这一份 API 跟着它的模型走（与下载那一族的 `ServeDownloadsApi` 同一条）。
  *
- * campus-api 形态没有这一族（那边全文库的取数在 `:data` 里直连站点）⇒ 一律 [serveOnly]。
  *
  * ## 页图与封面不走这里
  *
@@ -37,12 +34,10 @@ import kotlinx.serialization.json.put
 class ServeJiaocai1Api(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) {
 
     /** `GET /api/jiaocai1/classify`：四级中图法分类树（顶层节点；节点就是 [Jiaocai1Category]）。 */
     suspend fun classify(): List<Jiaocai1Category> {
-        requireServe()
         val strings = JiaocaiStrings.current
         val data = client.serveData(strings.actionFetchClassify, baseUrl, CLASSIFY_PATH)
         // `nodes` 不是数组 = 形状漂了（空分类树是 `[]`）：不给个空列表蒙混过去 —— 那会在屏上显示成
@@ -69,7 +64,6 @@ class ServeJiaocai1Api(
         cls: String,
         page: Int,
     ): Jiaocai1SearchResult {
-        requireServe()
         val data = client.serveData(
             JiaocaiStrings.current.actionSearchFullTextLibrary,
             baseUrl,
@@ -99,7 +93,6 @@ class ServeJiaocai1Api(
      * 也不给屏一个「页码看着对、内容全错位」的书。
      */
     suspend fun book(ssno: String): Jiaocai1BookHandle? {
-        requireServe()
         val strings = JiaocaiStrings.current
         val data = client.serveData(strings.actionOpenBook, baseUrl, BOOK_PATH, listOf("ssno" to ssno))
         val book = data["book"] as? JsonObject ?: return null
@@ -125,7 +118,6 @@ class ServeJiaocai1Api(
 
     /** `GET /api/jiaocai1/shelf`：整份书架（serve 侧按账号落盘，按最近阅读倒序）。 */
     suspend fun shelf(): List<Jiaocai1ShelfRecord> {
-        requireServe()
         return client.serveData(JiaocaiStrings.current.actionReadShelf, baseUrl, SHELF_PATH).toShelfRows()
     }
 
@@ -162,7 +154,6 @@ class ServeJiaocai1Api(
 
     /** `DELETE /api/jiaocai1/shelf/{ssno}`：移出书架（幂等）。回整份书架。 */
     suspend fun delete(ssno: String): List<Jiaocai1ShelfRecord> {
-        requireServe()
         val outcome = client.serveWrite(
             baseUrl,
             "$SHELF_PATH/${encodeUrlComponent(ssno)}",
@@ -181,16 +172,9 @@ class ServeJiaocai1Api(
     fun coverPath(url: String): String = "$COVER_PATH?url=${encodeUrlComponent(url)}"
 
     private suspend fun write(what: String, path: String, body: String): List<Jiaocai1ShelfRecord> {
-        requireServe()
         val outcome = client.serveWrite(baseUrl, path, HttpMethod.Post, body)
         if (!outcome.ok) error(JiaocaiStrings.current.serveErrorWithReason(what, outcome.message))
         return outcome.data?.toShelfRows().orEmpty()
-    }
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) {
-            serveOnly("textbook full-text library", "GET /api/jiaocai1/{classify,search,book,page,cover,shelf} and POST/DELETE /api/jiaocai1/shelf{,/progress}")
-        }
     }
 
     private companion object {

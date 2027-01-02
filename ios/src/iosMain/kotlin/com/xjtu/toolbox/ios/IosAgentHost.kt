@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.ios
 
-import androidx.compose.ui.graphics.ImageBitmap
+import com.xjtu.toolbox.notification.ReminderState
+import com.xjtu.toolbox.notification.ReminderKind
+import com.xjtu.toolbox.agent.agentReminderSettings
+import com.xjtu.toolbox.agent.AgentSetting
+import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.AgentCapability
 import com.xjtu.toolbox.agent.AgentConfig
@@ -13,6 +17,7 @@ import com.xjtu.toolbox.agent.AgentSessionPersistence
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.agent.AgentTransport
 import com.xjtu.toolbox.agent.CompositeAgentTools
+import com.xjtu.toolbox.agent.NetworkAgentImageLoader
 import com.xjtu.toolbox.agent.DecodedPlanImage
 import com.xjtu.toolbox.agent.McpAgentTools
 import com.xjtu.toolbox.agent.McpServer
@@ -21,19 +26,14 @@ import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.agent.WelcomeFacts
 import com.xjtu.toolbox.agent.cachedWelcomeFacts
 import com.xjtu.toolbox.auth.LoginType
-import com.xjtu.toolbox.bus.BusAgentTools
 import com.xjtu.toolbox.campus.IosAgentCampus
 import com.xjtu.toolbox.campus.IosAgentModel
 import com.xjtu.toolbox.campus.IosAgentVault
-import com.xjtu.toolbox.campus.IosAgentWebTools
 import com.xjtu.toolbox.campus.IosCommunity
 import com.xjtu.toolbox.campus.degreeProgress
-import com.xjtu.toolbox.campus.iosAgentTitle
 import com.xjtu.toolbox.campus.iosBus
 import com.xjtu.toolbox.campus.iosLibraryPlan
-import com.xjtu.toolbox.campusmap.CampusMapAgentTools
 import com.xjtu.toolbox.degree.DegreeAgentTools
-import com.xjtu.toolbox.demo.DemoBusSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
@@ -50,8 +50,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -65,7 +63,7 @@ import com.xjtu.toolbox.ios.l10n.IosStrings
 internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     override val accountId: String = workspace.accountId
     override val loginKey: String get() = accountId
-    override val greetingName: String get() = workspace.nickname.orEmpty()
+    override val greetingName: String get() = CallNames.of(workspace.accountId, workspace.fullName)
 
     override val io: CoroutineDispatcher = Dispatchers.IO
 
@@ -81,9 +79,9 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
 
     override suspend fun nowFacts(now: LocalDateTime): String? {
         workspace.demo?.let { return AgentNowFacts.ofDemo(now, it) }
-        val schedule = workspace.schedule
+        if (workspace.session == null) return null
         val agenda = TermAgenda.load(
-            workspace.cache, schedule.customCourses, accountId, schedule.holidays.peekCached(workspace.cache), rememberCourseNames = false,
+            workspace.cache, workspace.customCourses, accountId, workspace.holidays.peekCached(workspace.cache), rememberCourseNames = false,
         )
         return AgentNowFacts.of(now, agenda, IosLibraryStatus(accountId).fact, StudySeatStore.current(accountId, now))
     }
@@ -138,7 +136,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     override fun transport(): AgentTransport = model
     override suspend fun fetchModels(config: AgentConfig): List<String> = model.models(config)
     override suspend fun generateTitle(config: AgentConfig, userMsg: String, assistantMsg: String): String? =
-        iosAgentTitle(config, userMsg, assistantMsg)
+        com.xjtu.toolbox.agent.KtorAgentTitleGen.generate(config, userMsg, assistantMsg)
 
     /** 生成期间向系统借一段后台时间，切出去几十秒内回答不会断。 */
     private var answering: CompletableDeferred<Unit>? = null
@@ -163,7 +161,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
         networkChanged = { applyNetworkMode(workspace.accounts) },
         extras = iosAgentReminderSettings() + com.xjtu.toolbox.agent.agentLocalSettingsPages() +
             com.xjtu.toolbox.agent.AgentSetting.Page("notification_permission", com.xjtu.toolbox.agent.l10n.AgentStrings.current.settingNotificationPermission) {
-                IosCameraAccess.openSettings()
+                openIosSettings()
                 true
             },
     )
@@ -179,16 +177,17 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
         val source = campus ?: return AgentTools.None
         return CompositeAgentTools(
             primary = IosAgentTools(workspace, session, source, memory, appSettings, interactive),
-            extras = listOfNotNull(
-                com.xjtu.toolbox.agent.WeatherAgentTools(refresh = interactive),
-                IosTodoAgentTools,
-                DegreeAgentTools(session.degreeProgress(workspace.cache, interactive = false), workspace::isCurrent),
-                CampusMapAgentTools(),
-                BusAgentTools(iosBus),
-                venueTools(source),
-                config.webSearchKey.takeIf { it.isNotEmpty() }?.let(::IosAgentWebTools),
-                jsPluginTools(),
-            ),
+            extras = com.xjtu.toolbox.agent.sharedAgentTools(
+                refreshWeather = interactive,
+                bus = iosBus,
+                degree = DegreeAgentTools(session.degreeProgress(workspace.cache, interactive = false), workspace::isCurrent),
+                venue = venueTools(source),
+                web = config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
+                    com.xjtu.toolbox.agent.KtorDeepSeekWebTools(key, own = {
+                        com.xjtu.toolbox.agent.OwnIdentity.of(workspace.accountId, workspace.fullName, session.cachedProfile()?.sno)
+                    })
+                },
+            ) + jsPluginTools(),
         )
     }
 
@@ -212,7 +211,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
 
     private fun demoTools(demo: DemoScheduleHost, interactive: Boolean): AgentTools = CompositeAgentTools(
         primary = IosDemoAgentTools(demo, memory, interactive),
-        extras = listOf(BusAgentTools(DemoBusSource), DegreeAgentTools(demo.degree)),
+        extras = com.xjtu.toolbox.agent.demoSharedAgentTools(demo),
     )
 
     private class VenueLoginProblem(val reply: String) : Exception(reply)
@@ -236,14 +235,13 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
 
     /** 只读本机缓存。调用方已经在 [io] 上，这里等一下不会卡界面。 */
     override fun welcomeFacts(now: LocalDateTime): WelcomeFacts {
-        if (workspace.demo != null) return WelcomeFacts()
-        val schedule = workspace.schedule
+        if (workspace.session == null) return WelcomeFacts()
         return runBlocking {
-            cachedWelcomeFacts(now, accountId, workspace.cache, schedule.customCourses, schedule.holidays, workspace::isCurrent)
+            cachedWelcomeFacts(now, accountId, workspace.cache, workspace.customCourses, workspace.holidays, workspace::isCurrent)
         }
     }
 
-    override val images: AgentImageLoader get() = IosAgentImages
+    override val images: AgentImageLoader get() = iosAgentImages
 
     fun saveImages(photos: List<ByteArray>): List<String> = files.saveImages(photos)
     override fun imageFileExists(path: String): Boolean = files.imageExists(path)
@@ -274,33 +272,27 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     }
 }
 
-/** 回复里引用的网络图片。只取公开的 HTTPS 图，不带任何登录信息；留最近几张在内存里。 */
-private object IosAgentImages : AgentImageLoader {
-    private const val KEEP = 24
-    private const val EDGE = 1080
-    private val loaded = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
-    private val failed = MutableStateFlow<Set<String>>(emptySet())
+/** 回复里引用的网络图片。只取公开的 HTTPS 图，不带任何登录信息。各个小岱页面共用一份缓存。 */
+private val iosAgentImages = NetworkAgentImageLoader(
+    fetchBytes = { url, _ -> withContext(Dispatchers.IO) { IosCommunity.image(url) } },
+)
 
-    override fun cached(url: String): ImageBitmap? = loaded.value[url]
-    override fun hasFailed(url: String): Boolean = url in failed.value
-
-    override suspend fun load(url: String): ImageBitmap? {
-        loaded.value[url]?.let { return it }
-        if (hasFailed(url)) return null
-        val image = try {
-            withContext(Dispatchers.IO) {
-                IosCommunity.image(url)?.let { bytes -> decodeImageSize(bytes)?.let { decodeImage(bytes, it, EDGE) } }
-            }
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            null
+/** 小岱能改的提醒开关，与设置页「通知与提醒」是同一份。 */
+private fun iosAgentReminderSettings(): List<AgentSetting.Edit> {
+    val state = ReminderState()
+    return agentReminderSettings(REMINDER_KINDS, state::isEnabled) { kind, enabled ->
+        require(!enabled || kind in INBOX_ONLY_KINDS || IosNotify.refreshStatus()) {
+            IosStrings.current.noticePermissionDisabledToast
         }
-        if (image == null) {
-            failed.update { it + url }
-        } else {
-            loaded.update { old -> old.entries.toList().takeLast(KEEP - 1).associate { it.key to it.value } + (url to image) }
-        }
-        return image
+        state.setEnabled(kind, enabled)
+        IosSignals.scheduleChanged()
     }
 }
+
+/** 社区两项只进消息收纳，不需要通知权限。 */
+private val INBOX_ONLY_KINDS = setOf(ReminderKind.COMMUNITY_REPLY, ReminderKind.COMMUNITY_MENTION)
+
+private val REMINDER_KINDS = listOf(
+    ReminderKind.SCHEDULE, ReminderKind.LIBRARY, ReminderKind.LMS, ReminderKind.LMS_MESSAGE, ReminderKind.GRADE,
+    ReminderKind.CAMPUS_CARD,
+) + INBOX_ONLY_KINDS

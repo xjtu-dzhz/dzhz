@@ -11,6 +11,9 @@ import kotlinx.serialization.Serializable
  */
 val ZyxfUsage = DailyCounters("zyxf_usage", perAccount = true)
 
+/** App 本身的使用：`launch` 回到前台、`hour:<0–23>` 那次的钟点、`open:<路由 id>` 打开了哪个功能。 */
+val AppUsage = DailyCounters("app_usage", perAccount = true)
+
 /** 空闲教室每次查询查了哪些楼（项 = 楼名）。 */
 val RoomQueries = DailyCounters("room_queries", perAccount = true)
 
@@ -41,6 +44,10 @@ object LmsSubmitLog {
     }
 
     fun all(account: String? = AccountContext.activeAccountId): List<LmsSubmitRecord> = read(account).values.toList()
+
+    fun clearAccount(account: String?) = synchronizedBlock(lock) {
+        store(account).clear()
+    }
 
     private fun read(account: String?): Map<String, LmsSubmitRecord> = synchronizedBlock(lock) {
         val scoped = store(account).getString(KEY)

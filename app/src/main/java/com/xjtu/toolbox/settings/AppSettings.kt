@@ -1,10 +1,6 @@
 package com.xjtu.toolbox.settings
 
 import io.github.dzhz.ui.overlay.DialogButtons
-import io.github.dzhz.ui.theme.strong
-import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.overlay.RoundDialog
 import com.xjtu.toolbox.util.formatByteSize
 import android.Manifest
@@ -14,32 +10,13 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EventSeat
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.HowToReg
-import androidx.compose.material.icons.filled.AlternateEmail
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Upload
@@ -48,17 +25,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import com.xjtu.toolbox.community.CommunityActivityKind
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.main.appChannel
@@ -72,14 +47,10 @@ import com.xjtu.toolbox.notification.LmsDeadlineScheduler
 import com.xjtu.toolbox.notification.NoticeWatchScheduler
 import com.xjtu.toolbox.notification.NoticeWatchStore
 import com.xjtu.toolbox.notification.NoticeWatchSync
-import com.xjtu.toolbox.notification.NotificationSource
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderStore
 import com.xjtu.toolbox.notification.ScheduleWatchScheduler
-import com.xjtu.toolbox.notification.SourceCategory
-import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.schedule.ScheduleSource
-import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SwitchPreference
 import com.xjtu.toolbox.update.AppChangelog
@@ -100,9 +71,8 @@ import com.xjtu.toolbox.archive.ArchiveImportDialog
 import com.xjtu.toolbox.archive.ArchiveIo
 import java.io.File
 import io.github.dzhz.ui.lists.SmallTitle
-import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.overlay.RoundSheet
 import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** Android 侧的设置页宿主。 */
@@ -110,17 +80,16 @@ import com.xjtu.toolbox.ui.l10n.CommonStrings
 fun rememberAppSettingsHost(
     credentialStore: CredentialStore,
     onNetworkModeChanged: suspend () -> Unit,
-    agentModelPage: (@Composable (title: String, onBack: () -> Unit) -> Unit)? = null,
-    agentAppearanceSection: (@Composable () -> Unit)? = null,
-    agentReminderSection: (@Composable () -> Unit)? = null,
+    fullName: () -> String = { "" },
+    agentSections: AgentSettingsSections? = null,
 ): SettingsHost {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
-    return remember(credentialStore, context, scope, uriHandler, agentModelPage, agentAppearanceSection, agentReminderSection) {
+    return remember(credentialStore, context, scope, uriHandler, fullName, agentSections) {
         AppSettingsHost(
-            context, credentialStore, scope, onNetworkModeChanged,
-            agentModelPage, agentAppearanceSection, agentReminderSection,
+            context, credentialStore, scope, onNetworkModeChanged, fullName,
+            agentSections,
         ) { uriHandler.openUri(it) }
     }
 }
@@ -130,11 +99,11 @@ private class AppSettingsHost(
     private val credentialStore: CredentialStore,
     private val scope: CoroutineScope,
     private val notifyNetworkModeChanged: suspend () -> Unit,
-    override val agentModelPage: (@Composable (title: String, onBack: () -> Unit) -> Unit)?,
-    override val agentAppearanceSection: (@Composable () -> Unit)?,
-    override val agentReminderSection: (@Composable () -> Unit)?,
+    private val readFullName: () -> String,
+    override val agentSections: AgentSettingsSections?,
     private val openUri: (String) -> Unit,
 ) : SettingsHost {
+    override val fullName: String get() = readFullName()
 
     /** 插件管理整页；只有 Android 端能加载 dex。 */
     override val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit) = { onBack ->
@@ -148,6 +117,8 @@ private class AppSettingsHost(
         val storyContext = androidx.compose.ui.platform.LocalContext.current
         com.xjtu.toolbox.termreport.ProjectStoryBody(androidx.compose.runtime.remember(storyContext) { com.xjtu.toolbox.termreport.installDate(storyContext) }, openUri)
     }
+
+    override val joinUsPage = com.xjtu.toolbox.feedback.joinUsPageOf(com.xjtu.toolbox.feedback.AppFeedbackSource)
 
     override val developerOptionsEnabled: Boolean get() = com.xjtu.toolbox.dev.DemoOptions.enabled
 
@@ -168,8 +139,8 @@ private class AppSettingsHost(
         if (appChannel == null) SettingsRow.entries.toSet() - SettingsRow.CHANNEL_BANNER
         else SettingsRow.entries.toSet()
 
-    override val changelog: List<ChangelogEntry> = AppChangelog.ENTRIES.map { (version, log) ->
-        ChangelogSource.entry(version, log.items, log.issues)
+    override val changelog: List<ChangelogEntry> = AppChangelog.ENTRIES.map {
+        ChangelogSource.entry(it.version, it.items, it.issues, it.groups)
     }
 
     override val scheduleSourceOptions: List<ScheduleSourceOption> =
@@ -199,215 +170,90 @@ private class AppSettingsHost(
         com.xjtu.toolbox.home.HomeIcons::of
 }
 
+/** 通知权限已经有了就直接往下走，没有先向系统申请。没给也照样回调，由调用方说明。 */
+@Composable
+internal fun rememberNotificationRequest(onResult: (Boolean) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), onResult)
+    return {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (granted) onResult(true) else launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+}
+
 @Composable
 private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
-    var noticeWatchEnabled by remember { mutableStateOf(NoticeWatchStore.isEnabled()) }
-    var noticeWatchSummary by remember { mutableStateOf(NoticeWatchStore.sourceSummary()) }
-    var showNoticeSources by remember { mutableStateOf(false) }
-
-    fun applyNoticeWatch(enabled: Boolean = noticeWatchEnabled) {
-        NoticeWatchStore.setEnabled(enabled)
-        noticeWatchEnabled = enabled
-        NoticeWatchScheduler.apply(context)
-        if (!enabled) return
-        scope.launch(Dispatchers.IO) {
-            NoticeWatchSync.sync(context, notify = true, force = true)
-            withContext(Dispatchers.Main) {
-                noticeWatchSummary = NoticeWatchStore.sourceSummary()
-            }
-        }
+    val enabledKinds = remember {
+        mutableStateMapOf<ReminderKind, Boolean>().apply { ReminderKind.entries.forEach { put(it, ReminderStore.isEnabled(it)) } }
     }
-
-    var reminderLibrary by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LIBRARY)) }
-    var reminderSchedule by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.SCHEDULE)) }
-    var reminderLms by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LMS)) }
-    var reminderLmsMessage by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LMS_MESSAGE)) }
-    var reminderGrade by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.GRADE)) }
-    var reminderCampusCard by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.CAMPUS_CARD)) }
-    var reminderSwipe by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.SWIPE)) }
-    var reminderReply by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.COMMUNITY_REPLY)) }
-    var reminderMention by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.COMMUNITY_MENTION)) }
-
-    /** 打开某类提醒后待补的通知权限申请；授权回调里再落盘排程。 */
-    var pendingReminder by remember { mutableStateOf<ReminderKind?>(null) }
 
     fun commitReminder(kind: ReminderKind, enabled: Boolean) {
         setAndroidReminder(context, kind, enabled)
-        when (kind) {
-            ReminderKind.LIBRARY -> reminderLibrary = enabled
-            ReminderKind.SCHEDULE -> reminderSchedule = enabled
-            ReminderKind.LMS -> reminderLms = enabled
-            ReminderKind.LMS_MESSAGE -> reminderLmsMessage = enabled
-            ReminderKind.GRADE -> reminderGrade = enabled
-            ReminderKind.CAMPUS_CARD -> reminderCampusCard = enabled
-            ReminderKind.SWIPE -> reminderSwipe = enabled
-            ReminderKind.COMMUNITY_REPLY -> reminderReply = enabled
-            ReminderKind.COMMUNITY_MENTION -> reminderMention = enabled
-            ReminderKind.SELF_TODO -> Unit
-        }
+        enabledKinds[kind] = enabled
     }
 
-    val reminderPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val kind = pendingReminder ?: return@rememberLauncherForActivityResult
-        pendingReminder = null
-        commitReminder(kind, true)
-        if (!granted) {
-            com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsNoNotifPermRemind)
-        }
+    fun kindOf(activity: CommunityActivityKind) = when (activity) {
+        CommunityActivityKind.REPLY -> ReminderKind.COMMUNITY_REPLY
+        CommunityActivityKind.MENTION -> ReminderKind.COMMUNITY_MENTION
     }
 
-    /** 开提醒前先问通知权限：这几项除了发通知没有别的表现形式，没权限等于开了个寂寞。 */
-    fun applyReminder(kind: ReminderKind, enabled: Boolean) {
-        if (!enabled) {
-            commitReminder(kind, false)
-            return
-        }
-        val needAsk = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        if (needAsk) {
-            pendingReminder = kind
-            reminderPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            commitReminder(kind, true)
-        }
-    }
-
-    val noticePermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        applyNoticeWatch(enabled = true)
-        if (!granted) {
-            com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsNoNotifPermSystem)
-        }
-    }
-
-    SmallTitle(AppStrings.current.settingsGroupNotice)
-    SettingsCard {
-        SwitchPreference(
-            title = AppStrings.current.settingsNoticeEnabled,
-            checked = noticeWatchEnabled,
-            startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Orange) },
-            onCheckedChange = { on ->
-                if (on) {
-                    val needAsk = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    if (needAsk) {
-                        noticePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        applyNoticeWatch(enabled = true)
-                    }
-                } else {
-                    applyNoticeWatch(enabled = false)
-                }
-            }
-        )
-        ArrowPreference(
-            title = AppStrings.current.settingsNoticeSources,
-            summary = noticeWatchSummary,
-            startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
-            onClick = { showNoticeSources = true }
-        )
-    }
-    DynamicSchedulePreference()
-    SystemCalendarPreference()
-    SmallTitle(AppStrings.current.settingsGroupBgRemind)
-    SettingsCard {
-        SwitchPreference(
-            title = ReminderKind.LIBRARY.title,
-            summary = AppStrings.current.settingsRemindLibraryDesc,
-            checked = reminderLibrary,
-            startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
-            onCheckedChange = { on -> applyReminder(ReminderKind.LIBRARY, on) }
-        )
-        SwitchPreference(
-            title = ReminderKind.SCHEDULE.title,
-            summary = AppStrings.current.settingsRemindScheduleDesc,
-            checked = reminderSchedule,
-            startAction = { SettingsIcon(Icons.Default.CalendarMonth, SettingsColors.Blue) },
-            onCheckedChange = { on -> applyReminder(ReminderKind.SCHEDULE, on) }
-        )
-        SwitchPreference(
-            title = ReminderKind.SWIPE.title,
-            summary = AppStrings.current.settingsRemindSwipeDesc,
-            checked = reminderSwipe,
-            startAction = { SettingsIcon(Icons.Default.HowToReg, SettingsColors.Green) },
-            onCheckedChange = { on -> applyReminder(ReminderKind.SWIPE, on) }
-        )
-        SwitchPreference(
-            title = ReminderKind.LMS.title,
-            summary = AppStrings.current.settingsRemindLmsDueDesc,
-            checked = reminderLms,
-            startAction = { SettingsIcon(Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo) },
-            onCheckedChange = { on -> applyReminder(ReminderKind.LMS, on) }
-        )
-        LmsReminderFilterPreference(read = { ReminderStore.filterCompletedLms }) {
-            ReminderStore.filterCompletedLms = it
-        }
-        SwitchPreference(
-            title = ReminderKind.LMS_MESSAGE.title,
-            summary = AppStrings.current.settingsRemindLmsMsgDesc,
-            checked = reminderLmsMessage,
-            startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Indigo) },
-            onCheckedChange = { on -> applyReminder(ReminderKind.LMS_MESSAGE, on) }
-        )
-        SwitchPreference(
-            title = ReminderKind.GRADE.title,
-            summary = AppStrings.current.settingsRemindGradeDesc,
-            checked = reminderGrade,
-            startAction = { SettingsIcon(Icons.Default.Star, SettingsColors.Purple) },
-            onCheckedChange = { on -> applyReminder(ReminderKind.GRADE, on) }
-        )
-        SwitchPreference(
-            title = ReminderKind.CAMPUS_CARD.title,
-            summary = AppStrings.current.settingsRemindCardDesc,
-            checked = reminderCampusCard,
-            startAction = { SettingsIcon(Icons.Default.CreditCard, SettingsColors.Orange) },
-            onCheckedChange = { on -> applyReminder(ReminderKind.CAMPUS_CARD, on) }
-        )
-        ArrowPreference(
-            title = AppStrings.current.settingsBatteryTitle,
-            summary = AppStrings.current.settingsBatteryDesc,
-            startAction = { SettingsIcon(Icons.Default.BatteryAlert, SettingsColors.Orange) },
-            onClick = {
-                // 只跳系统的电池优化列表，不申请 REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-                // 直接弹窗：那个权限要在清单里声明，且上架审核会追问用途。
-                val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                val opened = runCatching { context.startActivity(intent) }.isSuccess
-                if (!opened) {
-                    com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsNoBatteryPage)
-                }
-            }
-        )
-    }
-
-    // 社区提醒只进消息收纳、不弹系统通知，所以不经 applyReminder 问通知权限
-    SmallTitle(AppStrings.current.settingsGroupCommunity)
-    SettingsCard {
-        SwitchPreference(
-            title = ReminderKind.COMMUNITY_REPLY.title,
-            summary = AppStrings.current.settingsCommunityReplyDesc,
-            checked = reminderReply,
-            startAction = { SettingsIcon(Icons.Default.Forum, SettingsColors.Purple) },
-            onCheckedChange = { on -> commitReminder(ReminderKind.COMMUNITY_REPLY, on) }
-        )
-        SwitchPreference(
-            title = ReminderKind.COMMUNITY_MENTION.title,
-            summary = AppStrings.current.settingsCommunityMentionDesc,
-            checked = reminderMention,
-            startAction = { SettingsIcon(Icons.Default.AlternateEmail, SettingsColors.Indigo) },
-            onCheckedChange = { on -> commitReminder(ReminderKind.COMMUNITY_MENTION, on) }
-        )
-    }
-
-    NoticeSourceSheet(
-        show = showNoticeSources,
-        onDismiss = {
-            showNoticeSources = false
-            noticeWatchSummary = NoticeWatchStore.sourceSummary()
-            applyNoticeWatch()
+    MobileNotificationPreferences(
+        state = NoticeWatchStore.state(),
+        configured = { com.xjtu.toolbox.agent.AgentConfigStore().load().isConfigured },
+        onApply = { enabled ->
+            NoticeWatchScheduler.apply(context)
+            if (enabled) scope.launch(Dispatchers.IO) { NoticeWatchSync.sync(context, notify = true, force = true) }
         },
+        permissionLauncher = { onResult -> rememberNotificationRequest(onResult) },
+        dynamicSchedule = { DynamicSchedulePreference() },
+        calendar = {
+            com.xjtu.toolbox.schedule.SystemCalendarSection(remember(context) { com.xjtu.toolbox.calendar.SystemCalendar.access(context) })
+        },
+        subscribed = { enabledKinds[kindOf(it)] == true },
+        subscribe = { activity, enabled -> commitReminder(kindOf(activity), enabled) },
+        labelsUseIdentity = true,
+        backgroundChecks = { permissionLauncher ->
+            MobileBackgroundCheckPreferences(
+                checked = { enabledKinds[it] == true },
+                onCheckedChange = ::commitReminder,
+                permissionLauncher = permissionLauncher,
+                afterLmsDue = {
+                    LmsReminderFilterPreference(read = { ReminderStore.filterCompletedLms }) { ReminderStore.filterCompletedLms = it }
+                },
+                summaryOf = { kind ->
+                    when (kind) {
+                        ReminderKind.SCHEDULE -> AppStrings.current.settingsRemindScheduleDesc
+                        ReminderKind.SWIPE -> AppStrings.current.settingsRemindSwipeDesc
+                        ReminderKind.LMS_MESSAGE -> AppStrings.current.settingsRemindLmsMsgDesc
+                        else -> null
+                    }
+                },
+                footer = {
+                    if (LocalDeviceCapabilities.current.showBatteryOptimizationSettings) {
+                        BatteryPreference(context)
+                    }
+                },
+            )
+        },
+        communityNote = false,
     )
 }
+
+@Composable
+private fun BatteryPreference(context: Context) = ArrowPreference(
+    title = AppStrings.current.settingsBatteryTitle,
+    summary = AppStrings.current.settingsBatteryDesc,
+    startAction = { SettingsIcon(Icons.Default.BatteryAlert, SettingsColors.Orange) },
+    onClick = {
+        // 只跳系统的电池优化列表，不申请 REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+        // 直接弹窗：那个权限要在清单里声明，且上架审核会追问用途。
+        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        val opened = runCatching { context.startActivity(intent) }.isSuccess
+        if (!opened) {
+            com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.settingsNoBatteryPage)
+        }
+    },
+)
 
 /** 未登录态设置页复用的「数据与隐私」组，与登录态共用同一实现，默认禁止写入凭据族 store。 */
 @Composable
@@ -864,108 +710,6 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     }
 }
 
-/**
- * 推送来源：按分类勾选，每组可全选 / 清空；再加关键词过滤。
- * 写法与「更新日志」等弹窗一致：内容整列滚动，高度交给弹窗自己。
- * 选择和关键词都在关弹窗时一次写回，调用方的 [onDismiss] 随后按存储刷新摘要。
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NoticeSourceSheet(
-    show: Boolean,
-    onDismiss: () -> Unit,
-) {
-    var selected by remember(show) { mutableStateOf(NoticeWatchStore.sources()) }
-    var keywords by remember(show) { mutableStateOf(NoticeWatchStore.keywordsRaw()) }
-    var aiTags by remember(show) { mutableStateOf(NoticeWatchStore.aiTagsEnabled()) }
-    val agentConfigured = remember(show) { com.xjtu.toolbox.agent.AgentConfigStore().load().isConfigured }
-    fun close() {
-        NoticeWatchStore.setSources(selected)
-        NoticeWatchStore.setKeywords(keywords)
-        NoticeWatchStore.setAiTagsEnabled(aiTags)
-        onDismiss()
-    }
-    BackHandler(enabled = show) { close() }
-    RoundSheet(
-        halfFirst = false,
-        show = show,
-        title = AppStrings.current.settingsNoticeSources,
-        onDismissRequest = ::close,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-        ) {
-            Text(
-                (if (selected.isEmpty()) AppStrings.current.settingsSourcesNone else AppStrings.current.settingsSourcesSelected(selected.size)) + AppStrings.current.settingsSourcesBatteryNote,
-                style = DzhzTheme.type.small,
-                color = DzhzTheme.colors.muted,
-            )
-            SourceCategory.entries.forEach { category ->
-                val sources = NotificationSource.byCategory(category)
-                val all = selected.containsAll(sources)
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        category.displayName,
-                        style = DzhzTheme.type.small.strong,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextLink(if (all) AppStrings.current.settingsClearAll else AppStrings.current.settingsSelectAll, { selected = if (all) selected - sources.toSet() else selected + sources })
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    sources.forEach { source ->
-                        val checked = source in selected
-                        AppFilterChip(
-                            selected = checked,
-                            onClick = { selected = if (checked) selected - source else selected + source },
-                            label = source.displayName
-                        )
-                    }
-                }
-            }
-
-            Text(
-                AppStrings.current.settingsKeywordOnly,
-                style = DzhzTheme.type.small.strong,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 20.dp, bottom = 4.dp)
-            )
-            Text(
-                AppStrings.current.settingsKeywordHint,
-                style = DzhzTheme.type.small,
-                color = DzhzTheme.colors.muted,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-            TextField(
-                value = keywords,
-                onValueChange = { keywords = it },
-                label = AppStrings.current.settingsKeywordExample,
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-            )
-            SwitchPreference(
-                title = AppStrings.current.settingsAiTagTitle,
-                summary = if (agentConfigured) AppStrings.current.settingsAiTagOnDesc
-                else AppStrings.current.settingsAiTagOffDesc,
-                checked = aiTags && agentConfigured,
-                onCheckedChange = { aiTags = it },
-                enabled = agentConfigured,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            Spacer(Modifier.height(16.dp))
-        }
-    }
-}
-
 /** 设置页分组卡片的外壳（与共享屏的私有 `SettingsCard` 一致）。 */
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
@@ -984,7 +728,10 @@ internal fun setAndroidReminder(context: Context, kind: ReminderKind, enabled: B
     ReminderStore.setEnabled(kind, enabled)
     when (kind) {
         ReminderKind.LIBRARY -> if (!enabled) LibraryReminderScheduler.sync(context, null)
-        ReminderKind.SCHEDULE -> ScheduleWatchScheduler.apply(context)
+        ReminderKind.SCHEDULE -> {
+            ScheduleWatchScheduler.apply(context)
+            com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(context)
+        }
         ReminderKind.LMS, ReminderKind.LMS_MESSAGE -> LmsDeadlineScheduler.apply(context)
         ReminderKind.GRADE -> GradeWatchScheduler.apply(context)
         ReminderKind.CAMPUS_CARD -> CampusCardWatchScheduler.apply(context)

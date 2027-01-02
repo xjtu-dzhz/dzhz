@@ -97,7 +97,7 @@ class InboxTest {
                 )
             }
         }
-        val stored = com.xjtu.toolbox.lms.LmsDueStore.mergeDue(emptyList(), items, at)
+        val stored = com.xjtu.toolbox.lms.LmsDueStore.mergeDue(emptyList(), items, kotlin.time.Instant.fromEpochMilliseconds(at.toEpochMilli()))
         val data = InboxData(todos = mapOf(InboxCategories.LMS to OwnInbox.lmsTodos(stored)))
         assertEquals(
             listOf("lms:5:3", "lms:4:4", "lms:9:5", "lms:9:6"),
@@ -211,13 +211,13 @@ class InboxTest {
     @Test
     fun `图书馆座位待办：座位号加要做的事，点开去图书馆页`() {
         val b = com.xjtu.toolbox.library.MyBookingInfo("A123", "三楼北区", "待入馆", mapOf("入馆签到" to "u"))
-        assertEquals("入馆签到", com.xjtu.toolbox.library.LibraryStatus.urgentAction(b))
+        assertEquals("入馆签到", OwnInbox.libraryUrgentAction(b))
         val item = OwnInbox.library("入馆签到", b)
         assertEquals("座位 A123 待入馆签到", item.title)
         assertEquals("三楼北区 · 待入馆", item.body)
         assertEquals(InboxCategories.LIBRARY, item.category)
         assertEquals(com.xjtu.toolbox.nav.AppRoute.Library.id, item.route)
-        assertNull(com.xjtu.toolbox.library.LibraryStatus.urgentAction(b.copy(actionUrls = mapOf("释放" to "u"))))
+        assertNull(OwnInbox.libraryUrgentAction(b.copy(actionUrls = mapOf("释放" to "u"))))
     }
 
     @Test

@@ -10,7 +10,9 @@ import com.xjtu.toolbox.auth.CampusSession
 import com.xjtu.toolbox.auth.CasGate
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.MfaDialogSource
+import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.SiteLoginGateResult
+import com.xjtu.toolbox.auth.channel
 import com.xjtu.toolbox.auth.helloProfile
 import com.xjtu.toolbox.auth.webVpnAesCfb128
 import com.xjtu.toolbox.community.GithubAuthClient
@@ -62,7 +64,7 @@ class IosAccounts(
     /** 删除账号时清它留在本机的数据。 */
     deleteData: suspend (accountId: String) -> Unit,
 ) : AccountsController {
-    internal val ktor: KtorAccounts
+    val ktor: KtorAccounts
 
     init {
         // 社区、反馈、公告走的都是不带学校 Cookie 的公共连接，用之前要先放好
@@ -174,6 +176,15 @@ class IosCampusSession internal constructor(
 
     /** 静默登一次，要短信验证就抛错，不弹窗。 */
     suspend fun loginSilently(type: LoginType) = call { it.loginSite(type, interactive = false) }
+
+    /** 静默登好 [type] 再交出它的通道，之后会话失效也只静默重登；要短信验证就抛错，不弹窗。 */
+    suspend fun silentSite(type: LoginType): SiteChannel {
+        loginSilently(type)
+        return campus.channel(type, interactive = false)
+    }
+
+    /** 这个站点每登成一次加一。 */
+    fun loginEpoch(type: LoginType): Long = campus.loginEpoch(type)
 
     /** 后台静默取数之前先问它：密码被拒过或在冷却期就不碰学校。 */
     fun canRefreshSilently(): Boolean = accounts.canRefreshSilently(epoch, accountId)

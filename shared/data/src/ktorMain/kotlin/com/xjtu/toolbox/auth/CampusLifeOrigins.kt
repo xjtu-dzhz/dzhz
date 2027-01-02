@@ -65,6 +65,7 @@ internal class CampusLifeOrigins(val type: LoginType, vpn: WebVpnCodec) : Restri
     }
 
     override fun header(name: String, value: String): String? {
+        if (name.equals(HttpHeaders.Connection, true) && value.equals("close", true)) return "close"
         if (name.equals(HttpHeaders.Referrer, true)) {
             // 体育 H5 启动链接把会话放在 fragment 中，绝不作为请求头发送。
             return super.header(name, value.substringBefore('#'))

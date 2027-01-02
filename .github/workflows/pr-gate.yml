@@ -84,6 +84,12 @@ jobs:
           python3 .github/scripts/release_notes.py --self-test
           python3 -m unittest discover -s tools
 
+      - name: 合入 main 前更新日志要挑好重点
+        if: github.base_ref == 'main'
+        run: |
+          VERSION=$(grep "versionName" app/build.gradle.kts | head -1 | sed "s/.*\"\(.*\)\".*/\1/")
+          python3 .github/scripts/check_changelog.py --base "$VERSION" --release
+
       - name: 按改动决定要跑哪些 job 和 jvm 任务
         id: filter
         env:
@@ -113,8 +119,15 @@ jobs:
           gradle-home-cache-excludes: caches/*/transforms
 
       # 两个都是独立构建，不配置业务模块，所以不用装 Android SDK、不用取子模块
+      - name: 检查各平台界面代码规模
+        run: python3 -B tools/check_platform_shells.py
+
       - name: 全仓库规则检查
         run: ./gradlew -p guard test
+
+      - name: 平台壳 @Composable 棘轮检查
+        if: ${{ !cancelled() }}
+        run: python3 tools/check_platform_shells.py
 
       - name: 构建插件的测试
         if: ${{ !cancelled() }}
@@ -407,4 +420,5 @@ jobs:
           check jvm  "$JVM"  "$WANT_JVM"  || fail=1
           check wasm "$WASM" "$WANT_WASM" || fail=1
           check ios  "$IOS"  "$WANT_IOS"  || fail=1
+          [ "$fail" = 0 ] || echo "::error::检查未通过。代码和测试的要求见 CONTRIBUTING.md"
           exit $fail

@@ -6,7 +6,7 @@ import com.xjtu.toolbox.auth.publicText
 import io.ktor.client.HttpClient
 
 /** 使用无会话 Cookie 存储的匿名 Ktor 客户端读取公共空教室日课表 CDN。 */
-internal fun publicRoomSource(client: HttpClient): EmptyRoomSource = CdnRoomSource { url ->
+fun publicRoomSource(client: HttpClient, store: EmptyRoomStore? = null): EmptyRoomSource = CdnRoomSource(store) { url ->
     try {
         RoomResponse(200, client.publicText(url, null))
     } catch (e: CampusHttpError) {

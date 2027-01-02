@@ -12,7 +12,7 @@ import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.error.SiteAuthenticationDeferred
 import com.xjtu.toolbox.home.HomeRefreshPolicy
-import com.xjtu.toolbox.home.HomeStatsRefresher
+import com.xjtu.toolbox.home.HomeStats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -63,6 +63,8 @@ object HelloProfileStore {
     fun cached(context: Context, account: String?): HelloProfile? {
         held?.takeIf { it.accountId == account }?.let { return it.profile }
         val profile = DataCache(context, account).readProfile()
+        // 旧版只存在档案里，升级后不用等下次联网
+        if (profile != null && StudentEnrollment.held(account) == null) StudentEnrollment.keep(account, profile)
         held = Held(account, profile)
         return profile
     }
@@ -111,6 +113,7 @@ object HelloProfileStore {
                 }
                 accounts.withActivation(activation) {
                     cache.writeProfile(profile)
+                    StudentEnrollment.keep(account, profile)
                     cache.invalidate(FAILED_KEY)
                     held = Held(account, profile)
                     runCatching { MajorHistory.observe(account, local, profile) }
@@ -124,7 +127,7 @@ object HelloProfileStore {
                 Log.w(TAG, "fetch profile failed: ${e.message}")
                 accounts.withActivation(activation) {
                     // 等短信验证、站点冷却只是登录往后推，手机没网也不是学校那边的问题，都不记
-                    if (restAfterFailure && e !is SiteAuthenticationDeferred && HomeStatsRefresher.isOnline(context)) {
+                    if (restAfterFailure && e !is SiteAuthenticationDeferred && HomeStats.isOnline(context)) {
                         cache.put(FAILED_KEY, System.currentTimeMillis().toString())
                     }
                     local

@@ -203,6 +203,22 @@ class StoreArchiveImportTest {
     }
 
     @Test
+    fun `小游戏成绩导入时大的胜，不看谁新`() {
+        fun games(at: Long, best: Int, wins: Int) = StoreSnapshot(
+            "games",
+            mapOf("best_hop" to StoreValue.I(best), "gomoku_win_easy" to StoreValue.I(wins)),
+            mapOf("best_hop" to at, "gomoku_win_easy" to at),
+        )
+        for ((archiveAt, localAt) in listOf(1_000L to 2_000L, 2_000L to 1_000L)) {
+            val target = MemoryTarget()
+            target.seed(games(localAt, best = 120, wins = 3))
+            StoreArchive.import(sourceOfArchive(listOf(games(archiveAt, best = 100, wins = 5))), target)
+            assertEquals(StoreValue.I(120), target.store("games")?.keys?.get("best_hop"))
+            assertEquals(StoreValue.I(5), target.store("games")?.keys?.get("gomoku_win_easy"))
+        }
+    }
+
+    @Test
     fun `幂等：同一份档案导入两次与导入一次的结果相同`() {
         val archive = StoreSnapshot(
             "library_favorites",

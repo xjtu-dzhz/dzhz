@@ -3,6 +3,7 @@
 // 配色与几个尺寸常量。经典布局独有的版面在 HomeClassicScreen.kt。
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.controls.SoftIcon
 import io.github.dzhz.ui.skin.SkinHero
 import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.runtime.Composable
@@ -83,6 +84,9 @@ internal data class HomeServiceRow(
     val onSeamlessClick: ((SeamlessCardSource) -> Unit)? = null,
     val stat: String? = null,
     val statDetail: String? = null,
+    /** [stat]、[statDetail] 要不要遮，见 [HomeStat.sensitive]。 */
+    val sensitive: Boolean = false,
+    val detailSensitive: Boolean = false,
     val tone: HomeTone = HomeTone.NORMAL,
     /** 大尺寸小组件里列的明细（最近几笔、今天的课……）。 */
     val lines: List<HomeLine> = emptyList(),
@@ -95,6 +99,8 @@ internal data class HomeServiceRow(
      * 小字写插件名（见 `HomeTileBoard` 的 TileHero）。
      */
     val heroIsTitle: Boolean = false,
+    /** 见 [HomeIcons.art]。 */
+    val art: SoftIcon? = null,
 ) {
     /**
      * 卡片上那行小字。内置功能放名字；插件页放插件名——大字已经让给页面标题了，

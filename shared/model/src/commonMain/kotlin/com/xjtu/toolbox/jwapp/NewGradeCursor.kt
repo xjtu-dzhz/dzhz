@@ -15,10 +15,11 @@ object NewGradeCursor {
 
     /**
      * @param fresh 这次新出现的成绩，按教务返回的顺序。
+     * @param freshKeys [fresh] 各门的标识。
      * @param seen 推进后的游标，宿主原样存回去。
      * @param baseline 这是第一次建游标：只建基线、不报。
      */
-    class Advance(val fresh: List<ScoreItem>, val seen: Set<String>, val baseline: Boolean)
+    class Advance(val fresh: List<ScoreItem>, val freshKeys: Set<String>, val seen: Set<String>, val baseline: Boolean)
 
     private val trailingCode = Regex("""\(([A-Za-z0-9]{6,})\)$""")
 
@@ -44,9 +45,9 @@ object NewGradeCursor {
         terms.forEach { term ->
             term.scoreList.forEach { item -> current.getOrPut(keyOf(item, term.termCode)) { item } }
         }
-        if (previous == null) return Advance(emptyList(), current.keys.toSet(), baseline = true)
-        val fresh = current.filterKeys { it !in previous }.values.toList()
-        return Advance(fresh, previous + current.keys, baseline = false)
+        if (previous == null) return Advance(emptyList(), emptySet(), current.keys.toSet(), baseline = true)
+        val fresh = current.filterKeys { it !in previous }
+        return Advance(fresh.values.toList(), fresh.keys.toSet(), previous + current.keys, baseline = false)
     }
 
     /**

@@ -28,12 +28,14 @@ import kotlinx.serialization.json.put
  */
 class AgentInsightEngine(
     private val host: AgentHost,
+    /** 结果记在谁名下；后台进程里没有「当前账号」，要自己说。 */
+    private val accountId: () -> String? = AccountContext::activeAccountId,
     private val onAsk: (prompt: String, snapshot: String?) -> Unit = { _, _ -> },
 ) : AgentInsights {
 
     override val available: Boolean get() = true
 
-    private val store get() = keyValueStore(STORE + AccountContext.safeSuffix())
+    private val store get() = keyValueStore(STORE + AccountContext.suffixFor(accountId()))
 
     private val locks = HashMap<String, Mutex>()
     private val locksGuard = Mutex()
@@ -126,6 +128,7 @@ class AgentInsightEngine(
         private val INSIGHT_RULES = """
 这次不是聊天：你在 App 的某个页面里给用户写一块卡片。只输出一个 JSON 对象，不要 Markdown 代码块，不要 JSON 以外的任何文字。
 文案简短、平实、客观。先说明结果，必要时给出下一步；避免套话、夸张语气、重复解释和实现细节。数据以给定内容和工具结果为准，缺失信息保持未知。
+卡片上的字都直接说给用户本人听：提到用户一律称「你」，不写「他」「她」「用户」「该同学」。下面任务说明里的「用户」指的就是看卡片的这个人。
         """.trimIndent()
     }
 }
@@ -142,11 +145,15 @@ fun parseInsightJson(reply: String): JsonObject? {
  * 只把 [allow] 里的工具交给模型；卡片画不了数据卡，runner 收下的控件不用。
  * 每次调用和结果记进 [log]（每条、总长都截断），给「接着问小岱」用。
  */
-private class FilteredAgentTools(
+internal class FilteredAgentTools(
     private val inner: AgentTools,
     private val allow: Set<String>,
     private val log: StringBuilder,
-) : AgentTools {
+) : AgentTools, ToolResultReview {
+    override suspend fun beforeSend(history: List<JsonElement>) {
+        (inner as? ToolResultReview)?.beforeSend(history)
+    }
+
     override val toolDefinitions: String = runCatching {
         JsonArray(
             (AppJson.parseToJsonElement(inner.toolDefinitions) as JsonArray).filter { el ->

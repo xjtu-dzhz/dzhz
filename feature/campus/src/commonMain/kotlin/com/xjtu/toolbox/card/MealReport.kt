@@ -11,9 +11,11 @@ import kotlinx.datetime.LocalDate
 data class MealReport(
     val from: LocalDate,
     val to: LocalDate,
-    /** 吃了多少顿（餐饮支出的笔数）。 */
+    /** 吃了多少顿，见 [countMeals]。 */
     val meals: Int,
     val mealSpend: Double,
+    /** 一顿多少钱，和分析页的「每顿」一个数。 */
+    val avgMeal: Double,
     /** 这段时间全部支出，用来算吃饭占了几成。 */
     val totalSpend: Double,
     /** 有吃饭记录的天数。 */
@@ -26,7 +28,7 @@ data class MealReport(
     val earliest: Transaction?,
     /** 一天里最晚的那一顿（凌晨的算前一天的深夜）。 */
     val latest: Transaction?,
-    /** 吃了早饭（10 点前）的天数。 */
+    /** 吃了早饭的天数，与分析页「早餐」同一口径。 */
     val breakfastDays: Int,
     /** 22 点后到凌晨 4 点的夜宵次数，与分析页「夜宵」同一口径。 */
     val lateNights: Int,
@@ -37,7 +39,6 @@ data class MealReport(
     val hourlyCounts: List<Int> = emptyList(),
     val favoriteMerchants: List<Pair<String, Int>> = emptyList(),
 ) {
-    val avgMeal: Double get() = if (meals == 0) 0.0 else mealSpend / meals
     val mealShare: Double get() = if (totalSpend <= 0.0) 0.0 else mealSpend / totalSpend
 
     /** 人设和配的那句吐槽。按最突出的那个习惯取，取不出来就是「规律干饭人」。 */
@@ -93,36 +94,35 @@ data class MealReport(
             CANTEEN.find(tx.displayMerchant)?.value ?: CANTEEN.find(tx.description)?.value
 
         /**
-         * @param isMeal 这笔是不是吃饭。分类规则见 [categoryOf]，由调用方传进来。
          * @return 一顿都没有时返回 null。
          */
-        fun build(transactions: List<Transaction>, isMeal: (Transaction) -> Boolean): MealReport? {
+        fun build(transactions: List<Transaction>): MealReport? {
             val spends = transactions.filter { it.amount < 0 && it.time.length >= 10 }
-            val meals = spends.filter(isMeal)
-            if (meals.isEmpty()) return null
+            val meals = spends.filter { categoryOf(it) == "餐饮" } // l10n-ignore
+            val times = analyzeMealTimes(meals).first
+            val avgMeal = CampusCardAnalysis.perMeal(times) ?: return null
             val dates = spends.mapNotNull { runCatching { LocalDate.parse(it.time.take(10)) }.getOrNull() }
             val clocked = meals.mapNotNull { tx -> clockOf(tx)?.let { tx to it } }
-            fun top(keys: List<String>) = keys.groupingBy { it }.eachCount().maxByOrNull { it.value }?.toPair()
-            val canteens = meals.mapNotNull(::canteenOf)
+            val stalls = countVisits(meals, ::merchantOf)
             return MealReport(
                 from = dates.min(),
                 to = dates.max(),
-                meals = meals.size,
+                meals = countMeals(meals),
                 mealSpend = meals.sumOf { -it.amount },
+                avgMeal = avgMeal,
                 totalSpend = spends.sumOf { -it.amount },
                 days = meals.map { it.time.take(10) }.distinct().size,
-                canteen = if (canteens.size * 2 >= meals.size) top(canteens) else null,
-                stall = top(meals.map { it.displayMerchant }.filter { it.isNotBlank() && it != "未知商户" }), // l10n-ignore
+                canteen = if (meals.count { canteenOf(it) != null } * 2 >= meals.size) countVisits(meals, ::canteenOf).maxByOrNull { it.value }?.toPair() else null,
+                stall = stalls.maxByOrNull { it.value }?.toPair(),
                 // 最早只认 5 点以后，免得把通宵后的那一顿算成「最早」
                 earliest = clocked.filter { it.second >= 5 * 60 }.minByOrNull { it.second }?.first,
                 latest = clocked.maxByOrNull { it.second }?.first,
-                breakfastDays = clocked.filter { it.second in 5 * 60 until 10 * 60 }.map { it.first.time.take(10) }.distinct().size,
-                lateNights = clocked.count { it.second >= 22 * 60 },
+                breakfastDays = times["早餐"]?.count ?: 0, // l10n-ignore
+                lateNights = times["夜宵"]?.count ?: 0, // l10n-ignore
                 drinks = meals.count { foodSubCategory(it) == "饮品" }, // l10n-ignore
                 priciest = meals.minByOrNull { it.amount },
                 hourlyCounts = (0..23).map { hour -> meals.count { it.time.substringAfter(' ', "").take(2).toIntOrNull() == hour } },
-                favoriteMerchants = meals.map { it.displayMerchant }.filter { it.isNotBlank() && it != "未知商户" } // l10n-ignore
-                    .groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                favoriteMerchants = stalls.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
                     .take(3).map { it.key to it.value },
             )
         }

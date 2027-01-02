@@ -435,6 +435,30 @@ class TermCalendarSyncTest {
         }
     }
 
+    /** 没打开日程页时，后台凭缓存也能把本学期写进系统日历；没开自动同步、没权限时不碰。 */
+    @Test
+    fun backgroundSyncWritesTheCachedCurrentTermOnce() = runTest(testDispatcher) {
+        val writer = FakeWriter()
+        val cache = makeHost(writer, listOf(course)).first.cache(accountId)
+        suspend fun round(current: () -> Boolean = { true }) =
+            TermCalendarAutoSync.run(accountId, cache, writer, Dispatchers.Unconfined, current)
+
+        assertFalse(round())
+        CalendarSyncStateStore.updatePreferences(accountId) { it.copy(autoSyncEnabled = true) }
+        assertFalse(round { false })
+        writer.writeGranted = false
+        assertFalse(round())
+        assertEquals(CalendarSyncRunStatus.NO_PERMISSION, CalendarSyncStateStore.readPreferences(accountId).lastSyncStatus)
+        assertEquals(0, writer.applyCalls)
+
+        writer.writeGranted = true
+        assertTrue(round())
+        assertEquals(setOf(term), writer.eventsByCalendar.values.flatMap { it.keys }.map { it.term }.toSet())
+        assertEquals(CalendarSyncRunStatus.SUCCESS, CalendarSyncStateStore.readPreferences(accountId).lastSyncStatus)
+        assertFalse(round())
+        assertEquals(1, writer.applyCalls)
+    }
+
     @Test
     fun autoSyncWaitsUntilTheCurrentTermIsKnown() = runTest(testDispatcher) {
         val writer = FakeWriter()

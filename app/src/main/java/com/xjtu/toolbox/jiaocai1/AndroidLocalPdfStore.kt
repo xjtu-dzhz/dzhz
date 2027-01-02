@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
+import java.io.IOException
 import com.xjtu.toolbox.util.toHex
 import android.content.Context
 import android.graphics.Bitmap
@@ -24,12 +25,6 @@ import kotlin.math.sqrt
 import com.xjtu.toolbox.app.l10n.AppStrings
 
 private const val TAG = "AndroidLocalPdf"
-private const val RENDER_MAX_WIDTH = 1440
-private const val THUMB_MAX_WIDTH = 400
-/** 单页位图的像素上限（ARGB_8888 约 32 MB），超长页面按比例缩小。 */
-private const val RENDER_MAX_PIXELS = 8_000_000f
-private const val JPEG_QUALITY = 88
-private const val IMPORT_MAX_BYTES = 512L * 1024 * 1024
 
 private fun localPdfDirectory(context: Context): File = File(context.filesDir, "local_pdfs")
 
@@ -102,6 +97,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
     }
 
     override suspend fun openBook(ssno: String): Jiaocai1BookHandle? = withContext(Dispatchers.IO) {
+        originals(appContext).recover(ssno.removePrefix(LOCAL_PDF_PREFIX), AppJiaocai1ShelfStore(appContext))
         val file = pdfFile(ssno)
         if (!file.exists()) return@withContext null
         val pageCount = renderMutex.withLock {
@@ -112,36 +108,26 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
             }.onFailure { Log.w(TAG, "打开本地 PDF 失败：${it.message}") }.getOrNull() // l10n-ignore
         } ?: return@withContext null
         if (pageCount <= 0) return@withContext null
-        // 8 种页型里只填第 5 类（正文 1..pageCount），其余留空范围（1..0）
-        val ranges = List(Jiaocai1Paging.TYPE_COUNT) { type ->
-            if (type == Jiaocai1Paging.TYPE_CONTENT) 1..pageCount else 1..0
-        }
-        Jiaocai1BookHandle(
-            ssno = ssno,
-            title = "",
-            jpgPath = "",
-            pageRanges = ranges,
-            bookPages = pageCount,
-        )
+        LocalPdfPolicy.handle(ssno, pageCount)
     }
 
     override suspend fun pageBytes(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? =
-        renderPage(handle.ssno, page.index, RENDER_MAX_WIDTH)
+        renderPage(handle.ssno, page.index, LocalPdfPolicy.renderWidth)
 
     override suspend fun coverBytes(url: String): ByteArray? = null
 
     override suspend fun cachedFirstPageBytes(ssno: String): ByteArray? = withContext(Dispatchers.IO) {
-        val first = pageCacheFile(ssno, 0, RENDER_MAX_WIDTH)
+        val first = pageCacheFile(ssno, 0, LocalPdfPolicy.renderWidth)
         readCached(first)?.let { return@withContext it }
         if (!pdfFile(ssno).exists()) return@withContext null
-        renderPage(ssno, 0, THUMB_MAX_WIDTH)
+        renderPage(ssno, 0, LocalPdfPolicy.thumbnailWidth)
     }
 
     override fun prefetchWindow(handle: Jiaocai1BookHandle, center: Int) {
         prefetch.move(
-            handle, center, RENDER_MAX_WIDTH,
-            cachedSize = { pageCacheFile(handle.ssno, it, RENDER_MAX_WIDTH).length() },
-            load = { renderPage(handle.ssno, it, RENDER_MAX_WIDTH) },
+            handle, center, LocalPdfPolicy.renderWidth,
+            cachedSize = { pageCacheFile(handle.ssno, it, LocalPdfPolicy.renderWidth).length() },
+            load = { renderPage(handle.ssno, it, LocalPdfPolicy.renderWidth) },
         )
     }
 
@@ -152,11 +138,9 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
     }
 
     override suspend fun removeBook(ssno: String, deleteRow: suspend () -> Unit): Boolean {
-        // 删文件和删行在同一把锁里做完，不会被导入插在中间，也不会因离开页面只做一半
+        // 不会被导入插在中间，也不会因离开页面只做一半
         val gone = withContext(Dispatchers.IO + NonCancellable) {
-            originals.withLock {
-                pdfFile(ssno).let { !it.exists() || it.delete() }.also { if (it) deleteRow() }
-            }
+            originals(appContext).remove(ssno.removePrefix(LOCAL_PDF_PREFIX), AppJiaocai1ShelfStore(appContext), deleteRow)
         }
         if (gone) evictBook(ssno)
         return gone
@@ -184,7 +168,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                             renderer.openPage(index).use { page ->
                                 val pageWidth = page.width.coerceAtLeast(1).toFloat()
                                 val pageHeight = page.height.coerceAtLeast(1).toFloat()
-                                val scale = minOf(maxWidth / pageWidth, sqrt(RENDER_MAX_PIXELS / (pageWidth * pageHeight)))
+                                val scale = minOf(maxWidth / pageWidth, sqrt(LocalPdfPolicy.maxPixels.toFloat() / (pageWidth * pageHeight)))
                                 val w = (page.width * scale).toInt().coerceIn(1, maxWidth)
                                 val h = (page.height * scale).toInt().coerceAtLeast(1)
                                 val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -193,7 +177,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                                     Canvas(bmp).drawColor(Color.WHITE)
                                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                     val out = ByteArrayOutputStream()
-                                    bmp.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                                    bmp.compress(Bitmap.CompressFormat.JPEG, LocalPdfPolicy.jpegQuality, out)
                                     val bytes = out.toByteArray()
                                     runCatching { publishPage(cached, bytes) }
                                         .onFailure { Log.w(TAG, "写页缓存失败：${it.message}") } // l10n-ignore
@@ -209,8 +193,20 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
         }
 
     companion object {
-        /** 原件的落盘与删除串行：导入和移出各有自己的实例，不能同时动同一本。 */
-        private val originals = Mutex()
+        /** 导入和移出各有自己的实例，锁要共用一把。 */
+        private val originalsLock = Mutex()
+
+        private fun originals(context: Context): LocalPdfOriginals {
+            val dir = localPdfDirectory(context)
+            return LocalPdfOriginals(object : LocalPdfFiles {
+                override fun exists(name: String) = File(dir, name).exists()
+                // 同目录改名是原子的；不退回逐字节复制，免得中断后留下半本书被当成已导入
+                override fun move(from: String, to: String) {
+                    if (!File(dir, from).renameTo(File(dir, to))) throw IOException(AppStrings.current.jiaocaiSavePdfFailed)
+                }
+                override fun delete(name: String) { File(dir, name).delete() }
+            }, originalsLock)
+        }
 
         /** 从系统文件选择器返回的 [uri] 导入 PDF 到书架；同内容文件去重，保留已有进度。 */
         suspend fun importFromUri(
@@ -233,7 +229,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                             val n = src.read(buf)
                             if (n <= 0) break
                             total += n
-                            if (total > IMPORT_MAX_BYTES) error(AppStrings.current.jiaocaiPdfTooLarge)
+                            if (total > LocalPdfPolicy.maxImportBytes) error(AppStrings.current.jiaocaiPdfTooLarge)
                             dst.write(buf, 0, n)
                             digest.update(buf, 0, n)
                         }
@@ -247,45 +243,12 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                 if (pageCount <= 0) error(AppStrings.current.jiaocaiPdfEmpty)
 
                 val hash = digest.digest().copyOf(8).toHex()
-                val ssno = "$LOCAL_PDF_PREFIX$hash"
-                val dest = File(dir, "$hash.pdf")
-                val displayTitle = queryDisplayName(app, uri)
-                    ?.removeSuffix(".pdf")
-                    ?.removeSuffix(".PDF")
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() }
-                    ?: AppStrings.current.jiaocaiLocalPdf
-
                 // 落盘和上架不可取消：要么都成，要么都没有
-                withContext(NonCancellable) { originals.withLock {
-                    val created = !dest.exists()
-                    // 同目录改名是原子的；不退回逐字节复制，免得中断后留下半本书被当成已导入
-                    if (created && !tmp.renameTo(dest)) error(AppStrings.current.jiaocaiSavePdfFailed)
-                    try {
-                        val now = System.currentTimeMillis()
-                        val existing = shelfStore.get(ssno)
-                        val record = existing?.copy(
-                            totalPages = pageCount,
-                            lastReadIndex = existing.lastReadIndex.coerceIn(0, pageCount - 1),
-                            lastReadAt = now,
-                        ) ?: Jiaocai1ShelfRecord(
-                            ssno = ssno,
-                            title = displayTitle,
-                            author = AppStrings.current.jiaocaiLocalPdf,
-                            coverUrl = "",
-                            totalPages = pageCount,
-                            lastReadIndex = 0,
-                            lastReadAt = now,
-                            addedAt = now,
-                        )
-                        shelfStore.upsert(record)
-                        record
-                    } catch (e: Throwable) {
-                        // 确认没上成书架才删原件；查不出来就留着，宁可多一份文件
-                        if (created && runCatching { shelfStore.get(ssno) == null }.getOrDefault(false)) dest.delete()
-                        throw e
+                withContext(NonCancellable) {
+                    originals(app).add(hash, queryDisplayName(app, uri), pageCount, System.currentTimeMillis(), shelfStore) {
+                        if (!tmp.renameTo(File(dir, LocalPdfOriginals.nameOf(hash)))) error(AppStrings.current.jiaocaiSavePdfFailed)
                     }
-                } }
+                }
             } finally {
                 if (tmp.exists()) tmp.delete()
             }

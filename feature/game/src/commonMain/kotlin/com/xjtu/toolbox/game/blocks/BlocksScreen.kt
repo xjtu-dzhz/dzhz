@@ -385,7 +385,7 @@ private fun BlocksPlay(mode: BlocksMode, best: Int, palette: BlocksPalette, onRe
                     Key.DirectionUp, Key.X -> act { rotateWithSound(true) }
                     Key.Z -> act { rotateWithSound(false) }
                     Key.Spacebar -> act { hardDrop() }
-                    Key.P, Key.Escape -> if (!over && !confirmRestart) paused = !paused
+                    Key.P, Key.Escape -> if (!over && !confirmRestart && Leaderboard.sheet == null) paused = !paused
                     else -> return@onKeyEvent false
                 }
                 true
@@ -515,7 +515,8 @@ private fun BlocksPlay(mode: BlocksMode, best: Int, palette: BlocksPalette, onRe
             confirmRestart -> RestartConfirmMenu(
                 onConfirm = { asker.leave(score) { restart() } }, onCancel = { confirmRestart = false },
             )
-            paused -> PauseMenu(
+            // 看榜时不弹暂停框挡着；游戏一直停着，关掉榜单再问要不要继续
+            paused && Leaderboard.sheet == null -> PauseMenu(
                 subtitle = "本局 $score 分",
                 onResume = { paused = false },
                 onRestart = { asker.leave(score) { restart() } },

@@ -3,10 +3,10 @@ package com.xjtu.toolbox.library
 /** 图书馆座位那一屏的取数 + 落盘 + 写操作端口。 */
 interface LibrarySource {
 
-    /** 本端能不能预约/换座/执行座位动作，以及切换账号校区。campus-api 的图书馆模块只读 ⇒ Web 是 false（见接口 KDoc）。 */
+    /** 本端能不能预约/换座/执行座位动作，以及切换账号校区。 */
     val canBook: Boolean
 
-    /** 本端有没有「座位布局 + 平面图底图」这两个端点。campus-api 没有 ⇒ Web 是 false（见接口 KDoc）。 */
+    /** 本端有没有「座位布局 + 平面图底图」这两个端点。网页端没有。 */
     val hasSeatPlan: Boolean
 
     /** 本端会不会把预约记进 [LibraryLog]。网页和演示不记，也就没有「我的图书馆」。 */

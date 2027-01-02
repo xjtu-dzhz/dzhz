@@ -11,6 +11,7 @@ import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.campus.l10n.CampusStringsTable
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.hello.StudentEnrollment
 import com.xjtu.toolbox.util.LatestRequest
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.number
 import kotlinx.datetime.yearMonth
+import kotlinx.datetime.yearsUntil
 import kotlin.time.Clock
 
 internal enum class TimeRange(val label: String, val months: Int?) {
@@ -33,6 +35,9 @@ internal enum class TimeRange(val label: String, val months: Int?) {
     THREE_MONTHS("3个月", 3), // l10n-ignore
     SIX_MONTHS("半年", 6), // l10n-ignore
     ONE_YEAR("1年", 12), // l10n-ignore
+    TWO_YEARS("2年", 24), // l10n-ignore
+    THREE_YEARS("3年", 36), // l10n-ignore
+    FOUR_YEARS("4年", 48), // l10n-ignore
     CUSTOM("自定义", null); // l10n-ignore
 
     fun localizedLabel(strings: CampusStringsTable): String = when (this) {
@@ -40,6 +45,9 @@ internal enum class TimeRange(val label: String, val months: Int?) {
         THREE_MONTHS -> strings.cardRange3m
         SIX_MONTHS -> strings.cardRange6m
         ONE_YEAR -> strings.cardRange1y
+        TWO_YEARS -> strings.cardRange2y
+        THREE_YEARS -> strings.cardRange3y
+        FOUR_YEARS -> strings.cardRange4y
         CUSTOM -> strings.cardRangeCustom
     }
 
@@ -50,7 +58,25 @@ internal enum class TimeRange(val label: String, val months: Int?) {
         val today = todayOnCampus()
         return today.minus(months ?: 1, DateTimeUnit.MONTH) to today
     }
+
+    companion object {
+        /** 菜单里列出的几项：一年以内的都有，更长的给到 [years] 年。 */
+        fun within(years: Int): List<TimeRange> = entries.filter { it.months != null && it.months <= years.coerceAtLeast(1) * 12 }
+    }
 }
+
+/** 流水最多看近几年：入学满一年多给一年，到学制为止，最多四年。 */
+internal fun StudentEnrollment.cardRangeYears(today: LocalDate): Int =
+    (enrolledOn.yearsUntil(today) + 1).coerceIn(1, schoolingYears.coerceIn(1, 4))
+
+/** 按九月一日入学算。 */
+internal val StudentEnrollment.enrolledOn: LocalDate get() = LocalDate(year, 9, 1)
+
+/**
+ * 流水从哪天存起。新生八月就报到、用上了卡；休学或留级后年级会往后改，所以再往前放一年。
+ * 多查一段没有流水的日子不碍事，漏掉的等学校清了就再也取不到。
+ */
+internal val StudentEnrollment.keepCardSince: LocalDate get() = LocalDate(year - 1, 8, 1)
 
 /**
  * 「自定义」子菜单里的常用区间。学期按学年对半分（9–2 月秋季、3–8 月春季）：
@@ -130,7 +156,15 @@ internal class CampusCardViewModel(
     private val onBalanceChanged: () -> Unit = {},
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val owner: CardPageOwner = CardPageOwner(),
+    rangeYears: Int = 1,
+    /** 有了才在后台把这天以来的流水存下来，见 [keepEarlier]。 */
+    private val keepSince: LocalDate? = null,
 ) : ViewModel() {
+    private var keepingEarlier = false
+
+    /** 时间范围菜单的选项。进页面时定下，页面开着期间不变。 */
+    val ranges: List<TimeRange> = TimeRange.within(rangeYears)
+
     private val eventChannel = Channel<CampusCardEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
 
@@ -217,10 +251,10 @@ internal class CampusCardViewModel(
             hourly = hourly,
             dailyRate = dailySpendRate(all),
             weekdayWeekend = analyzeWeekdayVsWeekend(all),
-            mealReport = MealReport.build(all) { categoryOf(it) == "餐饮" }, // l10n-ignore
+            mealReport = MealReport.build(all),
             tags = CampusCardAnalysis.personaTags(
                 food, meals, days, hourly, slotRegular(all),
-                // 家乡口味：生源地从学号推（见 ProvinceCode），和手账星盘页同一份判据（HometownTaste）
+                // 家乡口味：生源地从学号推（见 ProvinceCode），和札记星盘页同一份判据（HometownTaste）
                 taste = HometownTaste.profile(
                     AccountContext.activeAccountId?.let { com.xjtu.toolbox.account.ProvinceCode.of(it) }, all,
                 ),
@@ -241,29 +275,34 @@ internal class CampusCardViewModel(
         val (start, end) = range
         requests.restart {
             try {
+                val request = source.forRefresh()
                 val (info, all) = coroutineScope {
                     // 阻塞式 IO 由端口实现自己包，这里只剩合并/去重/排序的纯计算。
-                    val txs = async(Dispatchers.Default) { attempt { fetchRange(start, end, accountId) } }
-                    val info = attempt { source.card() }
+                    val txs = async(Dispatchers.Default) { attempt { request.fetchLedger(start, end, accountId) } }
+                    val info = attempt { request.card() }
                     info.onSuccess {
                         if (isCurrent && !switched()) {
                             cardInfo = it
                             // 余额先写：流水失败时它照样落盘。
-                            source.persistCard(it, accountId)
+                            request.persistCard(it, accountId)
                         }
                     }
                     info to txs.await()
                 }
                 if (!isCurrent || switched()) return@restart
                 val expired = listOf(info, all).any { it.exceptionOrNull() is SessionExpiredFailure }
-                all.onSuccess { list ->
-                    show(list, ShownRange(kind, start, end, now()))
+                all.onSuccess { (list, from) ->
+                    show(if (from < start) list.filter { tx -> tx.date()?.let { it in start..end } == true } else list, ShownRange(kind, start, end, now()))
                     if (!isCurrent || switched()) return@restart
                     transactionsError = null
                     // 失败时页面上的旧余额可能已落后于磁盘，只把新流水交给存储层。
                     val card = info.getOrNull()
-                    if (card == null) source.persistTransactions(list, start, end, accountId)
-                    else source.persist(card, list, start, end, accountId)
+                    if (card == null) request.persistTransactions(list, from, end, accountId)
+                    else request.persist(card, list, from, end, accountId)
+                    if (keepSince != null && !keepingEarlier) {
+                        keepingEarlier = true
+                        viewModelScope.launch { keepEarlier(keepSince) }
+                    }
                 }
                 if (!isCurrent || switched()) return@restart
                 if (info.isSuccess) {
@@ -303,21 +342,21 @@ internal class CampusCardViewModel(
     }
 
     /**
-     * 缓存覆盖了这段范围就从最新往回拉，接上缓存为止（平时一页）；否则整段拉。
-     * 以前固定补最近 7 天，隔了一周以上没打开，中间那段就漏了。
+     * 把 [since] 以来学校还留着的流水分段存下来：学校只留一段时间，等想看时再取就没有了。
+     * 从已存的最早一天往前，一次半年；取不到就停，下次打开接着来。存到 [since] 以后不再请求。
      */
-    private suspend fun fetchRange(start: LocalDate, end: LocalDate, accountId: String?): List<Transaction> {
-        val cached = source.snapshot(start, end, accountId)
-        val cachedStart = cached?.rangeStart?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        // 旧版本最多缓存 12 页，却标记整段已覆盖；完整拉取后再覆盖快照，修复这类旧缓存。
-        if (cached == null || !cached.transactionsComplete || cachedStart == null || cachedStart > start || cached.transactions.isEmpty()) {
-            return source.allTransactions(start, end, maxPages = 400)
+    private suspend fun keepEarlier(since: LocalDate) {
+        val today = todayOnCampus()
+        var last: LocalDate? = null
+        while (!switched()) {
+            val start = source.snapshot(today, today, accountId)?.heldRange()?.start ?: return
+            if (start <= since || start == last) return
+            last = start
+            val from = maxOf(since, start.minus(6, DateTimeUnit.MONTH))
+            val to = start.minus(1, DateTimeUnit.DAY)
+            val earlier = attempt { source.allTransactions(from, to, maxPages = 400) }.getOrNull() ?: return
+            if (!switched()) source.persistTransactions(earlier, from, to, accountId)
         }
-        val known = cached.transactions.mapTo(HashSet()) { it.uniqueKey() }
-        val fresh = source.transactionsUntilKnown(start, end, maxPages = 400, pageSize = PAGE_SIZE) { it.uniqueKey() in known }
-        return (fresh + cached.transactions.filter { tx -> tx.date()?.let { it in start..end } == true })
-            .distinctBy { it.uniqueKey() }
-            .sortedByDescending { it.time }
     }
 
     fun loadMore() {

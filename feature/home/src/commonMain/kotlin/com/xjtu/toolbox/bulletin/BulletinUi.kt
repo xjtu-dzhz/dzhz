@@ -33,6 +33,7 @@ import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.home.l10n.HomeStringsTable
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.controls.ChoiceList
@@ -209,9 +210,9 @@ fun BulletinLaunchDialog(
     onPrimary: () -> Unit,
     onSubmitPoll: (List<String>) -> Unit = {},
 ) {
-    // 投票且 mustAck 时真正不可跳过：返回键、手势下拉、点外部都关不掉（allowDismiss=false）。
+    // 投票且 mustAck 时真正不可跳过：返回键、手势下拉、点外部都关不掉（allowDismiss=false）；用户开了「不弹出投票」就都能关。
     // mustAck 以外的普通通知/更新提示保留原来"能关掉，只是关了首页还会再看见"的行为，不动它。
-    val forceAnswer = bulletin.isPoll && bulletin.mustAck
+    val forceAnswer = remember(bulletin) { bulletin.isPoll && bulletin.mustAck && !SettingsStore().skipPollPopups }
     // 关掉（稍后 / 知道了 / 提交 / 立即更新）都先演完滑出，再把这一下交给调用方：
     // 调用方一收到就把这一层移出组合，来不及演
     var pending by remember(bulletin.id) { mutableStateOf<(() -> Unit)?>(null) }

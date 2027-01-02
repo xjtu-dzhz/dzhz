@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import androidx.compose.material.icons.filled.Favorite
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -245,47 +246,52 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
         }
 
         // ── 内容与数据：小贴士、布局的导出导入，破坏性的「恢复默认」压在最底 ──
-        if (showTips || cards) {
-            SmallTitle(strings.homeSettingsSectionContentData)
-            SettingsCard {
-                if (showTips) {
-                    SwitchPreference(
-                        title = strings.homeTipsTitle,
-                        summary = strings.homeTipsSummary,
-                        checked = remember(TipsStore.revision) { TipsStore.enabled },
-                        startAction = { SettingsIcon(Icons.Default.Lightbulb, cOrange) },
-                        onCheckedChange = { TipsStore.enabled = it },
-                    )
-                }
-                if (cards) {
-                    PreferenceItem(
-                        title = strings.exportLayoutTitle,
-                        summary = savedLayout
-                            ?.let { strings.exportLayoutSummary(it.groups.size, it.groups.sumOf { g -> g.tiles.size }) }
-                            ?: strings.exportLayoutDefaultSummary,
-                        icon = { SettingsIcon(Icons.Default.FileUpload, cTeal) },
-                        onClick = {
-                            val saved = store.saved
-                            if (saved == null) {
-                                showBriefMessage(strings.exportLayoutEmptyToast)
-                            } else {
-                                saveLayoutFile(HOME_LAYOUT_FILE_NAME, BoardCodec.encode(saved))
-                            }
-                        },
-                    )
-                    PreferenceItem(
-                        title = strings.importLayoutTitle,
-                        summary = strings.importLayoutSummary,
-                        icon = { SettingsIcon(Icons.Default.FolderOpen, cBlue) },
-                        onClick = { pickLayoutFile() },
-                    )
-                    PreferenceItem(
-                        title = strings.resetLayoutTitle,
-                        summary = strings.resetLayoutSummary,
-                        icon = { SettingsIcon(Icons.Default.RestartAlt, cPink) },
-                        onClick = { confirmReset = true },
-                    )
-                }
+        SmallTitle(strings.homeSettingsSectionContentData)
+        SettingsCard {
+            if (showTips) {
+                SwitchPreference(
+                    title = strings.homeTipsTitle,
+                    summary = strings.homeTipsSummary,
+                    checked = remember(TipsStore.revision) { TipsStore.enabled },
+                    startAction = { SettingsIcon(Icons.Default.Lightbulb, cOrange) },
+                    onCheckedChange = { TipsStore.enabled = it },
+                )
+            }
+            SwitchPreference(
+                title = strings.homeCareTitle,
+                summary = strings.homeCareSummary,
+                checked = SettingsStore().homeCare,
+                startAction = { SettingsIcon(Icons.Default.Favorite, cOrange) },
+                onCheckedChange = { SettingsStore().homeCare = it },
+            )
+            if (cards) {
+                PreferenceItem(
+                    title = strings.exportLayoutTitle,
+                    summary = savedLayout
+                        ?.let { strings.exportLayoutSummary(it.groups.size, it.groups.sumOf { g -> g.tiles.size }) }
+                        ?: strings.exportLayoutDefaultSummary,
+                    icon = { SettingsIcon(Icons.Default.FileUpload, cTeal) },
+                    onClick = {
+                        val saved = store.saved
+                        if (saved == null) {
+                            showBriefMessage(strings.exportLayoutEmptyToast)
+                        } else {
+                            saveLayoutFile(HOME_LAYOUT_FILE_NAME, BoardCodec.encode(saved))
+                        }
+                    },
+                )
+                PreferenceItem(
+                    title = strings.importLayoutTitle,
+                    summary = strings.importLayoutSummary,
+                    icon = { SettingsIcon(Icons.Default.FolderOpen, cBlue) },
+                    onClick = { pickLayoutFile() },
+                )
+                PreferenceItem(
+                    title = strings.resetLayoutTitle,
+                    summary = strings.resetLayoutSummary,
+                    icon = { SettingsIcon(Icons.Default.RestartAlt, cPink) },
+                    onClick = { confirmReset = true },
+                )
             }
         }
 
@@ -296,28 +302,23 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
         RoundDialog(
             show = true,
             title = strings.resetLayoutConfirmTitle,
+            summary = strings.resetLayoutConfirmBody,
             onDismissRequest = { confirmReset = false },
         ) {
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    strings.resetLayoutConfirmBody,
-                    style = DzhzTheme.type.small,
-                )
-                Spacer(Modifier.height(16.dp))
-                DialogButtons(
-                    strings.resetLayoutConfirmButton,
-                    {
-                        store.reset()
-                        opacity = store.backgroundOpacity
-                        confirmReset = false
-                        // 确认之后就收起来：首页编辑态会立刻换成新的默认布局（草稿跟着
-                        // HomeLayoutResetRevision 换），不用等用户再点一次保存
-                        onDismiss()
-                    },
-                    cancel = common.cancel,
-                    onCancel = { confirmReset = false },
-                )
-            }
+            DialogButtons(
+                strings.resetLayoutConfirmButton,
+                {
+                    store.reset()
+                    opacity = store.backgroundOpacity
+                    confirmReset = false
+                    // 确认之后就收起来：首页编辑态会立刻换成新的默认布局（草稿跟着
+                    // HomeLayoutResetRevision 换），不用等用户再点一次保存
+                    onDismiss()
+                },
+                cancel = common.cancel,
+                onCancel = { confirmReset = false },
+                danger = true,
+            )
         }
     }
 
@@ -327,29 +328,24 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
         RoundDialog(
             show = true,
             title = strings.importLayoutConfirmTitle,
+            summary = strings.importLayoutConfirmBody(
+                imported.groups.size,
+                imported.groups.sumOf { group -> group.tiles.size },
+            ),
             onDismissRequest = { pendingImport = null },
         ) {
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    strings.importLayoutConfirmBody(
-                        imported.groups.size,
-                        imported.groups.sumOf { group -> group.tiles.size },
-                    ),
-                    style = DzhzTheme.type.small,
-                )
-                Spacer(Modifier.height(16.dp))
-                DialogButtons(
-                    strings.actionImport,
-                    {
-                        store.importLayout(imported)
-                        pendingImport = null
-                        // 和「恢复默认」一样：导完就收起抽屉，首页当场换成导入的布局
-                        onDismiss()
-                    },
-                    cancel = common.cancel,
-                    onCancel = { pendingImport = null },
-                )
-            }
+            DialogButtons(
+                strings.actionImport,
+                {
+                    store.importLayout(imported)
+                    pendingImport = null
+                    // 和「恢复默认」一样：导完就收起抽屉，首页当场换成导入的布局
+                    onDismiss()
+                },
+                cancel = common.cancel,
+                onCancel = { pendingImport = null },
+                danger = true,
+            )
         }
     }
 }

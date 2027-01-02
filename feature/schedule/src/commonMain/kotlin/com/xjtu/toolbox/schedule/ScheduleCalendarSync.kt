@@ -122,7 +122,7 @@ internal class ScheduleCalendarSync(
     fun choices(): List<CalendarSyncOccurrence> {
         if (host.systemCalendarWriter == null || busy) return emptyList()
         val start = vm.startOfTerm ?: return emptyList()
-        return vm.customCourses.mapNotNull {
+        return vm.own.customCourses.mapNotNull {
             calendarSyncOccurrence(it, host.login.accountId, vm.selectedTermCode, start, vm.currentWeek)
         }.sortedBy { it.fields.startMs }
     }
@@ -546,90 +546,15 @@ internal class ScheduleCalendarSync(
             captured() && host.login.accountId == account && vm.accountId == account &&
                 vm.selectedTermCode == term && vm.confirmedTermCode == term &&
                 vm.startOfTerm == start && vm.courses === courses &&
-                CalendarSyncStateStore.readPreferences(account).let {
-                    it.autoSyncEnabled && it.targetCalendarId == activePrefs.targetCalendarId &&
-                        it.reminderMinutes == activePrefs.reminderMinutes
-                }
-        }
-        if (!writer.hasAuthorization(readOnly = false)) {
-            prefs = CalendarSyncStateStore.updatePreferences(account) {
-                it.copy(
-                    lastSyncStatus = CalendarSyncRunStatus.NO_PERMISSION,
-                    lastSyncError = ScheduleStrings.current.calErrPermAutoSyncLost,
-                )
-            }
-            return
+                activePrefs.stillWanted(account)
         }
         autoSyncMutex.withLock {
             if (!current()) return
             autoSyncRunning = true
             try {
-                val namespace = withContext(host.io) { CalendarSyncIds.ensureNamespace(account, current) }
-                val destination = writer.resolveTarget(namespace, activePrefs)
-                    ?: run {
-                        prefs = CalendarSyncStateStore.updatePreferences(account) {
-                            it.copy(
-                                lastSyncStatus = CalendarSyncRunStatus.TARGET_MISSING,
-                                lastSyncError = ScheduleStrings.current.calErrTargetMissingShort,
-                            )
-                        }
-                        return
-                    }
-                val summary = CalendarSyncIds.summarizeTermTimetable(courses, term, totalWeeks)
-                val desired = withContext(host.io) {
-                    CalendarSyncIds.termTimetable(courses, account, term, start, totalWeeks, current)
-                }
-                val termRead = writer.readTermDetailed(
-                    namespace, term, CalendarSyncKey.TIMETABLE, destination, activePrefs.reminderMinutes != null,
-                )
-                val reminders = withContext(host.io) {
-                    CalendarSyncStateStore.reminderPolicy(account, term, destination.calendarId, activePrefs)
-                }
-                val managed = withContext(host.io) {
-                    destination.calendarId?.let {
-                        CalendarSyncStateStore.readManagedSnapshots(account, term, it)
-                    }.orEmpty()
-                }
-                val plan = withContext(host.io) {
-                    buildTermSyncPlan(
-                        destination, desired, termRead.snapshots, managed, termRead.protectedKeys, reminders,
-                        recurrenceAccountId = account.takeIf { writer.supportsRecurrence },
-                    )
-                }
-                if (!current()) return
-                withContext(host.io) {
-                    CalendarSyncStateStore.prepareSnapshots(account, destination.calendarId, desired, plan)
-                }
-                if (plan.hasMutations) {
-                    writer.applyTermPlan(plan, current, CalendarSyncStateStore.recorder(account, destination))
-                    writer.colorNewCalendar(account, destination)
-                    if (!current()) return
-                }
-                val finalDest = writer.resolveTarget(namespace, activePrefs) ?: destination
-                val finalCalendarId = finalDest.calendarId
-                val fp = termSyncFingerprint(term, finalCalendarId, desired)
-                val summaryText = if (plan.hasMutations) formatPlanSummary(plan)
-                else upToDateSummary(plan, summary.sessionCount)
-                val now = nowMs()
-                if (plan.hasMutations ||
-                    activePrefs.lastSyncedFingerprint != fp ||
-                    activePrefs.lastSyncTerm != term ||
-                    activePrefs.lastSyncStatus != CalendarSyncRunStatus.SUCCESS
-                ) {
-                    prefs = CalendarSyncStateStore.updatePreferences(account) {
-                        it.copy(
-                            lastSyncTerm = term,
-                            lastSyncAtMs = now,
-                            lastSyncTargetName = finalDest.displayName,
-                            lastSyncTargetId = finalCalendarId,
-                            lastSyncStatus = CalendarSyncRunStatus.SUCCESS,
-                            lastSyncSummary = summaryText,
-                            lastSyncError = null,
-                            lastSyncedFingerprint = fp,
-                        )
-                    }
-                }
-                if (plan.hasMutations) host.onSystemCalendarChanged()
+                val synced = syncTermCalendar(writer, account, term, start, courses, totalWeeks, activePrefs, host.io, current) ?: return
+                prefs = synced.prefs
+                if (synced.mutated) host.onSystemCalendarChanged()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
@@ -799,7 +724,7 @@ internal class ScheduleCalendarSync(
             if (plan.preservedReminderCount > 0) add(plan.reminderNotice(strings))
         }.joinToString(strings.diffCommaSep).ifEmpty { strings.calPlanUpToDate }
 
-        private fun upToDateSummary(plan: CalendarSyncBatchPlan, sessionCount: Int, strings: ScheduleStringsTable = ScheduleStrings.current): String =
+        internal fun upToDateSummary(plan: CalendarSyncBatchPlan, sessionCount: Int, strings: ScheduleStringsTable = ScheduleStrings.current): String =
             if (plan.preservedReminderCount > 0) formatPlanSummary(plan, strings)
             else if (plan.protectedCount > 0) strings.calPlanUpToDateProtected(plan.protectedCount.toString())
             else strings.calPlanUpToDateCount(sessionCount.toString())
@@ -835,7 +760,8 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
                 if (target.isAppOwned && (target.calendarId == null || sync.canRename) && sampleKey != null) {
                     TextField(
                         value = alias,
-                        onValueChange = { alias = it.take(32) },
+                        onValueChange = { alias = it },
+                        maxCount = 32,
                         singleLine = true,
                         label = strings.calDialogAliasLabel,
                         enabled = !sync.busy,
@@ -925,7 +851,7 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 if (target != null && (target.calendarId == null || sync.canRename)) {
-                    TextField(value = alias, onValueChange = { alias = it.take(32) }, singleLine = true,
+                    TextField(value = alias, onValueChange = { alias = it }, maxCount = 32, singleLine = true,
                         label = strings.calDialogAliasLabel, enabled = !sync.busy)
                 }
                 val destination = if (target?.calendarId == null && alias.isNotBlank()) proposed

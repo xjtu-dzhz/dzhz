@@ -40,8 +40,12 @@ class AgentMemory(
         return order(p).mapNotNull { k -> p.getString(k)?.let { k to it } }
     }
 
+    /** 进系统提示和清单的那些。校区和称呼归设置管，以前记下的不再读，不然会盖过设置。 */
+    fun used(): List<Pair<String, String>> = all().filterNot { (k, _) -> inSettings(k) }
+
     fun remember(key: String, value: String): String {
         val k = oneLine(key).take(40)
+        if (inSettings(k)) return elsewhere(k)
         val v = oneLine(value).take(120)
         if (k.isEmpty() || v.isEmpty()) return "键和内容都不能为空。"
         if (k.startsWith(RESERVED_PREFIX)) return "键名不能以「$RESERVED_PREFIX」开头。"
@@ -60,6 +64,8 @@ class AgentMemory(
         }
     }
 
+    private fun elsewhere(key: String) = "「$key」不记在这里，在应用设置「通用」里改；有 app_setting 工具时直接用它改。"
+
     fun forget(key: String): String {
         val k = oneLine(key)
         if (k.startsWith(RESERVED_PREFIX)) return "没有记过「$k」。"
@@ -76,7 +82,7 @@ class AgentMemory(
 
     /**
      * `preference` 工具的入口（各端共用）：action=list 列出；不给 value 删除；否则写入。
-     * 模型改偏好时常换个说法（「所在校区」改「校区」），所以写入前把旧键（old_key 或与 key 互相包含的那条）
+     * 模型改偏好时常换个说法（「喜欢的食堂」改「食堂」），所以写入前把旧键（old_key 或与 key 互相包含的那条）
      * 一并收掉，避免改不动、反而多出一条；每次都回带当前清单，让模型在本轮对话里就看得到改后的样子。
      */
     fun handleTool(args: JsonObject): String {
@@ -84,10 +90,13 @@ class AgentMemory(
         val value = args.argStr("value").orEmpty()
         val reply = when {
             args.argStr("action")?.trim() == "list" -> return listText()
+            key.isEmpty() -> return ToolReply.missing("key")
             value.isBlank() -> forget(resolve(key) ?: key)
+            // 不归这里记的先挡掉，不能顺手收掉「校区班车偏好」这类名字沾边的
+            inSettings(key) -> elsewhere(key)
             else -> {
                 val k = key.take(40)
-                val replaced = listOfNotNull(args.argStr("old_key")?.let(::resolve), resolve(k)).distinct() - k
+                val replaced = replacedBy(key, args.argStr("old_key"))
                 replaced.forEach { forget(it) }
                 val written = remember(k, value)
                 if (replaced.isEmpty()) written else "$written（替换了「${replaced.joinToString("、")}」）"
@@ -96,8 +105,52 @@ class AgentMemory(
         return "$reply\n${listText()}"
     }
 
+    /** 一次改动：给模型看的结果、是记下了还是只删了，和恢复原样的办法（什么都没改时是 null）。 */
+    class Change(val reply: String, val remembered: Boolean, val undo: (() -> Unit)?)
+
+    /** [handleTool] 加上撤销。撤销只还原这次动过的那几条，写回当时那个账号，之后又改过的不动。 */
+    fun change(args: JsonObject): Change {
+        val store = prefs()
+        val before = saved(store)
+        val reply = handleTool(args)
+        val after = saved(store)
+        if (before.toMap() == after.toMap()) return Change(reply, false, null)
+        return Change(reply, remembered = (after - before.toSet()).isNotEmpty()) { revert(store, before, after) }
+    }
+
+    private fun saved(store: KeyValueStore): List<Pair<String, String>> =
+        order(store).mapNotNull { k -> store.getString(k)?.let { k to it } }
+
+    private fun revert(store: KeyValueStore, before: List<Pair<String, String>>, after: List<Pair<String, String>>) {
+        val now = saved(store).toMap().toMutableMap()
+        val old = before.toMap()
+        val new = after.toMap()
+        for (key in old.keys + new.keys) {
+            if (old[key] == new[key] || now[key] != new[key]) continue
+            val value = old[key]
+            if (value == null) {
+                now.remove(key)
+                store.remove(key)
+            } else {
+                now[key] = value
+                store.putString(key, value)
+            }
+        }
+        val order = old.keys.filter { it in now } + now.keys.filter { it !in old }
+        store.putString(KEY_ORDER, order.joinToString(SEP))
+    }
+
+    /** [key] 归设置管，写进来会被挡下。 */
+    fun refuses(key: String): Boolean = inSettings(key)
+
+    /** 写 [key] 时会一并收掉哪几条旧的。 */
+    fun replacedBy(key: String, oldKey: String?): List<String> {
+        val k = key.trim().take(40)
+        return listOfNotNull(oldKey?.let(::resolve), resolve(k)).distinct() - k
+    }
+
     private fun listText(): String {
-        val items = all()
+        val items = used()
         return if (items.isEmpty()) "当前没有记住的偏好。"
         else "当前偏好：" + items.joinToString("；") { (k, v) -> "$k = $v" }
     }
@@ -114,7 +167,7 @@ class AgentMemory(
 
     /** 拼进系统提示的那一段。没有偏好时返回空串，不留空标题。 */
     fun promptBlock(): String {
-        val items = all()
+        val items = used()
         if (items.isEmpty()) return ""
         return buildString {
             append("\n# 用户让你记住的\n")
@@ -132,6 +185,12 @@ class AgentMemory(
         /** 内部用的键都以它开头（键序表），用户的偏好键不许以它开头，免得写坏键序。 */
         private const val RESERVED_PREFIX = "__"
         private const val KEY_ORDER = RESERVED_PREFIX + "order"
+
+        private val CAMPUS_KEY = Regex("(我|用户)?的?(所在|常用|主要|现在|目前|常去|常在|常驻|上课|居住)?的?校区")
+        private val NAME_KEY = Regex("(对?我|用户)?的?(怎么|如何)?称呼(我|用户|方式)?")
+
+        /** 归设置管的那两项，只认几种直接的写法：「校区班车偏好」照常记。 */
+        private fun inSettings(key: String): Boolean = CAMPUS_KEY.matches(key.trim()) || NAME_KEY.matches(key.trim())
 
         /** 偏好进系统提示：换行、制表、控制字符（含键序分隔符）一律压成空格，一条只占一行。 */
         internal fun oneLine(text: String): String =

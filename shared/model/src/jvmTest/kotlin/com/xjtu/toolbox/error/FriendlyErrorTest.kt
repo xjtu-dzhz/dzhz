@@ -53,6 +53,19 @@ class FriendlyErrorTest {
         assertEquals("查询成绩失败：网络异常，请稍后重试", FriendlyError.of(IOException("Connection reset"), "查询成绩"))
     }
 
+    /** 经服务端转过来的只剩一句中文，界面换成英文也要认得出，才给得了反馈入口。 */
+    @Test
+    fun `页面认不出来时说可能已改版，从这句话认得回是哪个页面`() {
+        for (page in SchoolPage.entries) for (language in ResolvedLanguage.entries) {
+            assertEquals(page, SchoolPage.ofMessage(FriendlyError.of(PageUnrecognizedException(page), "查询", language)))
+        }
+        // 网页版收到的带动作名前缀
+        val viaServer = IllegalStateException("场馆：" + SchoolPage.VENUES.changedMessage(ResolvedLanguage.ZH_CN))
+        assertEquals(SchoolPage.VENUES, SchoolPage.ofMessage(FriendlyError.of(viaServer)))
+        assertNull(SchoolPage.ofMessage("请求超时，请稍后重试"))
+        assertNull(SchoolPage.ofMessage(null))
+    }
+
     @Test
     fun `应用自己写的中文提示原样给用户`() {
         assertEquals("账号或密码无效", FriendlyError.of(FakeUserFacing("账号或密码无效")))

@@ -11,12 +11,7 @@ import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.controls.Tag
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Settings
-import io.github.dzhz.ui.adaptive.readableWidth
-import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -70,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.l10n.AccountStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.rememberSeamlessOpen
-import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.lists.PreferenceSpec
@@ -204,6 +198,8 @@ fun ProfileMenuRow(
     /** 代替右箭头的图标，例如跳到外面。 */
     trailingIcon: ImageVector? = null,
     route: AppRoute? = null,
+    /** 代替右箭头的标签，例如「2 条新回复」。 */
+    tag: String? = null,
 ) {
     val origin = rememberZoomOrigin(16.dp, zoom = false)
     val seamless = rememberSeamlessOpen()
@@ -215,9 +211,11 @@ fun ProfileMenuRow(
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(PreferenceSpec.iconSize))
             Spacer(Modifier.width(PreferenceSpec.iconSpacing))
         },
-        showChevron = trailingIcon == null,
-        trailing = trailingIcon?.let {
-            { Icon(it, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.55f)) }
+        showChevron = trailingIcon == null && tag == null,
+        trailing = when {
+            trailingIcon != null -> { { Icon(trailingIcon, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.55f)) } }
+            tag != null -> { { Tag(tag, color = DzhzTheme.colors.accent) } }
+            else -> null
         },
         onClick = { if (route != null) seamless(origin, route, fallback = onClick) else onClick() },
     )
@@ -289,71 +287,11 @@ fun ProfileSponsorOnce(tint: Color, onNavigate: (AppRoute) -> Unit, modifier: Mo
 }
 
 @Composable
-fun ProfileFeedbackRow(tint: Color, onNavigate: (AppRoute) -> Unit) {
+fun ProfileFeedbackRow(tint: Color, newReplies: Int, onNavigate: (AppRoute) -> Unit) {
     val strings = AccountStrings.current
     ProfileMenuRow(
         Icons.Default.Feedback, tint, strings.menuFeedbackTitle, subtitle = strings.menuFeedbackSubtitle,
         onClick = { onNavigate(AppRoute.Feedback) }, route = AppRoute.Feedback,
+        tag = if (newReplies > 0) strings.menuFeedbackNewReplies(newReplies) else null,
     )
-}
-
-/** Profile layout for hosts with an account summary and the common actions. */
-@Composable
-fun AccountProfileContent(
-    name: String,
-    accountId: String,
-    subtitle: String?,
-    accountCount: Int,
-    bottomPadding: androidx.compose.ui.unit.Dp,
-    onNavigate: (AppRoute) -> Unit,
-    topPadding: androidx.compose.ui.unit.Dp = 0.dp,
-    /** 演示账号不显示投喂入口。 */
-    sponsor: Boolean = false,
-    extra: @Composable ColumnScope.() -> Unit = {},
-) {
-    val strings = AccountStrings.current
-    val commonStrings = CommonStrings.current
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier
-                .readableWidth()
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = topPadding + 12.dp, end = 16.dp, bottom = bottomPadding + 12.dp),
-            verticalArrangement = Arrangement.spacedBy(PROFILE_GAP),
-        ) {
-            ProfileHeroCard(
-                isLoggedIn = accountId.isNotEmpty(),
-                name = name,
-                subtitle = listOfNotNull(accountId.takeIf { it != name }, subtitle).joinToString("\n"),
-                tags = emptyList(),
-                avatar = null,
-                avatarVersion = 0,
-                onClick = { onNavigate(AppRoute.Accounts) },
-            )
-            ProfileMenuGroup {
-                ProfileAccountsRow(Color(0xFF5C6BC0), accountCount, onNavigate)
-                SectionDivider()
-                ProfileDownloadsRow(Color(0xFFFFA726), null, onNavigate)
-                SectionDivider()
-                ProfileTipsRow(Color(0xFFFFA726), onNavigate)
-            }
-            ProfileMenuGroup {
-                ProfileFeedbackRow(Color(0xFF42A5F5), onNavigate)
-                SectionDivider()
-                ProfileMenuRow(
-                    Icons.Default.Forum, Color(0xFF26A69A), strings.menuCommunityTitle, subtitle = strings.menuCommunitySubtitle,
-                    onClick = { onNavigate(AppRoute.Community) }, route = AppRoute.Community,
-                )
-            }
-            ProfileMenuGroup {
-                ProfileMenuRow(
-                    Icons.Default.Settings, Color(0xFF7E57C2), commonStrings.settings, subtitle = strings.menuSettingsSubtitle,
-                    onClick = { onNavigate(AppRoute.Settings) }, route = AppRoute.Settings,
-                )
-            }
-            if (sponsor) ProfileSponsorOnce(Color(0xFFFFA726), onNavigate)
-            extra()
-        }
-    }
 }

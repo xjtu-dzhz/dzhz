@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.attendance
 
+import io.github.dzhz.ui.surface.bleed
+import com.xjtu.toolbox.schedule.termTitle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,6 +72,7 @@ import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.stableLazyListKeys
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.surface.AppInsetColor
@@ -121,7 +124,7 @@ fun AttendanceScreen(
     PageScaffold(
         title = strings.title,
         // 副标题是页面上这份数据的学期（只读）；切换在右上角，没切成功之前这里不变
-        subtitle = savedSubtitle(state.savedAt, updating = state.loading, normal = state.termName),
+        subtitle = savedSubtitle(state.savedAt, updating = state.loading, normal = state.termName?.let(::termTitle)),
         onBack = onBack,
         // 大标题下面挂一排分段胶囊（#888）；页面放在 App 底栏上时也在顶栏下沿，不在底部叠两排
         bottomContent = {
@@ -162,7 +165,7 @@ fun AttendanceScreen(
                         icon = { Icon(Icons.Default.DateRange, contentDescription = strings.actionSwitchTermDesc) },
                     ) {
                         state.terms.forEach { term ->
-                            option(term.name, selected = term.bh == state.menuTermBh) { vm.selectTerm(term.bh) }
+                            option(termTitle(term.name), selected = term.bh == state.menuTermBh) { vm.selectTerm(term.bh) }
                         }
                     }
                 }
@@ -354,7 +357,7 @@ private fun StreamList(
         isEmpty = streams.isEmpty(),
         empty = {
             when {
-                retrying -> io.github.dzhz.ui.motion.SkeletonList(it, rows = 4, rowHeight = 64.dp)
+                retrying -> io.github.dzhz.ui.motion.SkeletonList(it.bleed(16.dp), rows = 4, rowHeight = 64.dp)
                 error != null -> ErrorState(message = error, onRetry = onRetry, modifier = it)
                 else -> EmptyState(
                     title = if (supported) strings.emptyStreams else strings.unsupportedStreamsTitle,
@@ -412,6 +415,8 @@ private fun StatList(
     val totalLeave = remember(stats) { stats.sumOf { it.leaveCount } }
     val totalAll = totalNormal + totalLate + totalAbsence + totalLeave
     val hasUnclassified = remember(stats) { stats.any(CourseAttendanceStat::hasUnclassifiedResults) }
+    // 同一门课学校可能给出几行，都留着
+    val keys = remember(stats) { stats.stableLazyListKeys { "${it.subjectName}:${it.subjectCode}" } }
     AttendanceListShell(
         isEmpty = stats.isEmpty(),
         empty = {
@@ -452,7 +457,7 @@ private fun StatList(
                 }
             }
         }
-        itemsIndexed(stats, key = { _, it -> it.subjectName + it.subjectCode }) { _, stat ->
+        itemsIndexed(stats, key = { index, _ -> keys[index] }) { _, stat ->
             val colors = SemanticColors.current
             val courseTotal = stat.knownResultCount()
             val courseHasUnclassified = stat.hasUnclassifiedResults()

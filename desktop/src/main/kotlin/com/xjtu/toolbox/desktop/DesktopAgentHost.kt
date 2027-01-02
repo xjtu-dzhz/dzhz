@@ -95,30 +95,28 @@ internal class DesktopAgentHost(
      */
     override fun interactiveTools(config: AgentConfig): AgentTools = buildTools(config, interactive = true)
 
-    private fun buildTools(config: AgentConfig, interactive: Boolean): AgentTools =
-        demo?.let { com.xjtu.toolbox.agent.demoAgentTools(it, memory(), DesktopDocBackend, this, interactive, pageOpenable = { r -> r.id in DESKTOP_OPENABLE_ROUTE_IDS }) { com.xjtu.toolbox.yellowpage.YellowPageApi(yellowPageClient) } } ?: CompositeAgentTools(
-        primary = AgentToolRegistry(
+    private fun buildTools(config: AgentConfig, interactive: Boolean): AgentTools {
+        demo?.let { com.xjtu.toolbox.agent.demoAgentTools(it, memory(), DesktopDocBackend, this, interactive, pageOpenable = { r -> r.id in DESKTOP_OPENABLE_ROUTE_IDS }) { com.xjtu.toolbox.yellowpage.YellowPageApi(yellowPageClient) } }?.let { return it }
+        val campus = AgentToolRegistry(
             // 每次调用重建一份：env 与 `AgentMemory` 都按当前账号解析存储（切账号即切文件）。
             env = DesktopAgentToolEnv(auth),
             memory = agentMemory(),
             host = this,
             allowInteractiveLogin = interactive,
             ocrKey = config.webSearchKey,
-        ),
-        extras = listOfNotNull(
-            com.xjtu.toolbox.agent.WeatherAgentTools(refresh = interactive),
-            com.xjtu.toolbox.inbox.SelfTodoAgentTools,
-            com.xjtu.toolbox.degree.DegreeAgentTools(
+        )
+        return CompositeAgentTools(campus, com.xjtu.toolbox.agent.sharedAgentTools(
+            refreshWeather = interactive,
+            bus = com.xjtu.toolbox.bus.BusApi(yellowPageClient),
+            degree = com.xjtu.toolbox.degree.DegreeAgentTools(
                 com.xjtu.toolbox.degree.AppDegreeSource(auth.sessionManager) {
                     com.xjtu.toolbox.degree.degreeCurrentCourses(auth.sessionManager, desktopAccountCache(accountId))
                 },
             ),
-            com.xjtu.toolbox.campusmap.CampusMapAgentTools(),
-            com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.BusApi(yellowPageClient)),
-            com.xjtu.toolbox.venue.venueAgentTools(auth.sessionManager, interactive),
-            config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it) },
-        ),
-    )
+            venue = com.xjtu.toolbox.venue.venueAgentTools(auth.sessionManager, interactive),
+            web = config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, own = campus::ownIdentity) },
+        ))
+    }
 
     override val appSettings: AgentAppSettings? get() = if (demo == null) AgentAppSettings(
         desktopSettings,
@@ -141,8 +139,8 @@ internal class DesktopAgentHost(
 
     override val accountId: String get() = if (demo != null) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else AccountContext.activeAccountId.orEmpty()
 
-    /** 打招呼用的名字：空串（只问候，不写名字）。 */
-    override val greetingName: String = ""
+    /** 打招呼用的名字，怎么叫由 [com.xjtu.toolbox.profile.CallNames] 定。 */
+    override val greetingName: String get() = com.xjtu.toolbox.profile.CallNames.of(accountId, demo?.student?.name ?: auth.savedFullName())
 
     override fun personaPrompt(): String = if (demo == null) com.xjtu.toolbox.agent.PidaiAppearanceHost.persona() else ""
 

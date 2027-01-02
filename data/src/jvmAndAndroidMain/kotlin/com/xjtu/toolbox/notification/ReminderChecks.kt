@@ -18,14 +18,12 @@ import com.xjtu.toolbox.lms.LmsApi
 import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleSourceRouter
-import com.xjtu.toolbox.util.CampusTimeZone
-import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
-import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -34,7 +32,7 @@ interface ReminderHost {
     /** 当前账号（切账号后与启动时不同，检查就不再落盘）。 */
     val account: String?
 
-    /** 这一端有没有年度手账页。没有的不发年度手账提醒，也不记「已提醒」。 */
+    /** 这一端有没有年度札记页。没有的不发年度札记提醒，也不记「已提醒」。 */
     val supportsYearReport: Boolean
 
     fun isCurrent(): Boolean = true
@@ -58,6 +56,12 @@ interface ReminderHost {
     fun scheduleChanged() {}
 
     fun examsChanged() {}
+
+    /**
+     * 刚取到 [account] 的考试表。能到点提醒的端交给 [ExamReminders] 排期并返回 true；
+     * 返回 false 的由共享检查每场提醒一次。[confirmed]：[term] 是教务确认过的当前学期。
+     */
+    fun planExams(account: String?, term: String, exams: List<ExamItem>, confirmed: Boolean): Boolean = false
 }
 
 /**
@@ -114,7 +118,7 @@ class ReminderChecks(
             emptyList()
         }
         if (!dueOn || !dueCurrent()) return
-        val due = LmsDueCollector.collect(api, account, { write ->
+        val due = LmsDueCollector.collect(api::getTodos, account, { write ->
             host.publishIfCurrent { if (dueCurrent()) write() }
         }, notifications, { reminder.completedDue(it, ::dueCurrent, api::completedHomework) }, ::dueCurrent)
         // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标
@@ -148,6 +152,7 @@ class ReminderChecks(
             scheduleChanged = host::scheduleChanged,
             examsChanged = host::examsChanged,
             retryScheduleFailure = true,
+            planExams = { host.planExams(account, term, it, api.isConfirmedTerm(term)) },
         )
     }
 
@@ -162,50 +167,27 @@ class ReminderChecks(
             // 请求期间切了账号：旧账号的成绩不推进新账号的游标、不进新账号的收纳
             if (host.account != account || AccountContext.switchEpoch != epoch) return@publishIfCurrent
             if (terms.none { it.scoreList.isNotEmpty() }) return@publishIfCurrent
-            // 学期总结在成绩出齐时提醒：记下各学期哪些课已出分（只记出没出，不存分数）
-            com.xjtu.toolbox.termreport.TermReportGrades.recordGraded(terms, account)
             GradeReminder(state).publish(terms, account, deliver = host::deliver)
         }
-        termReportReady(account, epoch)
-        yearReportReady(account, epoch)
+        val reports = reports(account, epoch)
+        reports.afterGrades(terms) { host.site(LoginType.JWXT)?.let { JwxtScheduleApi(it) } }
+        if (host.supportsYearReport) reports.year()
     }
 
     /**
-     * 年度总结的提醒单独一个入口：只读本机、不联网，不依赖成绩提醒开没开
+     * 年度札记的提醒单独一个入口：只读本机、不联网，不依赖成绩提醒开没开
      * （Android 上由一个定在 12 月 26 日的一次性任务调，查成绩那一轮也会顺带看一眼）。
      */
     suspend fun yearReport() {
-        if (!host.isCurrent()) return
-        yearReportReady(host.account, AccountContext.switchEpoch)
+        if (host.supportsYearReport) reports(host.account, AccountContext.switchEpoch).year()
     }
 
-    /**
-     * 学期总结的提醒：学期结束后第一轮提醒「好了」，之后成绩出齐再提醒一次「出齐了」（见 TermReportGrades）。
-     * 判断「出齐」要知道哪些课是 1 学分及以下的：学分顺手用教务会话补查。
-     */
-    private suspend fun termReportReady(account: String?, epoch: Long) {
-        if (host.account != account || AccountContext.switchEpoch != epoch) return
-        val reminder = runCatching {
-            val source = host.site(LoginType.JWXT)?.let { com.xjtu.toolbox.schedule.JwxtScheduleApi(it) }
-            com.xjtu.toolbox.termreport.TermReportGrades.notificationAfterGrades(host.cache, account, source)
-        }.getOrNull() ?: return
-        host.publishIfCurrent {
-            if (host.account == account && AccountContext.switchEpoch == epoch &&
-                host.deliver(ReminderMessage(ReminderMessage.TERM_REPORT, reminder.title, reminder.text, AppRoute.TermReport))
-            ) reminder.commit()
-        }
-    }
-
-    /** 年度总结：北京时间 12 月 26 日起提醒一次（见 YearReportReminder）。 */
-    private suspend fun yearReportReady(account: String?, epoch: Long) {
-        if (!host.supportsYearReport) return
-        if (host.account != account || AccountContext.switchEpoch != epoch) return
-        val today = clock().toLocalDateTime(CampusTimeZone).date
-        val reminder = runCatching { com.xjtu.toolbox.termreport.YearReportReminder.notificationIfDue(account, today) }.getOrNull() ?: return
-        host.publishIfCurrent {
-            if (host.account == account && AccountContext.switchEpoch == epoch &&
-                host.deliver(ReminderMessage(ReminderMessage.YEAR_REPORT, reminder.title, reminder.text, AppRoute.TermReport))
-            ) reminder.commit()
+    private fun reports(account: String?, epoch: Long): ReportReminders {
+        fun current() = host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch
+        return ReportReminders(account, { host.cache }, ::current, clock) { message ->
+            var sent = false
+            host.publishIfCurrent { if (current()) sent = host.deliver(message) }
+            sent
         }
     }
 
@@ -262,22 +244,29 @@ class ReminderChecks(
         }
     }
 
-    /** 教务通知有新的一条（桌面用；Android 走自己带小组件的同步）。 */
+    /**
+     * 教务通知有新的一条（桌面用；安卓还要写小组件，走 `NoticeWatchSync`）。流程在公共的 [NoticeWatchRefresh]；
+     * 什么时候跑由计时器定，所以每次都真查。
+     */
     suspend fun notice(watch: NoticeWatchState = NoticeWatchState()) {
-        if (!watch.enabled) return
-        val selected = watch.sources().takeIf { it.isNotEmpty() } ?: return
-        val poll = watch.poll(NotificationApi(), selected, todayOnCampus()) { source, e -> Log.w(TAG, "Notice source ${source.displayName} failed: ${e.message}") } ?: return
-        InboxStore.post(poll.fresh.map(OwnInbox::notice))
-        // 收件箱写完再推游标：中途被取消时这批公告还算新的
-        watch.commit(poll)
-        if (poll.toPush.isEmpty()) return
-        val lines = poll.toPush.take(MAX_NOTICE_LINES).map { noticeShortTitle(it.title, source = it.source) }
-        host.deliver(
-            ReminderMessage(
-                ReminderMessage.NOTICE,
-                DataStrings.current.reminderNoticeTitle(poll.toPush.size),
-                lines.first(), AppRoute.Notification, lines = lines,
-            ),
+        if (!NoticeWatchSchedule.enabled(watch)) return
+        val api = NotificationApi()
+        NoticeWatchRefresh(watch).refresh(
+            force = true,
+            publishIfCurrent = host::publishIfCurrent,
+            post = { fresh -> InboxStore.post(fresh.map(OwnInbox::notice)) },
+            published = { poll, _ ->
+                NoticePresentation.from(poll?.toPush.orEmpty())?.let { batch ->
+                    host.deliver(
+                        ReminderMessage(
+                            ReminderMessage.NOTICE, DataStrings.current.reminderNoticeTitle(batch.count),
+                            batch.text, AppRoute.Notification, lines = batch.lines,
+                        ),
+                    )
+                }
+            },
+            onFailure = { source, e -> Log.w(TAG, "Notice source ${source.displayName} failed: ${e.message}") },
+            read = { source -> api.getNotificationPage(source, 1) },
         )
     }
 
@@ -293,6 +282,5 @@ class ReminderChecks(
 
     private companion object {
         const val TAG = "ReminderChecks"
-        const val MAX_NOTICE_LINES = 5
     }
 }

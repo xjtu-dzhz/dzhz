@@ -310,7 +310,6 @@ fun calculateMonthlyStats(
                 )
             }
             .sortedByDescending { it.totalAmount }
-            .take(10)
         // 逐笔取反再求和，不写 -sumOf：没有消费的月份 -(0.0) 是 -0.0，趋势图上印成「¥-0」。
         val dailySpend = spending.groupBy { it.time.substringBefore(" ") }
             .mapValues { (_, txs) -> -txs.sumOf { it.amount } }
@@ -350,20 +349,20 @@ fun hourlyMeals(transactions: List<Transaction>): List<Int> {
     return out.toList()
 }
 
-/** 三顿正餐的钟点。15、16 点是下午茶不算正餐，22 点到凌晨 4 点是夜宵。全模块分顿都用这一份。 */
-internal val MEAL_HOURS = linkedMapOf("早餐" to 5..10, "午餐" to 11..14, "晚餐" to 17..21) // l10n-ignore
+/** 三顿正餐的钟点。15、16 点是下午茶不算正餐，22 点到凌晨 4 点是夜宵。校园卡页和年度札记分顿都用这一份。 */
+val MEAL_HOURS = linkedMapOf("早餐" to 5..10, "午餐" to 11..14, "晚餐" to 17..21) // l10n-ignore
 
-internal fun mealSlotOf(hour: Int): String? =
+fun mealSlotOf(hour: Int): String? =
     MEAL_HOURS.entries.firstOrNull { hour in it.value }?.key ?: if (hour >= 22 || hour <= 4) "夜宵" else null // l10n-ignore
 
 private fun Transaction.hour(): Int? = time.substringAfter(" ").substringBefore(":").toIntOrNull()?.takeIf { it in 0..23 }
 
 /**
  * 哪一顿最认一家店：这一顿至少 20 次、那家占两成半以上，几顿都够格取占比最高的。
- * 返回（顿，店名）。没带商户名的「电子账户」不算一家店。
+ * 返回（顿，店名）。没带商户名的不算一家店，见 [merchantOf]。
  */
 fun slotRegular(transactions: List<Transaction>): Pair<String, String>? =
-    transactions.filter { it.amount < 0 && categoryOf(it) == "餐饮" && "电子账户" !in it.displayMerchant } // l10n-ignore
+    transactions.filter { it.amount < 0 && categoryOf(it) == "餐饮" && merchantOf(it) != null } // l10n-ignore
         .groupBy { tx -> tx.hour()?.let(::mealSlotOf) }
         .mapNotNull { (slot, txs) ->
             if (slot == null || txs.size < 20) return@mapNotNull null
@@ -409,6 +408,23 @@ fun analyzeMealTimes(transactions: List<Transaction>): Pair<Map<String, MealTime
     return mealStats to activeCampusDays
 }
 
+/** 吃了几顿：同一天同一顿的几笔算一顿，和 [analyzeMealTimes] 一个数。两份札记和干饭账单说「几顿」都用它。 */
+fun countMeals(transactions: List<Transaction>): Int = analyzeMealTimes(transactions).first.values.sumOf { it.count }
+
+/** 各处去过几次：同一天同一顿在同一处刷几次卡，只算去了一次。[place] 给 null 的不算。 */
+fun countVisits(transactions: List<Transaction>, place: (Transaction) -> String?): Map<String, Int> =
+    transactions.mapNotNull { tx -> place(tx)?.let { mealKeyOf(tx) to it } }.distinct().groupingBy { it.second }.eachCount()
+
+/** 哪天的哪一顿，几笔的这个值一样就是同一顿。下午茶不归三顿，按钟点分。 */
+fun mealKeyOf(tx: Transaction): Pair<String, String?> =
+    tx.time.substringBefore(" ") to tx.hour()?.let { mealSlotOf(it) ?: "$it" }
+
+/** 商户名；流水里只写了付款渠道、没写商户的是 null。 */
+fun merchantOf(tx: Transaction): String? =
+    tx.displayMerchant.trim().takeIf { name -> name.isNotBlank() && NO_MERCHANT.none { it in name } }
+
+private val NO_MERCHANT = listOf("电子账户", "未知商户") // l10n-ignore
+
 /** 工作日 vs 周末消费分析 */
 fun analyzeWeekdayVsWeekend(transactions: List<Transaction>): Pair<DayTypeStats, DayTypeStats> {
     val weekday = mutableListOf<Pair<LocalDate, Double>>()
@@ -445,14 +461,16 @@ private fun classifyMerchant(merchant: String, description: String, time: String
     val d = description.lowercase()
     fun hit(haystack: String, keys: Array<String>): Boolean = keys.any { haystack.contains(it) }
     return when {
-        hit(m, arrayOf("浴室", "澡堂", "淋浴", "浴池")) -> "洗浴" // l10n-ignore
-        hit(m, arrayOf("能源", "电控", "水控", "电量")) || // l10n-ignore
+        // 不是吃饭的都要先判：餐饮的词很短，「自助售货机」「饮水机」「卡务窗口」「桥苑水果」都会被认成档口
+        hit(m, arrayOf("浴", "澡", "热水")) -> "洗浴" // l10n-ignore
+        hit(m, arrayOf("能源", "电控", "水控", "电量", "饮水", "开水", "直饮")) || // l10n-ignore
             hit(d, arrayOf("电费", "水费", "能源")) -> "水电" // l10n-ignore
         // 「超级市场」不含连续「超市」二字（松林超级市场曾漏进其他）
-        hit(m, arrayOf("超市", "超级市场", "便利", "商店", "售卖", "小卖", "便民", "百货", "卖场")) -> "超市" // l10n-ignore
+        hit(m, arrayOf("超市", "超级市场", "便利", "商店", "售卖", "售货", "小卖", "便民", "百货", "卖场", "水果", "日用")) -> "超市" // l10n-ignore
         hit(m, arrayOf("图书", "打印", "复印", "文印", "书店", "文具")) -> "学习" // l10n-ignore
         hit(m, arrayOf("洗衣", "洗涤", "干洗", "洗鞋")) -> "洗衣" // l10n-ignore
         hit(m, arrayOf("班车", "通勤", "校车")) -> "交通" // l10n-ignore
+        hit(m, arrayOf("卡务", "补卡", "工本费", "缴费")) -> "其他" // l10n-ignore
         hit(m, FOOD_MERCHANT_KEYS) -> "餐饮" // l10n-ignore
         hit(m, arrayOf("医院", "药", "诊所", "卫生")) -> "医疗" // l10n-ignore
         hit(d, arrayOf("圈存", "充值", "转账")) -> "充值" // l10n-ignore

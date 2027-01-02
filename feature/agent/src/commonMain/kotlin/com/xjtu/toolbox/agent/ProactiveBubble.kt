@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.singletonState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +65,7 @@ import com.xjtu.toolbox.notification.noticeShortTitle
 enum class ProactiveLevel { OFF, LOW, STANDARD }
 
 /** 这一轮评估时各端手上有的事。拿不到的留空，对应的那条提醒就不触发。 */
-class ProactiveSignals(
+data class ProactiveSignals(
     val balance: Double? = null,
     val nextCourseName: String? = null,
     val minutesToClass: Long? = null,
@@ -370,7 +371,7 @@ object ProactiveRules {
                 add(
                     ProactiveMessage(
                         id = "balance",
-                        text = "校园卡只剩 ¥${formatFixed(balance, 2)} 了，记得充",
+                        text = if (PrivateThings.hidesAmounts) "余额不足，记得充值" else "校园卡只剩 ¥${formatFixed(balance, 2)} 了，记得充",
                         prompt = "我的校园卡余额还有多少？最近都花在哪了？",
                         eventSnapshot = eventFields(
                             "kind" to "campus_card",

@@ -75,16 +75,22 @@ internal class AcademicOrigins(
 
     override fun header(name: String, value: String): String? {
         if (name.equals(HttpHeaders.Accept, true)) return value
-        if (name.equals(HttpHeaders.Referrer, true)) return super.header(name, value)
+        if (name.equals(HttpHeaders.Connection, true) && value.equals("close", true)) return "close"
+        if (name.equals(HttpHeaders.Referrer, true)) return super.header(name, value) ?: hooks?.filterHeader(type, name, value, vpn)
         if (type == LoginType.JWXT && CasRequest.isAjaxHeader(name, value)) return value
-        if (type == LoginType.YWTB && isYwtbTokenHeader(name)) return value
+        if (type == LoginType.YWTB && (isYwtbTokenHeader(name) || isYwtbClientHeader(name, value))) return value
         return hooks?.filterHeader(type, name, value, vpn)
     }
 
     private fun isYwtbTokenHeader(name: String): Boolean =
         name.equals(YwtbToken.HEADER, true) || name.equals(YwtbToken.SUBJECT_HEADER, true)
 
+    /** 本人资料和服务目录固定带的终端标识。 */
+    private fun isYwtbClientHeader(name: String, value: String): Boolean =
+        value in ywtbTerminals && (name.equals(YwtbHeaders.DEVICE, true) || name.equals(YwtbHeaders.TERMINAL, true))
+
     private companion object {
         val jwxt = Url(XJTULogin.JWXT_URL)
+        val ywtbTerminals = setOf("PC", "h5")
     }
 }

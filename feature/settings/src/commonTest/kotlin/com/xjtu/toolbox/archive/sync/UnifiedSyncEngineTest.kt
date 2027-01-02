@@ -15,14 +15,9 @@ import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.archiveSourceOfBytes
-import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
-import com.xjtu.toolbox.core.net.webdav.WebDavNotFoundException
-import com.xjtu.toolbox.core.net.webdav.WebDavObjectResult
-import com.xjtu.toolbox.core.net.webdav.WebDavPreconditionFailedException
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.Sha256
-import io.ktor.http.ContentType
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.Test
@@ -107,6 +102,71 @@ class UnifiedSyncEngineTest {
         val second = assertIs<SyncOutcome.UpToDate>(engine.syncNow(SyncTrigger.AUTO_APP_START))
         assertEquals(1L, second.rev)
         assertEquals(listOf(SyncPaths.STATE_FILE), transport.getPaths)
+    }
+
+    @Test
+    fun `profileSlotChangeFromMobileCompactToTabletWidePreservesLocalLayoutKeysAndKeepsSharedBaseline`() = runTest {
+        val transport = FakeSyncTransport()
+        val baselines = MemoryBaselineStorage()
+        val host = FakeHost(listOf(account)).apply {
+            seed(
+                StoreSnapshot(
+                    "app_settings",
+                    mapOf(
+                        "dark_mode" to StoreValue.S("dark"),
+                        "home_layout" to StoreValue.S("cards"),
+                        "home_cards_layout" to StoreValue.S("compact-grid"),
+                        "bottom_bar_tabs" to StoreValue.S("home,schedule,me"),
+                    ),
+                ),
+            )
+        }
+        val mobileEngine = engineFor(transport, host, DeviceFormFactor.MOBILE_COMPACT, "harmony-001", baselines)
+        assertIs<SyncOutcome.Synced>(mobileEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val destKey = baselines.destinations().single()
+        val mobileBaseline = baselines.load(destKey)!!
+        assertEquals(DeviceFormFactor.MOBILE_COMPACT.slotId, mobileBaseline.profileFormFactor)
+        assertTrue(mobileBaseline.profileKeys.containsKey("home_layout"))
+        val preTabletObjects = transport.objects.toMap()
+        assertTrue(preTabletObjects.keys.none { it.contains(DeviceFormFactor.TABLET_WIDE.slotId) })
+
+        // Simulate switching to tablet-wide where no tablet-wide profile exists yet on the remote.
+        var activeSlot = DeviceFormFactor.TABLET_WIDE
+        val tabletEngine = UnifiedSyncEngine(
+            formFactor = DeviceFormFactor.MOBILE_COMPACT,
+            deviceId = "harmony-001",
+            transport = transport,
+            loadConfig = { config },
+            loadOptions = { options },
+            provider = host,
+            zipCodec = fakeZip,
+            baselineStorage = baselines,
+            rollbackStorage = MemoryRollbackStorage(),
+            nowMs = { 1_760_000_005_000L },
+            formFactorProvider = { activeSlot },
+            treatUnrecordedProfileSlotAsMismatch = true,
+        )
+        assertIs<SyncOutcome.Synced>(tabletEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val afterTablet = host.readStores().first { it.rawName == "app_settings" }.keys
+        assertEquals(StoreValue.S("cards"), afterTablet["home_layout"])
+        assertEquals(StoreValue.S("compact-grid"), afterTablet["home_cards_layout"])
+        assertEquals(StoreValue.S("home,schedule,me"), afterTablet["bottom_bar_tabs"])
+        assertEquals(DeviceFormFactor.TABLET_WIDE.slotId, baselines.load(destKey)!!.profileFormFactor)
+
+        // Simulate a legacy HarmonyOS baseline whose profileFormFactor was never recorded,
+        // with remote still at the pre-tablet snapshot (no tablet-wide profile present).
+        transport.objects.clear()
+        transport.objects.putAll(preTabletObjects)
+        assertTrue(transport.objects.keys.none { it.contains(DeviceFormFactor.TABLET_WIDE.slotId) })
+        baselines.save(destKey, mobileBaseline.copy(profileFormFactor = ""))
+        assertIs<SyncOutcome.Synced>(tabletEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val afterLegacy = host.readStores().first { it.rawName == "app_settings" }.keys
+        assertEquals(StoreValue.S("cards"), afterLegacy["home_layout"])
+        assertEquals(StoreValue.S("compact-grid"), afterLegacy["home_cards_layout"])
+        assertEquals(StoreValue.S("home,schedule,me"), afterLegacy["bottom_bar_tabs"])
+        assertEquals(DeviceFormFactor.TABLET_WIDE.slotId, baselines.load(destKey)!!.profileFormFactor)
+        // Shared baseline remains populated (not wiped by profile slot mismatch).
+        assertTrue(baselines.load(destKey)!!.keys.keys.any { it.endsWith("/dark_mode") })
     }
 
     @Test
@@ -302,8 +362,11 @@ class UnifiedSyncEngineTest {
         assertEquals(StoreValue.S("classic"), phone.store("app_settings")?.keys?.get("home_layout"))
         assertEquals(StoreValue.S("a,b"), phone.store("app_settings")?.keys?.get("bottom_bar_tabs"))
         assertTrue(phoneEngine.canUndoLastSync())
+        assertIs<SyncOutcome.Synced>(phoneEngine.syncNow(SyncTrigger.MANUAL_SYNC))
 
         phoneEngine.undoLastAutoSync().getOrThrow()
+        // 复制布局是用户自己在本机改的，撤销后同步出去，不会又变回复制来的
+        assertIs<SyncOutcome.Synced>(phoneEngine.syncNow(SyncTrigger.MANUAL_SYNC))
         assertEquals(StoreValue.S("cards"), phone.store("app_settings")?.keys?.get("home_layout"))
         assertEquals(null, phone.store("app_settings")?.keys?.get("bottom_bar_tabs"))
     }
@@ -431,7 +494,7 @@ class UnifiedSyncEngineTest {
     }
 
     @Test
-    fun `undoLastAutoSync 保留基线，使撤回的远端新增在下一次同步中被视作删除`() = runTest {
+    fun `撤回的远端新增不会从云端删掉，下次同步重新取回`() = runTest {
         val transport = FakeSyncTransport()
         val phone = FakeHost(listOf(account)).apply {
             seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))))
@@ -447,8 +510,8 @@ class UnifiedSyncEngineTest {
         assertEquals(null, tablet.store("app_settings")?.keys?.get("dark_mode"))
 
         val afterUndo = assertIs<SyncOutcome.Synced>(tabletEngine.syncNow(SyncTrigger.MANUAL_SYNC))
-        assertTrue(afterUndo.uploaded)
-        assertEquals(null, tablet.store("app_settings")?.keys?.get("dark_mode"))
+        assertFalse(afterUndo.uploaded)
+        assertEquals(StoreValue.S("dark"), tablet.store("app_settings")?.keys?.get("dark_mode"))
     }
 
     @Test
@@ -470,7 +533,8 @@ class UnifiedSyncEngineTest {
         hostA.seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))))
         assertIs<SyncOutcome.Synced>(engineA.syncNow(SyncTrigger.MANUAL_SYNC))
 
-        assertIs<SyncOutcome.Failed>(engineB.syncNow(SyncTrigger.MANUAL_SYNC))
+        val failed = assertIs<SyncOutcome.Failed>(engineB.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertTrue(failed.changedLocal)
         assertEquals(revBeforeDelete, baselineB.load(destKey)!!.rev)
     }
 
@@ -791,7 +855,8 @@ class UnifiedSyncEngineTest {
         assertEquals(1, read("1")?.schemaVersion)
         assertEquals(2, read("""{"major":2}""")?.schemaVersion)
         assertEquals(null, read("2"))
-        assertEquals(null, read("""{"major":3}"""))
+        assertEquals(3, read("""{"major":3}""")?.schemaVersion)
+        assertEquals(null, read("""{"major":4}"""))
     }
 
     private fun legacyRowHashes(): Map<String, String> {
@@ -968,6 +1033,23 @@ class UnifiedSyncEngineTest {
     }
 
     @Test
+    fun `撤销因为换了账号被拒绝时，基线不动`() = runTest {
+        val transport = FakeSyncTransport()
+        val shelf = com.xjtu.toolbox.archive.ArchiveRowFamilies.JIAOCAI_SHELF_REL
+        val other = FakeHost(listOf(account)).apply { seedFile("", shelf, """[{"ssno":"1001","title":"高数"}]""") }
+        assertIs<SyncOutcome.Synced>(engineFor(transport, other, DeviceFormFactor.TABLET_WIDE, "other").syncNow(SyncTrigger.MANUAL_SYNC))
+        val host = FakeHost(listOf(account)).apply { partitionOf = { "甲" } }
+        val baselines = MemoryBaselineStorage()
+        val engine = engineFor(transport, host, DeviceFormFactor.MOBILE_COMPACT, "phone", baselines)
+        assertIs<SyncOutcome.Synced>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val saved = baselines.load(baselines.destinations().single())
+
+        host.partitionOf = { "乙" }
+        assertTrue(engine.undoLastAutoSync().isFailure)
+        assertEquals(saved, baselines.load(baselines.destinations().single()))
+    }
+
+    @Test
     fun `删账号后本机空了，清掉基线再同步，云端内容留着并回到本机`() = runTest {
         val transport = FakeSyncTransport()
         val before = FakeHost(listOf(account)).apply {
@@ -1012,85 +1094,6 @@ class UnifiedSyncEngineTest {
             rollbackStorage = rollbackStorage,
             nowMs = { now++ },
         )
-    }
-
-    private class MemoryBaselineStorage : SyncBaselineStorage {
-        private val data = mutableMapOf<String, SyncBaseline>()
-        override fun load(destinationKey: String): SyncBaseline? = data[destinationKey]
-        override fun save(destinationKey: String, baseline: SyncBaseline) { data[destinationKey] = baseline }
-        override fun clear(destinationKey: String) { data.remove(destinationKey) }
-    }
-
-    private class MemoryRollbackStorage : SyncRollbackStorage {
-        private var raw: String? = null
-        override fun loadAll(): String? = raw
-        override fun saveAll(json: String) { raw = json }
-    }
-
-    private class JsonZipCodec : SyncZipCodec {
-        override fun encode(entries: Map<String, ByteArray>): ByteArray =
-            AppJson.encodeToString(entries.mapValues { Base64.Default.encode(it.value) }).encodeToByteArray()
-
-        override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> =
-            AppJson.decodeFromString<Map<String, String>>(bytes.decodeToString())
-                .mapValues { Base64.Default.decode(it.value) }
-    }
-
-    private class FakeSyncTransport : SyncTransport {
-        data class Obj(val bytes: ByteArray, val etag: String)
-        val objects = linkedMapOf<String, Obj>()
-        val getPaths = mutableListOf<String>()
-        val putPaths = mutableListOf<String>()
-        var etagCounter = 1
-        var stateConflictBudget = 0
-        var statePutAttempts = 0
-        var failNextWith: Throwable? = null
-        var omitEtagOnGet = false
-        var onGetShared: (() -> Unit)? = null
-        var onBeforeStatePut: (() -> Unit)? = null
-        var onAfterStatePut: (() -> Unit)? = null
-
-        fun putDirect(path: String, bytes: ByteArray) {
-            objects[path] = Obj(bytes.copyOf(), "\"e${etagCounter++}\"")
-        }
-
-        override suspend fun getObject(config: WebDavConfig, relativePath: String, maxBytes: Long): Result<WebDavObjectResult> {
-            failNextWith?.let { err -> failNextWith = null; return Result.failure(err) }
-            getPaths += relativePath
-            val obj = objects[relativePath] ?: return Result.failure(WebDavNotFoundException("404: $relativePath"))
-            if (relativePath.startsWith("shared/")) onGetShared?.invoke()
-            return Result.success(WebDavObjectResult(obj.bytes.copyOf(), if (omitEtagOnGet && relativePath == SyncPaths.STATE_FILE) null else obj.etag))
-        }
-
-        override suspend fun headObject(config: WebDavConfig, relativePath: String): Result<RemoteBackupMeta> {
-            val obj = objects[relativePath] ?: return Result.success(RemoteBackupMeta(exists = false, fileName = relativePath))
-            return Result.success(RemoteBackupMeta(exists = true, fileName = relativePath, sizeBytes = obj.bytes.size.toLong(), etag = obj.etag))
-        }
-
-        override suspend fun putObject(
-            config: WebDavConfig, relativePath: String, bytes: ByteArray, contentType: ContentType,
-            ifMatch: String?, ifNoneMatch: String?, maxBytes: Long,
-        ): Result<RemoteBackupMeta> {
-            if (relativePath == SyncPaths.STATE_FILE) {
-                onBeforeStatePut?.invoke()
-                statePutAttempts++
-                if (stateConflictBudget > 0) {
-                    stateConflictBudget--
-                    return Result.failure(WebDavPreconditionFailedException("412 simulated"))
-                }
-            }
-            val existing = objects[relativePath]
-            if (ifMatch != null && existing?.etag != ifMatch) return Result.failure(WebDavPreconditionFailedException("412 etag mismatch"))
-            if (ifNoneMatch == "*" && existing != null) return Result.failure(WebDavPreconditionFailedException("412 already exists"))
-            val etag = "\"e${etagCounter++}\""
-            objects[relativePath] = Obj(bytes.copyOf(), etag)
-            putPaths += relativePath
-            if (relativePath == SyncPaths.STATE_FILE) onAfterStatePut?.invoke()
-            return Result.success(RemoteBackupMeta(exists = true, fileName = relativePath, sizeBytes = bytes.size.toLong(), etag = etag))
-        }
-
-        override suspend fun deleteObject(config: WebDavConfig, relativePath: String): Result<Boolean> =
-            Result.success(objects.remove(relativePath) != null)
     }
 
     private class FakeHost(

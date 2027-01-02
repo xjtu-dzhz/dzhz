@@ -7,6 +7,7 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.card.CampusCardSnapshot
+import com.xjtu.toolbox.card.CampusCardStore
 import com.xjtu.toolbox.card.appCampusCardStore
 import com.xjtu.toolbox.data.AppDatabase
 import com.xjtu.toolbox.data.DataCache
@@ -35,11 +36,13 @@ class AndroidTermReportEnv(context: Context) : SiteTermReportEnv() {
     override suspend fun customCourseCount(account: String?, termCode: String): Int =
         AppDatabase.getInstance(context).customCourseDao().countByTerm(account.orEmpty(), termCode)
 
-    override fun fitness(account: String?): HomeStat? = HomeStats.pushed(context, AppRoute.Fitness, account)
+    override fun fitness(account: String?): HomeStat? = HomeStats.store(context, account).pushed(AppRoute.Fitness)
 
     override fun saveFitness(stat: HomeStat, account: String?) {
-        HomeStats.push(context, AppRoute.Fitness, stat.value, stat.detail, account, stat.lines)
-        HomeStats.markFetched(context, AppRoute.Fitness, account)
+        HomeStats.store(context, account).run {
+            push(AppRoute.Fitness, stat)
+            markFetched(AppRoute.Fitness)
+        }
     }
 
     override fun installDate(): LocalDate? = installDate(context)
@@ -51,7 +54,9 @@ class AndroidTermReportEnv(context: Context) : SiteTermReportEnv() {
     override fun majorHistory(account: String?): List<TermMajorRecord> =
         MajorHistory.read(account).map { TermMajorRecord(it.at, it.profession, it.department) }
 
-    override suspend fun cardSnapshot(account: String?): CampusCardSnapshot? = appCampusCardStore(context).load(account)
+    override val cardStore: CampusCardStore get() = appCampusCardStore(context)
+
+    override suspend fun cardSnapshot(account: String?): CampusCardSnapshot? = cardStore.load(account)
 
     override suspend fun site(type: LoginType): SiteSession? {
         // Report generation is user-initiated. Use the same foreground fitness session as the sports page.
@@ -66,15 +71,13 @@ class AndroidTermReportEnv(context: Context) : SiteTermReportEnv() {
     override suspend fun manager(): SessionManager? = HeadlessSessions.manager()
 
     /**
-     * 先看智慧社区档案（登录时抓、首页后台每 12 小时静默刷新，没打开过档案页也有），
+     * 先看智慧社区档案里记下的（登录时抓、首页后台静默刷新，没打开过档案页也有；换版本不清），
      * 再看个人档案页存下的学工系统公开字段（「2023级」「4年」）。
      */
     override fun studentYears(account: String?): StudentYears? {
-        com.xjtu.toolbox.hello.HelloProfileStore.cached(context, account)
-            ?.takeIf { it.grade in 1990..2100 && it.schoolingLen > 0 }
-            ?.let { return StudentYears(it.grade, it.schoolingLen) }
+        com.xjtu.toolbox.hello.StudentEnrollment.held(account)?.let { return StudentYears(it.year, it.schoolingYears) }
         val fields = account?.let { com.xjtu.toolbox.profile.StudentInfoSource.cachedPublic(context, it) }
-            ?.parts?.flatMap { p -> p.rows.flatten() }.orEmpty()
+            ?.fields.orEmpty()
         fun num(caption: String) = fields.firstOrNull { caption in it.caption }?.value
             ?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() }
         val grade = num("年级")?.takeIf { it in 1990..2100 } ?: return null // l10n-ignore

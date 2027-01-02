@@ -2,6 +2,7 @@
 plugins {
     id("toolbox.kmp.library")
     id("toolbox.kmp.compose")
+    id("toolbox.kmp.l10n")
 }
 
 kotlin {
@@ -14,6 +15,10 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.ktor.client.mock)
+        }
+        jvmTest.dependencies {
+            implementation(compose.desktop.currentOs)
+            implementation(libs.navigationevent.compose)
         }
     }
 }

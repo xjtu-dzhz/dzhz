@@ -27,7 +27,7 @@ import com.xjtu.toolbox.util.CampusZoneId
 import java.time.ZoneId
 
 /**
- * 待办桌面小组件：收纳页「待办」栏的前几条（行数按卡片高度算），快截止的在前。一行一条：左边一道色条，作业按科目取课表那门课的颜色，
+ * 待办桌面小组件：收纳页「待办」栏，快截止的在前，放不下时可以上下滑。一行一条：左边一道色条，作业按科目取课表那门课的颜色，
  * 其余待办用分类色；科目名不上色，课程色可自选，浅色当字色看不清。右边是截止时间。
  *
  * 数据来自 [InboxStore]，每次收纳写入都重画，小组件自己不发请求。点击进收纳页。
@@ -107,13 +107,14 @@ object TodoWidgetUpdater {
         views.setTextViewText(R.id.widget_todo_count, TodoCard.countText(todos.size))
         val rowHeight = if (rowClicks) h else h - 8f * scale
         val rows = WidgetScale.rows(context, R.layout.widget_todo, R.id.widget_todo_list, w, rowHeight, scale)
-        // 桌面在旧视图上 reapply，不清空的话新行接在旧行后面
-        views.removeAllViews(R.id.widget_todo_list)
-        todos.take(rows).forEachIndexed { i, item ->
-            views.addView(R.id.widget_todo_list, row(context, item, i, now, accent(item), scale, rowClicks))
-        }
+        // 叠卡里的这一页不能滑（叠卡自己占着滑动），只放得下的几条
+        WidgetRowList.bind(
+            context, views, R.id.widget_todo_list, R.id.widget_todo_scroll, R.id.widget_todo_row,
+            if (rowClicks) todos else todos.take(rows), rows, WidgetRowList.OPEN_TODO, RequestCodes.TODO_WIDGET_SCROLL,
+            row = { i, item, scrolling -> row(context, item, i, now, accent(item), scale, rowClicks && !scrolling) },
+            key = { it.id },
+        )
         val empty = todos.isEmpty()
-        views.setViewVisibility(R.id.widget_todo_list, if (empty) View.GONE else View.VISIBLE)
         views.setViewVisibility(R.id.widget_todo_empty, if (empty) View.VISIBLE else View.GONE)
         return views
     }

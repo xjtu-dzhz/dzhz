@@ -10,6 +10,7 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.stableLazyListKeys
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.motion.SegmentedBar
 import io.github.dzhz.ui.lists.LegendItem
@@ -38,7 +39,7 @@ import androidx.compose.foundation.lazy.items
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.adaptive.readableWidth
-import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
@@ -161,6 +162,12 @@ fun SchoolCourseScreen(
         }
 
         val listState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
+        // 列表和键取自同一份结果：网格里再读 vm.result 会先于重组拿到新列表，和旧键对不上就越界
+        val result = vm.result
+        // 教务可能把同一个教学班返回几行，都留着
+        val courseKeys = remember(result) {
+            result?.courses.orEmpty().stableLazyListKeys { it.teachingClassId.ifBlank { "${it.courseCode}_${it.sectionNumber}" } }
+        }
 
         // 宽屏：学期和搜索条件限宽居中，课程卡分两三列（见 AdaptiveCardGrid）。
         // 以前一列卡片横跨整个平板宽度，课程名在最左、上课时间在最右。
@@ -264,7 +271,7 @@ fun SchoolCourseScreen(
 
                                 Spacer(Modifier.height(12.dp))
 
-                                // 开课单位。**这一端筛不了就整块不出现**（campus-api 不给那张 id 表，
+                                // 开课单位。**这一端筛不了就整块不出现**（网页端没有那张 id 表，
                                 // 见 SchoolCourseSource 的能力开关）——比「出现了却筛不动」诚实。
                                 if (source.supportsDepartmentFilter) {
                                     val deptEntries = buildList {
@@ -330,7 +337,7 @@ fun SchoolCourseScreen(
                                 Spacer(Modifier.height(12.dp))
 
                                 // 校公选课筛选。**这一端筛不了就整块不出现**
-                                // （campus-api 不放行这两个条件，见 SchoolCourseSource 的能力开关）
+                                // （网页端没有这两个条件，见 SchoolCourseSource 的能力开关）
                                 if (source.supportsElectiveFilter) {
                                 Text(strings.scCourseType, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(6.dp))
@@ -406,14 +413,14 @@ fun SchoolCourseScreen(
             }
 
             // ── 课程列表 ──
-            vm.result?.let { r ->
+            result?.let { r ->
                 if (r.courses.isEmpty() && !vm.isSearching) {
                     fullLineItem(key = "empty") {
                         EmptyState(strings.scEmptyTitle, strings.scEmptySubtitle, Icons.Default.SearchOff)
                     }
                 }
 
-                items(r.courses, key = { it.teachingClassId.ifBlank { "${it.courseCode}_${it.sectionNumber}" } }) { course ->
+                itemsIndexed(r.courses, key = { index, _ -> courseKeys[index] }) { _, course ->
                     CourseCard(course = course, onClick = { detailCourse = course })
                 }
 
@@ -542,7 +549,7 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
                     }
                 }
 
-                // 选课人数 / 容量。**这一端不知道就不画**：campus-api 对人数类字段
+                // 选课人数 / 容量。**这一端不知道就不画**：有的来源对人数类字段
                 // 刻意不投影（语义未证实），拿 0/0 冒充比不显示更糟。
                 val fillRatio = course.fillRatio
                 if (fillRatio != null) {
@@ -653,7 +660,7 @@ private fun CourseDetailSheet(
                         listOfNotNull(
                             StatItem(strings.scStatCredit, "${course.credit}"),
                             course.totalHours?.let { StatItem(strings.scStatTotalHours, "${it.toInt()}") },
-                            // 容量/人数这一端不知道就不显示这一栏（campus-api 不投影人数类字段）
+                            // 容量/人数这一端不知道就不显示这一栏
                             course.remaining?.let { remaining ->
                                 StatItem(
                                     strings.scStatRemaining,

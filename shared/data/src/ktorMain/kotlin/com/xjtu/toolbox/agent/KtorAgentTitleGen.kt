@@ -3,11 +3,6 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.core.net.toolboxEngine
-import com.xjtu.toolbox.util.AppJson
-import com.xjtu.toolbox.util.arr
-import com.xjtu.toolbox.util.isNull
-import com.xjtu.toolbox.util.obj
-import com.xjtu.toolbox.util.stringValue
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.bearerAuth
@@ -29,22 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import kotlinx.io.readByteArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.put
 
-/**
- * [AgentTitleGen] 的纯 Ktor 实现，供 HarmonyOS / iOS 等 `ktorMain` 目标复用。
- *
- * 与 OkHttp 版本保持同一套规则：
- * 1. 显式关掉思考（`thinking: {"type": "disabled"}` + `reasoning_effort: "none"`），400 时降级重试一次。
- * 2. 只读 `content`（Chat）或 `message.output_text`（Responses），绝不读 `reasoning_content`。
- * 3. 过滤转述式标题（[looksLikeMeta]），再用 [sanitizeAgentTitle] 截断。
- * 4. 仅向 HTTPS 地址发请求，不跟随重定向，限制响应体大小，并在请求前后核对会话归属。
- */
-internal object KtorAgentTitleGen {
+/** 会话标题的 Ktor 实现，规则见 [AgentTitleRules]。只发往 HTTPS，不跟随重定向，限制回应大小；换了账号时结果作废。 */
+object KtorAgentTitleGen {
 
     private const val MAX_RESPONSE_BYTES = 1L * 1024 * 1024
 
@@ -67,250 +49,24 @@ internal object KtorAgentTitleGen {
         client: HttpClient = defaultClient,
         current: () -> Boolean = { true },
     ): String? = withContext(Dispatchers.IO) {
-        if (!current()) return@withContext null
-        val apiKey = config.apiKey.trim().takeIf { it.isNotBlank() && it.none(Char::isISOControl) }
-            ?: return@withContext null
-        val floor = OpenAiReasoningCaps.floorOf(config)
-        val responses = config.effectiveApiFormat == AgentConfig.API_RESPONSES
-        if (floor != null) {
-            generateWithFloor(config, apiKey, userMsg, assistantMsg, floor, responses, client, current)
-        } else {
-            generateDefault(config, apiKey, userMsg, assistantMsg, responses, client, current)
-        }
-    }
-
-    private suspend fun generateWithFloor(
-        config: AgentConfig,
-        apiKey: String,
-        userMsg: String,
-        assistantMsg: String,
-        floor: OpenAiReasoningCaps.Floor,
-        responses: Boolean,
-        client: HttpClient,
-        current: () -> Boolean,
-    ): String? {
-        val retryOn400 = config.provider != AgentConfig.PROVIDER_OPENAI
-        val first = if (responses) {
-            requestResponses(config, apiKey, userMsg, assistantMsg, floor.wire, retryOn400, client, current)
-        } else {
-            requestKnownChat(config, apiKey, userMsg, assistantMsg, floor, retryOn400, client, current)
-        }
-        if (first is Attempt.Done) return first.title
-        val fallback = if (responses) {
-            requestResponses(config, apiKey, userMsg, assistantMsg, null, false, client, current)
-        } else {
-            request(config, apiKey, userMsg, assistantMsg, disableThinking = false, client, current)
-        }
-        return (fallback as? Attempt.Done)?.title
-    }
-
-    private suspend fun generateDefault(
-        config: AgentConfig,
-        apiKey: String,
-        userMsg: String,
-        assistantMsg: String,
-        responses: Boolean,
-        client: HttpClient,
-        current: () -> Boolean,
-    ): String? {
-        val first = if (responses) {
-            requestResponses(config, apiKey, userMsg, assistantMsg, "low", true, client, current)
-        } else {
-            request(config, apiKey, userMsg, assistantMsg, disableThinking = true, client, current)
-        }
-        if (first is Attempt.Done) return first.title
-        val fallback = if (responses) {
-            requestResponses(config, apiKey, userMsg, assistantMsg, null, false, client, current)
-        } else {
-            request(config, apiKey, userMsg, assistantMsg, disableThinking = false, client, current)
-        }
-        return (fallback as? Attempt.Done)?.title
-    }
-
-    private sealed interface Attempt {
-        class Done(val title: String?) : Attempt
-        data object Rejected : Attempt
-    }
-
-    private fun endpoint(config: AgentConfig, suffix: String): String? {
-        if (config.provider == AgentConfig.PROVIDER_CUSTOM && config.baseUrl.isBlank()) return null
-        val base = config.effectiveBaseUrl.trim().trimEnd('/')
-            .removeSuffix("/chat/completions")
-            .removeSuffix("/responses")
-        if (!base.startsWith("https://") || base.any { it.isWhitespace() || it in "@?#\\" }) return null
-        val parsed = parseUrl(base) ?: return null
-        if (parsed.protocol != URLProtocol.HTTPS || parsed.host.isBlank()) return null
-        return "$base/$suffix"
-    }
-
-    private suspend fun request(
-        config: AgentConfig,
-        apiKey: String,
-        userMsg: String,
-        assistantMsg: String,
-        disableThinking: Boolean,
-        client: HttpClient,
-        current: () -> Boolean,
-    ): Attempt {
-        val openAi = config.provider == AgentConfig.PROVIDER_OPENAI
-        val reqBody = buildJsonObject {
-            put("model", config.effectiveModel)
-            put("messages", chatMessages(userMsg, assistantMsg))
-            if (disableThinking) {
-                if (openAi) {
-                    put("max_completion_tokens", 64)
-                } else {
-                    put("temperature", 0.3)
-                    put("max_tokens", 64)
-                    put("thinking", buildJsonObject {
-                        put("type", "disabled")
-                    })
-                }
-                put("reasoning_effort", "none")
-            }
-        }
-        return postJson(config, apiKey, "chat/completions", reqBody, rejectOn400 = disableThinking, client = client, current = current, parse = ::parseTitle)
-    }
-
-    private suspend fun requestKnownChat(
-        config: AgentConfig,
-        apiKey: String,
-        userMsg: String,
-        assistantMsg: String,
-        floor: OpenAiReasoningCaps.Floor,
-        retryOn400: Boolean,
-        client: HttpClient,
-        current: () -> Boolean,
-    ): Attempt {
-        val reqBody = buildJsonObject {
-            put("model", config.effectiveModel)
-            put("messages", chatMessages(userMsg, assistantMsg))
-            floor.wire?.let { put("reasoning_effort", it) }
-            if (floor == OpenAiReasoningCaps.Floor.NONE || floor == OpenAiReasoningCaps.Floor.NOT_REASONING) {
-                put("max_completion_tokens", 64)
-            }
-        }
-        return postJson(config, apiKey, "chat/completions", reqBody, rejectOn400 = retryOn400, client = client, current = current, parse = ::parseTitle)
-    }
-
-    private suspend fun requestResponses(
-        config: AgentConfig,
-        apiKey: String,
-        userMsg: String,
-        assistantMsg: String,
-        effort: String?,
-        retryOn400: Boolean,
-        client: HttpClient,
-        current: () -> Boolean,
-    ): Attempt {
-        val reqBody = buildJsonObject {
-            put("model", config.effectiveModel)
-            put("instructions", SYSTEM_PROMPT)
-            put("input", userContent(userMsg, assistantMsg))
-            put("store", false)
-            effort?.let { put("reasoning", buildJsonObject { put("effort", it) }) }
-        }
-        return postJson(config, apiKey, "responses", reqBody, rejectOn400 = retryOn400, client = client, current = current, parse = ::parseResponsesTitle)
-    }
-
-    private suspend fun postJson(
-        config: AgentConfig,
-        apiKey: String,
-        suffix: String,
-        reqBody: JsonObject,
-        rejectOn400: Boolean,
-        client: HttpClient,
-        current: () -> Boolean,
-        parse: (String?) -> String?,
-    ): Attempt {
-        val url = endpoint(config, suffix) ?: return Attempt.Done(null)
-        return try {
-            if (!current()) return Attempt.Done(null)
+        val key = cleanApiKey(config.apiKey) ?: return@withContext null
+        val base = endpoint(config) ?: return@withContext null
+        val title = AgentTitleRules.generate(config, userMsg, assistantMsg) { path, body ->
+            if (!current()) throw ToolApiRefused("stale")
             checkSessionGuard()
-            client.preparePost(url) {
-                bearerAuth(apiKey)
+            client.preparePost("$base/$path") {
+                bearerAuth(key)
                 contentType(ContentType.Application.Json)
-                setBody(reqBody.toString())
-            }.execute { resp -> readTitleAttempt(resp, rejectOn400, current, parse) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            Attempt.Done(null)
+                setBody(body)
+            }.execute { it.readToolReply(MAX_RESPONSE_BYTES) }.also { checkSessionGuard() }
         }
+        title?.takeIf { current() }
     }
 
-    private suspend fun readTitleAttempt(
-        resp: io.ktor.client.statement.HttpResponse,
-        rejectOn400: Boolean,
-        current: () -> Boolean,
-        parse: (String?) -> String?,
-    ): Attempt {
-        if (!current()) return Attempt.Done(null)
-        if (resp.status.value == 400 && rejectOn400) return Attempt.Rejected
-        if (!resp.status.isSuccess()) return Attempt.Done(null)
-        val len = resp.contentLength()
-        if (len != null && len > MAX_RESPONSE_BYTES) return Attempt.Done(null)
-        val bytes = resp.bodyAsChannel().readRemaining(MAX_RESPONSE_BYTES + 1).readByteArray()
-        if (!current() || bytes.isEmpty() || bytes.size > MAX_RESPONSE_BYTES) return Attempt.Done(null)
-        checkSessionGuard()
-        return Attempt.Done(parse(bytes.decodeToString()))
-    }
-
-    private fun chatMessages(userMsg: String, assistantMsg: String) = buildJsonArray {
-        add(buildJsonObject {
-            put("role", "system")
-            put("content", SYSTEM_PROMPT)
-        })
-        add(buildJsonObject {
-            put("role", "user")
-            put("content", userContent(userMsg, assistantMsg))
-        })
-    }
-
-    private const val SYSTEM_PROMPT =
-        "为对话起标题：一个不超过 8 个字的名词短语，写主题，不转述提问。\n" +
-            "不以「用户」「助手」「关于」「如何」开头，不含「询问」「想让我」这类动作词；只输出标题，不加标点。\n" +
-            "例：问这周有没有考试 → 本周考试；帮我把实验加进日程 → 实验日程"
-
-    private fun userContent(userMsg: String, assistantMsg: String): String =
-        "【用户】${userMsg.take(300)}" + assistantMsg.takeIf { it.isNotBlank() }?.let { "\n【助手】${it.take(300)}" }.orEmpty()
-
-    private fun parseResponsesTitle(body: String?): String? {
-        body ?: return null
-        val output = AppJson.parseToJsonElement(body).jsonObject.arr("output") ?: return null
-        val raw = output.mapNotNull { it as? JsonObject }
-            .filter { it["type"]?.stringValue == "message" }
-            .flatMap { it.arr("content").orEmpty() }
-            .mapNotNull { it as? JsonObject }
-            .filter { it["type"]?.stringValue == "output_text" }
-            .joinToString("") { it["text"]?.stringValue.orEmpty() }
-        return cleanTitle(raw)
-    }
-
-    private fun parseTitle(body: String?): String? {
-        body ?: return null
-        val msg = AppJson.parseToJsonElement(body).jsonObject
-            .arr("choices")?.firstOrNull()?.jsonObject
-            ?.obj("message") ?: return null
-        return cleanTitle(msg["content"]?.takeIf { !it.isNull }?.stringValue)
-    }
-
-    private fun cleanTitle(content: String?): String? {
-        val raw = content?.takeIf { it.isNotBlank() } ?: return null
-        val lastLine = raw.trim().lines().lastOrNull { it.isNotBlank() }?.trim()
-            ?: return null
-        return lastLine
-            .trim('"', '\u201c', '\u201d', '\u300c', '\u300d', '\u300a', '\u300b', '。', '.', ' ')
-            .takeIf { it.isNotBlank() && !looksLikeMeta(it) }
-            ?.let { sanitizeAgentTitle(it, "", AGENT_TITLE_MAX_CHARS) }
-            ?.takeIf { it.isNotBlank() }
-    }
-
-    private fun looksLikeMeta(title: String): Boolean {
-        val metaPrefixes = listOf("用户", "助手", "这段对话", "该对话", "本次对话", "根据", "以下是", "标题")
-        if (metaPrefixes.any { title.startsWith(it) }) return true
-        val metaWords = listOf("想让我", "询问", "生成标题", "这轮对话", "概括", "总结如下")
-        return metaWords.any { title.contains(it) }
+    private fun endpoint(config: AgentConfig): String? {
+        if (config.provider == AgentConfig.PROVIDER_CUSTOM && config.baseUrl.isBlank()) return null
+        val base = config.endpointBase()
+        return base.takeUnless { raw -> raw.any { it.isWhitespace() || it in "@?#\\" } }?.let(::httpsToolBase)
     }
 }
 
@@ -352,7 +108,7 @@ private fun isBlockedImageIpv4(host: String): Boolean {
     val match = IPV4_HOST.matchEntire(host) ?: return false
     val octets = match.groupValues.drop(1).map { it.toIntOrNull() ?: return true }
     if (octets.any { it !in 0..255 }) return true
-    return KtorAgentWebPolicy.isNonPublicIpLiteral(host)
+    return AgentWebPolicy.isNonPublicIpLiteral(host)
 }
 
 /**
@@ -393,7 +149,7 @@ private suspend fun resolvesToPublicIps(
     } catch (_: Exception) {
         return false
     }
-    return ips.isNotEmpty() && ips.none(KtorAgentWebPolicy::isNonPublicIpLiteral)
+    return ips.isNotEmpty() && ips.none(AgentWebPolicy::isNonPublicIpLiteral)
 }
 
 private suspend fun readImageBytes(

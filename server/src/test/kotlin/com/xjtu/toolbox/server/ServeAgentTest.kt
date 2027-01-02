@@ -205,7 +205,7 @@ class ServeAgentTest {
             assertNoKey(res.body(), "GET /api/agent/config（写过之后）")
 
             // 夹具里明明有那把 key：它确实落在 `agent_config_secure<default>` 里 —— 上面那两条
-            // 「不出现」的断言因此不是空的（写法见 `docs/api-contract.md`「隐私红线」）。
+            // 「不出现」的断言因此不是空的（写法见 `docs/api-contract.md`「隐私」）。
             assertEquals(
                 AgentFixture.FAKE_API_KEY,
                 protectedSecureKeyValueStore(AgentConfigStore.STORE_SECURE + "default").getString("api_key"),
@@ -413,11 +413,11 @@ class ServeAgentTest {
     /** 记忆列表用 `AgentMemory.all()` 的序，且**内部那个 `__order` 键不投影**。 */
     @Test
     fun memoryListsInWriteOrderWithoutTheInternalKey() {
-        withAgentServer(memory = listOf("常去的校区" to "兴庆", "称呼" to "同学")) { h ->
+        withAgentServer(memory = listOf("常去的食堂" to "康桥", "口味" to "清淡")) { h ->
             val res = h.get(AGENT_MEMORY_PATH)
             assertEquals(200, res.statusCode())
             assertEquals(
-                listOf("常去的校区" to "兴庆", "称呼" to "同学"),
+                listOf("常去的食堂" to "康桥", "口味" to "清淡"),
                 envelopeData(res).arrOf("items").map {
                     it.jsonObject.optString("key")!! to it.jsonObject.optString("value")!!
                 },

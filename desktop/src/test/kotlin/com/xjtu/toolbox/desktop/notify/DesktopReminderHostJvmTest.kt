@@ -13,7 +13,7 @@ import kotlinx.coroutines.runBlocking
 class DesktopReminderHostJvmTest {
 
     @Test
-    fun `桌面没有年度手账页，到了日子也不发年度手账通知`() = withDesktopFakeCampus("year-report") {
+    fun `桌面没有年度札记页，到了日子也不发年度札记通知`() = withDesktopFakeCampus("year-report") {
         val sent = mutableListOf<DesktopNotice>()
         val notifier = object : DesktopNotifier {
             override val available = true

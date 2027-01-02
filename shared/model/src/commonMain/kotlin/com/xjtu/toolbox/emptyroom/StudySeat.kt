@@ -5,6 +5,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.UsageLog
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
@@ -127,12 +128,9 @@ object StudySeatRules {
         return campusEpochMsOf(LocalDateTime(LocalDate.parse(seat.date), LocalTime(at / 60, at % 60)))
     }
 
-    /** 通知的标题和正文。 */
-    fun reminderText(seat: StudySeat, now: LocalDateTime): Pair<String, String> {
-        val until = seat.untilMinute ?: now.minuteOfDay
-        return "${seat.room} ${minuteOfDayText(until)} 有课" to
-            "还有 ${(until - now.minuteOfDay).coerceAtLeast(1)} 分钟"
-    }
+    /** 通知的标题和正文。写几点有课，不写还剩几分钟：系统推迟了一会儿才弹也不会说错。 */
+    fun reminderText(seat: StudySeat): Pair<String, String> =
+        "${seat.room} ${minuteOfDayText(seat.untilMinute ?: 0)} 有课" to "半小时内"
 
     internal fun tooLate(until: Int?, now: LocalDateTime) = until != null && now.minuteOfDay >= until - LEAD_MIN
 }
@@ -163,8 +161,14 @@ object StudySeatStore {
     fun current(account: String? = AccountContext.activeAccountId, now: LocalDateTime = nowOnCampus()): StudySeat? =
         synchronizedBlock(lock) { read(account) }?.takeIf { StudySeatRules.isCurrent(it, now) }
 
-    /** 标记（换一间就直接替换）。 */
-    fun mark(seat: StudySeat, account: String? = AccountContext.activeAccountId) = update(account) { seat }
+    /** 标记（换一间就直接替换），坐过哪间另记进札记。 */
+    fun mark(seat: StudySeat, account: String? = AccountContext.activeAccountId) {
+        update(account) { seat }
+        UsageLog.add(UsageLog.STUDY_ROOMS, seat.room, date = LocalDate.parse(seat.date), account = account)
+    }
+
+    /** 撤销时放回原来那间，不算又坐了一次。 */
+    fun restore(seat: StudySeat, account: String? = AccountContext.activeAccountId) = update(account) { seat }
 
     /** 取消；返回取消掉的那间。 */
     fun clear(account: String? = AccountContext.activeAccountId, now: LocalDateTime = nowOnCampus()): StudySeat? {

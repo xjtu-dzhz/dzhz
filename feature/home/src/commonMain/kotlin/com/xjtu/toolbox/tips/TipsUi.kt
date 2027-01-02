@@ -1,13 +1,20 @@
 package com.xjtu.toolbox.tips
 
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.page.underPageLevel
+import io.github.dzhz.ui.page.rememberPageLevel
+import io.github.dzhz.ui.page.PageLevelContent
 import io.github.dzhz.ui.surface.bleed
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.ExpandItem
+import io.github.dzhz.ui.lists.ExpandList
 import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +26,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.CardPager
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.SwitchPreference
@@ -120,11 +130,26 @@ fun TipsScreen(
     history: BulletinHistorySource? = null,
 ) {
     var showingHistory by rememberSaveable { mutableStateOf(false) }
-    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
-    if (history != null && showingHistory) {
-        BulletinHistoryScreen(history, onBack = { showingHistory = false }, onRoute)
-        return
+    val historyLevel = rememberPageLevel(history != null && showingHistory)
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().underPageLevel(historyLevel)) {
+            TipsList(onBack, onRoute, openableRouteIds, onHistory = if (history == null) null else ({ showingHistory = true }))
+        }
+        if (history != null) PageLevelContent(historyLevel, onBack = { showingHistory = false }) {
+            BulletinHistoryScreen(history, onBack = { showingHistory = false }, onRoute)
+        }
     }
+}
+
+@Composable
+private fun TipsList(
+    onBack: () -> Unit,
+    onRoute: (AppRoute) -> Unit,
+    openableRouteIds: Set<String>?,
+    /** 打开往期公告；null 就不列这一项。 */
+    onHistory: (() -> Unit)?,
+) {
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val strings = HomeStrings.current
     val agentEnabled = com.xjtu.toolbox.settings.SettingsStore().agentEnabled
     val revision = TipsStore.revision
@@ -141,6 +166,53 @@ fun TipsScreen(
                 .verticalScroll(rememberReportedScrollState(scrollBehavior)),
         ) {
             Spacer(Modifier.height(page.top))
+            val featured = remember(openableRouteIds, agentEnabled, com.xjtu.toolbox.l10n.AppLocale.current) {
+                Tips.all.filter { it.route != null && it.shownOn(openableRouteIds, agentEnabled) }.take(5)
+            }
+            if (featured.isNotEmpty()) {
+                CardPager(
+                    pageCount = featured.size,
+                    height = 168.dp * LocalDensity.current.fontScale.coerceAtLeast(1f),
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+                ) { index ->
+                    val tip = featured[index]
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Outlined.Lightbulb, contentDescription = null, modifier = Modifier.size(16.dp), tint = DzhzTheme.colors.muted)
+                                Text(
+                                    strings.tipsPanelKind(tip.kind.label),
+                                    style = DzhzTheme.type.note,
+                                    color = DzhzTheme.colors.muted,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            Text(
+                                tip.title,
+                                style = DzhzTheme.type.body,
+                                fontWeight = FontWeight.Bold,
+                                color = DzhzTheme.colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                tip.body,
+                                style = DzhzTheme.type.small,
+                                color = DzhzTheme.colors.muted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        tip.route?.let { route -> TipAction(strings.tipsTryIt) { tip.open(route, onRoute) } }
+                    }
+                }
+            }
             SettingsCard {
                 SwitchPreference(
                     title = strings.tipsShowOnHomeTitle,
@@ -152,10 +224,10 @@ fun TipsScreen(
                     ArrowPreference(title = strings.tipsRestoreDismissed(dismissed), onClick = TipsStore::restore)
                 }
             }
-            if (history != null) {
+            if (onHistory != null) {
                 Spacer(Modifier.height(12.dp))
                 SettingsCard {
-                    ArrowPreference(title = strings.bulletinHistoryTitle, summary = strings.tipsHistorySummary, onClick = { showingHistory = true })
+                    ArrowPreference(title = strings.bulletinHistoryTitle, summary = strings.tipsHistorySummary, onClick = onHistory)
                 }
             }
             TipKind.entries.forEach { kind ->
@@ -164,19 +236,28 @@ fun TipsScreen(
                 }
                 if (items.isEmpty()) return@forEach
                 SmallTitle(kind.label)
-                SettingsCard {
-                    Column {
-                        items.forEach { tip ->
-                            var open by rememberSaveable(tip.id) { mutableStateOf(false) }
-                            ExpandRow(tip.title, open, { open = !open }) {
-                                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-                                    Text(tip.body, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
-                                    tip.route?.let { route -> TipAction(strings.tipsTryIt) { tip.open(route, onRoute) } }
-                                }
+                var openedRaw by rememberSaveable(kind.name) { mutableStateOf("") }
+                val openedSet = remember(openedRaw) {
+                    if (openedRaw.isEmpty()) emptySet() else openedRaw.split(',').toSet()
+                }
+                ExpandList(
+                    items = items.map { tip ->
+                        ExpandItem(tip.title) {
+                            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                                Text(tip.body, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
+                                tip.route?.let { route -> TipAction(strings.tipsTryIt) { tip.open(route, onRoute) } }
                             }
                         }
-                    }
-                }
+                    },
+                    opened = items.indices.filter { items[it].id in openedSet }.toSet(),
+                    onToggle = { i ->
+                        val id = items[i].id
+                        val current = if (openedRaw.isEmpty()) emptySet() else openedRaw.split(',').toSet()
+                        val next = if (id in current) current - id else current + id
+                        openedRaw = next.joinToString(",")
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
             Spacer(Modifier.height(24.dp))
         }

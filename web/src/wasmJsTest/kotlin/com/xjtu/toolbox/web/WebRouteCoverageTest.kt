@@ -41,38 +41,28 @@ class WebRouteCoverageTest {
     }
 
     /**
-     * `AppPage(...)` 里 `when (route) {` 的顶层分支，按源码顺序（只认分支名，不认 `else`）。
-     * 路由按业务域分了几组，认不得的由 `else -> WebXxxPage(...)` 交给下一组，这里顺着收齐。
+     * `:core` 的 `AppCoreRouteContent(...)` 里 `when (route) {` 的顶层分支，按源码顺序。
      */
     private fun appPageBranches(): List<String> {
-        val branches = mutableListOf<String>()
-        var function: String? = "AppPage"
-        while (function != null) function = collectBranches(function, branches)
-        return branches
-    }
-
-    /** 收 [function] 里那个 `when` 的顶层分支；`else` 交给下一组时返回那一组的函数名。 */
-    private fun collectBranches(function: String, into: MutableList<String>): String? {
-        val source = WebSourceSnapshot.TOOLBOX_WEB_APP
-        val start = source.indexOf("private fun $function(")
-        require(start >= 0) { "找不到 $function —— 这段解析要跟着改：$criterion" }
+        val source = WebSourceSnapshot.APP_CORE_ROUTE_DISPATCHER
+        val start = source.indexOf("fun AppCoreRouteContent(")
+        require(start >= 0) { "找不到 AppCoreRouteContent —— 这段解析要跟着改：$criterion" }
         val lines = source.substring(start).lines()
         val whenLine = lines.indexOfFirst { it.trimEnd().endsWith("when (route) {") }
-        require(whenLine >= 0) { "$function 里找不到 `when (route) {` —— 这段解析要跟着改：$criterion" }
+        require(whenLine >= 0) { "AppCoreRouteContent 里找不到 `when (route) {` —— 这段解析要跟着改：$criterion" }
         val whenIndent = lines[whenLine].takeWhile { it == ' ' }.length
         val branchIndent = whenIndent + 4
         val branchPrefix = " ".repeat(branchIndent)
-        var next: String? = null
+        val branches = mutableListOf<String>()
         for (line in lines.drop(whenLine + 1)) {
             if (line.isBlank()) continue
             val indent = line.takeWhile { it == ' ' }.length
-            if (indent <= whenIndent) break // when 块结束
-            if (indent != branchIndent) continue // 分支体内部（含嵌在里面的 when）
+            if (indent <= whenIndent) break
+            if (indent != branchIndent) continue
             val branch = line.removePrefix(branchPrefix)
-            Regex("""^(?:is\s+)?AppRoute\.(\w+)""").find(branch)?.let { into += it.groupValues[1] }
-            Regex("""^else\s*->\s*(\w+Page)\(""").find(branch)?.let { next = it.groupValues[1] }
+            Regex("""^(?:is\s+)?AppRoute\.(\w+)""").find(branch)?.let { branches += it.groupValues[1] }
         }
-        return next
+        return branches
     }
 
     // ── 断言 ──

@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.platform.qr
 
 /** 二值化那一段—— zxing 3.5.4 `LuminanceSource` / `PlanarYUVLuminanceSource` / `Binarizer` / `GlobalHistogramBinarizer` / `HybridBinarizer` 的移植。 */
-internal abstract class QrLuminanceSource(val width: Int, val height: Int) {
+abstract class QrLuminanceSource(val width: Int, val height: Int) {
 
     /** 第 [y] 行的灰度，前 [width] 个字节有效（[row] 可复用以省分配）。 */
     abstract fun getRow(y: Int, row: ByteArray?): ByteArray
@@ -11,7 +11,7 @@ internal abstract class QrLuminanceSource(val width: Int, val height: Int) {
 }
 
 /** 见 [QrLuminanceSource] 的对照表。 */
-internal class QrPlanarYuvLuminanceSource(
+class QrPlanarYuvLuminanceSource(
     private val yuvData: ByteArray,
     private val dataWidth: Int,
     private val dataHeight: Int,
@@ -54,13 +54,13 @@ internal class QrPlanarYuvLuminanceSource(
 }
 
 /** 见 [QrLuminanceSource] 的对照表。 */
-internal abstract class QrBinarizer(val source: QrLuminanceSource) {
+abstract class QrBinarizer(val source: QrLuminanceSource) {
 
     abstract fun blackMatrix(): QrBitMatrix
 }
 
 /** 全局直方图那一版二值化：整幅一个黑点。 */
-internal open class QrGlobalHistogramBinarizer(source: QrLuminanceSource) : QrBinarizer(source) {
+open class QrGlobalHistogramBinarizer(source: QrLuminanceSource) : QrBinarizer(source) {
 
     private var luminances: ByteArray = EMPTY
 
@@ -157,7 +157,7 @@ internal open class QrGlobalHistogramBinarizer(source: QrLuminanceSource) : QrBi
 }
 
 /** 见 [QrLuminanceSource] 的对照表。 */
-internal class QrHybridBinarizer(source: QrLuminanceSource) : QrGlobalHistogramBinarizer(source) {
+class QrHybridBinarizer(source: QrLuminanceSource) : QrGlobalHistogramBinarizer(source) {
 
     private var matrix: QrBitMatrix? = null
 

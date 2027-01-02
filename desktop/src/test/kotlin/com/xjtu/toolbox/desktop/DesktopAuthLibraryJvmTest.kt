@@ -33,7 +33,6 @@ import com.xjtu.toolbox.auth.CampusCardLogin
 import com.xjtu.toolbox.jwxt.JwxtFakeUpstream
 import com.xjtu.toolbox.auth.VenueLogin
 import com.xjtu.toolbox.auth.ensureSite
-import com.xjtu.toolbox.desktop.venue.DesktopSlideCaptchaHost
 import com.xjtu.toolbox.desktop.venue.encodeDesktopSlideResult
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.venue.CaptchaData
@@ -110,6 +109,8 @@ class DesktopAuthLibraryJvmTest {
         )) {
             PersistentCookieJar(name).clear()
         }
+        // 收纳也是进程级缓存：公告等测试会用上一次登录留下的账号往里写
+        InboxStore.clearAccount(LibraryFakeUpstream.USERNAME)
         // 这条也复位：`AccountContext` 是进程级的，上一条测试登录完会把它留着
         AccountContext.activeAccountId = null
 

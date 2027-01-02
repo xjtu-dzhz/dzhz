@@ -3,7 +3,7 @@ package com.xjtu.toolbox.core.net
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** 教务课表的一行 —— campus-api 给的是上游原始 47 列（字段名就是上游字段名）。 */
+/** 教务课表的一行，字段名就是教务的列名。 */
 @Serializable
 data class ScheduleRow(
     @SerialName("KCM") val courseName: String? = null,

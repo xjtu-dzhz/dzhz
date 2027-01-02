@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.platform.collectionSuffix
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.platform.withFreshSnapshot
@@ -45,6 +46,8 @@ data class InboxItem(
     val availableAt: Long = 0L,
     /** 自建的作业所属科目：图标取那门课的颜色，和思源学堂作业一样。 */
     val course: String? = null,
+    /** 办完以后改叫什么；空着就沿用 [title]。「有 2 张加餐券没领」打了勾还这么写，看着像没办。 */
+    val doneTitle: String = "",
 ) {
     /** 按哪门课上色：思源学堂作业是来源，自建作业是 [course]；null = 不按课程上色。 */
     val colorCourse: String? get() = if (category == InboxCategories.LMS) source else course
@@ -330,7 +333,7 @@ object InboxRules {
         }
         val todos = data.todos + (category to items)
         val activeIds = todos.values.flatten().mapTo(HashSet()) { it.id }
-        val finished = (data.finished.filter { it.ignored || it.item.id !in newIds } + vanished.map { FinishedTodo(it, now) })
+        val finished = (data.finished.filter { it.ignored || it.item.id !in newIds } + vanished.map { FinishedTodo(it.copy(title = it.doneTitle.ifBlank { it.title }), now) })
             .filter { now - it.at < FINISHED_KEEP_MS }
         // 各种标注只留还在的 id：重要程度的标签跟着条目走，条目彻底消失（办完过完 7 天）才丢
         val keptIds = activeIds + finished.map { it.item.id }
@@ -458,7 +461,7 @@ object InboxStore {
         private set
 
     /** 持久化：`keyValueStore("inbox<账号后缀>")`。 */
-    fun accountStoreName(account: String?) = "inbox${AccountContext.suffixFor(account)}"
+    fun accountStoreName(account: String?) = "inbox${collectionSuffix(account)}"
 
     private fun prefs(account: String?) = keyValueStore(accountStoreName(account))
 
@@ -480,7 +483,7 @@ object InboxStore {
         ?: InboxData()
 
     private fun loadLocked(account: String?): InboxData {
-        val key = AccountContext.suffixFor(account)
+        val key = accountStoreName(account)
         cached?.let { (k, d) -> if (k == key) return d }
         val data = decode(prefs(account).getString("data"))
         cached = key to data
@@ -493,17 +496,19 @@ object InboxStore {
             val data = AppJson.encodeToString(next)
             val store = prefs(account)
             if (durable) store.putStringDurably("data", data) else store.putString("data", data)
-            cached = AccountContext.suffixFor(account) to next
+            cached = accountStoreName(account) to next
             version++
         }
         // 当前账号的待办变了就重画桌面小组件（宿主槽位见 [InboxWidgetHook]）
-        if (AccountContext.suffixFor(account) == AccountContext.safeSuffix()) runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
+        if (accountStoreName(account) == accountStoreName(AccountContext.activeAccountId)) {
+            runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
+        }
     }
 
     /** 删除账号缓存时同时丢掉磁盘和进程内的收纳记录。[account] 为 null 是不分账号的那一份（网页端）。 */
     fun clearAccount(account: String?) = synchronizedBlock(lock) {
         prefs(account).putStringDurably("data", null)
-        if (cached?.first == AccountContext.suffixFor(account)) cached = null
+        if (cached?.first == accountStoreName(account)) cached = null
         version++
     }
 
@@ -543,10 +548,12 @@ object InboxStore {
     fun setTodosDurably(category: String, items: List<InboxItem>, account: String?) =
         update(account, durable = true) { InboxRules.replaceTodos(it, category, items, Clock.System.now().toEpochMilliseconds()) }
 
-    fun markRead(ids: Collection<String>) {
+    fun markRead(ids: Collection<String>) = markRead(ids, AccountContext.activeAccountId)
+
+    fun markRead(ids: Collection<String>, account: String?) {
         if (ids.isEmpty()) return
         val now = Clock.System.now().toEpochMilliseconds()
-        update(AccountContext.activeAccountId) { d -> d.copy(readAt = ids.filter { it !in d.readAt }.associateWith { now } + d.readAt) }
+        update(account) { d -> d.copy(readAt = ids.filter { it !in d.readAt }.associateWith { now } + d.readAt) }
     }
 
     fun markAllRead() = markRead(load().messages.map { it.id })

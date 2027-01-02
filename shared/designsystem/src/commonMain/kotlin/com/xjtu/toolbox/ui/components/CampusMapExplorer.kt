@@ -114,10 +114,13 @@ internal class MapPlane(private val map: CampusMapData) {
     fun latLon(p: Offset): Pair<Double, Double> =
         Pair(map.maxLat - p.y / METERS_PER_DEGREE, map.minLon + p.x / metersPerLon)
 
-    fun line(points: List<Pair<Double, Double>>, close: Boolean = false) = Path().apply {
-        points.forEachIndexed { i, (lat, lon) -> at(lat, lon).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
-        if (close) close()
+    // 取景、绘制和命中测试共用投影后的楼宇轮廓。
+    val outlines = map.places.filter { it.outline.isNotEmpty() }.associateWith { place ->
+        decodePolyline(place.outline).map { (lat, lon) -> at(lat, lon) }
     }
+
+    fun line(points: List<Pair<Double, Double>>, close: Boolean = false) =
+        mapPath(points, close) { (lat, lon) -> at(lat, lon) }
 
     companion object {
         const val METERS_PER_DEGREE = 111_320.0
@@ -153,49 +156,67 @@ internal class MapPlane(private val map: CampusMapData) {
     }
 }
 
+private inline fun <T> mapPath(points: List<T>, closed: Boolean, project: (T) -> Offset) = Path().apply {
+    points.forEachIndexed { i, point ->
+        val p = project(point)
+        if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
+    }
+    if (closed) close()
+}
+
 /** 地图看到哪儿、放多大。换校区时另建一份。 */
 @Stable
 class CampusMapState internal constructor(map: CampusMapData) {
     internal val plane = MapPlane(map)
 
-    /** 画面中心对着平面上的哪一点。 */
-    internal var center by mutableStateOf(Offset(plane.size.width / 2f, plane.size.height / 2f))
+    /** 初始取景框：优先按校区边界内的主要建筑群居中，避免空置飞地把主校区挤偏。 */
+    internal val initialFrame: Rect = run {
+        val full = Rect(Offset.Zero, plane.size)
+        val inside = map.places.filter { it.lon in map.minLon..map.maxLon && it.lat in map.minLat..map.maxLat }
+        if (inside.size < 2) return@run full
+        val first = plane.at(inside.first())
+        val box = inside.fold(Rect(first, first)) { bounds, place ->
+            // 按标注点筛选校内地点，但要保留楼体跨过边界的部分。
+            plane.outlines[place].orEmpty().fold(bounds.with(plane.at(place))) { rect, corner -> rect.with(corner) }
+        }
+        if (box.width < plane.size.width * 0.3f && box.height < plane.size.height * 0.3f) return@run full
+        val padX = box.width * 0.04f
+        val padY = box.height * 0.04f
+        Rect(box.left - padX, box.top - padY, box.right + padX, box.bottom + padY)
+    }
 
-    /** 相对「整个校区刚好放进未遮挡区域」的倍数。 */
+    /** 画面中心对着平面上的哪一点。 */
+    internal var center by mutableStateOf(initialFrame.center)
+
+    /** 缩放倍数。1 倍时 [initialFrame] 刚好放进未遮挡区域。 */
     internal var zoom by mutableFloatStateOf(1f)
 
     /** 画面大小；量好之前是 [Size.Zero]。 */
     var view by mutableStateOf(Size.Zero)
         internal set
 
-    /** 从画面顶端算起，顶栏、搜索栏和校区切换条一共盖住了多高。 */
+    /** 从画面顶端算起，顶栏（连同里面的搜索框和校区切换条）盖住了多高。 */
     var topCover by mutableFloatStateOf(0f)
-
-    /** 其中顶栏占的高度，这一截里一定看不见地图。 */
-    var topInset by mutableFloatStateOf(0f)
 
     /** 底部面板盖住了多高：定位、框住路线与拖拽边界计算时往上让。 */
     var bottomCover by mutableFloatStateOf(0f)
 
     private var userMoved = false
 
-    private val visibleTop: Float
-        get() = topInset + (topCover - topInset).coerceIn(0f, belowBar * 0.45f)
-
     /** 顶栏以下的高度。 */
     private val belowBar: Float
-        get() = (view.height - topInset).coerceAtLeast(0f)
+        get() = (view.height - topCover).coerceAtLeast(0f)
 
     private val visibleBottom: Float
-        get() = min(view.height - bottomCover, view.height).coerceAtLeast(visibleTop + belowBar * 0.2f)
+        get() = min(view.height - bottomCover, view.height).coerceAtLeast(topCover + belowBar * 0.2f)
 
     internal val visibleHeight: Float
-        get() = max(1f, visibleBottom - visibleTop)
+        get() = max(1f, visibleBottom - topCover)
 
     private val baseScale: Float
         get() = if (view == Size.Zero) 1f else min(
-            view.width / max(1f, plane.size.width),
-            visibleHeight / max(1f, plane.size.height),
+            view.width / max(1f, initialFrame.width),
+            visibleHeight / max(1f, initialFrame.height),
         )
 
     /** 每米多少像素。 */
@@ -208,7 +229,7 @@ class CampusMapState internal constructor(map: CampusMapData) {
     /** 将未被顶部/底部遮挡的视口中心对齐到某个平面点时，[center] 需要额外偏移的向量。 */
     internal fun centerOffsetFromVisible(atScale: Float = scale): Offset {
         if (view == Size.Zero || atScale <= 0f || !atScale.isFinite()) return Offset.Zero
-        val visibleCenterY = (visibleTop + visibleBottom) / 2f
+        val visibleCenterY = (topCover + visibleBottom) / 2f
         return Offset(0f, (view.height / 2f - visibleCenterY) / atScale)
     }
 
@@ -237,7 +258,7 @@ class CampusMapState internal constructor(map: CampusMapData) {
         topCover = nextTop
         bottomCover = nextBottom
         if (nextView != Size.Zero && !userMoved && motion == null) {
-            center = Offset(plane.size.width / 2f, plane.size.height / 2f) + centerOffsetFromVisible()
+            center = initialFrame.center + centerOffsetFromVisible()
         }
     }
 
@@ -647,9 +668,8 @@ private class Ground(val map: CampusMapData, private val plane: MapPlane) {
     private val mainPathSet = map.mainPaths.toHashSet()
     val footRoads = map.paths.filterNot { it in mainPathSet }.map { plane.line(decodePolyline(it)) }
     val unnamedShapes = map.unnamedBuildings.map { plane.line(decodePolyline(it), close = true) }
-    val shapes = map.places.filter { it.outline.isNotEmpty() }.map { place ->
-        val line = decodePolyline(place.outline)
-        Shape(place, plane.line(line, close = true), line.map { (lat, lon) -> plane.at(lat, lon) })
+    val shapes = plane.outlines.map { (place, corners) ->
+        Shape(place, mapPath(corners, closed = true) { it }, corners)
     }
     val shapeAreas: Map<CampusPlace, Float> = shapes.associate { it.place to it.area }
 

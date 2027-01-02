@@ -26,9 +26,9 @@ import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.data.CredentialStore
-import com.xjtu.toolbox.feedback.FeedbackPromptSheet
+import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.home.HomeSignals
-import com.xjtu.toolbox.home.HomeStatsRefresher
+import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.home.HomeTab
 import com.xjtu.toolbox.nav.AppPageAsTab
 import com.xjtu.toolbox.nav.AppPageDeps
@@ -37,6 +37,8 @@ import com.xjtu.toolbox.nav.rememberScreenCornerPx
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.profile.ProfileTab
 import io.github.dzhz.ui.glass.live.rememberGlassSearchBarState
+import com.xjtu.toolbox.officialservices.OfficialServicesQuery
+import com.xjtu.toolbox.search.campusDirectories
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
@@ -63,6 +65,8 @@ internal fun MainScreen(
     heroBulletins: List<Bulletin>,
     onHeroBulletinTap: (Bulletin) -> Unit,
     onHeroBulletinDismiss: (Bulletin) -> Unit,
+    /** 启动时的公告、更新弹框都处理完了。 */
+    launchSettled: () -> Boolean,
 ) {
     val demo = pageDeps.demo
     val context = LocalContext.current
@@ -129,6 +133,10 @@ internal fun MainScreen(
         searchHost = MobileSearchHost(
             accountType = if (demo != null) AccountType.UNDERGRADUATE else loginState.accountType,
             extraServices = { rememberPluginServices() },
+            directories = remember(loginState.accountId, demo) {
+                val cache = if (demo == null) DataCache(context, loginState.accountId.ifBlank { null }) else null
+                campusDirectories(cache, cache?.let { { it.getStale(OfficialServicesQuery.CACHE_KEY) } })
+            },
             openWithWebVpn = { pageDeps.onOpenWithWebVpn(WebVpnUtil.toVpnUrl(it)) },
         ),
         isLoggedIn = demo != null || loginState.isLoggedIn,
@@ -144,10 +152,12 @@ internal fun MainScreen(
         // 反馈邀请与「密码可能已变更」
         sheets = {
             if (demo == null) {
-                FeedbackPromptSheet(
+                FeedbackOnReturn(
                     source = com.xjtu.toolbox.feedback.AppFeedbackSource,
                     versionCode = com.xjtu.toolbox.BuildConfig.VERSION_CODE,
                     versionName = com.xjtu.toolbox.BuildConfig.VERSION_NAME,
+                    tabs = tabs,
+                    launchSettled = launchSettled,
                 )
                 WindowPasswordInvalidatedDialog(loginState, AppWindow.MAIN, onUpdatePassword = { router.open(AppRoute.Settings) })
             }
@@ -235,6 +245,7 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
                     HomeSignals.scheduleVersion++
                     com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
                     com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+                    com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(context)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -248,6 +259,8 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
     val resumeScope = rememberCoroutineScope()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestForegroundRefresh(context)
+        // 可能刚从系统设置里打开通知权限或渠道回来
+        com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(context)
         com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
         resumeScope.launch {
             launch { runCatching { loginState.ensureCampusDetected() } }
@@ -277,7 +290,7 @@ private suspend fun refreshHomeStats(
     focus: com.xjtu.toolbox.nav.AppRoute? = null,
 ) {
     com.xjtu.toolbox.dev.DemoOptions.normalOperation {
-        HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType, force = force, focus = focus)
+        HomeStats.refreshDue(context, loginState.sessionManager, loginState.accountType, force = force, focus = focus)
         com.xjtu.toolbox.auth.checkSessionGuard()
         HomeSignals.bumpStatsVersion()
     }

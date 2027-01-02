@@ -1,15 +1,11 @@
 package com.xjtu.toolbox.campus
 
-import kotlinx.coroutines.CancellationException
-import com.xjtu.toolbox.iclassface.AppIclassfaceSource
-import com.xjtu.toolbox.attendance.RecordingAttendanceSource
-import com.xjtu.toolbox.attendance.AttendanceOwner
-import com.xjtu.toolbox.attendance.AppAttendanceSource
-import com.xjtu.toolbox.judge.QmsJudgeSource
-import com.xjtu.toolbox.dzpz.TranscriptApi
+import io.ktor.http.Url
+import com.xjtu.toolbox.notification.SiteClientIds
+import com.xjtu.toolbox.notification.NOTICE_USER_AGENT
+import com.xjtu.toolbox.notification.KtorNoticePages
 import com.xjtu.toolbox.degree.collectDegreeCurrentCourses
 import com.xjtu.toolbox.degree.AppDegreeSource
-import com.xjtu.toolbox.jwapp.AppJwappScoreSource
 import com.xjtu.toolbox.lms.LmsApi
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ScheduleChangesMissing
@@ -20,36 +16,21 @@ import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.auth.alternateSchedules
 import com.xjtu.toolbox.auth.channel
 import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
-import com.xjtu.toolbox.attendance.AttendanceApi
-import com.xjtu.toolbox.attendance.AttendanceSource
-import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.CampusHttpError
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.fitnessScoreBody
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.calendar.SchoolCalendarSourceCore
 import com.xjtu.toolbox.degree.DegreeSource
-import com.xjtu.toolbox.dzpz.TranscriptSource
-import com.xjtu.toolbox.emptyroom.EmptyRoomSource
-import com.xjtu.toolbox.emptyroom.publicRoomSource
 import com.xjtu.toolbox.fitness.FitnessScoreSource
 import com.xjtu.toolbox.fitness.FitnessSource
-import com.xjtu.toolbox.iclassface.IclassfaceSource
-import com.xjtu.toolbox.judge.JudgeSource
-import com.xjtu.toolbox.judge.QmsQuestionnaire
-import com.xjtu.toolbox.jwapp.JwappScoreSource
-import com.xjtu.toolbox.jwapp.JwxtScoreSupplement
-import com.xjtu.toolbox.lms.LmsDeadlineCache
-import com.xjtu.toolbox.lms.LmsDue
-import com.xjtu.toolbox.schedule.CourseLinkAccess
+import com.xjtu.toolbox.lms.LmsTodo
 import com.xjtu.toolbox.schedule.HolidayCalendar
 import com.xjtu.toolbox.schedule.HolidaySource
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.SchoolCourseSource
 import com.xjtu.toolbox.schedule.ServedSchedule
-import com.xjtu.toolbox.schedule.CourseLinkCache
-import com.xjtu.toolbox.schedule.CourseLinks
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
@@ -58,7 +39,6 @@ import io.ktor.http.HttpHeaders
 import io.ktor.utils.io.readRemaining
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
-import kotlin.time.Clock
 
 // ── 课表 ──
 
@@ -70,15 +50,6 @@ import kotlin.time.Clock
 fun IosCampusSession.timetable(interactive: Boolean): JwxtScheduleSource =
     JwxtScheduleApi(campus.channel(LoginType.JWXT, interactive))
 
-/** 登上教务；已经登着就直接返回。 */
-suspend fun IosCampusSession.openTeaching(interactive: Boolean) = call { it.loginSite(LoginType.JWXT, interactive) }
-
-/** 用户点「重试」：扔掉旧的教务会话重登一次。 */
-suspend fun IosCampusSession.reopenTeaching(interactive: Boolean) = call { owner ->
-    owner.invalidateSite(LoginType.JWXT)
-    owner.loginSite(LoginType.JWXT, interactive)
-}
-
 fun IosCampusSession.scheduleChanges(termCode: String) =
     com.xjtu.toolbox.schedule.MobileScheduleRouter.changeEvents(termCode, accountId)
 
@@ -89,48 +60,14 @@ suspend fun IosCampusSession.fetchSchedule(
     userInitiated: Boolean,
 ): ServedSchedule = MobileScheduleRouter.fetch(source, termCode, campus.alternateSchedules(), userInitiated, this::isCurrent)
 
-/** 课程详情里的思源学堂入口与考勤。都在后台静默取，不为它弹验证码。 */
-fun IosCampusSession.courseLinks(): CourseLinkAccess {
-    val cache = CourseLinkCache(accountId, ::isCurrent) { publish -> publishIfCurrent(publish) }
-    return CourseLinks(
-        cache = { cache },
-        postgraduate = { accountType == AccountType.POSTGRADUATE },
-        open = { type, _ -> if (canRefreshSilently()) campus.channel(type, interactive = false) else null },
-    )
-}
+/** 静默拉一次学堂待办，不弹登录。 */
+suspend fun IosCampusSession.lmsTodos(): List<LmsTodo> =
+    call { LmsApi(it.channel(LoginType.LMS, interactive = false)).getTodos() }
 
-/**
- * 静默拉一次学堂待办，与本机旧记录合并后存下。[publish] 收合并后的结果，与落盘在同一把锁里，换了账号就不执行。
- * 失败抛错，旧记录不动。
- */
-suspend fun IosCampusSession.refreshLmsDue(publish: (List<LmsDue>) -> Unit) {
-    val todos = call { LmsApi(it.channel(LoginType.LMS, interactive = false)).getTodos() }
-    publishIfCurrent {
-        val merged = LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(accountId), Clock.System.now())
-        LmsDeadlineCache.save(merged, accountId)?.let(publish)
-    }
-}
+/** 全国节假日，公开数据。取到的留在实例里，日程和校车共用这一份。 */
+val iosHolidays: HolidaySource by lazy { HolidayCalendar { url -> IosPublicHttp.text(url) } }
 
-/** 全国节假日，公开数据。 */
-fun iosHolidays(): HolidaySource = HolidayCalendar { url -> IosPublicHttp.text(url) }
-
-/** 每日更新的全校教室表，查座位数用。当天的数据留在实例里，请只建一份。 */
-fun iosRoomTable(): EmptyRoomSource = publicRoomSource(IosPublicHttp.client)
-
-// ── 成绩、方案、全校课表 ──
-
-/** 成绩页的两路上游，背后是同一份会话。 */
-class IosScores internal constructor(val source: JwappScoreSource, val supplement: JwxtScoreSupplement)
-
-/** 移动教务的成绩，外加教务的精确分。精确分只是补充，不为它单独弹验证码。 */
-fun IosCampusSession.scores(interactive: Boolean = true): IosScores {
-    val teaching = campus.channel(LoginType.JWXT, interactive = false) // 反复用同一份，成绩应用首页不必每次预热
-    return AppJwappScoreSource(
-        jwapp = { campus.channel(LoginType.JWAPP, interactive) },
-        openJwxt = { teaching },
-        studentId = { accountId },
-    ).let { IosScores(it, it) }
-}
+// ── 方案、全校课表 ──
 
 fun IosCampusSession.degreeProgress(cache: ScheduleCacheStore, interactive: Boolean = true): DegreeSource {
     val teaching = timetable(interactive = false)
@@ -165,30 +102,7 @@ private suspend fun IosCampusSession.degreeCourses(
 fun IosCampusSession.schoolCourses(interactive: Boolean = true): SchoolCourseSource =
     AppSchoolCourseSource(campus.channel(LoginType.JWXT, interactive))
 
-/** 电子成绩单。 */
-fun IosCampusSession.transcripts(): TranscriptSource = TranscriptApi(campus.channel(LoginType.DZPZ))
-
-/** 本科评教。登录失效时提交不重发。 */
-fun IosCampusSession.undergraduateJudge(): JudgeSource<QmsQuestionnaire> = QmsJudgeSource(campus.channel(LoginType.QMS))
-
-// ── 考勤、体测 ──
-
-/** 考勤页的取数。查到的流水按账号存在本机，课表角标读同一份；[onChanged] 在存下之后调用。 */
-fun IosCampusSession.attendanceRecords(onChanged: () -> Unit): AttendanceSource = RecordingAttendanceSource(
-    AppAttendanceSource(campus.channel(LoginType.ATTENDANCE)),
-    identity = {
-        if (!isCurrent()) throw CancellationException(SharedDataStrings.current.commonAccountSwitched)
-        AttendanceOwner(accountId, accountType == AccountType.POSTGRADUATE)
-    },
-    onChanged = onChanged,
-    publishIfCurrent = this::publishIfCurrent,
-)
-
-/** 考勤的原始接口，静默：学期手账按学期取整段流水用。 */
-fun IosCampusSession.attendanceApi(): AttendanceApi = AttendanceApi(campus.channel(LoginType.ATTENDANCE, interactive = false))
-
-/** 快速考勤的刷脸流水。 */
-fun IosCampusSession.faceCheckins(interactive: Boolean = true): IclassfaceSource = AppIclassfaceSource(campus.channel(LoginType.ICLASSFACE, interactive))
+// ── 体测 ──
 
 /** 体测成绩。 */
 fun IosCampusSession.fitnessScores(interactive: Boolean = true): FitnessSource =
@@ -201,9 +115,14 @@ fun iosSchoolCalendar(): SchoolCalendarSource = SchoolCalendarSourceCore { url -
 
 private const val CALENDAR_FILE_LIMIT = 8L * 1024 * 1024
 
-/** 教务处的校历页与原图。[referer] 取图时要带上所在的页面。 */
+/** 教务处的校历页：和通知站同一套人机验证，过了之后取图也放行。 */
+suspend fun schoolCalendarPage(url: String): String = KtorNoticePages(IosPublicHttp.client).page(url)
+
+/** 校历原图。[referer] 是图所在的页面，要先用 [schoolCalendarPage] 取过。 */
 suspend fun schoolCalendarBytes(url: String, referer: String? = null): ByteArray =
     IosPublicHttp.client.prepareGet(url) {
+        header(HttpHeaders.UserAgent, NOTICE_USER_AGENT)
+        SiteClientIds.cookie(Url(url).host)?.let { header(HttpHeaders.Cookie, it) }
         referer?.let { header(HttpHeaders.Referrer, it) }
         // 原图有几兆，校外网络下二十秒不一定够
         timeout { requestTimeoutMillis = 60_000 }

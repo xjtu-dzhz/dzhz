@@ -66,11 +66,11 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
-        // attachBaseContext 阶段系统还没发布 Application，冷启动导入和回退都可能提前打开 Room。
+        // attachBaseContext 阶段系统还没发布 Application，冷启动导入可能提前打开 Room。
         val storageContext = object : android.content.ContextWrapper(base) {
             override fun getApplicationContext(): Context = base.applicationContext ?: this
         }
-        com.xjtu.toolbox.data.installRecordStorage(storageContext, BuildConfig.EXPORT_LEGACY_RECORDS)
+        com.xjtu.toolbox.data.installRecordStorage(storageContext)
         com.xjtu.toolbox.dev.DemoOptions.restore(base)
         // 进程里最早的钩子，早于所有 ContentProvider（WorkManager 自动初始化后可能立刻
         // 跑 Worker）和 onCreate。换包后的旧格式缓存必须在任何代码读到它之前清掉，见方法注释。
@@ -89,13 +89,18 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         com.xjtu.toolbox.archive.AppArchiveUx.maybeImportPendingArchive(storageContext)
     }
 
-    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
     override fun onCreate() {
         // 带焦点的内嵌 View（WebView 等）被移除时，Android 同步把焦点还给 Compose 根视图；
         // 这个开关下 Compose 会做一次越界焦点搜索，去子组合 Pager 里还没应用的页，
         // 抛 "pending composition has not been applied"（b/469958424，ui 1.12.1 仍未修）。
         // 官方给的规避是关掉它；必须在第一次组合之前设。出栈路径另见 androidNavigator。
         androidx.compose.ui.ComposeUiFlags.isBypassUnfocusableComposeViewEnabled = false
+        // Foundation 1.13.1 的瀑布流排成多列时，列表变短后仍会用到旧缓存，把缓存终点算到列表之外，
+        // 滚动时取不存在的那一项而崩溃（#1628）。关掉后走旧的预取，那里会核对总数。
+        // 桌面、网页、iOS 的入口也各关一次；鸿蒙用的 1.12 没有这段逻辑，也没有这个开关，所以不能放进公共层。
+        // 上游修好并升级后，四处一起删。
+        androidx.compose.foundation.ComposeFoundationFlags.isUsingCacheWindowInStaggeredGrids = false
         super.onCreate()
         if (BuildConfig.DEBUG) com.xjtu.toolbox.debug.StateWriteTracer.install()
         com.xjtu.toolbox.platform.initAndroidPlatform(this)
@@ -115,6 +120,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         }
         AppLocale.reloadFromStore(syncPlatform = false)
         com.xjtu.toolbox.cache.SavedPagesHost.open = { com.xjtu.toolbox.data.DataCache(this, it) }
+        com.xjtu.toolbox.profile.UsualCampus.profileCampus = { account -> account?.let { com.xjtu.toolbox.hello.HelloProfileStore.cached(this, it) }?.campusName }
         // 第一方匿名遥测：只建本机状态机，此时不会发送任何网络请求，需用户单独同意后才启用。
         com.xjtu.toolbox.telemetry.TelemetryRecorder.install(this, applicationScope)
         // 同一件事的 :data 版：会话内核要的密文存储（cookie / 站点快照）按名字从
@@ -153,6 +159,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             // 否则桌面上会挂着一条已经交掉的作业
             runCatching { com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(this) }
         }
+        com.xjtu.toolbox.widget.followHiddenAmounts(this)
         // 自建待办的截止提醒：存储在 :shared:model（各端共用），排期要 WorkManager（只在 :app）⇒ 同样挂回调。
         com.xjtu.toolbox.inbox.SelfTodoHooks.onChanged = { account, before, after ->
             com.xjtu.toolbox.inbox.SelfTodoReminders.sync(this, account, before, after)
@@ -167,6 +174,13 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             supported = true
             onChanged = { com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(this@XjtuApp) }
         }
+        // 每周重复的校车：避开的节假日从课表缓存里读；有没有重复的变了，就排上或撤掉每天的核对
+        com.xjtu.toolbox.bus.BusTrips.apply {
+            holidays = { account -> com.xjtu.toolbox.schedule.HolidayApi.peekCached(com.xjtu.toolbox.data.DataCache(this@XjtuApp, account)).keys }
+            onRepeatingChanged = { com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(this@XjtuApp) }
+        }
+        // 每晚几点放下手机：规则和存储在 :shared:model，亮屏、熄屏的时刻只有系统知道
+        com.xjtu.toolbox.util.PhoneRest.source = com.xjtu.toolbox.usage.AndroidPhoneRest(this)
         // 小游戏全服榜的服务端地址（构建期可覆盖，见 app/build.gradle.kts；空串 = 不出现排行榜）
         com.xjtu.toolbox.game.board.LeaderboardApi.install(BuildConfig.LEADERBOARD_BASE_URL)
         CampusProbe.init(this)
@@ -205,6 +219,9 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             com.xjtu.toolbox.notification.CommunityWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.agent.PidaiJobScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.archive.WebDavSyncScheduler.apply(this@XjtuApp)
+            com.xjtu.toolbox.usage.PhoneRestWorker.sync(
+                this@XjtuApp, com.xjtu.toolbox.util.PhoneRest.on && com.xjtu.toolbox.settings.SettingsStore().yearRecords,
+            )
         }
     }
 }

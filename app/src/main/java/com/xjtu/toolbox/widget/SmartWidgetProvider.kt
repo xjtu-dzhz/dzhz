@@ -29,6 +29,7 @@ import com.xjtu.toolbox.schedule.ScheduleDiff
 import com.xjtu.toolbox.schedule.attendanceMarksOf
 import com.xjtu.toolbox.schedule.scheduleDiffStore
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
 import com.xjtu.toolbox.util.todayOnCampus
@@ -51,7 +52,7 @@ import com.xjtu.toolbox.ui.l10n.CommonStrings
  *
  * 三件事分在三个地方，各有各的判据，谁都不许越界：
  * - **读什么** —— [factsOf]：把本机已有的缓存全读成一份 [SmartFacts]（这里不判语义）；
- * - **画什么** —— [SmartArbiter]：按 `docs/smart-widget.md` §3.1 的仲裁表判出一屏（纯函数）；
+ * - **画什么** —— [SmartArbiter]：按 [SmartArbiter.candidates] 的先后顺序判出一屏（纯函数）；
  * - **怎么排** —— [SmartLayout]：选形态、算高度预算、不够就按块降级（纯函数）。
  *
  * 这一层只做两件 Android 专属的事：把 RemoteViews 填好，和定下一个闹钟。
@@ -59,22 +60,13 @@ import com.xjtu.toolbox.ui.l10n.CommonStrings
  * **绝不在这里登录任何站点。** 小组件会被系统随桌面反复拉起，为此反复登录既慢又容易被判
  * 异常访问。联网一律走 `WorkManager`（见 [AttendanceWidgetSync]），完成后发广播重画。
  * 唯一的联网例外是「按课在两个离散时刻问一次考勤」——那是用户明确要求的，且一节课只有两次、
- * 无课日一次都没有（§6.3）。
+ * 无课日一次都没有，见 [AttendanceWidgetSync]。
  */
 object SmartWidgetUpdater {
     const val ACTION_REFRESH = "com.xjtu.toolbox.widget.ACTION_REFRESH_SMART_WIDGET"
 
     /** 用户点了卡片上的「刷新」：立刻去问一次学校，不等该问的那个时刻。 */
     const val ACTION_REFRESH_NOW = "com.xjtu.toolbox.widget.ACTION_REFRESH_NOW_SMART_WIDGET"
-
-    private const val CLASS_LEAD_MIN = SmartArbiter.CLASS_LEAD_MIN
-
-    /** 早、午、晚饭的窗口（距 00:00 的分钟），只用来排闹钟；判语义在 [SmartArbiter]。 */
-    private val MEALS = listOf(
-        6 * 60 + 30 to 9 * 60,
-        11 * 60 to 13 * 60 + 30,
-        17 * 60 to 19 * 60 + 30,
-    )
 
     internal const val EXTRA_REDRAW_ONLY = "redraw_only"
 
@@ -95,7 +87,7 @@ object SmartWidgetUpdater {
         com.xjtu.toolbox.dev.DemoOptions.publishWidgetIfCurrent(generation, onStale = { requestUpdate(context, redrawOnly) }) {
             for (id in ids) render(context, manager, id, card)
             if (redrawOnly) return@publishWidgetIfCurrent
-            scheduleNext(context, facts, now)
+            scheduleNext(context, facts)
             // 这一屏还欠不欠一次查询（Q1/Q2 没问 / 结论已经放太久）：欠就后台补，但**不打断这一屏**
             if (!com.xjtu.toolbox.dev.DemoOptions.isActive() && SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {
                 AttendanceWidgetSync.requestAutoSync(context)
@@ -117,9 +109,10 @@ object SmartWidgetUpdater {
         val today = now.toLocalDate().toString()
         val schedule = runCatching { ScheduleWidgetUpdater.smartSchedule(context) }.getOrNull()
         val courses = schedule?.today.orEmpty()
+        val hidden = PrivateThings.hidesAmounts
         com.xjtu.toolbox.dev.DemoOptions.schedule?.let { demo ->
             return SmartFacts(nowMinute = nowMinute, nowMs = nowMs, date = today, courses = courses, nextClass = schedule?.next,
-                balance = "¥%.2f".format(demo.student.cardInfo.balance), exam = ExamCountdown.next(demo.currentSchedule().exams))
+                balance = CampusCardWidgetUpdater.formatMoney(demo.student.cardInfo.balance.toFloat(), hidden), exam = ExamCountdown.next(demo.currentSchedule().exams))
         }
         // 后台自查问到的那条刷卡 + 上次问的时刻：卡片据此说「已刷卡 · 待结算」「08:05 查过」
         val swipe = runCatching { AttendanceWidgetSync.todaySwipe(context, today) }.getOrNull()
@@ -161,7 +154,7 @@ object SmartWidgetUpdater {
             hasNotices = runCatching {
                 NoticeWidgetStore.read(context).entries.any { (it.day ?: 0L) >= now.toLocalDate().toEpochDay() - 1 }
             }.getOrDefault(false),
-            money = { "¥%.2f".format(it) },
+            money = { CampusCardWidgetUpdater.formatMoney(it, hidden) },
             clock = ::clockOf,
         )
     }
@@ -393,7 +386,7 @@ object SmartWidgetUpdater {
             .map { requestCode(widgetId, it) }
 
     private fun RemoteViews.putText(id: Int, value: String?) {
-        setTextViewText(id, value.orEmpty())
+        setAmountText(id, value.orEmpty())
         setViewVisibility(id, if (value.isNullOrBlank()) View.GONE else View.VISIBLE)
     }
 
@@ -422,39 +415,11 @@ object SmartWidgetUpdater {
 
     // ══════ 闹钟 ══════
 
-    /**
-     * 下一个场景边界（§6.2）：课前提醒起点、上课、**打卡窗口关**、下课、饭点起止、待办截止、
-     * 跨天零点。只本地重画，零联网。
-     *
-     * 「打卡窗口关」（[SmartArbiter.attendanceEndMinute]）这条不能少：系统只在边界时刻重画，
-     * 而「没刷上卡」恰恰在这一刻才成立——偏偏那是这张卡片最有用的信息。
-     */
-    private fun scheduleNext(context: Context, facts: SmartFacts, now: LocalDateTime) {
-        val nowMinute = facts.nowMinute
-        val boundaries = buildList {
-            facts.courses.forEach {
-                add(it.startMinute - CLASS_LEAD_MIN)
-                add(it.startMinute)
-                add(SmartArbiter.attendanceEndMinute(it))
-                add(it.endMinute)
-            }
-            MEALS.forEach { (start, end) -> add(start); add(end) }
-            // 待办进「两小时内」那一档的时刻，以及截止那一刻
-            facts.todos.forEach { todo ->
-                if (todo.expiresAt > 0L) {
-                    val minute = facts.minuteOf(todo.expiresAt)
-                    add(minute)
-                    add(minute - SmartArbiter.TODO_P0_MIN)
-                }
-            }
-        }
-        val at = boundaries.filter { it > nowMinute }.minOrNull()
-            ?.let { now.toLocalDate().atStartOfDay().plusMinutes(it.toLong()) }
-            ?: now.toLocalDate().plusDays(1).atStartOfDay()
-        val millis = at.atZone(CampusZoneId).toInstant().toEpochMilli()
+    /** 到下一个场景边界重画，见 [SmartArbiter.nextRefreshAt]。 */
+    private fun scheduleNext(context: Context, facts: SmartFacts) {
         // 非精准闹钟就够：场景切换晚一两分钟无妨，不必为此申请精准闹钟权限
         context.getSystemService(AlarmManager::class.java)
-            ?.setWindow(AlarmManager.RTC, millis, 2 * 60_000L, refreshIntent(context))
+            ?.setWindow(AlarmManager.RTC, SmartArbiter.nextRefreshAt(facts), 2 * 60_000L, refreshIntent(context))
     }
 
     internal fun cancel(context: Context) {
@@ -502,7 +467,7 @@ class SmartWidgetProvider : AppWidgetProvider() {
         updateAsync(context) { appWidgetIds }
     }
 
-    /** 拖成 4×2 / 2×4：换了形态就重画一张（§11 第 6 条）。 */
+    /** 拖成 4×2 / 2×4：换了形态就重画一张。 */
     override fun onAppWidgetOptionsChanged(
         context: Context,
         appWidgetManager: AppWidgetManager,

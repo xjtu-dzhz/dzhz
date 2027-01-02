@@ -96,7 +96,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     note("flame", "${monthName(m)}花得最多（¥%.0f）".fmt(v) +
                         (c.topWeekday?.let { (d, _) -> "，${weekdayName(d)}最舍得花钱" } ?: ""))
                 }
-                c.priciest?.let { note("coin", "单笔最大：${it.stamp()} 在${it.displayMerchant}，¥%.0f".fmt(-it.amount)) }
+                c.priciest?.let { note("coin", "单笔最大：${it.stamp()}${mealPlace(it)?.let { p -> " 在$p" }.orEmpty()}，¥%.0f".fmt(-it.amount)) }
                 if (!c.isPartial) previous?.spend?.let { compareNote("每周花销", c.spend, it, "元", noise = 0.15)?.let { t -> note("chart", t) } }
                 quote(
                     if (c.recharges >= 10) "充了 ${c.recharges} 次卡，在学校把日子过得很踏实"
@@ -104,26 +104,33 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 )
             })
 
+            val guess = c.eating?.guessSlide(MealSpan.TERM, "#22131A", "#4A1E2B", "#FDA4AF")?.also { add(it) }
+
             // 一学期不到 20 顿就不单独成页：顿数太少，这页只剩一句硬撑的收尾（校园卡页照常）
             c.meal?.takeIf { it.meals >= 20 }?.let { m ->
-                add(slide("吃饭", "#22131A", "#4A1E2B", "#FDA4AF", Hero.BOWL) {
+                // 三顿分得开就画三顿各自几点吃，分不开才画一整天的时间带；画了三条时间轴就放不下插画了
+                val clocks = c.eating?.clocks.orEmpty()
+                add(slide("吃饭", "#22131A", "#4A1E2B", "#FDA4AF", Hero.BOWL.takeIf { clocks.isEmpty() }) {
                     lead("bowl", "这学期你在食堂吃了")
                     count(m.meals.toLong(), 70, suf = "顿")
                     small("平均一顿 ¥%.1f · 餐饮占支出的 %d%%".fmt(m.avgMeal, (m.mealShare * 100).toInt()))
-                    val first = m.earliest?.time?.drop(11)?.take(5)
-                    val last = m.latest?.time?.drop(11)?.take(5)
-                    if (first != null && last != null) {
-                        clock24(hourOf(first), hourOf(last), first, last, "你的吃饭时间带")
+                    if (clocks.isNotEmpty()) clockLines(clocks) else {
+                        val first = m.earliest?.time?.drop(11)?.take(5)
+                        val last = m.latest?.time?.drop(11)?.take(5)
+                        if (first != null && last != null) {
+                            clock24(hourOf(first), hourOf(last), first, last, "你的吃饭时间带")
+                        }
                     }
                     val mealFacts = buildList {
-                        m.canteen?.let { add(Triple("最常去", "${it.first} · ${it.second} 次", "store")) }
+                        if (guess == null) c.topCanteen?.let { add(Triple("最常去", "${it.first} · ${it.second} 次", "store")) }
                         m.stall?.let { add(Triple("最爱档口", "${it.first} · ${it.second} 次", "heart")) }
                         if (m.breakfastDays > 0) add(Triple("早饭", "${m.breakfastDays} 天", "sun"))
                         if (m.lateNights > 0) add(Triple("夜宵", "${m.lateNights} 次", "moon"))
                         else if (m.drinks > 0) add(Triple("饮品", "${m.drinks} 杯", "coffee"))
                     }
-                    mealFacts.take(4).forEach { (l, v, ic) -> fact(l, v, ic) }
-                    m.peak?.let { (h, quip) -> note("clock", "$h 点是你的吃饭高峰，$quip") }
+                    // 三条时间轴已经占了大半屏，只再放一排
+                    mealFacts.take(if (clocks.isNotEmpty()) 2 else 4).forEach { (l, v, ic) -> fact(l, v, ic) }
+                    if (clocks.isEmpty()) m.peak?.let { (h, quip) -> note("clock", "$h 点是你的吃饭高峰，$quip") }
                     if (!c.isPartial) previous?.meals?.let { compareNote("每周吃饭", m.meals, it, "顿", noise = 0.15)?.let { t -> note("chart", t) } }
                     quote(when {
                         m.lateNights >= 15 -> "夜里饿了也吃上了热的，记得早点休息"
@@ -131,8 +138,11 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                         m.avgMeal > 0 && m.avgMeal <= 11 -> "食堂哪家好吃不贵，你心里早有数了"
                         else -> "一学期 ${m.meals} 顿饭，忙归忙，总算没饿着自己"
                     })
+                    foot("一顿刷几次卡只算一顿，外卖不在其内。" + if (clocks.isNotEmpty()) "几点吃按每顿第一次刷卡算，$MEAL_HOURS_NOTE" else "")
                 })
             }
+            c.eating?.changedSlide(MealSpan.TERM, "#1F1A13", "#43331C", "#FCD34D")?.let { add(it) }
+            c.eating?.receiptSlide(termName, "#1F1713", "#3D281A", "#FDBA74")?.let { add(it) }
         }
 
         // 约座不到 3 次撑不起一页
@@ -161,12 +171,15 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     c.busiestDay.second >= 8 -> note("flame", "单日最多 ${c.busiestDay.second} 节，从早到晚连轴转")
                     weekend >= 4 -> note("alarm", "周末也排了 $weekend 节课，连休息日也没闲着")
                 }
+                val nonstop = Equivalents.nonstopLine(c.totalSections)
+                nonstop?.let { note("clock", it) }
                 previous?.sections?.let { compareNote("每周课时", c.totalSections, it, "节")?.let { t -> note("chart", t) } }
                 quote(when {
                     c.earlyClasses >= 40 -> "赶了 ${c.earlyClasses} 次早八，闹钟一响就爬起来的早晨真不少"
                     c.earlyClasses > 0 -> "赶过 ${c.earlyClasses} 次早八，好在都坚持下来了"
                     else -> "这学期一节早八都没有，省下了不少早起的觉"
                 })
+                if (nonstop != null) foot(Equivalents.NONSTOP_NOTE)
             })
 
             if (c.topCourses.size >= 2 || c.periods.sum() > 0) add(slide("课表细看", "#0C2233", "#18434D", "#7DD3FC", null) {
@@ -537,18 +550,19 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     hls.forEachIndexed { i, h -> append("<li style=\"--i:$i\"><em>${(i + 1).toString().padStart(2, '0')}</em><span>${sensHtml(h)}</span></li>") }
                     append("</ol>")
                 }
-                append("<div class=\"pz-foot\"><div><b>岱宗盒子</b><span>学期手账 · ${esc(term.code)}</span></div>")
+                append("<div class=\"pz-foot\"><div><b>岱宗盒子</b><span>学期札记 · ${esc(term.code)}</span></div>")
                 append("<div class=\"pz-qr\">${posterQrSvg(logoDataUri)}<span>$SITE</span></div></div>")
                 append("</div></div>")
             })
         })
 
         project?.let { addAll(projectSlides(it)) }
+        add(colophonSlide("#16131F", "#2A2136", "#FDE68A"))
     }
     val safeCss = ":root{--safe-top:${topInsetPx.coerceAtLeast(64)}px;--safe-bottom:${bottomInsetPx.coerceAtLeast(44)}px}"
     return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>${esc(termName)} · 学期手账</title><style>$safeCss$CSS${if (farewell != null) ReportScene.CSS + FAREWELL_CSS else ""}</style></head>
+<title>${esc(termName)} · 学期札记</title><style>$safeCss$CSS${if (farewell != null) ReportScene.CSS + FAREWELL_CSS else ""}</style></head>
 <body>
 ${introHtml(termName, days)}
 <div class="pbar"><b id="pfill"></b></div>
@@ -841,6 +855,8 @@ internal class SlideBuilder {
     fun cite(q: Pair<String, String>) = cite(q.first, q.second)
     fun cite(text: String, by: String) =
         raw("<figure class=\"cite\"><blockquote class=\"hand\">${esc(text)}</blockquote><figcaption>—— ${esc(by)}</figcaption></figure>")
+    /** 页脚小注：数字容易误会时，说清楚是怎么算的。 */
+    fun foot(t: String) = raw("<div class=\"fnote\">注：${esc(t)}</div>")
     fun note(icon: String, t: String) = raw("<div class=\"note\">${icon(icon)}<span>${sensHtml(t)}</span></div>")
     /** [sens]：分享时可打码的数字（GPA、钱），见 `__setPrivate`。 */
     fun big(t: String, size: Int, sens: Boolean = false) =
@@ -1038,7 +1054,7 @@ internal fun slide(
  * 不收劝学、励志一类（「三更灯火五更鸡」）：这份总结不该再催人用功。
  */
 /** 封面上的落款。 */
-internal const val BRAND_LINE = "岱宗盒子 · 学期手账"
+internal const val BRAND_LINE = "岱宗盒子 · 学期札记"
 
 /** 「2025-2026-1」→ 学年小字 +「第一学期」大字（逐字落下）；学期码认不出就用学校给的名字。 */
 private fun TermReport.coverTitle(): String {
@@ -1089,9 +1105,13 @@ internal object Quotes {
     val SUMMER_WITHIN = "在隆冬，我终于知道，我身上有一个不可战胜的夏天。" to "加缪"
 
     // 年度总结里和学期总结同位置的页换一句，两份放一起看不重样；去掉翻译腔重和课本烂大街句
-    val YEAR_WINTER_START = "太阳，它每时每刻都是夕阳也都是旭日。" to "史铁生《我与地坛》"
-    val YEAR_SPRING = "一定要爱着点什么，恰似草木对光阴的钟情。" to "汪曾祺《人间草木》"
+    // 四季用《月令》：古人按月记物候，这本按月记日子。月令是夏历，大致晚公历一个月
+    val YEAR_WINTER_START = "东风解冻，蛰虫始振。" to "《礼记·月令》"
+    val YEAR_SPRING = "始雨水，桃始华，仓庚鸣。" to "《礼记·月令》"
+    val YEAR_SUMMER = "温风始至，蟋蟀居壁。" to "《礼记·月令》"
+    // 秋天不用《月令》：这一句写的就是长安
     val YEAR_AUTUMN = "秋风生渭水，落叶满长安。" to "贾岛《忆江上吴处士》"
+    val YEAR_WINTER_END = "冰益壮，地始坼。" to "《礼记·月令》"
     val YEAR_GRADES = "我知道什么？" to "蒙田《随笔集》"
     val YEAR_EXTRAS = "我步入丛林，因为我希望生活得有意义。" to "梭罗《瓦尔登湖》"
     val YEAR_PEOPLE = "没有人是一座孤岛。" to "约翰·多恩《沉思录》"
@@ -1110,7 +1130,7 @@ private fun TermReport.boxNote(bye: String): String? {
 }
 
 /**
- * 毕业那学期的最后两页：先是「本科/读研这一程的最后一次」（最后一节课、离校前最后一顿、最后一次刷卡），
+ * 毕业那学期的最后两页：先是「本科/读研这一程的最后一次」（最后一节课、离校前最后一顿），
  * 再是抛帽——和多少同学一起毕业、哪年一起走进交大，最后盒子说一句毕业快乐（不预设离开交大，避免误伤留校深造同学）。
  */
 private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
@@ -1127,11 +1147,10 @@ private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
             }
             f.lastClass?.let { c -> row(c.date, "最后一节课", "「${c.course}」", c.teacher?.let { "${it}老师" }) }
             f.lastMeal?.let { (d, at) -> row(d, "离校前最后一顿", at, null) }
-            f.lastSwipe?.let { (d, at) -> row(d, "最后一次刷卡", at, null) }
             append("</ol>")
         })
-        if (f.lastMeal == null && f.lastClass != null) small("离校以后再刷新一次，这里会补上最后一顿和最后一次刷卡")
-        quote(if (f.lastClass != null) "那天走出教室的时候，还不知道那是最后一节" else "那天刷完卡的时候，大概没留意那是离校前最后一笔")
+        if (f.lastMeal == null && f.lastClass != null) small("离校以后再刷新一次，这里会补上最后一顿")
+        quote(if (f.lastClass != null) "那天走出教室的时候，还不知道那是最后一节" else "那天刷完卡的时候，大概没留意那是离校前最后一顿")
     })
     add(slide("毕业", "#18142E", "#3A2758", "#FBCFE8", null) {
         celebrate = true

@@ -246,7 +246,7 @@ class ServeP0Group2Test {
         val courses = data.getValue("courses").jsonArray
         assertEquals(JwxtFakeUpstream.TOTAL_SIZE, courses.size)
 
-        // 第一行：人数/学时/周学时/YPSJDD 全都在（campus-api 刻意不投影的那批）
+        // 第一行：人数/学时/周学时/YPSJDD 全都在
         val math = courses[0] as JsonObject
         assertEquals("MATH1001", math.optString("courseCode"))
         assertEquals(JwxtFakeUpstream.COURSE_1_NAME, math.optString("courseName"))

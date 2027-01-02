@@ -22,15 +22,22 @@ def render_release_notes(ver: str, changelog_path: str = DEFAULT_CHANGELOG) -> s
         return f"## 岱宗盒子 v{ver}\n\n本次更新见应用内「设置 → 关于 → 更新日志」。"
 
     items = entry.get("items") or []
+    groups = entry.get("groups") or []
     issues = entry.get("issues") or []
 
     out = [f"## 岱宗盒子 v{ver}", ""]
     if items:
-        out.append("### 更新内容")
+        out.append("### 主要更新" if groups else "### 更新内容")
         out.append("")
         for emoji, text in items:
             out.append(f"- {emoji} {text}")
         out.append("")
+    if groups:
+        out += ["### 全部更新", ""]
+        for group in groups:
+            out += [f"<details><summary>{group['title']}（{len(group['items'])} 条）</summary>", ""]
+            out += [f"- {emoji} {text}" for emoji, text in group["items"]]
+            out += ["", "</details>", ""]
     if issues:
         out.append("### 已知问题")
         out.append("")
@@ -49,7 +56,8 @@ def self_test(changelog_path: str) -> None:
     assert with_issues.endswith("\n---\nAPK 已附在本 Release，可直接下载安装。"), with_issues
 
     without_issues = render_release_notes("6.7.0", changelog_path)
-    assert without_issues.startswith("## 岱宗盒子 v6.7.0\n\n### 更新内容\n\n- "), without_issues
+    assert without_issues.startswith("## 岱宗盒子 v6.7.0\n\n### 主要更新\n\n- "), without_issues
+    assert "\n<details><summary>" in without_issues, without_issues
     assert "### 已知问题" not in without_issues, without_issues
     assert without_issues.endswith("\n---\nAPK 已附在本 Release，可直接下载安装。"), without_issues
 

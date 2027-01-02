@@ -11,11 +11,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import com.xjtu.toolbox.agent.AgentConfigStore
+import com.xjtu.toolbox.agent.AgentSessionStore
 import com.xjtu.toolbox.agent.AndroidProactiveSource
 import com.xjtu.toolbox.agent.PidaiPageText
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.PidaiStageEnv
 import com.xjtu.toolbox.agent.ProactiveRules
+import com.xjtu.toolbox.agent.pidaiHome
 import com.xjtu.toolbox.agent.rememberAndroidAgentVoiceInput
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.nav.AppRoute
@@ -121,13 +123,14 @@ internal fun PidaiStageHost(
     demo: Boolean = false,
 ) = com.xjtu.toolbox.agent.PidaiStageHost(
     stage = stage,
-    top = top,
+    home = pidaiHome(top),
     open = open,
     demo = demo,
     // 看键盘要去哪，不看此刻多高：收起小岱时键盘还在往下走，按高度算会把边上那只藏一下再放出来
     imeShown = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0,
     // 贴着边，横着拎它时别触发系统的侧滑返回
     grip = Modifier.systemGestureExclusion(),
+    sessions = { AgentSessionStore().list() },
 ) { onNavigate, onBack ->
     AndroidAgentRoutePage(loginState = loginState, onNavigate = onNavigate, onBack = onBack, inHoverPanel = true)
 }

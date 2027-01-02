@@ -20,7 +20,7 @@ class LibraryReminderWork(
     private val revision: () -> String,
 ) {
     data class Plan(val items: List<LibraryReminderDeadline>, val cancel: Boolean)
-    data class Alert(val title: String, val text: String)
+    data class Alert(val action: String, val seat: String?)
     data class Outcome(
         val next: LibraryReminderDeadline?,
         val refreshSeat: Boolean,
@@ -121,7 +121,7 @@ class LibraryReminderWork(
             unchanged && decision != null
         } ?: return null
         val alert = decision?.action?.takeIf { sameBooking }?.let {
-            Alert(LibraryReminderPlan.title(it), LibraryReminderPlan.text(it, decision.booking?.seatId))
+            Alert(it, decision.booking?.seatId)
         }
         return Outcome(updated.takeUnless { it.complete }, refreshSeat, decision != null && alert == null,
             alert, { valid(updated) })

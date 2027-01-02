@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.profile.UsualCampus
+import com.xjtu.toolbox.profile.CallNames
+import com.xjtu.toolbox.profile.CallNameMode
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.l10n.AgentStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.home.BottomBarTabs
@@ -11,7 +15,6 @@ import com.xjtu.toolbox.settings.SettingsDestination
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.ui.skin.AppSkins
-import io.github.dzhz.ui.effect.PrivacyVeilPrefs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -34,12 +37,17 @@ sealed interface AgentSetting {
         val consequence: (String) -> String? = { null },
         val confirmationTitle: (String) -> String? = { null },
         override val searchTerms: String = label,
+        /** 除了 [values] 里的档位，还能填什么；null 是只认档位。 */
+        val freeText: ((String) -> String?)? = null,
         val write: suspend (String) -> Unit,
     ) : AgentSetting {
         fun accepted(raw: String): String? {
             val value = normalize(raw)
-            return values().firstOrNull { it.equals(value, ignoreCase = true) }
+            return values().firstOrNull { it.equals(value, ignoreCase = true) } ?: freeText?.invoke(raw)
         }
+
+        /** 给模型看的可选值。 */
+        val options: String get() = values().joinToString("/") + if (freeText == null) "" else "，或直接写内容"
     }
 
     class Page(
@@ -80,6 +88,8 @@ class AgentAppSettings(
     showQuickActions: Boolean = true,
     hideAmounts: Boolean = true,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    /** 称呼和常用校区记在哪个账号下。 */
+    account: () -> String? = { AccountContext.activeAccountId },
 ) {
     private fun tabs() = tabIds().filter { store.agentEnabled || it != SettingsStore.TAB_PIDAI }
 
@@ -118,9 +128,32 @@ class AgentAppSettings(
                 else -> value
             }
         }) { check(AppLocale.setPreference(AppLanguage.fromStorageKey(it))) })
-        if (hideAmounts) add(agentBooleanSetting("hide_amounts", "隐藏余额和成绩", { PrivacyVeilPrefs.hides(PrivateThings.Amounts) }) {
-            PrivacyVeilPrefs.setHides(PrivateThings.Amounts, it)
+        if (hideAmounts) add(agentBooleanSetting("hide_amounts", "隐藏余额和成绩", { PrivateThings.hidesAmounts }) {
+            PrivateThings.hidesAmounts = it
         })
+        add(AgentSetting.Edit("call_name", "怎么称呼用户", { listOf("given", "full", "hidden") }, {
+            when (val mode = CallNames.mode(account())) {
+                CallNameMode.CUSTOM -> CallNames.custom(account()).ifEmpty { CallNameMode.GIVEN.key }
+                else -> mode.key
+            }
+        }, normalize = { raw ->
+            when (val value = raw.trim()) {
+                "名字", "只叫名字" -> "given"
+                "全名" -> "full"
+                "不显示", "不称呼" -> "hidden"
+                else -> value
+            }
+        }, freeText = { raw -> CallNames.clean(raw).takeIf { it.isNotEmpty() && it.length == raw.trim().length } },
+            searchTerms = "怎么称呼我、叫我什么",
+        ) { value ->
+            val mode = CallNameMode.entries.firstOrNull { it.key == value && it != CallNameMode.CUSTOM }
+            if (mode != null) CallNames.set(account(), mode) else CallNames.setCustom(account(), value)
+        })
+        add(AgentSetting.Edit("usual_campus", "常用校区", { listOf("auto") + UsualCampus.all }, {
+            UsualCampus.chosen(account()) ?: "auto"
+        }, normalize = { raw -> if (raw.trim() in setOf("auto", "自动")) "auto" else UsualCampus.named(raw) ?: raw.trim() },
+            searchTerms = "常用校区、搬到哪个校区",
+        ) { UsualCampus.choose(account(), it.takeIf { campus -> campus != "auto" }) })
         add(agentBooleanSetting("agent_enabled", "启用小岱", { store.agentEnabled }, AgentStrings.current.settingPidaiPath,
             consequence = { enabled -> if (enabled) null else AgentStrings.current.settingDisablePidaiEffect },
             confirmationTitle = { enabled -> if (enabled) null else AgentStrings.current.settingDisablePidaiTitle },
@@ -204,7 +237,7 @@ class AgentAppSettings(
             }
             is AgentSetting.Edit -> {
                 val raw = args.argStr("value") ?: return@withContext describe(entry)
-                val value = entry.accepted(raw) ?: return@withContext ToolReply.badValue(key, entry.values().joinToString("/"))
+                val value = entry.accepted(raw) ?: return@withContext ToolReply.badValue(key, entry.options)
                 val sink = currentCoroutineContext()[AgentCallSink]
                 if (entry.restorePath != null && sink?.userApproved != true) {
                     return@withContext ToolReply.failed("app_setting", "needs_user_approval")
@@ -229,7 +262,7 @@ class AgentAppSettings(
     fun read(): String = entries.values.joinToString("\n", prefix = "当前应用设置：\n") { describe(it) }
 
     private fun describe(entry: AgentSetting): String = when (entry) {
-        is AgentSetting.Edit -> "• ${entry.key}（${entry.label}）：${entry.read()}　可选 ${entry.values().joinToString("/")}" +
+        is AgentSetting.Edit -> "• ${entry.key}（${entry.label}）：${entry.read()}　可选 ${entry.options}" +
             if (entry.restorePath == null) "（直接修改）" else "（需确认）"
         is AgentSetting.Page -> "• ${entry.key}（${entry.label}）：仅打开页面"
     }

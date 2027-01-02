@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.l10n.L10nFormat
 import android.app.Activity
 import android.content.Context
 import com.xjtu.toolbox.notification.AutoDndScheduler
@@ -31,23 +32,19 @@ import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.sharedview.SeamlessOpener
 import com.xjtu.toolbox.sharedview.seamlessOpener
 import com.xjtu.toolbox.schedule.HolidayApi
-import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.schedule.toCustomCourse
 import com.xjtu.toolbox.schedule.weekCalendar
 import com.xjtu.toolbox.schedule.withoutSaved
 import com.xjtu.toolbox.util.toJavaTime
-import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.notification.freeGapHint
 import com.xjtu.toolbox.notification.todayScheduleItems
-import java.time.ZonedDateTime
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import java.util.Locale
-import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 首页在 `:app` 这一端：宿主面（[host]）+ 主页设置抽屉的开关。 */
@@ -86,6 +83,8 @@ internal fun rememberAppHome(
     // 读缓存抛异常），而不是真的未来两周没课——两种情况在 Hero 卡上要分开说话。
     var scheduleDataMissing by remember { mutableStateOf(false) }
     var mealHint by remember { mutableStateOf<String?>(null) }
+    var mealFacts by remember { mutableStateOf<com.xjtu.toolbox.card.MealFacts?>(null) }
+    var mealAccount by remember { mutableStateOf<String?>(null) }
     var loadedWeatherDay by remember { mutableStateOf<HomeWeatherDay?>(null) }
     var freeGap by remember { mutableStateOf<String?>(null) }
     var currentWeekNumber by remember { mutableIntStateOf(0) }
@@ -107,7 +106,6 @@ internal fun rememberAppHome(
             isScheduleReminderLoaded = false
             scheduleReminder = null
             scheduleDataMissing = false
-            mealHint = null
             freeGap = null
             loadedWeatherDay = null
             currentWeekNumber = 0
@@ -123,20 +121,29 @@ internal fun rememberAppHome(
         currentWeekNumber = snapshot.week
         scheduleDataMissing = snapshot.missing
         isScheduleReminderLoaded = true
-        // 饭点推荐只读本地校园卡流水，在 IO 线程算好，首页读的是结果
-        mealHint = withContext(Dispatchers.IO) {
-            runCatching {
-                CampusCardCache.load(context)?.transactions?.let {
-                    com.xjtu.toolbox.card.mealHomeHint(it, com.xjtu.toolbox.util.todayOnCampus(), campusNow.hour)
-                }
-            }.getOrNull()
-        }
         // 提醒评估在 MainScreen 层跑，够不到这里的状态，用共享信号带过去。
         val focus = snapshot.nextUp
         HomeSignals.scheduleReminder = focus?.startAt?.let { HomeSignals.ScheduleFocus(focus.title, it.toJavaTime()) }
     }
 
-    // 首帧就显示上次的内容，不从空白跳过来；冷启动时已在后台读进内存（见 HomeStats.preloadSnapshot）
+    // 饭点推荐和关心的话只读本地校园卡流水，在 IO 线程一次算好、一起换；后台取到新流水后跟着重读
+    LaunchedEffect(loginState.accountId, campusNow, amounts.mealsAt) {
+        val owner = loginState.accountId
+        if (demo != null || owner.isEmpty()) return@LaunchedEffect
+        val (hint, facts) = withContext(Dispatchers.IO) {
+            runCatching {
+                val saved = CampusCardCache.load(context, owner)?.transactions.orEmpty()
+                com.xjtu.toolbox.card.mealHomeHint(saved, campusNow.date, campusNow.hour) to
+                    com.xjtu.toolbox.card.savedMealFacts(CampusCardCache.cardPrefs(context, owner), saved, campusNow.date)
+            }.getOrDefault(null to null)
+        }
+        if (loginState.accountId != owner) return@LaunchedEffect
+        mealHint = hint
+        mealFacts = facts
+        mealAccount = owner
+    }
+
+    // 首帧就显示上次的内容，不从空白跳过来；冷启动时已在后台读进内存（见 [HomeStats.snapshot]）
     val demoBooking = demo?.library?.currentBooking?.collectAsState(initial = demo.library.bookingInfo())?.value
     var homeStats by remember(loginState.accountId) { mutableStateOf(demo?.homeStats() ?: HomeStats.snapshot(context)) }
     LaunchedEffect(
@@ -156,10 +163,7 @@ internal fun rememberAppHome(
         }
         val owner = AccountContext.activeAccountId
         val epoch = AccountContext.switchEpoch
-        val term = withContext(Dispatchers.IO) {
-            runCatching { ScheduleCache.readCurrentTerm(DataCache(context, owner)) }.getOrNull()
-        }
-        val fresh = HomeStats.collect(context, term)
+        val fresh = HomeStats.collect(context)
         if (fresh == homeStats) return@LaunchedEffect
         com.xjtu.toolbox.nav.awaitHomeSettled()
         if (AccountContext.activeAccountId != owner || AccountContext.switchEpoch != epoch) return@LaunchedEffect
@@ -199,7 +203,7 @@ internal fun rememberAppHome(
     ) else null
 
     val today = campusNow.date.toJavaTime()
-    val weekDay = today.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.CHINESE)
+    val weekDay = L10nFormat.weekdayFull(campusNow.date.dayOfWeek)
 
     // 待办与消息摘要放进首页头卡。
     val inboxVersion = com.xjtu.toolbox.inbox.InboxStore.version
@@ -213,7 +217,7 @@ internal fun rememberAppHome(
     // 组合里算出的值经 rememberUpdatedState 交进去，读到它的地方各自跟着更新。
     val inboxNow = rememberUpdatedState(inboxSummary)
     val audienceNow = rememberUpdatedState(audience)
-    val greetingNow = rememberUpdatedState(
+    val fullNameNow = rememberUpdatedState(
         demo?.student?.name ?: loginState.cachedNickname.orEmpty()
             .ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() }
             .ifBlank { loginState.activeUsername },
@@ -253,7 +257,7 @@ internal fun rememberAppHome(
         override val agentEnabled: Boolean get() = settings.agentEnabled
 
         override val audience get() = audienceNow.value
-        override val greetingName: String get() = greetingNow.value
+        override val fullName: String get() = fullNameNow.value
         override val showsCampusWeather: Boolean get() = demo == null
         @Composable
         override fun weatherDay(): HomeWeatherDay? =
@@ -313,7 +317,11 @@ internal fun rememberAppHome(
             }
 
         // 饭点推荐优先于空堂建议，只在头部小行空着时出
-        override val hint: String? get() = if (loggedInNow.value) mealHint ?: freeGap else null
+        // 课表读完之前先不出，免得刚显示就被关心的话换掉
+        override val hint: String?
+            get() = if (loggedInNow.value && isScheduleReminderLoaded) mealHint.takeIf { mealAccount == loginState.accountId } ?: freeGap else null
+
+        override val meals get() = if (loggedInNow.value && mealAccount == loginState.accountId) mealFacts else null
 
         override val exam: HomeExam? get() = if (loggedInNow.value) super.exam else null
 
@@ -338,25 +346,17 @@ internal fun rememberAppHome(
                 com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.demo.DEMO_UNAVAILABLE)
                 return
             }
-            if (link.startsWith("app:")) {
-                com.xjtu.toolbox.nav.appRouteOf(link.removePrefix("app:"))?.let(::onRoute)
-            } else if (link.startsWith(com.xjtu.toolbox.library.LibraryLastSeat.LINK_PREFIX)) {
-                // 上次预约推荐里的座位：进图书馆页选中它，预约要用户自己点
-                com.xjtu.toolbox.library.LibraryLastSeat.parseLink(link)?.let(com.xjtu.toolbox.library.LibraryFocus::request)
-                onRoute(AppRoute.Library)
-            } else if (link.startsWith("agent:")) {
-                com.xjtu.toolbox.agent.AgentPendingPrompt.set(link.removePrefix("agent:"), draftOnly = true)
-                onRoute(AppRoute.Agent)
-            } else if (link.startsWith("tel:")) {
+            if (link.startsWith("tel:")) {
                 runCatching {
                     context.startActivity(
                         android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse(link))
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 }
-            } else {
-                navigateNow.value(AppRoute.Browser(link))
+                return
             }
+            val route = openHomeLink(link) ?: return
+            if (route is AppRoute.Browser) navigateNow.value(route) else onRoute(route)
         }
 
         override val paymentAccount: String? get() = loginState.accountId
@@ -419,11 +419,10 @@ private suspend fun readHomeSchedule(context: Context, owner: String): HomeSched
         }
         // 空堂建议也在这里算：只看今天的课，失败就不给
         val gapText = runCatching {
-            val holidaySet = schedule.holidays.map { it.toJavaTime() }.toSet()
-            val items = todayScheduleItems(schedule.courses, startDate.toJavaTime(), ZonedDateTime.now(CampusZoneId), holidaySet)
+            val items = todayScheduleItems(schedule.courses, startDate, Clock.System.now(), schedule.holidays)
             freeGapHint(items, System.currentTimeMillis())
         }.getOrNull()
-        return HomeScheduleSnapshot(schedule.nextUp(calendar), schedule.weekNumber, missing = false, freeGap = gapText, weatherDay = schedule.weatherDay)
+        return HomeScheduleSnapshot(schedule.nextUp(calendar), schedule.weekNumber, missing = false, freeGap = gapText, weatherDay = schedule.weatherDay?.alsoBusy(calendar, startDate))
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {

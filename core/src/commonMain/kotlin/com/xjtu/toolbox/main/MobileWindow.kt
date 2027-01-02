@@ -15,9 +15,11 @@ import androidx.compose.ui.Modifier
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.feedPidaiTouch
+import com.xjtu.toolbox.feedback.PageChangeReport
 import com.xjtu.toolbox.nav.AgentSettingsRequest
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.LocalOpenAgentSettings
+import com.xjtu.toolbox.nav.LocalReportPageChange
 import com.xjtu.toolbox.settings.SettingsStore
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import io.github.dzhz.ui.adaptive.calculateIsWideLayout
@@ -66,7 +68,7 @@ fun MainHandoffEffect(ready: Boolean, router: AppRouter) {
     }
 }
 
-/** 每个窗口都要往下传的几样：宽屏判断（在根部算一次，保证同一帧各处结论一致）、界面风格、小岱卡「去设置」怎么走。 */
+/** 每个窗口都要往下传的几样：宽屏判断（在根部算一次，保证同一帧各处结论一致）、界面风格、小岱卡「去设置」和页面改版怎么反馈。 */
 @Composable
 fun ProvideMobileWindow(router: AppRouter, glassStyle: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(
@@ -75,6 +77,12 @@ fun ProvideMobileWindow(router: AppRouter, glassStyle: Boolean, content: @Compos
             if (router.canOpen(AppRoute.Agent)) {
                 AgentSettingsRequest.request()
                 router.open(AppRoute.Agent)
+            }
+        },
+        LocalReportPageChange provides { page, detail ->
+            if (router.canOpen(AppRoute.Feedback)) {
+                PageChangeReport.request(page, detail)
+                router.open(AppRoute.Feedback)
             }
         },
         LocalIsWideLayout provides calculateIsWideLayout(),
@@ -116,10 +124,10 @@ fun MobileWindowLayers(
             AgentPendingPrompt.consume()?.abandon?.invoke()
         }
     }
-    // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳，见 [opensPidaiPanel]
+    // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳，见 [opensPidaiPanel]；页面不让弹的仍去整页
     SideEffect {
         router.pidaiOverlay = {
-            opensPidaiPanel(topRoute(), tabs.selectedId, stage.hover).also { if (it) stage.hover = true }
+            opensPidaiPanel(topRoute(), tabs.selectedId, stage.hover) && stage.popUp()
         }
     }
     ProvidePidaiStage(stage) {

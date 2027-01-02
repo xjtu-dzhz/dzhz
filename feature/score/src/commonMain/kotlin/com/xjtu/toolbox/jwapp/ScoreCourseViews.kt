@@ -207,6 +207,7 @@ internal fun ScoreRow(
     showCheckbox: Boolean,
     isSelected: Boolean,
     isFromReport: Boolean,
+    isNew: Boolean,
     isUnevaluated: Boolean,
     expanded: Boolean,
     detail: ScoreDetail?,
@@ -256,6 +257,7 @@ internal fun ScoreRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (isNew) Tag(strings.scoreTagNew, color = primary)
                     if (isFromReport) Tag(strings.scoreTagFromReport, color = primary)
                     if (isUnevaluated) {
                         Tag(strings.scoreTagHidden, color = DzhzTheme.colors.danger)

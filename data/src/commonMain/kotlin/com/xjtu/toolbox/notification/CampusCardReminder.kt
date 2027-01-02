@@ -5,6 +5,7 @@ import com.xjtu.toolbox.card.dailySpendRate
 import com.xjtu.toolbox.card.runwayDays
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
+import com.xjtu.toolbox.inbox.shownBody
 import com.xjtu.toolbox.nav.AppRoute
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -28,7 +29,7 @@ class CampusCardReminder(
             val body = ReminderRules.campusCardLowBody(balance, runway, pendingAmount)
             val item = OwnInbox.campusCardLow(body, clock())
             InboxStore.post(item, account)
-            ReminderMessage(ReminderMessage.CAMPUS_CARD, item.title, body, AppRoute.CampusCard)
+            ReminderMessage(ReminderMessage.CAMPUS_CARD, item.title, item.shownBody(), AppRoute.CampusCard)
         }
     }
 }

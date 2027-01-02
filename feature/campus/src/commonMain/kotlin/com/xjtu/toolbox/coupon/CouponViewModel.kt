@@ -16,6 +16,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
+/** 列表里认一张券用的键。 */
+internal val CouponRecord.listKey get() = showCardId.ifBlank { sendId }
+
 /** 加餐券：按分类分页，领取；换分类时取消上一个分类还没回来的请求。 */
 internal class CouponViewModel(
     private val source: CouponSource,
@@ -25,6 +28,9 @@ internal class CouponViewModel(
      * 桌面/Web 没有那份首页摘要⇒ 默认空实现。张数只在「待领」「待用」两类都查过时才给，否则 null。
      */
     private val onSummary: (summary: String, detail: String?, count: Int?) -> Unit = { _, _, _ -> },
+    /** 查到某一类最新的第一页（打开、切换、下拉、领券之后）：宿主据此更新待办。 */
+    private val onLoaded: (CouponFilter, List<CouponRecord>) -> Unit = { _, _ -> },
+    initial: CouponFilter = CouponFilter.USABLE,
 ) : ViewModel() {
     /** 正显示着这一类上次的第一页，它是什么时候的。券可能已经用掉或领走，这时不能领、不翻页。 */
     var savedAt by mutableStateOf<Long?>(null); private set
@@ -32,7 +38,7 @@ internal class CouponViewModel(
     private val authExpiredChannel = Channel<Unit>(Channel.CONFLATED)
     val authExpired = authExpiredChannel.receiveAsFlow()
 
-    var filter by mutableStateOf(CouponFilter.USABLE); private set
+    var filter by mutableStateOf(initial); private set
     var records by mutableStateOf<List<CouponRecord>>(emptyList()); private set
     var total by mutableIntStateOf(0); private set
     private var page = 1
@@ -92,12 +98,15 @@ internal class CouponViewModel(
                 val data = source.queryCoupons(filter = filter, page = page, pageSize = 20)
                 this@CouponViewModel.page = page
                 savedAt = null
-                records = if (append) records + data.records else data.records
-                // 翻到空页就是到底了：总数偏大时不按总数接着翻，不然会一直请求
-                total = if (append && data.records.isEmpty()) records.size else data.total
+                // 翻页时前面的券有增减，两页会接上同一张；列表按 listKey 认行，重复会闪退
+                val shown = if (append) records else emptyList()
+                records = (shown + data.records).distinctBy { it.listKey }
+                // 翻不出新的就是到底了：总数偏大时不按总数接着翻，不然会一直请求
+                total = if (append && records.size == shown.size) records.size else data.total
                 if (!append) {
                     pushHomeStat(filter, data.total)
-                    pages?.write(PAGE_KEY + filter.name, data.records)
+                    onLoaded(filter, data.records)
+                    pages?.write(PAGE_KEY + filter.name, records)
                 }
             } catch (e: CancellationException) {
                 throw e

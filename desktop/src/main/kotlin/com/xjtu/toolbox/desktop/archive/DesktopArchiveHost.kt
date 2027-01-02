@@ -54,6 +54,8 @@ import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRoot
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
+import com.xjtu.toolbox.ui.PrivateThings
 import java.io.File
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -92,6 +94,9 @@ object DesktopArchiveHost {
      * 三族行数组与成绩缓存族是另外两条路（[readRowFiles] / [readScoreFiles]），不在这里。
      */
     private val FILES_PREFIXES = listOf("agent_sessions", "schedule")
+
+    /** 以文件为规范表示的两族（成绩缓存 / 课表缓存）：端内那份店不进 `stores/`（理由见 [exportArchive]）。 */
+    private val FILE_FAMILY_STORES = setOf(ArchiveScoreReport.KEY, DesktopScheduleHost.SCHEDULE_CACHE_STORE)
 
     /** `createdBy`：`desktop-linux` / `desktop-windows` / `desktop-macos`。 */
     val createdBy: String
@@ -234,7 +239,7 @@ object DesktopArchiveHost {
         check(!file.exists() || file.delete()) { "同步记录没删干净" } // l10n-ignore
     }
 
-    /** 构建桌面端 [UnifiedSyncEngine]；默认 `onOutcome` 留空，避免与 `performSyncNow` 重复记账。 */
+    /** 构建桌面端 [UnifiedSyncEngine]；`onOutcome` 不记账，避免与 `performSyncNow` 重复。 */
     fun createDesktopSyncEngine(syncStore: WebDavSyncStore): UnifiedSyncEngine {
         val root = dataRoot()
         return UnifiedSyncEngine(
@@ -247,6 +252,8 @@ object DesktopArchiveHost {
             zipCodec = ArchiveSyncZipCodec,
             baselineStorage = FileSyncBaselineStorage(File(root, BASELINE_FILE)) { StoreWriteGate.allowsWrites },
             rollbackStorage = FileSyncRollbackStorage(File(root, ROLLBACK_PATH)) { StoreWriteGate.allowsWrites },
+            // 同步直接改存储，隐藏开关要重读
+            onOutcome = { if (it.changedLocal) PrivateThings.reload() },
         )
     }
 
@@ -283,6 +290,7 @@ object DesktopArchiveHost {
                 withContext(Dispatchers.IO) {
                     if (plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline()
                     DesktopArchiveImport.applyPlan(plan)
+                        .also { if (it is ImportResult.Ok && it.changedLocal) PrivateThings.reload() }
                 }
 
             override fun onAutoSyncConfigChanged(options: SyncOptions) {
@@ -290,6 +298,7 @@ object DesktopArchiveHost {
             }
 
             override fun onUserLocalDataChanged() {
+                PrivateThings.reload()
                 DesktopAutoSyncService.markDirtyActive()
             }
         }
@@ -308,6 +317,13 @@ object DesktopArchiveHost {
         override val createdBy: String = DesktopArchiveHost.createdBy
         override val appVersion: String = DesktopArchiveHost.appVersion
         override val supportsBinaryFiles: Boolean = false
+
+        /** [collectExportSnapshot] 不读的那几份：成绩和课表缓存走文件，没有账号后缀的书架和下载记录归属不明。 */
+        override fun acceptsStore(base: String, suffix: String): Boolean = when (base) {
+            in FILE_FAMILY_STORES -> false
+            DesktopDownloadTaskStore.STORE_NAME, DesktopJiaocai1ShelfStore.STORE_NAME -> suffix.isNotEmpty()
+            else -> true
+        }
 
         /** 本轮同步在取快照时钉住的账号；回写目标绑定它，落地前再核对（切号 / 删号 ⇒ 中止）。 */
         @Volatile private var pinnedAccountId: String? = null
@@ -329,6 +345,9 @@ object DesktopArchiveHost {
         override fun readFiles(): List<ArchiveFile> = snapshot(includeSessions = true).files
 
         override fun readBinaryFiles(): List<ArchiveBinaryFile> = emptyList()
+
+        override val unreadableCourses: String?
+            get() = KeyValueCustomCourseStore.discardedRows(secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE))
 
         override fun importTarget(): ArchiveImportTarget {
             // 钉住只对刚取过快照的这一轮同步有效；撤销 / 单独预览等没有快照的调用按当下账号绑定。
@@ -404,13 +423,8 @@ object DesktopArchiveHost {
         val stores = readStores(archiveStoreBackend()).filterNot {
             it.rawName == DesktopDownloadTaskStore.STORE_NAME || it.rawName == DesktopJiaocai1ShelfStore.STORE_NAME
         }
-        // 以文件为规范表示的两族（成绩缓存 / 课表缓存）：端内那份店不进 `stores/`（理由见上面 KDoc）。
-        val fileFamilyBases = setOf(
-            ArchiveScoreReport.KEY,
-            DesktopScheduleHost.SCHEDULE_CACHE_STORE,
-        )
         val fileFamilyStores = ArchiveNames.split(stores.map { it.rawName }, suffixes)
-            .filter { it.base in fileFamilyBases }
+            .filter { it.base in FILE_FAMILY_STORES }
             .map { it.raw }
             .toSet()
         return SyncSourceSnapshot(
@@ -519,7 +533,12 @@ object DesktopArchiveHost {
     /** 第二步：用户确认后才落地（镜像档中途失败已在共享层整体回滚）。 */
     fun confirmImport(planned: DesktopArchivePlanOutcome.Planned): DesktopImportOutcome {
         if (planned.plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline()
-        return DesktopArchiveImport.apply(planned)
+        return DesktopArchiveImport.apply(planned).also(::reloadPrivacy)
+    }
+
+    /** 导入直接改存储，隐藏开关要重读。 */
+    private fun reloadPrivacy(outcome: DesktopImportOutcome) {
+        if (outcome is DesktopImportOutcome.Imported && outcome.result.changedLocal) PrivateThings.reload()
     }
 
     /** 导入的触发点（`Main.kt` 启动时调一次，设置页那一行也走它）：有档案才跑，没有就静默返回 `null`。 */
@@ -540,7 +559,7 @@ object DesktopArchiveHost {
                 path,
                 entries,
                 DesktopArchiveImportTarget(boundAccountId = accountId),
-            )
+            ).also(::reloadPrivacy)
         }
         return PendingArchive(path, check, outcome)
     }

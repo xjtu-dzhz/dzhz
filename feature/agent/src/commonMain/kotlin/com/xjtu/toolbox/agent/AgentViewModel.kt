@@ -74,14 +74,15 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     private suspend fun confirmExternalTool(endpoint: String, tool: String, arguments: String, title: String? = null): Boolean =
         ask(ExternalToolRequest(endpoint, tool, arguments, title))
 
-    /** 出网、持久写入的调用（见 [ToolApproval]）：同一个确认弹窗，写清要做什么。 */
+    /** 要先点头的调用（见 [ToolApproval]）：同一个确认弹窗，写清要做什么。 */
     private suspend fun confirmApproval(approval: ToolApproval): Boolean = ask(
         ExternalToolRequest(
-            endpoint = "", tool = "", arguments = approval.detail,
+            // 带了什么已经写在内容里，不用再提醒一遍
+            endpoint = "", tool = "", arguments = approval.detail.takeIf { approval.kind != ToolApproval.Kind.OUTBOUND }.orEmpty(),
             title = approval.title,
             body = approval.detail,
             summary = when (approval.kind) {
-                ToolApproval.Kind.OUTBOUND -> "这个网址不在对话里，是小岱自己写的，可能带有对话中的内容。"
+                ToolApproval.Kind.OUTBOUND -> "打开后，网址里的内容会发给这个网站。"
                 ToolApproval.Kind.PERSISTENT -> "确认后会一直生效（之后的对话和后台任务都会用到），可以在设置里改回。"
                 ToolApproval.Kind.LOCAL -> "只记在这台设备上，随时能取消。"
                 ToolApproval.Kind.SETTING -> AgentStrings.current.settingLocalSummary
@@ -110,6 +111,18 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             arguments = fields.joinToString("、"),
             title = "允许小岱读取这些个人信息？",
         )
+
+    /** 个人查询的结果发给模型之前：列出原文和接收方，拒绝就停下这一轮。 */
+    private suspend fun confirmResults(results: String): Boolean {
+        val s = AgentStrings.current
+        // 工具表跨轮复用，接收方按这一轮的配置算
+        val service = (currentTurn?.config ?: host.loadConfig()).effectiveBaseUrl.substringAfter("://").substringBefore('/')
+        return ask(ExternalToolRequest(
+            endpoint = "", tool = "", arguments = "",
+            title = s.sendResultsTitle, body = results, summary = s.sendResultsSummary(service),
+        ))
+    }
+
     companion object {
         /** 只发图没打字时，发给模型的那一句。 */
         private const val IMAGE_ONLY_TEXT = "（见图）"
@@ -301,7 +314,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         pendingInputs.clear()
         val store = store ?: return
         // 点的就是眼前这段：正在生成也不打断它
-        if (id == currentSessionId && messages.isNotEmpty()) return
+        if (id == currentSessionId && messages.isNotEmpty() && !continuedElsewhere(id, store)) return
         leaveTurn()   // 切换前停掉旧生成，避免两个会话内容串台
         // 还排在写盘队列里没落地的那份比盘上的新
         val convo = unwritten[id] ?: store.load(id) ?: return
@@ -334,6 +347,13 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         contextExhaustedJustTriggered = false
         // 落盘的 system prompt 原样沿用，缺了才在下一轮生成（见 sendMessage）
         tools = null; errorMessage = null
+    }
+
+    /** 眼前这段在另一个窗口里又聊过：盘上的比手里的新，要重读，不然下次写盘会把那几句盖掉。 */
+    private fun continuedElsewhere(id: String, store: AgentSessionPersistence): Boolean {
+        if (isLoading || unwritten[id] != null) return false
+        val saved = store.load(id)?.messages?.lastOrNull()?.timestamp ?: return false
+        return saved > messages.last().timestamp
     }
 
     /**
@@ -620,6 +640,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             buildList {
                 if (mcpServers.isNotEmpty() && host.supportsMcp) add(host.mcpTools(config, ::confirmExternalTool))
                 add(host.studentInfoTools(config, ::confirmStudentFields))
+                add(host.reviewedTools(config, ::confirmResults))
             }
         ).also { tools = it }
     }
@@ -631,7 +652,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     ) {
         private val turnSid = currentSessionId
         private val turnGen = ++turnGeneration
-        private val config get() = input.config
+        val config get() = input.config
         private fun isLatestTurn() = turnGen == turnGeneration
         private var mfaBubbleIdx = -1
         private var mfaJob: kotlinx.coroutines.Job? = null

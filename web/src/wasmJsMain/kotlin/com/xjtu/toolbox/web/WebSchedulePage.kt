@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -18,9 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusAccountsApi
-import com.xjtu.toolbox.core.net.CampusApi
 import com.xjtu.toolbox.demo.AccountPageScope
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -37,24 +36,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** localStorage 已按源隔离。再区分同源的两种后端和账号，显示名不作 Serve 的存储键。 */
+/** localStorage 已按源隔离。再区分账号，显示名不作存储键。 */
 internal data class WebScheduleOwner(val key: String, val label: String)
 
-internal suspend fun readScheduleOwner(client: HttpClient, mode: ApiMode): WebScheduleOwner? {
-    return when (mode) {
-        ApiMode.SERVE -> {
-            val snapshot = CampusAccountsApi(client, API_BASE, mode).accounts()
-            if (!snapshot.authenticated) return null
-            val active = snapshot.accounts.singleOrNull { it.active } ?: return null
-            val key = snapshot.activeScheduleKey ?: return null
-            WebScheduleOwner("web:serve:$key", WebStrings.current.scheduleOwnerServe(active.id))
-        }
-        ApiMode.CAMPUS_API -> {
-            val status = CampusApi(client, API_BASE, mode).status()
-            val user = status.username?.trim()?.takeIf { it.isNotEmpty() && status.authenticated } ?: return null
-            WebScheduleOwner("web:campus:$user", WebStrings.current.scheduleOwnerCampus(user.takeLast(4)))
-        }
-    }
+internal suspend fun readScheduleOwner(client: HttpClient): WebScheduleOwner? {
+    val snapshot = CampusAccountsApi(client, API_BASE).accounts()
+    if (!snapshot.authenticated) return null
+    val active = snapshot.accounts.singleOrNull { it.active } ?: return null
+    val key = snapshot.activeScheduleKey ?: return null
+    // 前缀是已存日程的键，不能改
+    return WebScheduleOwner("web:serve:$key", WebStrings.current.scheduleOwnerServe(active.id))
 }
 
 private const val SCHEDULE_OWNER_KEY = "web_schedule_owner"
@@ -92,7 +83,6 @@ private fun bindScheduleCache(owner: WebScheduleOwner) {
 @Composable
 internal fun WebSchedulePage(
     client: HttpClient,
-    mode: ApiMode,
     authorized: Boolean,
     demo: DemoScheduleHost?,
     content: @Composable ColumnScope.(ScheduleHost) -> Unit,
@@ -102,17 +92,16 @@ internal fun WebSchedulePage(
             content(demo)
             return@Column
         }
-        WebScheduleGapNote(mode)
         var attempt by remember { mutableIntStateOf(0) }
         val generation = serveIdentityGeneration
         val revision = attempt
-        key(client, mode, authorized, generation, revision) {
+        key(client, authorized, generation, revision) {
             var owner by remember { mutableStateOf<WebScheduleOwner?>(null) }
             var loading by remember { mutableStateOf(true) }
             fun current() = revision == attempt && generation == serveIdentityGeneration
             LaunchedEffect(Unit) {
-                val resolved = if (mode == ApiMode.SERVE && !authorized) null else {
-                    resolveScheduleOwner { readScheduleOwner(client, mode) }
+                val resolved = if (!authorized) null else {
+                    resolveScheduleOwner { readScheduleOwner(client) }
                 }
                 if (current()) {
                     owner = runCatching { resolved?.also(::bindScheduleCache) }.getOrNull()
@@ -122,7 +111,7 @@ internal fun WebSchedulePage(
             val active = owner
             val strings = WebStrings.current
             val host = remember(active, loading) {
-                WebScheduleHost(client, mode, active, cacheOnly = loading) { fresh ->
+                WebScheduleHost(client, active, cacheOnly = loading) { fresh ->
                     if (current()) {
                         owner = runCatching { fresh?.also(::bindScheduleCache) }.getOrNull()
                         showBriefMessage(WebStrings.current.scheduleOwnerChangedNotice)
@@ -152,7 +141,7 @@ internal fun WebSchedulePage(
                     if (loading) strings.scheduleOwnerLoading
                     else strings.scheduleOwnerUnavailable,
                 )
-                TextLink(text = strings.scheduleRetry, onClick = { reset() })
+                TextLink(text = CommonStrings.current.retry, onClick = { reset() })
             } else {
                 UnassignedCourses(host, active)
             }

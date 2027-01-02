@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.web
 
-import com.xjtu.toolbox.core.net.ApiMode
+import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.core.net.CampusEmptyRoomApi
 import com.xjtu.toolbox.core.net.CampusAttendanceApi
 import com.xjtu.toolbox.core.net.CampusLmsApi
@@ -34,36 +34,25 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
 
-/**
- * Web 端的日程页宿主面（`ScheduleHost`）。
- *
- * 座位数两种形态都有真取数（[CampusEmptyRoomApi.seatCount]：serve 打 `seat-count`，
- * CAMPUS_API 则在当天已拉过的教室行里查），所以 [honored] 里不再按形态分叉。
- */
+/** Web 端的日程页宿主面（`ScheduleHost`）。 */
 internal class WebScheduleHost(
     private val client: HttpClient,
-    private val mode: ApiMode,
     owner: WebScheduleOwner? = null,
     private val cacheOnly: Boolean = false,
     onStale: (WebScheduleOwner?) -> Unit = {},
 ) : ScheduleHost {
-    val access = WebScheduleAccess(owner, { readScheduleOwner(client, mode) }, onStale)
+    val access = WebScheduleAccess(owner, { readScheduleOwner(client) }, onStale)
     private val verifiedAccess = access.takeIf { owner != null }
 
     override fun captureSession(): () -> Boolean = access::current
 
-    /**
-     * 见类 KDoc：自建日程 / 课表变更气泡 / 座位数三样，两种形态都真会照着办。
-     * 座位数在 CAMPUS_API 形态下也不是空实现：算的是 [CampusEmptyRoomApi.seatCount] 的 `cachedRooms` 那一档。
-     */
     override val honored: Set<ScheduleCapability> = buildSet {
         if (owner != null) add(ScheduleCapability.CUSTOM_COURSE_EDIT)
         // 调课/停课的气泡：一条自己的提醒写进 `:core` 的收纳（见类 KDoc 与 [postScheduleChange]）
         add(ScheduleCapability.SCHEDULE_CHANGE_BUBBLE)
         add(ScheduleCapability.SEAT_COUNT)
-        // serve 形态下多三档：考勤那一档（角标 + 本次考勤）、思源下钻、作业截止。
-        // 三条端点都只在 serve 契约里 ⇒ campus-api 形态照旧不画（不是「做不到」，是那一形态没有取数）。
-        if (!cacheOnly && mode == ApiMode.SERVE) {
+        // 考勤（角标 + 本次考勤）、思源下钻、作业截止
+        if (!cacheOnly) {
             add(ScheduleCapability.ATTENDANCE)
             add(ScheduleCapability.LMS_LINK)
             add(ScheduleCapability.DUE_HOMEWORK)
@@ -73,7 +62,7 @@ internal class WebScheduleHost(
     /**
      * 这一端没接的那一档一句（见 [ScheduleHost.gapNotes]，共享日程屏把它画在**本该有那一块的位置**）。
      *
-     * 只写 [ScheduleCapability.SHARE_FILE]：日程页顶那条总说明（`WebScheduleGapNote`）讲的是**取数**
+     * 只写 [ScheduleCapability.SHARE_FILE]：日程页顶那条总说明讲的是**取数**
      * 与在屏上没有落点的能力级缺口，而「导出日历 (ICS)」这一行落在导出菜单里 —— 那一格空着最像
      * 「坏了」，所以缺口说明就放在它本该出现的地方。文案：这一端没有什么 / 为什么 / 去哪儿能用。
      */
@@ -105,28 +94,29 @@ internal class WebScheduleHost(
     override val login: ScheduleLogin = object : ScheduleLogin {
         override val accountId: String = owner?.key ?: "web:unavailable"
         override val studentId: String = ""
-        /** `true`：本端能不能取数由服务端答（campus-api 的会话 / serve 的令牌）。 */
+        /** `true`：本端能不能取数由服务端答。 */
         override val hasCredentials: Boolean = !cacheOnly
     }
 
     override val session: ScheduleSession = WebScheduleSession(
-        if (cacheOnly) null else WebScheduleSource(client, mode, verifiedAccess),
+        if (cacheOnly) null else WebScheduleSource(client, verifiedAccess),
         owner?.let { cache(it.key) },
         login.accountId,
         access::current,
     )
 
-    override val holidays: HolidaySource = WebHolidaySource(client, mode, cacheOnly)
+    override val holidays: HolidaySource = WebHolidaySource(client, cacheOnly)
 
-    /** 课程详情的两项下钻本端没有 ⇒ 不画。 */
-    /**
-     * 课程详情里的两项下钻（思源学堂 / 本次考勤）与课格子上的考勤角标：serve 形态下有取数
-     *（`/api/lms/course-match` + `/api/attendance/records`），campus-api 形态没有（`null` = 屏上不画）。
-     */
-    override val courseLinks: CourseLinkAccess? = if (!cacheOnly && mode == ApiMode.SERVE) {
+    init {
+        // 每周重复的校车要避开节假日
+        BusTrips.holidays = { account -> holidays.peekCached(cache(account)).keys }
+    }
+
+    /** 课程详情里的两项下钻（思源学堂 / 本次考勤）与课格子上的考勤角标。 */
+    override val courseLinks: CourseLinkAccess? = if (!cacheOnly) {
         WebCourseLinkAccess(
-            attendance = CampusAttendanceApi(client, API_BASE, mode),
-            lms = CampusLmsApi(client, API_BASE, mode),
+            attendance = CampusAttendanceApi(client, API_BASE),
+            lms = CampusLmsApi(client, API_BASE),
         )
     } else {
         null
@@ -139,7 +129,7 @@ internal class WebScheduleHost(
      * （服务端也是这套语义）⇒ 那一档自然不画。
      */
     override suspend fun dueHomeworks(accountId: String): List<LmsDue> =
-        if (!cacheOnly && mode == ApiMode.SERVE) {
+        if (!cacheOnly) {
             runCatching { lmsApi.dueHomeworks() }.getOrDefault(emptyList()).also { verifiedAccess?.verify() }
         } else emptyList()
 
@@ -153,16 +143,13 @@ internal class WebScheduleHost(
     override val openWeekViewByDefault: Boolean get() = settings.scheduleOpenWeekView
 
     /** 思源学堂那一族的取数（作业截止 / 课程配对都走它）。 */
-    private val lmsApi = CampusLmsApi(client, API_BASE, mode)
+    private val lmsApi = CampusLmsApi(client, API_BASE)
 
     /** 设置（考勤角标那一格）：与设置屏同一份键值存储。 */
     private val settings = SettingsStore()
 
-    /**
-     * 详情里「N座」那一格的取数：serve 形态是 `/api/emptyroom/seat-count`；CAMPUS_API 形态从
-     * 本次会话已经拉到的那一天教室行（`cachedRooms`）里按教室名查，查不到就是 null（那一格不画数字）。
-     */
-    private val emptyRoom = CampusEmptyRoomApi(client, API_BASE, mode)
+    /** 详情里「N座」那一格。 */
+    private val emptyRoom = CampusEmptyRoomApi(client, API_BASE)
 
     override suspend fun roomSeatCount(location: String): Int? = emptyRoom.seatCount(location)
 
@@ -214,10 +201,9 @@ internal class WebScheduleSession(
     }
 }
 
-/** 节假日那一格：serve 形态从 `/api/calendar/holidays` 取并落进课表缓存；campus-api 没有这条端点，只读缓存。 */
+/** 节假日那一格：从 `/api/calendar/holidays` 取并落进课表缓存。 */
 private class WebHolidaySource(
     private val client: HttpClient,
-    private val mode: ApiMode,
     private val cacheOnly: Boolean,
 ) : HolidaySource {
 
@@ -225,7 +211,7 @@ private class WebHolidaySource(
         parseHolidays(cache.readJson(CACHE_KEY, Long.MAX_VALUE))
 
     override suspend fun refresh(cache: ScheduleCacheStore, force: Boolean): Map<LocalDate, String> {
-        if (cacheOnly || mode != ApiMode.SERVE) return peekCached(cache)
+        if (cacheOnly) return peekCached(cache)
         val cached = peekCached(cache)
         val fresh = cache.ageMsOfJson(CACHE_KEY)?.let { it < REFRESH_INTERVAL_MS } == true
         if (!force && cached.isNotEmpty() && fresh) return cached

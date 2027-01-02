@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.archive.sync.SyncValueUnion
+import com.xjtu.toolbox.profile.reloadPersonalSettings
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.util.GameRecordKeys
 import kotlin.time.Clock
 
 /** 统一存档层的纯函数门面。 */
@@ -177,6 +180,23 @@ object StoreArchive {
         // 没声明成集合的「集合」还原回逗号串，见 [declaredValue]
         val fromWeb = validated.manifest.createdBy == WEB_CREATED_BY
 
+        // A projection is never authoritative for the whole store, even in mirror mode.
+        source.readOptional(AppearanceImport.optionalPath)?.let { raw ->
+            val base = com.xjtu.toolbox.settings.SettingsStore.APP_SETTINGS_FILE
+            if (validated.records.any { it.base == base || it.snapshot.rawName == base } || base in validated.manifest.stores) {
+                return ArchivePlanOutcome.Failed(SettingsStrings.current.storeArchiveArchiveContainsDuplicateAppearanceSettings)
+            }
+            val extra = try {
+                AppearanceImport.optionalAdditions(raw, target.readStore(base)?.keys.orEmpty())
+            } catch (_: Exception) {
+                return ArchivePlanOutcome.Failed(SettingsStrings.current.storeArchiveCannotReadOptionalAppearanceSettings)
+            }
+            extra.keys.forEach { (key, value) ->
+                steps += ArchiveImportStep.PutKey(base, key, value, null, fillOnly = true)
+            }
+            diff = diff.copy(keysAdded = extra.keys.size)
+        }
+
         validated.records.forEach record@{ record ->
             val snapshot = record.snapshot
             if (ArchiveRegistry.isExcluded(record.base) || ArchiveRegistry.isExcluded(snapshot.rawName)) return@record
@@ -193,7 +213,7 @@ object StoreArchive {
                     return@keyLoop
                 }
                 val missing = local == null || !local.keys.containsKey(key)
-                val overwrite = missing || mirror || archiveWins(key, at, local)
+                val overwrite = missing || mirror || archiveWins(record.base, key, declared, at, local)
                 if (!overwrite) {
                     diff = diff.copy(keysKept = diff.keysKept + 1)
                     return@keyLoop
@@ -300,7 +320,7 @@ object StoreArchive {
                 if ((unmapped[family] ?: 0) > 0) return@forEach
                 val (suffix, name) = family
                 val local = runCatching { target.listFiles(suffix, name) }.getOrElse { emptyList<String>() }
-                local.filterNot { it in keep }.forEach { stale ->
+                local.filterNot { it in keep || (!source.includesBinaryFiles && ArchiveBinaryPaths.isBinaryRelPath(it)) }.forEach { stale ->
                     steps += ArchiveImportStep.RemoveFile(suffix, stale)
                     diff = diff.copy(filesDeleted = diff.filesDeleted + 1)
                 }
@@ -315,8 +335,26 @@ object StoreArchive {
      *
      * 默认档保留导入侧的老容错（坏一条只丢这一条，别的键照写）；
      * 镜像档会删数据，所以它**不容错** —— 有一笔不顺就整体回滚并报 [ImportResult.Failed]。
+     *
+     * [isCurrent] 变成 false（切了账号）就停下，已经写进去的全部回滚，两档一样。
      */
-    fun apply(plan: ArchiveImportPlan, target: ArchiveImportTarget): ImportResult {
+    fun apply(plan: ArchiveImportPlan, target: ArchiveImportTarget, isCurrent: () -> Boolean = { true }): ImportResult =
+        land(plan, target, isCurrent).also { reloadPersonalSettings() }
+
+    private fun land(plan: ArchiveImportPlan, target: ArchiveImportTarget, isCurrent: () -> Boolean): ImportResult {
+        if (!isCurrent()) return ImportResult.Failed(SettingsStrings.current.sharedArchiveImportAccountSessionChangedLocalData)
+        // Recheck after the confirmation dialog, before applying any part of the palette.
+        val additions = plan.steps.filterIsInstance<ArchiveImportStep.PutKey>().filter { it.fillOnly }
+        if (additions.isNotEmpty()) {
+            val local = try {
+                target.readStore(additions.first().rawName)?.keys.orEmpty()
+            } catch (_: Exception) {
+                return ImportResult.Failed(SettingsStrings.current.sharedArchiveImportCannotVerifyLocalAppearanceSettings)
+            }
+            if (additions.any { AppearanceImport.conflicts(it.key, it.value, local) }) {
+                return ImportResult.Failed(SettingsStrings.current.sharedArchiveImportLocalAppearanceSettingsChangedPreview)
+            }
+        }
         val tolerant = plan.mode == ArchiveImportMode.MERGE
         val undo = mutableListOf<ArchiveUndo>()
         var keysWritten = 0
@@ -330,13 +368,22 @@ object StoreArchive {
         // 默认档容错：哪一族行没写进去（整族没动），结果里如实说
         val rowsFailed = mutableListOf<ArchiveRowFamilies.Family>()
 
+        fun undoAll(reason: String): ImportResult.Failed {
+            val strings = SettingsStrings.current
+            val unrestored = rollback(undo, target)
+            val tail = if (unrestored == 0) strings.archiveRollbackAll else strings.archiveRollbackPartial(unrestored)
+            return ImportResult.Failed(strings.archiveApplyFailed(reason, tail))
+        }
+
         for (step in plan.steps) {
+            if (!isCurrent()) return undoAll(SettingsStrings.current.sharedArchiveImportAccountSessionChanged)
             // 每一笔都先记「原来是什么」再动，回滚才有东西可恢复。
             val landed = runCatching {
                 when (step) {
                     is ArchiveImportStep.PutKey -> {
                         val before = target.readStore(step.rawName)
                         val old = before?.keys?.get(step.key)
+                        check(!step.fillOnly || old == null)
                         undo += if (old == null) {
                             ArchiveUndo.RemoveKey(step.rawName, step.key)
                         } else {
@@ -402,7 +449,7 @@ object StoreArchive {
                     }
                     // 一族行一次写完（Android 是一个事务）：要么整族落地，要么这一族一行没动
                     is ArchiveImportStep.WriteRows ->
-                        undo += ArchiveUndo.Rows(step.relPath, target.writeRows(step.relPath, step.add, step.replace))
+                        undo += target.writeRowsForImport(step)
                 }
             }.isSuccess
 
@@ -414,15 +461,8 @@ object StoreArchive {
                 }
                 continue
             }
-            if (!tolerant) {
-                val strings = SettingsStrings.current
-                val unrestored = rollback(undo, target)
-                val tail = if (unrestored == 0) {
-                    strings.archiveRollbackAll
-                } else {
-                    strings.archiveRollbackPartial(unrestored)
-                }
-                return ImportResult.Failed(strings.archiveApplyFailed(describe(step), tail))
+            if (!tolerant || (step is ArchiveImportStep.PutKey && step.fillOnly)) {
+                return undoAll(describe(step))
             }
             // 这一笔没落地，端内没动 —— 计数上等于本端胜。
             when (step) {
@@ -433,6 +473,7 @@ object StoreArchive {
             }
         }
 
+        if (!isCurrent()) return undoAll(SettingsStrings.current.sharedArchiveImportAccountSessionChanged)
         return ImportResult.Ok(
             keysWritten = keysWritten,
             keysKept = keysKept,
@@ -556,7 +597,7 @@ object StoreArchive {
                         target.removeFile(op.suffix, op.relPath) ||
                             target.readFile(op.suffix, op.relPath) == null &&
                             target.readBinaryFile(op.suffix, op.relPath) == null
-                    is ArchiveUndo.Rows -> target.undoRows(op.relPath, op.undo)
+                    is ArchiveUndo.Rows -> op.restore(target)
                 }
             }.getOrDefault(false)
             if (!restored) unrestored++
@@ -577,9 +618,13 @@ object StoreArchive {
         }
     }
 
-    /** 本端没有这个键 ⇒ 写入；有 ⇒ 双方都有 `at` 时新者胜（相同也算本端胜），缺一方 ⇒ 本端胜。 */
-    private fun archiveWins(key: String, archiveAt: Long?, local: StoreSnapshot?): Boolean {
-        if (local == null || !local.keys.containsKey(key)) return true
+    /**
+     * 本端没有这个键 ⇒ 写入；有 ⇒ 双方都有 `at` 时新者胜（相同也算本端胜），缺一方 ⇒ 本端胜。
+     * 小游戏的成绩只增不减，大的胜。
+     */
+    private fun archiveWins(base: String, key: String, value: StoreValue, archiveAt: Long?, local: StoreSnapshot?): Boolean {
+        val mine = local?.keys?.get(key) ?: return true
+        if (GameRecordKeys.growsOnly(base, key)) SyncValueUnion.compareNumbers(value, mine)?.let { return it > 0 }
         val localAt = local.writtenAt[key] ?: return false
         if (archiveAt == null) return false
         return archiveAt > localAt
@@ -604,9 +649,13 @@ object StoreArchive {
         val records = mutableListOf<ArchiveCodec.StoreRecord>()
         storePaths.forEach { path ->
             val json = source.readStore(path) ?: return Validated.Failed(strings.archiveValidateStoreUnreadable(path))
-            records += runCatching { ArchiveCodec.decodeStore(json) }.getOrElse {
+            val record = runCatching { ArchiveCodec.decodeStore(json) }.getOrElse {
                 return Validated.Failed(strings.archiveValidateStoreDecode(path, it.message ?: it::class.simpleName.orEmpty()))
             }
+            if (ArchivePaths.parseStorePath(path) != Pair(record.base, record.suffix)) {
+                return Validated.Failed(strings.archiveValidateStoreDecode(path, strings.archiveCodecInvalidStore(record.snapshot.rawName)))
+            }
+            records += record
         }
         return Validated.Ok(manifest, storePaths.sorted(), records)
     }
@@ -676,7 +725,10 @@ sealed interface ImportResult {
         val rows: List<RowFamilyChange> = emptyList(),
         /** 默认档里没写进去的行族（整族一行没动）。 */
         val rowsFailed: List<ArchiveRowFamilies.Family> = emptyList(),
-    ) : ImportResult
+    ) : ImportResult {
+        /** 本机数据真的动了，界面和小组件要重读。 */
+        val changedLocal: Boolean get() = keysWritten + keysDeleted + filesWritten + filesDeleted + rows.size > 0
+    }
 
     /** 明确失败；端内一笔都没写。 */
     data class Failed(val reason: String) : ImportResult

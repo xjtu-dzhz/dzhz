@@ -24,8 +24,11 @@ sealed interface HeadItem {
     data class Exam(val exam: HomeExam) : HeadItem
     data class Notice(val bulletin: Bulletin, val urgent: Boolean) : HeadItem
 
-    /** 饭点、空堂这类顺带一提的建议，不算一件事。 */
-    data class Hint(val text: String) : HeadItem
+    /** 饭点、空堂这类顺带一提的建议，不算一件事。[care] 是关心的那几句里的哪一种，[asksPhone] 是在问要不要记每晚几点放下手机。 */
+    data class Hint(val text: String, val care: CareKind? = null, val asksPhone: Boolean = false) : HeadItem
+
+    /** 问一次怎么称呼用户；[suggestion] 是建议的叫法，没有为 null。 */
+    data class AskName(val suggestion: String?) : HeadItem
 
     /** 小贴士的内容由界面自己取，这里只说「该它出场了」。 */
     data object Tip : HeadItem
@@ -43,24 +46,28 @@ data class HomeExam(
     val label: String,
     /** 考场与座号。 */
     val place: String? = null,
+    /** 开考时的天气，前一晚才有。 */
+    val weather: String? = null,
 )
 
 /**
  * 头部要显示的全部内容：大卡 [lead]、它下面一行 [line]、展开后的 [rest]。
  * [lead] 为 null 时没有带时间的事可说：[line] 自己当主角，卡片跟着变矮，不拿一张大卡讲「没有安排」。
- * [more] 是大卡和小行都没露出来的件数。
+ * [more] 是大卡和小行都没露出来的件数，[overdue] 是其中过了截止的待办。
  */
 data class HomeHeadline(
     val lead: HomeNextUp?,
     val line: HeadItem?,
     val rest: List<HeadItem>,
     val more: Int,
+    val overdue: Int = 0,
 )
 
 /**
  * 头部的取舍（纯规则，不碰界面）：
  * - 大卡给最先到的那一件：课和日程、待办截止、考试、自习的教室有课按时间比；登录、同步这类提示不让。
- * - 小行只露一条，按重要公告 → 今天截止或明天以内的考试 → 顺带提示 → 其余待办和考试 → 普通公告 → 小贴士挑。
+ * - 过了截止的待办不占小行，只在右边说有几件；实在没有别的可说才露出来。
+ * - 小行只露一条，按重要公告 → 今天截止或明天以内的考试 → 关心的话 → 顺带提示 → 其余待办和考试 → 问称呼 → 晚上问几点放下手机 → 普通公告 → 小贴士挑。
  */
 object HomeHeadlines {
 
@@ -74,6 +81,12 @@ object HomeHeadlines {
         now: LocalDateTime,
         /** 「我坐这儿」标的教室。 */
         seat: StudySeat? = null,
+        askName: HeadItem.AskName? = null,
+        care: CareKind? = null,
+        /** 该问要不要记每晚几点放下手机了：说熬夜那句的时候换成问它。 */
+        askPhone: Boolean = false,
+        /** 晚上没有更要紧的事时也问，见 [PhoneAsk.dueTonight]。 */
+        askPhoneTonight: Boolean = false,
     ): HomeHeadline {
         val exams = listOfNotNull(exam)
         val timedTodos = todos.map { HeadItem.Todo(it, it.deadline()) }
@@ -93,12 +106,21 @@ object HomeHeadlines {
             routine.map { HeadItem.Notice(it, urgent = false) }
 
         val line = rest.firstOrNull { it is HeadItem.Notice && it.urgent }
-            ?: dated.firstOrNull { it.isPressing(now) }
+            ?: dated.firstOrNull { it.isPressing(now) && !it.isOverdue(now) }
+            // 大卡里考场那一行已经很挤，开考时的天气写在它下面
+            ?: leadExam?.weather?.let { HeadItem.Hint(it) }
+            ?: care?.let {
+                if (askPhone && it == CareKind.LATE_NIGHT) HeadItem.Hint(HomeStrings.current.carePhoneRest, it, asksPhone = true)
+                else HeadItem.Hint(it.text(), it)
+            }
             ?: hint?.takeIf { it.isNotBlank() }?.let { HeadItem.Hint(it) }
+            ?: dated.firstOrNull { !it.isOverdue(now) }
+            ?: askName
+            ?: HeadItem.Hint(HomeStrings.current.headAskPhoneRest, asksPhone = true).takeIf { askPhoneTonight }
             ?: rest.firstOrNull()
             ?: HeadItem.Tip.takeIf { hasTip }
             ?: HeadItem.Empty.takeIf { lead == null && scheduled != null }
-        return HomeHeadline(lead, line, rest, more = rest.count { it != line })
+        return HomeHeadline(lead, line, rest, more = rest.count { it != line }, overdue = rest.count { it != line && it.isOverdue(now) })
     }
 
     /** 考试比 [scheduled] 先到时顶上大卡，规则同 [HomeHero.dueLead]；只有日期的考试当天零点就算到，不拿它比钟点。 */
@@ -145,6 +167,8 @@ object HomeHeadlines {
         )
     }
 
+    private fun HeadItem.isOverdue(now: LocalDateTime): Boolean = this is HeadItem.Todo && at != null && at <= now
+
     /** 今天之内截止（含已经逾期还没办的），或明天以内的考试。 */
     private fun HeadItem.isPressing(now: LocalDateTime): Boolean = when (this) {
         is HeadItem.Todo -> at != null && at.date <= now.date
@@ -182,9 +206,10 @@ object HomeHeadlines {
         return listOfNotNull(todo.item.source.takeIf { it.isNotBlank() }, time).joinToString(" · ").ifEmpty { null }
     }
 
-    private fun InboxItem.deadline(): LocalDateTime? =
-        expiresAt.takeIf { it > 0 }?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(CampusTimeZone) }
 }
+
+internal fun InboxItem.deadline(): LocalDateTime? =
+    expiresAt.takeIf { it > 0 }?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(CampusTimeZone) }
 
 /** 「距 1970 的分钟数」（commonMain 的 `LocalDateTime` 没有不带时区的 `toEpochSeconds`）。 */
 internal fun LocalDateTime.minutesFromEpoch(): Long = date.toEpochDays() * 24L * 60L + hour * 60L + minute

@@ -9,7 +9,6 @@ import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -47,8 +46,6 @@ class ServeJwappScoreDetailApiTest {
         val calls = mutableListOf<Call>()
         val api = CampusJwappScoreApi(
             createToolboxClient(engine = engineFor("/api/jwapp/score-detail" to detailBody, calls = calls)),
-            "",
-            ApiMode.SERVE,
         )
 
         assertTrue(api.canFetchScoreDetail, "有分项成绩端点 ⇒ serve 形态下屏上那一格能展开")
@@ -78,8 +75,6 @@ class ServeJwappScoreDetailApiTest {
                     "/api/jwapp/score-detail" to """{"code":0,"data":{"courseId":"S2","detail":null}}""",
                 ),
             ),
-            "",
-            ApiMode.SERVE,
         )
         assertFailsWith<NoScoreDetailException> { api.getScoreDetail("S2") }
     }
@@ -90,22 +85,8 @@ class ServeJwappScoreDetailApiTest {
         val calls = mutableListOf<Call>()
         val api = CampusJwappScoreApi(
             createToolboxClient(engine = engineFor("/api/jwapp/score-detail" to detailBody, calls = calls)),
-            "",
-            ApiMode.SERVE,
         )
         assertFailsWith<IllegalArgumentException> { api.getScoreDetail("   ") }
         assertEquals(0, calls.size, "空 id 不该发请求")
-    }
-
-    /** campus-api 形态：那一头没有这条端点（那个上游就没有它）⇒ 开关报 `false`，方法抛 `serveOnly` 那句错。 */
-    @Test
-    fun campusApiModeStillReportsNoScoreDetail() = runTest {
-        val api = CampusJwappScoreApi(
-            createToolboxClient(engine = engineFor("/api/jwapp/score-detail" to detailBody)),
-            "",
-        )
-        assertFalse(api.canFetchScoreDetail, "campus-api 那一头没有这条端点 ⇒ 不许许诺能展开")
-        val e = assertFailsWith<UnsupportedOperationException> { api.getScoreDetail("S1") }
-        assertTrue(e.message?.contains("serve") == true, "实际：${e.message}")
     }
 }

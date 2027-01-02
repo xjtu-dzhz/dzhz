@@ -39,6 +39,8 @@ import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.web.l10n.WebStrings
 import kotlin.coroutines.cancellation.CancellationException
@@ -125,7 +127,12 @@ internal object WebArchiveHost {
     fun applyPlan(
         plan: ArchiveImportPlan,
         target: ArchiveImportTarget = WebArchiveImportTarget(),
-    ): ImportResult = StoreArchive.apply(plan, target)
+    ): ImportResult = StoreArchive.apply(plan, target).also(::reloadPrivacy)
+
+    /** 导入直接改存储，隐藏开关要重读。 */
+    private fun reloadPrivacy(result: ImportResult) {
+        if (result is ImportResult.Ok && result.changedLocal) PrivateThings.reload()
+    }
 
     private const val AUTO_SYNC_ENABLED_KEY = "auto_sync_enabled"
 
@@ -153,8 +160,8 @@ internal object WebArchiveHost {
             zipCodec = WebSyncZipCodec,
             baselineStorage = InMemoryBaselineStorage(baselineMem),
             rollbackStorage = InMemoryRollbackStorage(rollbackMem),
-            // WebDavSyncOperations.performSyncNow 会统一写回结果，避免失败计数翻倍。
-            onOutcome = {},
+            // WebDavSyncOperations.performSyncNow 会统一写回结果，这里只重读隐藏开关，避免失败计数翻倍。
+            onOutcome = { if (it.changedLocal) PrivateThings.reload() },
         )
         return object : RemoteBackupHost {
             override val store: WebDavSyncStore = syncStore
@@ -179,6 +186,8 @@ internal object WebArchiveHost {
                 planZipBytes(zipBytes, mode, allowCredentials = allowCredentials)
 
             override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult = applyPlan(plan)
+
+            override fun onUserLocalDataChanged() = PrivateThings.reload()
         }
     }
 
@@ -188,6 +197,16 @@ internal object WebArchiveHost {
         override val supportsBinaryFiles: Boolean = false
         override val supportsSessions: Boolean = false
         override fun accounts() = emptyList<com.xjtu.toolbox.archive.ArchiveAccount>()
+
+        /** 网页没有账号表；它自己建的日程，账号写成 `web:` 开头的标识，见 [readScheduleOwner]。 */
+        override fun ownsAccount(accountId: String, accounts: List<com.xjtu.toolbox.archive.ArchiveAccount>): Boolean =
+            accountId.startsWith("web:")
+
+        /** 成绩缓存走文件。 */
+        override fun acceptsStore(base: String, suffix: String): Boolean = base != ArchiveScoreReport.WEB_STORE
+
+        override fun acceptsFile(suffix: String, relPath: String): Boolean =
+            suffix.isEmpty() && (ArchiveScoreReport.isFamily(relPath) || WebArchiveRows.of(relPath) != null)
         override fun snapshot(includeSessions: Boolean): SyncSourceSnapshot {
             val all = WebArchiveHost.readStores()
             return SyncSourceSnapshot(
@@ -203,6 +222,8 @@ internal object WebArchiveHost {
             return WebArchiveRows.filesOf() + listOfNotNull(scoreFileOf(listOfNotNull(score)))
         }
         override fun readBinaryFiles() = emptyList<com.xjtu.toolbox.archive.ArchiveBinaryFile>()
+        override val unreadableCourses: String?
+            get() = KeyValueCustomCourseStore.discardedRows(WebCourseRowsStore(keyValueStore(WebScheduleHost.CUSTOM_COURSE_STORE)))
         override fun importTarget(): ArchiveImportTarget = WebArchiveImportTarget()
     }
 
@@ -212,6 +233,7 @@ internal object WebArchiveHost {
     }
 
     private class InMemoryBaselineStorage(private val store: KeyValueStore) : SyncBaselineStorage {
+        override fun destinations(): Set<String> = store.keys()
         override fun load(destinationKey: String): SyncBaseline? =
             store.getString(destinationKey)?.let { runCatching { AppJson.decodeFromString<SyncBaseline>(it) }.getOrNull() }
         override fun save(destinationKey: String, baseline: SyncBaseline) {
@@ -292,7 +314,7 @@ internal object WebArchiveHost {
         archiveSourceOf(withoutUnlandedFiles(entries)),
         target,
         allowCredentials = allowCredentials,
-    )
+    ).also(::reloadPrivacy)
 
     /**
      * 第一步：解出来的档案只算差异，`localStorage` 一个字节不动（「显式镜像档」）。
@@ -319,7 +341,7 @@ internal object WebArchiveHost {
 
     /** 第二步：用户确认后落地（镜像档中途失败已在共享层整体回滚）。 */
     fun applyImport(planned: WebArchivePlanOutcome.Planned): ImportResult =
-        StoreArchive.apply(planned.plan, planned.target)
+        applyPlan(planned.plan, planned.target)
 
     private fun importAndReport(picked: PickedArchive.Entries): String {
         val unlandedFiles = unlandedFilesCount(picked.entries)

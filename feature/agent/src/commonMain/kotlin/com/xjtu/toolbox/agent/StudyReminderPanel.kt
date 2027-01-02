@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -35,6 +37,9 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.xjtu.toolbox.agent.l10n.AgentStrings
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
+import com.xjtu.toolbox.ui.components.SearchFromTop
 import io.github.dzhz.ui.background.OpaquePageOverWallpaper
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.ChoiceTile
@@ -52,6 +57,8 @@ import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.OverlayLayer
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.page.PageLevelContent
+import io.github.dzhz.ui.page.rememberPageLevel
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.Corners
@@ -74,10 +81,17 @@ data class StudyApp(val id: String, val name: String, val minutes: Int = 0)
 fun StudySettingsEntry(running: Boolean, page: @Composable (close: () -> Unit) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     ArrowPreference(title = "小岱督学", summary = if (running) "督学中" else "未开启", onClick = { open = true })
-    if (!open) return
+    val level = rememberPageLevel(open)
+    val visible by remember(level) { derivedStateOf { level.cover > 0f } }
+    if (!open && !visible) return
+
     val close = { open = false }
-    val content: @Composable () -> Unit = { OpaquePageOverWallpaper { page(close) } }
-    if (!OverlayLayer(interactive = true, onBack = close) { content() }) {
+    val content: @Composable () -> Unit = {
+        PageLevelContent(level, onBack = close) {
+            OpaquePageOverWallpaper { page(close) }
+        }
+    }
+    if (!OverlayLayer(interactive = open) { content() }) {
         // 独立窗口里的推送设置没有主窗口的覆盖层。
         Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) { content() }
     }
@@ -95,6 +109,10 @@ fun StudyReminderPanel(
     experimental: Boolean,
     onExperimentalChange: (Boolean) -> Unit,
 ) {
+    if (!LocalDeviceCapabilities.current.showBackgroundAppMonitor) {
+        NoticeBar(AgentStrings.current.studyReminderUnsupported, tone = NoticeTone.Info)
+        return
+    }
     var picking by remember { mutableStateOf(false) }
     val needsSelection = !running && selected.isEmpty()
     StudyPreview(running)
@@ -154,10 +172,12 @@ private fun StudyPicker(
         val inset = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
         SearchField(query = query, onQueryChange = { query = it }, label = "搜索应用", modifier = inset)
         val matches = remember(apps, query) { apps.orEmpty().filter { query.isBlank() || it.name.matchesSearch(query.trim()) } }
+        val listState = rememberLazyListState()
+        SearchFromTop(listState, query, matches)
         when {
             apps == null -> LoadingState(message = "正在读取应用列表…", compact = true)
             matches.isEmpty() -> EmptyState("没有找到应用", compact = true)
-            else -> LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+            else -> LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), listState) {
                 items(matches, key = { it.id }) { app ->
                     LaunchedEffect(app.id) { if (app.id !in icons) loadIcon(app.id)?.let { icons[app.id] = it } }
                     val on = app.id in draft

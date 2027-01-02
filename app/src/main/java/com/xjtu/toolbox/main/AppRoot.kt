@@ -43,7 +43,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.isSchoolLinkLaunch
 import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.game.board.LeaderboardHost
-import com.xjtu.toolbox.home.HomeStatsRefresher
+import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.auth.handleAuthExpired
 import com.xjtu.toolbox.auth.relogin
 import com.xjtu.toolbox.auth.ensureSite
@@ -90,6 +90,8 @@ internal fun AppRoot(
     initialLmsRecipient: String? = null,
     launchOwner: Any? = null,
     schoolLinkHold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold? = null,
+    /** [initialRoute] 的完整地址，带着停在哪一处（见 [com.xjtu.toolbox.nav.PageSpot]）；没写是 null。 */
+    launchAddress: String? = null,
     onInitialRouteConsumed: (Any?) -> Unit,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
@@ -109,7 +111,7 @@ internal fun AppRoot(
     val session = demo ?: loginState.accountId
     AccountPageScope(session, demo != null) {
         AppSessionContent(
-            viewModel, demo, notices, initialRoute, initialLmsRecipient, launchOwner, schoolLinkHold, onInitialRouteConsumed,
+            viewModel, demo, notices, initialRoute, initialLmsRecipient, launchOwner, schoolLinkHold, launchAddress, onInitialRouteConsumed,
             initialTab, onInitialTabConsumed, onReady,
         )
     }
@@ -124,6 +126,7 @@ private fun AppSessionContent(
     initialLmsRecipient: String?,
     launchOwner: Any?,
     schoolLinkHold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold?,
+    launchAddress: String?,
     onInitialRouteConsumed: (Any?) -> Unit,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
@@ -180,7 +183,7 @@ private fun AppSessionContent(
     )
     SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed, closePidai = pidaiStage::giveWay)
     LaunchRouteEffect(
-        initialRoute, launchOwner, schoolLinkHold, restore.gateReady, router, tabs, onInitialRouteConsumed,
+        initialRoute, launchOwner, schoolLinkHold, launchAddress, restore.gateReady, router, tabs, onInitialRouteConsumed,
         initialLmsRecipient, loginState.accountId.takeIf { demo == null },
         closePidai = pidaiStage::giveWay,
     )
@@ -189,6 +192,7 @@ private fun AppSessionContent(
     // 用户协议：同意前不渲染主界面
     var eulaAccepted by remember { mutableStateOf(credentialStore.isEulaAccepted()) }
     if (eulaAccepted && demo == null) {
+        com.xjtu.toolbox.home.NoteLateNight(loginState.accountId.ifEmpty { null })
         io.github.dzhz.ui.page.VisiblePageEffect {
             com.xjtu.toolbox.weather.CampusWeatherStore.refresh()
         }
@@ -306,6 +310,7 @@ private fun AppSessionContent(
                         heroBulletins = notices?.bulletins?.hero.orEmpty(),
                         onHeroBulletinTap = { notices?.bulletins?.onHeroTap(it) },
                         onHeroBulletinDismiss = { notices?.bulletins?.dismissHero(it) },
+                        launchSettled = { notices?.settled != false },
                     )
                 }
                 // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉。只画在主界面打开的那些
@@ -402,18 +407,16 @@ private fun SessionLaunchEffects(
     // ── 启动意图 ──
     LaunchedEffect(initialTab) {
         initialTab ?: return@LaunchedEffect
+        awaitOngoingPage()
         router.selectTabFromOutside(initialTab, closePidai)
         onInitialTabConsumed()
         if (!demo && initialTab == BottomTab.COURSES) prewarmJwxt(context, loginState)
     }
     // 页面登录过期已自行退回（handleAuthExpired），等退场动画走完重新打开它。独立窗口的由它自己重开。
     // 登录恢复落定前不动（独立窗口交过来时主界面可能刚被重建），和启动意图一个规矩
-    LaunchedEffect(loginState.pendingRetry, gateReady) {
-        if (demo || !gateReady) return@LaunchedEffect
-        val retry = loginState.pendingRetry?.takeIf { it.window == AppWindow.MAIN } ?: return@LaunchedEffect
+    ReopenAfterExit(loginState.pendingRetry?.takeIf { !demo && gateReady && it.window == AppWindow.MAIN }) { retry ->
         loginState.pendingRetry = null
-        delay(200)
-        if (retry.session == loginState.retrySession()) router.open(retry.route)
+        if (retry.session == loginState.retrySession()) router.reopen(retry.route)
     }
 
     if (!demo) {
@@ -435,6 +438,7 @@ private fun LaunchRouteEffect(
     initialRoute: AppRoute?,
     launchOwner: Any?,
     schoolLinkHold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold?,
+    launchAddress: String?,
     gateReady: Boolean,
     router: AppRouter,
     tabs: MainTabState,
@@ -459,6 +463,9 @@ private fun LaunchRouteEffect(
             }
             return@LaunchedEffect
         }
+        // 正在跑步、核验时先记着，请求还没消费，这期间来了新的就换成新的
+        awaitOngoingPage()
+        com.xjtu.toolbox.nav.PageSpot.request(launchAddress)
         val opened = openLaunchRoute(
             initialRoute, lmsRecipient, sessionAccount,
             activeAccount = { com.xjtu.toolbox.account.AccountContext.activeAccountId },
@@ -724,7 +731,7 @@ private fun CampusCardResumeRefresh(window: AppWindow, loginState: AppLoginState
                     }
                     // 持续停在首页（含内嵌付款码）或校园卡页时也会发生消费。
                     if (!visible) break
-                    delay(5 * 60_000L)
+                    delay(com.xjtu.toolbox.card.CARD_VISIBLE_REFRESH_MS)
                 }
             }
         }
@@ -763,9 +770,9 @@ internal fun NetworkChangeWatcher(loginState: AppLoginState, window: String) {
                     }
                     // 断网那几秒没拉成的首页数据补一轮（各源仍按 TTL，断网失败不记退避）。
                     // 单独起协程：下一次网络回调会取消本 job，别把跑到一半的刷新也带走
-                    if (!resumeOnly && loginState.isLoggedIn && HomeStatsRefresher.isOnline(context)) {
+                    if (!resumeOnly && loginState.isLoggedIn && HomeStats.isOnline(context)) {
                         scope.launch {
-                            com.xjtu.toolbox.home.HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType)
+                            HomeStats.refreshDue(context, loginState.sessionManager, loginState.accountType)
                             com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                         }
                     }

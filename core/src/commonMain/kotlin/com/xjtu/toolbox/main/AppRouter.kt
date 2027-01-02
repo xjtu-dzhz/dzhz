@@ -68,7 +68,7 @@ class AppRouter(
     var pidaiOverlay: (() -> Boolean)? = null
 
     /**
-     * 这个 router 不在主界面上（安卓一镜到底的独立页）时由宿主接上：底栏格、切 tab、回主界面这些只在主界面成立，
+     * 这个 router 不在主界面上（安卓一镜到底的独立页）时由宿主接上：底栏格、切 tab、回主界面、[ongoingRoutes] 只在主界面成立，
      * 交给它（宿主关掉独立页、让主界面去做，见 [MainHandoff]）。null = 就是主界面。
      */
     var offMain: ((MainHandoff.Request) -> Unit)? = null
@@ -80,6 +80,11 @@ class AppRouter(
 
     /** [open] 这一页是切到底栏那格（而不是压栈）。 */
     fun landsOnBar(route: AppRoute): Boolean = tabs.bar.any { it.route == route }
+
+    /** 登录过期退回后重新打开 [route]。底栏上的格没有退出过，不去动它：人可能已经切到别处，再切过去会把他拽回来。 */
+    fun reopen(route: AppRoute) {
+        if (!landsOnBar(route)) open(route)
+    }
 
     private val settings = SettingsStore()
 
@@ -113,7 +118,7 @@ class AppRouter(
     private fun takenOver(route: AppRoute, asPage: Boolean): Boolean {
         if (route is AppRoute.Agent && pidaiOverlay?.invoke() == true) return true
         val handOff = offMain ?: return false
-        if (route != AppRoute.Main && (asPage || !landsOnBar(route))) return false
+        if (route != AppRoute.Main && route !in ongoingRoutes && (asPage || !landsOnBar(route))) return false
         handOff(MainHandoff.Request.Route(route))
         return true
     }
@@ -166,8 +171,11 @@ class AppRouter(
 
 private val routePolicy get() = MobileRoutePolicy(AppRoute::isAvailableInDemo, DEMO_UNAVAILABLE)
 
-/** 真正落到了这一页（小游戏解锁、常用排序据此记）。 */
-fun recordLanded(route: AppRoute) = com.xjtu.toolbox.game.GameStore.recordOpened(route.id)
+/** 真正落到了这一页（小游戏解锁、常用排序、通知看没看过据此记）。 */
+fun recordLanded(route: AppRoute) {
+    com.xjtu.toolbox.game.GameStore.recordOpened(route.id)
+    if (route is AppRoute.Browser) com.xjtu.toolbox.notification.recordNoticeOpened(route.url)
+}
 
 /** 演示账号能不能选底栏这一格。 */
 fun isDemoTabAvailable(tab: BarTab?): Boolean = when (tab?.core) {

@@ -36,13 +36,13 @@ internal fun AutoSyncActionBlock(
     }
     var asking by remember { mutableStateOf<DeviceFormFactor?>(null) }
     Column {
-        PreferenceItem(strings.autoSyncUndo, enabled = !isBusy && canUndo, onClick = onUndoLastSync)
+        PreferenceItem(strings.autoSyncUndo, summary = strings.autoSyncUndoSummary, enabled = !isBusy && canUndo, onClick = onUndoLastSync)
         AppDropdownPreference(
             strings.autoSyncCopyProfile, otherSlots.map { slotLabel(it) }, -1, { asking = otherSlots[it] }, summary = strings.autoSyncCopyProfileSummary, enabled = canOperate,
         )
     }
     RoundDialog(asking, { asking = null }, title = { strings.autoSyncCopyDialogTitle(formFactorLabel(it)) }, summary = { strings.autoSyncCopyDialogSummary }) { slot ->
-        DialogButtons(strings.autoSyncCopyConfirm, { asking = null; onCopyProfileFrom(slot) }, cancel = commonStrings.cancel, onCancel = { asking = null })
+        DialogButtons(strings.autoSyncCopyConfirm, { asking = null; onCopyProfileFrom(slot) }, cancel = commonStrings.cancel, onCancel = { asking = null }, danger = true)
     }
 }
 

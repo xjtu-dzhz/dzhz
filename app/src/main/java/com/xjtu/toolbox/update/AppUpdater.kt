@@ -373,12 +373,9 @@ object AppUpdater {
         code: Int, remaining: String?, reset: String?, retryAfter: String?, body: String,
         nowSeconds: Long = System.currentTimeMillis() / 1000,
     ): String {
-        val limited = code == 429 || (code == 403 &&
-            (remaining == "0" || retryAfter != null || body.contains("rate limit", ignoreCase = true)))
-        if (!limited) return AppStrings.current.updateServerStatus(code)
-        val seconds = retryAfter?.toLongOrNull()?.takeIf { it > 0 }
-            ?: reset?.toLongOrNull()?.takeIf { remaining == "0" && it > nowSeconds }?.minus(nowSeconds)
-        val wait = if (seconds == null) AppStrings.current.updateWaitLater else AppStrings.current.updateWaitMinutes((seconds - 1) / 60 + 1)
+        val limit = com.xjtu.toolbox.bulletin.GithubRateLimit.of(code, remaining, reset, retryAfter, body, nowSeconds)
+            ?: return AppStrings.current.updateServerStatus(code)
+        val wait = limit.waitMinutes?.let { AppStrings.current.updateWaitMinutes(it) } ?: AppStrings.current.updateWaitLater
         return AppStrings.current.updateGithubRateLimit(wait)
     }
 
@@ -409,13 +406,9 @@ object AppUpdater {
         localCommitMillis: Long = BuildConfig.SOURCE_COMMIT_MILLIS,
         currentVersionCode: Int = BuildConfig.VERSION_CODE,
     ): Boolean {
-        if (currentVersionCode > 0 && candidate.versionCode > 0 && currentVersionCode != candidate.versionCode) {
-            return candidate.versionCode > currentVersionCode
+        return com.xjtu.toolbox.bulletin.isNewerMobileVersion(current, currentVersionCode, candidate.version, candidate.versionCode) {
+            if (track == UpdateTrack.DEV) newerThanLocalBuild(current, candidate, localCommitMillis) else null
         }
-        if (track == UpdateTrack.DEV) {
-            newerThanLocalBuild(current, candidate, localCommitMillis)?.let { return it }
-        }
-        return BulletinRules.compareVersions(current, candidate.version) < 0
     }
 
     /**
@@ -582,7 +575,7 @@ object AppUpdater {
                     client.newCall(if (pr) com.xjtu.toolbox.community.SecureGithubSession.get().authorize(request) else request)
                 },
                 beforeRequest = beforeRequest,
-                refusal = { code -> AppStrings.current.updateGithubAuthRefused.takeIf { pr && code in listOf(401, 403) } },
+                refusal = { code -> if (pr) prRefusal(code) else null },
                 onProgress = onProgress,
             ).run((listOf(info.downloadUrl) + info.mirrors).filter { it.isNotBlank() }.distinct())
             if (pr) {
@@ -597,6 +590,13 @@ object AppUpdater {
             if (!partial.renameTo(target)) error(AppStrings.current.updateSaveApkFailed)
             target
         }
+    }
+
+    /** PR 测试包要用 GitHub 登录下载，被拒绝时说明原因；null 是别的错误。 */
+    internal fun prRefusal(code: Int): String? = when (code) {
+        401 -> AppStrings.current.updateGithubLoginExpired
+        403 -> AppStrings.current.updateGithubAuthRefused
+        else -> null
     }
 
     /** 别的版本下到一半或装完留下的包，放过一天就清掉。 */

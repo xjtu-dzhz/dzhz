@@ -4,6 +4,14 @@ package com.xjtu.toolbox.community
 // DiscussionCommentActions.kt。界面改用 MIUIX，按论坛楼层重排：主帖卡片、N 楼、楼主标记、楼中楼预览、
 // 表情回应、投票、引用、分享、关闭 / 锁定 / 折叠、底部回帖栏、全屏编辑页（编辑 / 预览）。
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.key
+import io.github.dzhz.ui.page.PageLevel
+import io.github.dzhz.ui.page.underPageLevel
+import io.github.dzhz.ui.page.rememberPageLevel
+import io.github.dzhz.ui.page.PageLevelContent
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -31,7 +39,6 @@ import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.dzhz.ui.platform.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.ui.focus.FocusRequester
@@ -226,25 +233,23 @@ fun DiscussionDetailScreen(
         LaunchedEffect(text) { com.xjtu.toolbox.platform.showFailure(text); vm.message = null }
     }
 
-    // 开全屏编辑页时帖子页会被销毁：大标题折叠这类 rememberSaveable 状态存在这里，编辑完回来原样
-    val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    AnimatedContent(
-        targetState = editor?.takeUnless { it.inline },
-        contentKey = { it?.let { t -> "editor:${t.hashCode()}" } ?: "detail" },
-        transitionSpec = { communitySlide(forward = targetState != null) },
-        label = "detailEditor",
-    ) { shownEditor ->
     // ── 全屏编辑页：编辑回复 / 编辑主帖 ──
-    if (shownEditor != null) {
-        val target = shownEditor
-        CommunityEditor(
-            target = target,
-            discussion = discussion,
-            onClose = { editor = null },
-            mentionCandidates = participants,
-            onSubmit = { title, body -> vm.submit(target, title, body) },
-        )
-    } else saved.SaveableStateProvider("detail") {
+    val editing = editor?.takeUnless { it.inline }
+    val editorLevel = rememberPageLevel(editing != null)
+    // 滑出去之前还要画着；滑完再放下，下次打开是新的一份，不接着上次放弃的内容写
+    var shownEditor by remember { mutableStateOf<EditorTarget?>(null) }
+    editing?.let { shownEditor = it }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(editing) {
+        if (editing != null) {
+            focusManager.clearFocus()
+        } else {
+            snapshotFlow { editorLevel.cover }.first { it == 0f }
+            shownEditor = null
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().underPageLevel(editorLevel)) {
     CommunityPage(
         title = discussion.category.name,
         onBack = onBack,
@@ -264,7 +269,9 @@ fun DiscussionDetailScreen(
                 discussion = discussion,
                 canReply = canReply,
                 target = editor?.takeIf { it.inline },
-                onClearTarget = { editor = null },
+                // 回帖栏一直在编辑页下面：发完只收自己的，别把正在改的那页关掉
+                onClearTarget = { if (editor?.inline == true) editor = null },
+                covered = editing != null,
                 mentionCandidates = participants,
                 onReact = vm::reactDiscussion,
                 sending = vm.sendingReply != null,
@@ -353,6 +360,18 @@ fun DiscussionDetailScreen(
             }
         }
     }
+    }
+    shownEditor?.let { target ->
+        key(target) {
+            CommunityEditor(
+                level = editorLevel,
+                target = target,
+                discussion = discussion,
+                onClose = { editor = null },
+                mentionCandidates = participants,
+                onSubmit = { title, body -> vm.submit(target, title, body) },
+            )
+        }
     }
     }
 }
@@ -536,6 +555,8 @@ private fun ReplyComposer(
     onSend: (EditorTarget, String) -> Unit,
     onSentShown: () -> Unit,
     onEdit: () -> Unit,
+    /** 全屏编辑页正盖在上面，焦点在它那里。 */
+    covered: Boolean,
 ) {
     val colors = DzhzTheme.colors
     val strings = CommunityStrings.current
@@ -568,7 +589,7 @@ private fun ReplyComposer(
             field = TextFieldValue()
             preview = false
             onClearTarget()
-            focusManager.clearFocus()
+            if (!covered) focusManager.clearFocus()
         }
         onSentShown()
     }
@@ -673,6 +694,7 @@ private fun ReplyComposer(
 /** 编辑已有内容的全屏页：编辑回复、编辑主帖。回帖走 [ReplyComposer]。 */
 @Composable
 private fun CommunityEditor(
+    level: PageLevel,
     target: EditorTarget,
     discussion: GithubDiscussion,
     onClose: () -> Unit,
@@ -698,7 +720,6 @@ private fun CommunityEditor(
     var confirmDiscard by remember { mutableStateOf(false) }
     val dirty = body != initialBody || (withTitle && title != discussion.title)
     val close = { if (!sending) { if (dirty && body.isNotBlank()) confirmDiscard = true else onClose() } }
-    BackHandler(onBack = close)
 
     val pageTitle = when (target) {
         EditorTarget.NewComment -> strings.replyOpTitle
@@ -729,7 +750,8 @@ private fun CommunityEditor(
             if (withTitle) {
                 TextField(
                     value = title,
-                    onValueChange = { if (it.length <= 256) title = it },
+                    onValueChange = { title = it },
+                    maxCount = 256,
                     label = strings.titleLabel,
                     singleLine = true,
                     enabled = !sending,
@@ -750,39 +772,41 @@ private fun CommunityEditor(
     }
     val submitText = if (sending) (if (isEdit) strings.savingAction else strings.sendingAction) else submitLabel
 
-    CommunityPage(
-        title = pageTitle,
-        onBack = close,
-        actions = {
-            // 顶栏文字动作：与右侧圆钮同一套 COUI 玻璃材质（原版 text 分支，40dp 高胶囊）
-            GlassToolbarTextButton(
-                text = submitText,
-                onClick = submit,
-                enabled = canSubmit,
+    PageLevelContent(level, onBack = close) {
+        CommunityPage(
+            title = pageTitle,
+            onBack = close,
+            actions = {
+                // 顶栏文字动作：与右侧圆钮同一套 COUI 玻璃材质（原版 text 分支，40dp 高胶囊）
+                GlassToolbarTextButton(
+                    text = submitText,
+                    onClick = submit,
+                    enabled = canSubmit,
+                )
+            },
+        ) { top ->
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .verticalScroll(rememberReportedScrollState())
+                    .tabContentBottomPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = top + 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = form,
             )
-        },
-    ) { top ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .imePadding()
-                .verticalScroll(rememberReportedScrollState())
-                .tabContentBottomPadding()
-                .padding(horizontal = 16.dp)
-                .padding(top = top + 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = form,
-        )
-    }
+        }
 
-    if (confirmDiscard) {
-        RoundDialog(
-            show = true,
-            title = strings.discardEditTitle,
-            summary = strings.discardEditSummary,
-            onDismissRequest = { confirmDiscard = false },
-        ) {
-            DialogButtons(strings.discardAction, { confirmDiscard = false; onClose() }, cancel = strings.keepWritingAction, onCancel = { confirmDiscard = false }, danger = true)
+        if (confirmDiscard) {
+            RoundDialog(
+                show = true,
+                title = strings.discardEditTitle,
+                summary = strings.discardEditSummary,
+                onDismissRequest = { confirmDiscard = false },
+            ) {
+                DialogButtons(strings.discardAction, { confirmDiscard = false; onClose() }, cancel = strings.keepWritingAction, onCancel = { confirmDiscard = false }, danger = true)
+            }
         }
     }
 }

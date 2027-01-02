@@ -119,6 +119,30 @@ internal object SyncRowMerger {
         return hashes
     }
 
+    /** [relPath] 的内容从 [now] 还原成 [restored] 之后，基线 [base] 该是什么样，逐行按 [baselineAfterUndo]。读不出来就整个文件都去掉。 */
+    fun hashesAfterUndo(base: Map<String, String>, relPath: String, now: String?, restored: String?, current: Boolean): Map<String, String> {
+        val (here, others) = base.entries.partition { SyncValueCodec.splitEntryKey(it.key)?.first == relPath }
+        val settled = runCatching {
+            fun filesOf(text: String?) = listOfNotNull(text?.let { ArchiveFile("", relPath, it) })
+            val before = hashLocalRows(filesOf(now))
+            val after = hashLocalRows(filesOf(restored))
+            // 只认节次的旧键对不上行，去掉
+            val outdated = sectionKeys(filesOf(now)) + sectionKeys(filesOf(restored)) - before.keys - after.keys
+            here.filter { it.key !in outdated }
+                .mapNotNull { (key, saved) -> baselineAfterUndo(saved, before[key], after[key], current)?.let { key to it } }
+        }.getOrDefault(emptyList())
+        return others.associate { it.key to it.value } + settled
+    }
+
+    /** 旧基线只记到节次，同一行在那里是另一个键。 */
+    fun sectionKeys(files: List<ArchiveFile>): Set<String> {
+        val family = ArchiveRowFamilies.Family.CUSTOM_COURSES
+        val raw = files.firstOrNull { it.suffix.isEmpty() && it.relPath == family.relPath }?.content
+        return parseRowsByKey(family, raw).values.mapNotNullTo(mutableSetOf()) { row ->
+            ArchiveRowFamilies.courseSectionKey(row)?.let { SyncValueCodec.entryKey(family.relPath, it) }
+        }
+    }
+
     fun applyMutation(target: ArchiveImportTarget, m: RowMutation): Boolean {
         val family = ArchiveRowFamilies.of(m.relPath) ?: return true
         if (!target.supportsRowFamily(m.relPath)) return true

@@ -52,6 +52,7 @@ import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.formatByteSize
 import io.github.dzhz.ui.controls.AppFilterChip
@@ -114,15 +115,45 @@ private val DexTypeColor = Color(0xFFF97316)
 private val WebUiTypeColor = Color(0xFF15803D)
 private val JsTypeColor = Color(0xFF7C3AED)
 private val DeclarativeTypeColor = Color(0xFF0F766E)
+private val UnknownTypeColor = Color(0xFF64748B)
 
 private val AllMarketTypes: Set<String> = setOf("dex", "js", "js-v1", "web", "web-ui", "declarative")
+
+internal fun availableMarketTypes(showDex: Boolean): Set<String> =
+    if (showDex) AllMarketTypes else AllMarketTypes - "dex"
+
+internal fun effectiveMarketEntryType(
+    entry: MarketEntry,
+    hostEnv: PluginHostEnvironment?,
+    showDex: Boolean,
+): String? {
+    if (showDex || entry.type != "dex") return entry.type
+    val env = hostEnv ?: return null
+    val selected = MarketArtifactSelector.select(entry, env) as? ArtifactSelectionResult.Selected ?: return null
+    return selected.artifact.runtime.takeUnless { it == "dex" }
+}
+
+internal fun marketFeaturedEntries(
+    entries: List<MarketEntry>,
+    availableTypes: Set<String>,
+    hostEnv: PluginHostEnvironment? = null,
+    showDex: Boolean = true,
+): List<MarketEntry> = entries.filter { entry ->
+    if (!entry.featured) return@filter false
+    val effectiveType = effectiveMarketEntryType(entry, hostEnv, showDex) ?: return@filter false
+    effectiveType in availableTypes
+}
+
+internal fun resolvePluginTypeFallback(manifestType: String?, entryType: String?): String =
+    manifestType ?: entryType ?: "unknown"
 
 private fun pluginTypeColor(type: String): Color = when (type.lowercase()) {
     "web" -> WebTypeColor
     "web-ui" -> WebUiTypeColor
     "js", "js-v1" -> JsTypeColor
     "declarative" -> DeclarativeTypeColor
-    else -> DexTypeColor
+    "dex" -> DexTypeColor
+    else -> UnknownTypeColor
 }
 
 @Composable
@@ -133,7 +164,8 @@ private fun pluginTypeLabel(type: String): String {
         "web-ui" -> strings.pluginTagWebui
         "js", "js-v1" -> strings.pluginTagJs
         "declarative" -> strings.pluginTagDeclarative
-        else -> strings.pluginTagNative
+        "dex" -> strings.pluginTagNative
+        else -> strings.pluginTagUnknown
     }
 }
 
@@ -161,7 +193,7 @@ private fun MobilePluginHost.effectiveSupportedCapabilities(runtime: String): Se
 private val PluginManifest.capabilityRuntime: String
     get() = if (isJs) jsRuntime else type
 
-private enum class MobileMarketSort { Hot, New, Name }
+internal enum class MobileMarketSort { Hot, New, Name }
 
 @Composable
 private fun MobileMarketSort.label(): String {
@@ -216,6 +248,7 @@ fun MobilePluginManagement(
 fun MobilePluginsPage(
     host: MobilePluginHost,
     onBack: () -> Unit,
+    settingsAvailable: Boolean = true,
     onOpenDetail: (String) -> Unit,
 ) {
     val strings = CoreStrings.current
@@ -273,8 +306,10 @@ fun MobilePluginsPage(
         title = strings.routeTitlePlugins,
         onBack = onBack,
         actions = {
-            GlassToolbarActionButton(onClick = { showSettings = true }) {
-                Icon(Icons.Default.Tune, contentDescription = strings.pluginSettingsDesc)
+            if (settingsAvailable) {
+                GlassToolbarActionButton(onClick = { showSettings = true }) {
+                    Icon(Icons.Default.Tune, contentDescription = strings.pluginSettingsDesc)
+                }
             }
         },
         bottomContent = {
@@ -361,7 +396,7 @@ fun MobilePluginsPage(
                         host = host,
                         installed = host.records.associate { it.id to it.versionCode },
                         settingsRevision = settingsRevision,
-                        onOpenSettings = { showSettings = true },
+                        onOpenSettings = { if (settingsAvailable) showSettings = true },
                         onOpenEntry = { entry -> onOpenDetail(entry.id) },
                         modifier = Modifier.fillMaxSize(),
                         glassTop = page.top,
@@ -371,7 +406,7 @@ fun MobilePluginsPage(
             }
         }
 
-        if (showSettings) {
+        if (settingsAvailable && showSettings) {
             MobilePluginSettingsSheet(
                 host = host,
                 onDismiss = {
@@ -502,9 +537,11 @@ private fun MobileMarketTab(
 ) {
     val strings = CoreStrings.current
     val scope = rememberCoroutineScope()
+    val showDex = LocalDeviceCapabilities.current.showDexPlugins
+    val availableTypes = remember(showDex) { availableMarketTypes(showDex) }
     var query by rememberSaveable { mutableStateOf("") }
     var sort by remember { mutableStateOf(MobileMarketSort.Hot) }
-    var types by remember { mutableStateOf(AllMarketTypes) }
+    var types by remember(availableTypes) { mutableStateOf(availableTypes) }
     var tags by remember { mutableStateOf(emptySet<String>()) }
     var openMenu by remember { mutableStateOf<String?>(null) }
 
@@ -540,9 +577,18 @@ private fun MobileMarketTab(
 
     val entries = index?.entries.orEmpty()
     val allTags = index?.tags.orEmpty()
-    val shown = filterAndSortMarketEntries(entries, types, tags, query, sort)
-    val featured = entries.filter { it.featured }
-    val browsing = marketIsBrowsing(query, tags, types)
+    val hostEnv = host.hostEnvironment
+    val shown = filterAndSortMarketEntries(
+        entries = entries,
+        types = types.intersect(availableTypes),
+        tags = tags,
+        query = query,
+        sort = sort,
+        hostEnv = hostEnv,
+        showDex = showDex,
+    )
+    val featured = marketFeaturedEntries(entries, availableTypes, hostEnv = hostEnv, showDex = showDex)
+    val browsing = marketIsBrowsing(query, tags, types, availableTypes)
 
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scrollBehavior)
@@ -574,6 +620,8 @@ private fun MobileMarketTab(
                     allTags = allTags,
                     openMenu = openMenu,
                     onOpenMenuChange = { openMenu = it },
+                    availableTypes = availableTypes,
+                    showDex = showDex,
                 )
             }
 
@@ -670,14 +718,19 @@ private fun loadMarketCatalog(
     }
 }
 
-private fun filterAndSortMarketEntries(
+internal fun filterAndSortMarketEntries(
     entries: List<MarketEntry>,
     types: Set<String>,
     tags: Set<String>,
     query: String,
     sort: MobileMarketSort,
+    hostEnv: PluginHostEnvironment? = null,
+    showDex: Boolean = true,
 ): List<MarketEntry> = entries
-    .filter { entry -> entry.type in types }
+    .filter { entry ->
+        val effectiveType = effectiveMarketEntryType(entry, hostEnv, showDex) ?: return@filter false
+        effectiveType in types
+    }
     .filter { entry -> tags.isEmpty() || entry.tags.any { it in tags } }
     .filter { entry ->
         query.isBlank() ||
@@ -692,8 +745,12 @@ private fun filterAndSortMarketEntries(
         }
     }
 
-private fun marketIsBrowsing(query: String, tags: Set<String>, types: Set<String>): Boolean =
-    query.isBlank() && tags.isEmpty() && types.size == AllMarketTypes.size
+private fun marketIsBrowsing(
+    query: String,
+    tags: Set<String>,
+    types: Set<String>,
+    availableTypes: Set<String> = AllMarketTypes,
+): Boolean = query.isBlank() && tags.isEmpty() && types.size == availableTypes.size
 
 private fun shouldShowMarketLoading(hasIndex: Boolean, loading: Boolean, loadError: String?): Boolean =
     !hasIndex && (loading || loadError == null)
@@ -711,6 +768,8 @@ private fun MarketFilterBar(
     allTags: List<String>,
     openMenu: String?,
     onOpenMenuChange: (String?) -> Unit,
+    availableTypes: Set<String> = AllMarketTypes,
+    showDex: Boolean = true,
 ) {
     val strings = CoreStrings.current
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
@@ -742,7 +801,7 @@ private fun MarketFilterBar(
             }
             Box {
                 AppFilterChip(
-                    selected = types.size != AllMarketTypes.size,
+                    selected = types.size != availableTypes.size,
                     onClick = { onOpenMenuChange("type") },
                     label = strings.pluginTypeLabel,
                     opensMenu = true,
@@ -752,13 +811,13 @@ private fun MarketFilterBar(
                     onDismissRequest = { onOpenMenuChange(null) },
                     morph = MenuMorph.FromTab,
                 ) {
-                    val groups = listOf(
-                        setOf("dex") to strings.pluginTypeDexName,
-                        setOf("js", "js-v1") to strings.pluginTypeJsName,
-                        setOf("web") to strings.pluginTypeWebName,
-                        setOf("web-ui") to strings.pluginTypeWebuiName,
-                        setOf("declarative") to strings.pluginTypeDeclarativeName,
-                    )
+                    val groups = buildList {
+                        if (showDex) add(setOf("dex") to strings.pluginTypeDexName)
+                        add(setOf("js", "js-v1") to strings.pluginTypeJsName)
+                        add(setOf("web") to strings.pluginTypeWebName)
+                        add(setOf("web-ui") to strings.pluginTypeWebuiName)
+                        add(setOf("declarative") to strings.pluginTypeDeclarativeName)
+                    }
                     groups.forEach { (groupKeys, label) ->
                         val selected = groupKeys.any { it in types }
                         check(label, selected) {
@@ -1001,6 +1060,13 @@ private fun PluginIconTile(name: String, iconName: String, type: String, size: D
     }
 }
 
+internal fun checkedPluginLink(url: String): String? = try {
+    PluginRepoUrlParser.requireSafePublicHttpsUrl(url)
+} catch (invalid: IllegalArgumentException) {
+    invalid.message?.let { showFailure(it) }
+    null
+}
+
 @Composable
 private fun MobilePluginSettingsSheet(
     host: MobilePluginHost,
@@ -1008,15 +1074,17 @@ private fun MobilePluginSettingsSheet(
     onInstallFromFile: () -> Unit,
 ) {
     val strings = CoreStrings.current
-    var indexUrl by remember { mutableStateOf(PluginCatalogSettings.url) }
-    fun updateUrl(url: String) {
-        indexUrl = url
-        PluginCatalogSettings.url = url
+    val initialUrl = remember { PluginCatalogSettings.url }
+    var indexUrl by remember { mutableStateOf(initialUrl) }
+    fun saveCatalog() {
+        val url = indexUrl.trim().ifBlank { PluginCatalogSettings.DEFAULT_INDEX_URL }
+        if (url == initialUrl) return
+        checkedPluginLink(url)?.let { PluginCatalogSettings.url = it }
     }
 
     RoundSheet(
         show = true,
-        onDismissRequest = onDismiss,
+        onDismissRequest = { saveCatalog(); onDismiss() },
         title = strings.pluginSettingsDesc,
         halfFirst = false,
         sideMargin = 0.dp,
@@ -1040,7 +1108,7 @@ private fun MobilePluginSettingsSheet(
                 ) {
                     TextField(
                         value = indexUrl,
-                        onValueChange = ::updateUrl,
+                        onValueChange = { indexUrl = it },
                         label = strings.pluginSettingsIndexUrl,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -1056,7 +1124,7 @@ private fun MobilePluginSettingsSheet(
                     trailing = {
                         PillButton(
                             text = strings.pluginSettingsResetBtn,
-                            onClick = { updateUrl(PluginCatalogSettings.DEFAULT_INDEX_URL) },
+                            onClick = { indexUrl = PluginCatalogSettings.DEFAULT_INDEX_URL },
                             small = true,
                             enabled = indexUrl != PluginCatalogSettings.DEFAULT_INDEX_URL,
                         )
@@ -1069,7 +1137,7 @@ private fun MobilePluginSettingsSheet(
                 ArrowPreference(
                     title = strings.pluginSettingsInstallFileTitle,
                     summary = strings.pluginSettingsInstallFileSub,
-                    onClick = onInstallFromFile,
+                    onClick = { saveCatalog(); onInstallFromFile() },
                 )
                 PreferenceItem(
                     title = strings.pluginSettingsClearCacheTitle,
@@ -1101,7 +1169,9 @@ private fun MobilePluginSettingsSheet(
                 ) {
                     TypeLegendRow("web", strings.pluginTypeWebDesc)
                     TypeLegendRow("js-v1", strings.pluginTypeJsDesc)
-                    TypeLegendRow("dex", strings.pluginTypeDexDesc)
+                    if (LocalDeviceCapabilities.current.showDexPlugins) {
+                        TypeLegendRow("dex", strings.pluginTypeDexDesc)
+                    }
                     TypeLegendRow("web-ui", strings.pluginTypeWebuiDesc)
                     TypeLegendRow("declarative", strings.pluginTypeDeclarativeDesc)
                 }
@@ -1204,7 +1274,7 @@ fun MobilePluginDetailScreen(
     val broken = record != null && record.id in host.brokenIds
     val usable = record != null && record.enabled && !broken
     val name = manifest?.name ?: candidateEntry?.name.orEmpty()
-    val type = manifest?.type ?: candidateEntry?.type ?: "dex"
+    val type = resolvePluginTypeFallback(manifest?.type, candidateEntry?.type)
     val isWeb = manifest?.isWeb ?: candidateEntry?.isWeb ?: false
     val isWebUi = manifest?.isWebUi ?: candidateEntry?.isWebUi ?: false
     val offer = resolvePluginOffer(record, candidateEntry)
@@ -1274,7 +1344,7 @@ fun MobilePluginDetailScreen(
                 notes = notes,
                 notesUrl = notesUrl,
                 hasUpdate = record != null && offer != null,
-                onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                onOpenUrl = { url -> checkedPluginLink(url)?.let { runCatching { uriHandler.openUri(it) } } },
             )
 
             // Toggles & Pages (installed only)
@@ -1312,7 +1382,7 @@ fun MobilePluginDetailScreen(
                 binding = binding,
                 candidateSource = candidateSource,
                 installedSizeBytes = installedSizeBytes,
-                onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                onOpenUrl = { url -> checkedPluginLink(url)?.let { runCatching { uriHandler.openUri(it) } } },
             )
 
             // Uninstall
@@ -2438,7 +2508,7 @@ private fun MobileInstallDialogHost(
     val verb = if (isUpdate) strings.pluginActionUpdate else strings.pluginActionInstall
     val name = manifest?.name ?: entry?.name
     val version = manifest?.version ?: entry?.version
-    val type = manifest?.type ?: entry?.type ?: "dex"
+    val type = resolvePluginTypeFallback(manifest?.type, entry?.type)
 
     val supportedCaps = host.effectiveSupportedCapabilities(manifest?.capabilityRuntime ?: type)
     val capState = remember(ready, supportedCaps) {
@@ -2488,6 +2558,7 @@ private fun MobileInstallDialogHost(
                 )
 
                 else -> InstallDialogReviewBody(
+                    modifier = Modifier.weight(1f, fill = false),
                     flow = flow,
                     ready = ready,
                     manifest = manifest,
@@ -2495,7 +2566,7 @@ private fun MobileInstallDialogHost(
                     isUpdate = isUpdate,
                     capState = capState,
                     consentDecisions = consentDecisions,
-                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                    onOpenUrl = { url -> checkedPluginLink(url)?.let { runCatching { uriHandler.openUri(it) } } },
                 )
             }
 
@@ -2659,11 +2730,12 @@ private fun InstallDialogReviewBody(
     capState: InstallCapabilityState,
     consentDecisions: MutableMap<String, Boolean>,
     onOpenUrl: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val strings = CoreStrings.current
     val common = CommonStrings.current
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(max = 320.dp)
             .verticalScroll(rememberScrollState()),

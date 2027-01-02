@@ -8,6 +8,9 @@ import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.compose.foundation.layout.Arrangement
 import io.github.dzhz.ui.controls.AppCheckRow
 import io.github.dzhz.ui.controls.AppOptionGroup
+import io.github.dzhz.ui.overlay.rememberPreviewMenu
+import io.github.dzhz.ui.overlay.previewMenuAnchor
+import io.github.dzhz.ui.overlay.PreviewMenu
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -33,6 +36,7 @@ import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.input.appCombinedClickable
+import io.github.dzhz.ui.motion.SoftSwap
 import io.github.dzhz.ui.motion.sharedText
 import androidx.compose.ui.graphics.Shape
 
@@ -253,7 +257,7 @@ internal fun ActivityListPage(
                             if (!selecting) picked.clear()
                         },
                     ) {
-                        androidx.compose.animation.Crossfade(selecting, label = "batchIcon") { on ->
+                        SoftSwap(selecting, blur = 4.dp) { on ->
                             Icon(
                                 if (on) Icons.Default.Close else Icons.Default.Download,
                                 contentDescription = if (on) strings.batchExitDesc else strings.batchDownloadDesc,
@@ -664,28 +668,21 @@ private fun LmsActivityCard(
     onAskAgent: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-    Box {
-        LmsActivityCardBody(
-            activity = activity,
-            courseName = courseName,
-            shape = shape,
-            submitted = submitted,
-            selected = selected,
-            enabled = enabled,
-            onLongPress = onAskAgent?.let { { menuOpen = true } },
-            onClick = onClick,
-        )
-        if (onAskAgent != null) {
-            io.github.dzhz.ui.overlay.AppDropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
-                morph = io.github.dzhz.ui.overlay.MenuMorph.FromRow,
-            ) {
-                option(LmsStrings.current.askXiaodai) { onAskAgent() }
-            }
-        }
+    val menu = rememberPreviewMenu()
+    if (onAskAgent != null) PreviewMenu(menu, containerColor = LayerColors.card) {
+        option(LmsStrings.current.askXiaodai) { onAskAgent() }
     }
+    LmsActivityCardBody(
+        activity = activity,
+        courseName = courseName,
+        shape = shape,
+        submitted = submitted,
+        selected = selected,
+        enabled = enabled,
+        anchor = Modifier.previewMenuAnchor(menu),
+        onLongPress = if (onAskAgent != null) menu::open else null,
+        onClick = onClick,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -697,6 +694,8 @@ private fun LmsActivityCardBody(
     submitted: Boolean,
     selected: Boolean?,
     enabled: Boolean,
+    /** 挂长按预览的锚点：只圈住卡片，不带左右留白。 */
+    anchor: Modifier,
     onLongPress: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
@@ -707,6 +706,7 @@ private fun LmsActivityCardBody(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 1.dp)
+            .then(anchor)
             .graphicsLayerAlpha(if (enabled) 1f else 0.45f)
             // 点开时这张卡长成活动详情顶上的信息卡（一镜到底）
             .lmsShared(activityCardKey(activity.id), shape)

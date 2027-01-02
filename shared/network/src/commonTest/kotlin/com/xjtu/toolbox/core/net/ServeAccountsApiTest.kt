@@ -8,7 +8,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -42,8 +41,6 @@ class ServeAccountsApiTest {
         val calls = mutableListOf<Call>()
         val api = CampusAccountsApi(
             createToolboxClient(engine = engineFor(accountsBody, calls)),
-            "",
-            ApiMode.SERVE,
         )
 
         val snapshot = api.accounts()
@@ -78,8 +75,6 @@ class ServeAccountsApiTest {
                         {"id":"2023****0001","accountType":"不认识的身份","lastUsedAt":"不是时间","active":true}]}}""",
                 ),
             ),
-            "",
-            ApiMode.SERVE,
         )
 
         val snapshot = api.accounts()
@@ -90,19 +85,5 @@ class ServeAccountsApiTest {
         val row = snapshot.accounts.single()
         assertEquals(AccountType.UNDERGRADUATE, row.accountType, "认不出的身份落回本科（与其余端同一条兜底）")
         assertNull(row.lastUsedAt, "解不出来的时间就是「没有」，不编")
-    }
-
-    /** campus-api 形态：没有这一族 ⇒ 抛错，而且**一个请求都不发**。 */
-    @Test
-    fun campusApiFormThrowsWithoutCallingAnything() = runTest {
-        val calls = mutableListOf<Call>()
-        val api = CampusAccountsApi(
-            createToolboxClient(engine = engineFor(accountsBody, calls)),
-            "",
-            ApiMode.CAMPUS_API,
-        )
-
-        assertFailsWith<UnsupportedOperationException> { api.accounts() }
-        assertEquals(0, calls.size, "形态不对就不该打这一枪（campus-api 没有 /api/accounts）")
     }
 }

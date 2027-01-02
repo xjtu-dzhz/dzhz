@@ -15,9 +15,11 @@ object RequestCodes {
     const val NOTICE_WIDGET = 1200
     /** + 行号（< WidgetScale.MAX_ROWS = 10）。 */
     const val NOTICE_WIDGET_ROW = 1210
+    const val NOTICE_WIDGET_SCROLL = 1230
     const val TODO_WIDGET = 1300
     /** + 行号（< WidgetScale.MAX_ROWS = 10）。 */
     const val TODO_WIDGET_ROW = 1310
+    const val TODO_WIDGET_SCROLL = 1330
     const val STACK_WIDGET_OPEN = 1400
     const val STACK_WIDGET_CONFIG = 1401
     /**
@@ -32,10 +34,7 @@ object RequestCodes {
     const val NOTICE_ASK_PIDAI = 2001
     const val REMINDER_LIBRARY = 2101
     const val REMINDER_SCHEDULE = 2102
-    const val REMINDER_EXAM = 2103
     const val REMINDER_LMS = 2104
-    /** 所有自建待办的提醒都进收纳页，共用一个。 */
-    const val REMINDER_TODO = 2105
     const val REMINDER_EXAM_CHANGE = 2106
     /** 屁岱简报与定时任务，都进收纳页。 */
     const val REMINDER_PIDAI = 2107

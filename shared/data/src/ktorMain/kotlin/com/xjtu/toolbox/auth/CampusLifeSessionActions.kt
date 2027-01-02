@@ -168,7 +168,7 @@ private fun isFitnessExpired(site: KtorFitnessLogin, response: CasResponse, text
 }
 
 /** 经 WebVPN 网关发送图书馆座位请求。 */
-internal suspend fun CampusSession.libraryRequest(call: LibraryRequest): LibraryResponse = inSession {
+suspend fun CampusSession.libraryRequest(call: LibraryRequest): LibraryResponse = inSession {
     if (call.mode != LibraryRequest.Mode.READ) requireForeground()
     val type = LoginType.LIBRARY
     val proxy = LibraryGateway(CampusSession.LIBRARY_GATEWAY, CampusSession.WEBVPN_HOST)
@@ -220,16 +220,16 @@ private fun isLibraryExpired(call: LibraryRequest, response: CasResponse, redire
 }
 
 /** 强制丢弃图书馆登录态并重新完成交互式登录。 */
-internal suspend fun CampusSession.refreshLibraryLogin() = inSession {
+suspend fun CampusSession.refreshLibraryLogin() = inSession {
     invalidateSite(LoginType.LIBRARY)
     ensure(LoginType.LIBRARY, interactive = true)
     Unit
 }
 
-/** 拉取迎新系统个人档案并观测专业变化。 */
-internal suspend fun CampusSession.helloProfile(): HelloProfile = inSession {
+/** 自动补全个人档案和报告时只允许静默登录。 */
+suspend fun CampusSession.helloProfile(interactive: Boolean = false): HelloProfile = inSession {
     withContext(Dispatchers.IO) {
-        route(client).gate.withLock(foreground = true) {
+        route(client).gate.withLock(foreground = !isSilent(interactive)) {
             val auth = HelloLogin(client, visitor, key)
             client.withCasCaller {
                 auth.authenticateSite(
@@ -238,7 +238,7 @@ internal suspend fun CampusSession.helloProfile(): HelloProfile = inSession {
                     "hello",
                     "个人信息系统",
                     XJTULogin.AccountType.UNDERGRADUATE,
-                    silentLogin = false,
+                    silentLogin = isSilent(interactive),
                     mfa = mfa,
                 ) {
                     currentCoroutineContext().ensureActive()
@@ -256,6 +256,7 @@ internal suspend fun CampusSession.helloProfile(): HelloProfile = inSession {
             if (profile.sno.isNotBlank() && profile.sno != account.accountId) throw AuthExpiredException()
             runCatching { MajorHistoryStore.observe(account.accountId, hello.value, profile) }
             hello.value = profile
+            com.xjtu.toolbox.hello.StudentEnrollment.keep(account.accountId, profile)
             profile
         }
     }

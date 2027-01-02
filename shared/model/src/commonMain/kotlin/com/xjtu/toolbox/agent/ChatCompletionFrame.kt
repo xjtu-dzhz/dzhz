@@ -6,7 +6,9 @@ import kotlinx.serialization.json.*
 /** 单条 Chat Completions SSE 数据行；工具执行与重试策略交由调用方负责。 */
 class ChatCompletionFrame private constructor(
     val done: Boolean = false,
+    /** 服务商报的错，没写原因是空串；不是错误帧是 null。 */
     val error: String? = null,
+    val errorCode: String? = null,
     val totalTokens: Long? = null,
     val finishReason: String? = null,
     val content: String? = null,
@@ -28,8 +30,7 @@ class ChatCompletionFrame private constructor(
                 val obj = error as? JsonObject
                 val message = (error as? JsonPrimitive)?.content ?: obj?.text("message")
                 val code = (obj?.get("code") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-                val detail = message.orEmpty() + (code?.let { "（$it）" } ?: "")
-                return ChatCompletionFrame(error = detail.ifBlank { "未知错误" })
+                return ChatCompletionFrame(error = message.orEmpty(), errorCode = code)
             }
             // usage 可能在 finish_reason 之后随空 choices 数组单独到达。
             val usage = event["usage"] as? JsonObject

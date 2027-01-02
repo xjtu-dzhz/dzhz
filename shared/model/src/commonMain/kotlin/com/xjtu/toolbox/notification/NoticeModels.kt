@@ -30,18 +30,28 @@ fun List<Notification>.settleUndated(): List<Notification> {
 
 /**
  * 某一页的抓取结果。[hasMore] 表示站点分页里还有下一页，不是「这一页是不是空的」。
- * [failed]：没抓到页面（断网、站点打不开），[items] 为空不代表站点没有通知；推送不能据此推进水位。
+ * [failed]：没抓到页面（断网、站点打不开）或认不出来，[items] 为空不代表站点没有通知；推送不能据此推进水位。
+ * [unrecognized]：页面取到了但认不出来，多半是改版；这时 [failed] 也为 true。
  */
 data class NotificationPage(
     val items: List<Notification>,
     val hasMore: Boolean,
     val failed: Boolean = false,
+    val unrecognized: Boolean = false,
 )
 
 data class MergedNotificationPage(
     val items: List<Notification>,
     val skipped: Set<NotificationSource>,
     val hasMore: Boolean,
+    /**
+     * 还有下一页的来源各翻到了哪天；翻完的、这次没取到的、整页没写日期的不在里面。
+     * 取数的一端说不清是哪几个来源还有时，按这一页里出现过的来源算。
+     */
+    val reached: Map<NotificationSource, LocalDate> =
+        if (hasMore) items.filter { it.dated }.groupBy { it.source }.mapValues { (_, own) -> own.minOf { it.date } } else emptyMap(),
+    /** [skipped] 里页面取到了但认不出来的那些。 */
+    val unrecognized: Set<NotificationSource> = emptySet(),
 ) {
     /** 一条都没拉到、又有来源失败：多半是断网，不能当成「这些来源都没有通知」。 */
     fun nothingFetched(): Boolean = items.isEmpty() && skipped.isNotEmpty()

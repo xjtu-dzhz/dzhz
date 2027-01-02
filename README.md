@@ -13,19 +13,23 @@
 ![GitHub Stars](https://img.shields.io/github/stars/xjtu-dzhz/dzhz?style=social)
 <br>
 
-![android](https://img.shields.io/badge/platforms-Android-green)
-![desktop](https://img.shields.io/badge/Desktop%20%28Win%2FLinux%2FmacOS%29-blueviolet)
-![web](https://img.shields.io/badge/Web%20%28wasm%29-teal)&nbsp;&nbsp;
-![minSdk](https://img.shields.io/badge/minSdk-31%20(Android%2012)-blue)
-![version](https://img.shields.io/github/v/release/xjtu-dzhz/dzhz?label=version&color=orange)
+![Android](https://img.shields.io/badge/Android-2ea44f)
+![Windows](https://img.shields.io/badge/Windows-2ea44f)
+![macOS](https://img.shields.io/badge/macOS-2ea44f)
+![Linux](https://img.shields.io/badge/Linux-2ea44f)
+![网页](https://img.shields.io/badge/%E7%BD%91%E9%A1%B5-2ea44f)
+![iOS 筹备中](https://img.shields.io/badge/iOS-%E7%AD%B9%E5%A4%87%E4%B8%AD-lightgrey)
+![鸿蒙 筹备中](https://img.shields.io/badge/%E9%B8%BF%E8%92%99-%E7%AD%B9%E5%A4%87%E4%B8%AD-lightgrey)
+<br>
+![最新版本](https://img.shields.io/github/v/release/xjtu-dzhz/dzhz?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=orange)
 
 </div>
 
-> 泰山不让土壤，故能成其大。&nbsp;&nbsp;&nbsp;&nbsp;——李斯《谏逐客书》
+> 东方为岱宗者，言万物更相代于东方也。&nbsp;&nbsp;&nbsp;&nbsp;——班固《白虎通》
 
-面向**西安交通大学学生**的校园工具箱。 
+面向**西安交通大学学生**的跨平台校园工具箱，基于 Kotlin Multiplatform 与 Compose Multiplatform 构建，各端共享业务逻辑与界面实现。
 
-基于 Kotlin Multiplatform（KMP）开发，Android 为主，另有桌面端与网页端；便捷使用学校服务，校园服务请求直接由设备访问学校系统，**不经过**项目自建业务中转服务器。我们重视你的隐私！
+移动端与桌面端直连学校系统，账号凭据与查询数据均不经项目服务器中转。
 
 ## 📥 下载安装
 
@@ -33,159 +37,101 @@
 
 | 平台 | 获取方式 |
 |------|------|
-| Android 12 及以上 | [直接下载最新正式版](https://dl.dzhz.top/apk/latest/app-release.apk)；也可以在 [GitHub Releases](https://github.com/xjtu-dzhz/dzhz/releases/latest) 下载 `app-release.apk` |
-| Windows | [GitHub Releases](https://github.com/xjtu-dzhz/dzhz/releases/latest) 下载 `xjtu-dzhz-<版本>.exe` |
-| Linux | 同上，Debian / Ubuntu 用 `.deb`，其他发行版用 `linux-x64.tar.gz` |
-| macOS（仅 Apple Silicon / arm64） | [GitHub Releases](https://github.com/xjtu-dzhz/dzhz/releases/latest) 下载 `xjtu-dzhz-<版本>.dmg` |
-| 网页 | 没有公共部署，需要自己运行 serve 模式，见 [`docs/api-contract.md`](docs/api-contract.md) |
+| Android 12 及以上 | [直接下载](https://dl.dzhz.top/apk/latest/app-release.apk) |
+| Windows | [Releases](https://github.com/xjtu-dzhz/dzhz/releases/latest) 中的 `.exe` |
+| macOS（Apple 芯片） | [Releases](https://github.com/xjtu-dzhz/dzhz/releases/latest) 中的 `.dmg`，[首次打开说明](docs/install.md#macos-首次打开) |
+| Linux | [Releases](https://github.com/xjtu-dzhz/dzhz/releases/latest) 中的 `.deb` 或 `.tar.gz` |
+| 网页 | [自行部署](docs/web.md) |
+| iOS | 筹备中，可[自行签名安装](docs/ios.md) |
+| 鸿蒙 | 筹备中 |
 
-安装后在「设置 → 更新」检查新版本；Android 端想提前体验开发中的功能可以开启「接收预览版更新」，预览版与正式版能互相覆盖安装。
-
-> [!NOTE]
-> macOS 版暂无 Intel（x86_64）构建，且未做 Apple 开发者签名与公证。请把 `xjtu-dzhz.app` 拖入「应用程序」（`/Applications`）后，首次在访达中右键选择「打开」（或在「系统设置 → 隐私与安全性」中点「仍要打开」）；若提示「已损坏」，在终端执行 `xattr -dr com.apple.quarantine /Applications/xjtu-dzhz.app` 后再打开。macOS 端在「设置 → 更新」检查到新版后会出现「更新到 v…」一行，需再点击该行打开发布页，然后手动下载新 `.dmg` 覆盖安装（不会自动安装），详见 [`docs/desktop.md`](docs/desktop.md#macos-安装包)。
-
-<details>
-<summary>🔐 验证官方签名</summary>
-
-请只从官网 [dzhz.top](https://dzhz.top)、本仓库的 Releases 或应用内更新获取安装包，不要安装群聊里转发的。来源不确定时，按下面的方法核对签名；对不上就不要安装，也不要在里面登录。
-
-#### 官方包名
-
-- **正式版 / 测试版（Beta）**：`com.xjtu.toolbox`
-- **开发版（独立应用「岱宗盒子 Dev」）**：`com.xjtu.toolbox.dev`
-- 说明：PR 测试包（`com.xjtu.toolbox.pr`）使用仓库公开的测试签名 `app/pr-test.keystore`，**不属于官方正式签名**。
-
-#### 官方签名证书指纹
-
-| 项目 | 值 |
-|---|---|
-| 签名方案 | APK Signature Scheme v3（RSA 2048-bit） |
-| 证书 DN | `CN=XJTUApp, OU=Dev, O=Personal, L=Xian, ST=Shaanxi, C=CN` |
-| 证书 SHA-256（冒号大写） | `FF:17:8F:0A:0B:B0:B1:29:95:0E:BF:21:74:3F:E7:99:02:97:20:04:22:D2:D1:75:3C:A3:F8:B3:9F:53:2A:8D` |
-| 证书 SHA-256（连续小写） | `ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d` |
-| 证书 SHA-1 | `02:89:17:8A:2A:D4:EE:7B:E8:D1:8D:85:C0:8D:AC:69:82:BA:55:05` |
-
-#### 手机端验证
-
-- **AppVerifier**：选择已安装应用或下载的 APK 文件，核对包名与签名证书 SHA-256 / SHA-1 指纹与上表完全一致。
-- **MT 管理器**：点击下载的 APK（或通过「安装包提取」定位已安装应用）查看「APK 信息 / 签名」，核对证书 SHA-256、SHA-1 与 DN。
-
-#### 电脑端验证
-
-使用 Android SDK `build-tools` 中的 `apksigner` 校验 APK 签名并打印证书：
-
-```bash
-apksigner verify --print-certs app-release.apk
-```
-
-核对输出中的 `certificate DN`、`certificate SHA-256 digest` 与 `certificate SHA-1 digest` 是否与上表一致（十六进制指纹对比时忽略大小写与冒号分隔即可）。6.7.0 起，正式版的 GitHub Release 另附包含所有平台安装包校验和的 `SHA256SUMS.txt`，以及 GitHub 构建溯源证明（Artifact Attestations，可使用 `gh attestation verify` 校验）。
-
-#### ⚠️ 区分「签名证书 SHA-256」与「安装包文件 SHA-256」
-
-- **APK 签名证书 SHA-256 固定不变**：只要官方未更换签名密钥，所有版本的官方正式版、Beta 与 Dev 安装包都使用同一个证书 SHA-256（`ff178f0a...`），用于确认安装包由官方私钥签发、未被篡改或二次打包。
-- **安装包文件 SHA-256 每个版本都不同**：用于校验单个下载文件的完整性，6.7.0 起的正式版请与对应 GitHub Release 中的 `SHA256SUMS.txt` 核对，不要把文件哈希与证书哈希混为一谈。
-
-</details>
+想抢先体验新功能？Android 端可在「设置 → 更新」切换到测试版。
 
 > [!NOTE]
-> 想要在Windows上体验更原生的服务，以及 PyQt + fluent-widgets 风格？快试试 [XJTUToolBox](https://github.com/yan-xiaoo/XJTUToolBox)。岱宗盒子的很多抓取逻辑就是从那里借鉴而来，访问各个系统不卡顿！
+> 岱宗盒子承惠于[仙交百宝箱（XJTUToolBox）](https://github.com/yan-xiaoo/XJTUToolBox)良多，校园系统的诸多查询方法皆源出于此，谨志谢忱。
 >
-> 注：XJTUToolBox 的作者与本项目无关
+> 百宝箱久经打磨，功能扎实，兼顾本科生与研究生系统，访问流畅稳定，桌面端尤为推荐。
 
 ## ✨ 功能一览
 
-| 模块 | 核心能力 |
+| | |
 |:---|:---|
-| 🏠 首页 | 卡片编排 · 主题定制 · 公告投票 |
-| 🎨 界面 | 自有组件库 · 动画交互 · 深色模式 |
-| 📱 适配 | 多端支持 · 平板 · 折叠屏 |
-| 🔐 账号 | CAS · MFA · 多账号隔离 |
-| 📅 日程 | 课表 · 考试 · 日历 · 小组件 |
-| 🎓 教学 | 成绩 · GPA · 考勤 · 评教 |
-| 🏫 教学空间 | 教室查询 · 课程检索 · 教师信息 |
-| 💳 生活 | 校园卡 · 场馆 · 活动 |
-| 📚 学习 | 图书馆 · 思源学堂 · 仲英学辅 |
-| 📰 资讯 | 校园通知 · 校历 · 体测 |
-| 🎮 娱乐 | 学期总结 · 小游戏 · 联机 · 交友 |
-| 💬 社区 | 论坛 · 互动 · 协作 |
-| 🛠️ 反馈 | 建议 · 问题反馈 · 隐私保护 |
-| 💾 数据 | 多账号隔离 · 跨端存档 |
+| 📅 日程 | 课表 · 考试 · 待办 · 系统日历 · 自动勿扰 |
+| 🎓 教务 | 成绩 · 考勤 · 学业进度 · 全校课程 · 评教 · 成绩单与证明 |
+| 📚 学习 | 图书馆选座 · 空闲教室 · 思源学堂 · 教材 · 仲英学辅 |
+| 🏫 校园 | 地图 · 校车 · 官方服务 · 黄页 · 教师主页 · 校历 · 天气 |
+| 💳 生活 | 校园卡 · 付款码 · 加餐券 · 场馆预订 · 活动报名 · 校园体育 |
+| 🎮 课余 | 学期札记 · 年度札记 · 小游戏 · 匹配交友 |
+| 💬 社区 | 讨论 · 投票 · 反馈 |
+| 🎨 外观 | 主题 · 首页卡片编排 · 深色模式 · 平板与折叠屏 |
+| 🧩 插件 | 在线安装 · [自行开发](docs/plugins.md) |
+| 💾 数据 | 多账号 · 存档 · WebDAV 同步 |
 
-### 🌟 特色功能
+### 📱 各平台特色
 
-- **学期总结**：课程、成绩与消费回顾，生成专属学期称号。
-- **图书馆**：三校区空位查询、预约、换座与签到。
-- **思源学堂**：课程、作业、课件、评分与直播回放。
-- **社区**：基于 GitHub Discussions，提供讨论与互动。
-- **多账号**：不同账号的数据相互隔离。
-- **跨端存档**：支持 Android、桌面与 Web 之间导入导出。
+| | |
+|:---|:---|
+| Android | 桌面小组件 · 自动勿扰 · 插件 · 小岱督学 · 触控笔批注 |
+| iOS（筹备中） | 主屏幕与锁屏小组件 · 灵动岛 · 系统日历 · 课前提醒 |
+| 鸿蒙（筹备中） | 桌面卡片 · 实况窗 · 星闪联机 · 离线文字识别 |
+| 桌面端 | 宽屏布局 · 快捷键 · 右键菜单 · 系统通知 |
+| 网页 | 免安装 · 可部署到服务器 · 跨设备使用 · 数据自管 |
 
-### 🤖 小岱（AI 助手）
+### 🤖 小岱
 
-内置可自定义名称的校园 AI 助手「**小岱**」。支持配置任意兼容 OpenAI API 的模型服务（自备 API Key，推荐 `deepseek-flash`），通过自然语言查询校园信息。
-
-- **校园查询**：课表、成绩、教室、校园卡、通知、思源学堂、体测及仲英学辅
-- **智能交互**：多会话、流式回复、数据卡片、联网搜索与网页阅读（注明出处）
-- **生活助手**：设置闹钟、添加日历事件
-- **本地记忆**：记住个人偏好，支持查看与删除
-- **隐私控制**：外部链接仅填入输入框，不会自动发送；外链图片点击后才加载
+校园 AI 助手，支持校园信息查询、日程管理、定时任务和联网搜索。需自备 API Key，兼容 OpenAI 接口，推荐 `deepseek-flash`。
 
 > [!IMPORTANT]
-> 使用小岱时，相关校园数据会随请求发送至你配置的模型服务。请谨慎选择服务商，并妥善保管 API Key。
+> 使用小岱时，提问内容和相关校园数据会发送至你配置的模型服务。请谨慎选择服务商，仅使用可信的服务，并妥善保管 API Key。
+
+## 🤝 欢迎参与
+
+- **交流**：[社区](https://github.com/xjtu-dzhz/dzhz/discussions)
+- **反馈**：应用内提交，或[提 Issue](https://github.com/xjtu-dzhz/dzhz/issues/new/choose)，请附上版本、机型和复现步骤，**不要粘贴账号、密码、Cookie 或 API Key**
+- **开发**：代码、主题、插件、翻译和测试都欢迎，见[开发规范](CONTRIBUTING.md)，或[加入我们](https://github.com/xjtu-dzhz/dzhz/discussions/new?category=join-us)
 
 ## ⚠️ 使用须知
 
-- **使用规范**：本项目仅供学习与个人信息管理，请遵守学校各系统使用规则，不要高频请求或尝试绕过验证码、访问控制等安全机制。
-- **功能可用性**：学校接口可能调整，具体功能以实际运行情况为准。
-- **数据与隐私**：妥善保管 API Key、账号凭据及下载的个人资料。
-- **排行榜**：达到上榜条件的成绩才会上传至项目自建服务，仅包含游戏标识、分数、昵称及设备级匿名 ID（`ANDROID_ID` 哈希），不包含学号或账号信息；昵称留空即可匿名上榜。
-- **AI 内容**：生成内容可能存在错误，重要信息请以学校官方渠道为准。
-- **项目声明**：本项目为学生个人作品，非西安交通大学官方产品，与学校无隶属关系。
-
-## 🤝 反馈与参与
-
-- 使用问题、建议和交流去 [Discussions](https://github.com/xjtu-dzhz/dzhz/discussions)，App 里「我的 → 社区讨论」看到的就是这里；也可以在 App 里直接提交反馈。
-- 确定是 bug 欢迎提 Issue，请说明应用版本、机型系统、涉及模块与复现步骤；**不要粘贴账号、密码、Cookie 或 API Key**。
-- 学校某个系统挂了或在维护，开一个「校园系统状态」Issue，维护者核实后会发应用内公告。
-- 学校系统接口变动、维护是功能失效最主要的来源，遇到问题欢迎反馈。
-
-欢迎 PR。参与开发前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)，其中规定了版本号、分支、提交与测试要求。
-
-> [!TIP]
-> 想要参与社区审核？或是想频繁的参与开发？欢迎[加入我们](https://github.com/xjtu-dzhz/dzhz/discussions/new?category=join-us)！
+- **项目声明**：本项目为学生开源作品，非西安交通大学官方产品，与学校无隶属关系。
+- **使用规范**：仅供学习与个人信息管理。请遵守学校各系统的使用规则，勿频繁刷新或批量抓取；课件、回放仅供个人学习，请勿外传。
+- **功能可用性**：学校接口可能调整，功能以实际运行情况为准。
+- **AI 内容**：生成内容可能有误，重要信息以学校官方渠道为准。
+- **账号与资料**：请妥善保管账号、密码、API Key 和下载的个人资料。
+- **数据上报**：崩溃日志默认匿名上报；使用统计需你同意，更新后会附一次更新前的版本；不同意时仍会上报一次该选择，附随机编号、应用版本和平台。两项均可在「设置 → 数据与隐私」更改。
+- **排行榜与反馈**：上榜时上传分数、昵称和匿名设备标识，不含学号或账号，昵称留空即为匿名。精选反馈会公开，请勿填写个人信息。
+- **插件**：部分插件与盒子权限相同，可读取登录会话和本机数据，请只安装可信来源。
+- **安装包**：请只从官网、Releases 或应用内更新获取，不要安装他人转发的文件。来源不明时请[核对签名](docs/install.md#核对安卓安装包)，不一致就不要安装，也不要在其中登录。
 
 ## 🛠️ 开发
 
-### 🧰 技术栈
+界面采用自研组件库 [compose-dzhz-ui](https://github.com/xjtu-dzhz/compose-dzhz-ui)。
 
-**Kotlin** · **Compose Multiplatform** · **compose-dzhz-ui** · **OkHttp** · **Ktor** · **Room** · **Kotlin Coroutines** · **Coil**
+[开发规范](CONTRIBUTING.md) · [插件开发](docs/plugins.md) · [主题制作](docs/themes.md) · [全部文档](docs)
 
-### 🚀 构建与测试
+## 🙏 致谢
 
-需要 Android Studio 或 Android SDK（API 37）、JDK 21、Git。
+**饮水思源**
 
-```bash
-git clone --recurse-submodules https://github.com/xjtu-dzhz/dzhz.git
-cd dzhz
-./gradlew assembleDebug        # 产物在 app/build/outputs/apk/debug/
-./gradlew testDebugUnitTest
-```
+岱宗盒子的各项校园服务，皆立足于西安交通大学完备的信息化体系。自开发以来，我们始终受益于网络信息中心建设的统一身份认证与校园网络，也受益于教务处、学生处、图书馆、体育学院、后勤保障部等部门悉心运维的业务系统。此类工作功在长远，却往往不为人所见。岱宗盒子特辟此页，以志其功，并向交大信息化的建设者致以崇高敬意。
 
-Windows 下把 `./gradlew` 换成 `gradlew.bat`。
+感谢通过应用内反馈、官网、GitHub、QQ 群、飞书和集市提出问题与建议的同学。许多修复和功能都始于这些反馈。匿名反馈和群聊中的同学无法逐一列出，在此一并致谢。
 
-桌面端打包不能交叉构建，需在对应系统上执行：macOS（Apple Silicon）运行 `./gradlew :desktop:packageReleaseDmg` 生成 `.dmg`（产物在 `desktop/build/compose/binaries/main-release/dmg/`），Windows 与 Linux 打包任务见 [`docs/desktop.md`](docs/desktop.md)。
+感谢参与开发、设计、测试、翻译和社区管理的同学。
 
-<details>
-<summary>关于release构建</summary>
-Release构建（`./gradlew assembleRelease`）会启用代码压缩与资源收缩。未提供签名配置时生成未签名产物；如需签名，通过环境变量 `KEYSTORE_PATH`、`STORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` 提供，或在本地放置被 Git 忽略的 `release.jks` 与 `keystore.properties`。
-</details>
+<a href="https://github.com/xjtu-dzhz/dzhz/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=xjtu-dzhz/dzhz" alt="参与开发的同学" />
+</a>
 
-## 🔗 相关项目
+以及这些项目：
 
-- [XJTUToolBox](https://github.com/yan-xiaoo/XJTUToolBox) —— 桌面端仙交百宝箱
+- [仲英学辅](https://github.com/xjtu-zyxf/zyxf) · [xjtu-links](https://xjtu-links.com/) · [Open-Meteo](https://open-meteo.com/)：资料、导航与天气
+- [Etoile](https://github.com/JoyinJoester/Etoile)：社区的登录与讨论区代码改编自它
+- [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) · [COUI-Kit](https://github.com/ItosEO/COUI-Kit) · [Glasmio](https://github.com/NEORUAA/Glasmio) · [coui](https://github.com/suqi8/coui) · [Mochi](https://github.com/feice11/mochi-compose)：界面效果
 - [XJTU-Course-Genius](https://github.com/Hz162/XJTU-Course-Genius)
-- [zyxf](https://github.com/Guochaoo/zyxf) —— 仲英学辅资料站
-- [Etoile](https://github.com/JoyinJoester/Etoile) —— Android 原生 GitHub 客户端，社区功能的登录与讨论区代码改编自它
+
+其余来源与许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+应用图标使用「交小西」Q 版形象，已获[交小西制作组](https://space.bilibili.com/3494379805215567)授权，版权归其所有，不适用本仓库的开源许可。本应用不由制作组出品。
 
 ## ⭐ Star 趋势
 
@@ -209,14 +155,6 @@ Release构建（`./gradlew assembleRelease`）会启用代码压缩与资源收�
 ### 🔢 访问计数器
 
 ![Moe Counter](https://count.getloli.com/@dzhz-top-main?theme=booru-jaypee&padding=7&offset=0&align=top&scale=1&pixelated=1&darkmode=auto)
-
-## 🙏 致谢
-
-应用图标使用「交小西」Q 版形象，**图标形象版权归交小西制作组所有**（[B 站主页](https://space.bilibili.com/3494379805215567)），已获得交小西制作组授权。
-
-**本应用为开源项目，不由交小西制作组出品。**
-
-该形象不适用本仓库的 GPL-3.0 许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 📜 开源协议
 

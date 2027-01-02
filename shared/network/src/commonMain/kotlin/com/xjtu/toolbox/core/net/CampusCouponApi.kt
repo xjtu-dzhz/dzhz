@@ -15,19 +15,16 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 加餐券（`egc.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [CouponSource]。 */
+/** 加餐券（`egc.xjtu.edu.cn`）的网页端取数，走 `:server`（`docs/api-contract.md`），实现 [CouponSource]。 */
 class CampusCouponApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : CouponSource {
 
     /** 见类 KDoc：领券端了（`POST /api/coupon/activate`）⇒ 屏上那个按钮照旧画。 */
     override val canActivate: Boolean get() = true
 
     override suspend fun queryCoupons(filter: CouponFilter, page: Int, pageSize: Int): CouponPage {
-        requireServe()
         val data = client.serveData(
             NetworkStrings.current.couponLoadList,
             baseUrl,
@@ -63,7 +60,6 @@ class CampusCouponApi(
     }
 
     override suspend fun getCouponDetail(showCardId: String): CouponDetail {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.couponLoadDetail, baseUrl, DETAIL_PATH, listOf("showCardId" to showCardId))
         // `showCardId` 用**请求给的那个**（响应里那一格就是请求原样回）
         return CouponDetail(
@@ -84,7 +80,6 @@ class CampusCouponApi(
 
     /** 见类 KDoc：领券的端点是 `POST /api/coupon/activate`，body 只有一格 `{showCardId}`。 */
     override suspend fun activateCoupon(showCardId: String) {
-        requireServe()
         val outcome = client.serveAction(
             baseUrl,
             ACTIVATE_PATH,
@@ -95,10 +90,6 @@ class CampusCouponApi(
 
     /** 封面图要带 `egc` 的 `Authorization`，浏览器直连只会拿到登录页 ⇒ 给 `null`。 */
     override suspend fun loadImage(url: String): ByteArray? = null
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("coupons", "$LIST_PATH + $DETAIL_PATH + $ACTIVATE_PATH")
-    }
 }
 
 /** 券列表（一页，按档筛）。 */

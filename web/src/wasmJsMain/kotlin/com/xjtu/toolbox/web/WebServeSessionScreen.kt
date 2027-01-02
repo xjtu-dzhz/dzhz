@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -23,15 +24,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.auth.LoginCardMaxWidth
+import com.xjtu.toolbox.auth.LoginCard
+import com.xjtu.toolbox.account.l10n.AccountStrings
+import com.xjtu.toolbox.account.ProfileInlineLoginState
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.widthIn
 import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.fields.TextField
 import com.xjtu.toolbox.web.l10n.WebStrings
 
-/** serve 模式的会话屏：登录 / 登出。 */
+/** 会话屏：登录 / 登出。 */
 @Composable
 fun WebServeSessionScreen(
     session: WebServeSession,
@@ -42,6 +48,7 @@ fun WebServeSessionScreen(
 ) {
     val colors = DzhzTheme.colors
     val strings = WebStrings.current
+    val accountStrings = AccountStrings.current
     val scope = rememberCoroutineScope()
 
     /** `null` = 还没问过 `:server`。 */
@@ -123,9 +130,9 @@ fun WebServeSessionScreen(
     ) {
         Row {
             Text(strings.serveSessionTitle, color = colors.ink, fontSize = TextSizes.Title, modifier = Modifier.weight(1f))
-            TextLink(text = strings.serveSessionBack, onClick = onBack, chevron = true, enabled = !busy)
+            TextLink(text = CommonStrings.current.back, onClick = onBack, chevron = true, enabled = !busy)
             if (!busy) {
-                TextLink(text = strings.serveSessionSettings, onClick = onOpenSettings)
+                TextLink(text = CommonStrings.current.settings, onClick = onOpenSettings)
                 TextLink(text = strings.serveSessionAccounts, onClick = onOpenAccounts)
             }
         }
@@ -142,7 +149,7 @@ fun WebServeSessionScreen(
                 onValueChange = { tokenInput = it },
                 label = strings.serveSessionTokenLabel,
                 singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
+                password = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             PillButton(
@@ -166,35 +173,27 @@ fun WebServeSessionScreen(
                     TextLink(text = strings.serveSessionLogout, onClick = { doLogout() }, enabled = !busy, color = colors.danger)
                 }
             }
-            false -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = strings.serveSessionUsernameLabel,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = strings.serveSessionPasswordLabel,
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    PillButton(
-                        text = if (busy) strings.serveSessionLoggingIn else strings.serveSessionLoginAction,
-                        onClick = { doLogin() },
-                        enabled = !busy && username.isNotBlank() && password.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth(),
-                        primary = true,
-                    )
-                }
-            }
+            // 问会话失败也可能只是网络断了一下，登录卡片要留着，可以直接重试
+            false -> LoginCard(
+                ProfileInlineLoginState(
+                    username = username,
+                    onUsernameChange = { username = it; error = null },
+                    password = password,
+                    onPasswordChange = { password = it; error = null },
+                    isBusy = busy,
+                    error = error,
+                    localHint = strings.serveSessionPasswordHint,
+                    onSubmit = {
+                        if (username.isBlank() || password.isBlank()) error = accountStrings.errorMissingCredentials
+                        else doLogin()
+                    },
+                ),
+                Modifier.widthIn(max = LoginCardMaxWidth).align(Alignment.CenterHorizontally),
+            )
         }
 
-        error?.let {
+        // 登录失败的原因已经写在卡片里
+        error?.takeIf { authenticated != false }?.let {
             Text(it, color = colors.danger, fontSize = TextSizes.Note)
         }
         Spacer(Modifier.height(8.dp))

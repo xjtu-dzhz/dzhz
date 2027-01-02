@@ -4,7 +4,6 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.demo.DemoBusSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.isAvailableInDemo
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -43,7 +42,6 @@ fun demoAgentTools(
                 override fun nickname() = demo.student.name
                 override fun cardInfo() = demo.student.cardInfo
                 override suspend fun ywtbIdentity(site: SiteSession): Pair<String, String>? = null
-                override fun profileLines(collegeKnown: Boolean) = demo.student.profileLines()
                 override fun profileOrgs() = demo.student.department to demo.student.academy
                 override val docBackend = documents
                 override val zyxfSaver = object : ZyxfSaver {
@@ -57,5 +55,5 @@ fun demoAgentTools(
             allowInteractiveLogin = interactive,
             demo = demo,
         ),
-        extras = listOf(com.xjtu.toolbox.bus.BusAgentTools(DemoBusSource), com.xjtu.toolbox.degree.DegreeAgentTools(demo.degree)),
+        extras = demoSharedAgentTools(demo),
     )

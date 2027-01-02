@@ -164,6 +164,7 @@ class ScheduleReminderTest {
             suspend fun check(reading: ScheduleReminderReading, active: Boolean = true) =
                 reminder.check(reading, owner, cache, { active }, holidays = { mapOf(monday to "假期") })
 
+            state.setEnabled(ReminderKind.SCHEDULE, false)
             assertTrue(check(initial).isEmpty())
             assertNull(ScheduleCache.readRawCourses(cache, term))
             state.setEnabled(ReminderKind.SCHEDULE, true)
@@ -266,6 +267,7 @@ class ScheduleReminderTest {
         ) { _, method, _ ->
             when (method.name) {
                 "currentTerm" -> term
+                "isConfirmedTerm" -> true
                 "examSchedule" -> listOf(exam).also { reads++ }
                 else -> error(method.name)
             }
@@ -273,6 +275,7 @@ class ScheduleReminderTest {
         val result = ScheduleReminder.read(source) { error("offline") }
         assertNull(result.schedule)
         assertEquals(listOf(exam), result.exams)
+        assertTrue(result.confirmed)
         assertFailsWith<CancellationException> { ScheduleReminder.read(source) { throw CancellationException() } }
         assertFailsWith<Switched> { ScheduleReminder.read(source) { throw Switched() } }
         assertFailsWith<Expired> { ScheduleReminder.read(source) { throw Expired() } }

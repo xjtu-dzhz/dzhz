@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.jiaocai1
 
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.createToolboxClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -42,10 +41,9 @@ class ServeJiaocai1ApiTest {
         )
     }
 
-    private fun api(engine: MockEngine, mode: ApiMode = ApiMode.SERVE) = ServeJiaocai1Api(
+    private fun api(engine: MockEngine) = ServeJiaocai1Api(
         client = createToolboxClient(engine = engine),
         baseUrl = "",
-        mode = mode,
     )
 
     // ── 夹具（全部编造）────────────────────────────────────────────────
@@ -322,22 +320,4 @@ class ServeJiaocai1ApiTest {
     }
 
     // ── 形态闸门 ──────────────────────────────────────────────────────
-
-    @Test
-    fun `campus-api 形态一律 serveOnly（这一族只在 serve 契约里）`() = runTest {
-        val api = api(engineFor(), mode = ApiMode.CAMPUS_API)
-        for (block in listOf<suspend () -> Unit>(
-            { api.classify() },
-            { api.search("示例", Jiaocai1SearchField.BOOK_NAME, "", 1) },
-            { api.book("990001") },
-            { api.shelf() },
-            { api.delete("990001") },
-        )) {
-            val error = assertFailsWith<UnsupportedOperationException> { block() }
-            assertTrue(
-                error.message.orEmpty().contains("serve"),
-                "要说清「只在 serve 模式下有」：${error.message}",
-            )
-        }
-    }
 }

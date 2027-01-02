@@ -1,6 +1,16 @@
 package com.xjtu.toolbox.schedule
 
 
+import io.github.dzhz.ui.controls.HoverTip
+import androidx.compose.foundation.ScrollState
+import io.github.dzhz.ui.glass.ReportScrollOffset
+import io.github.dzhz.ui.glass.LocalScrollReportActive
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import com.xjtu.toolbox.inbox.SelfTodoRules
+import com.xjtu.toolbox.inbox.SelfTodo
+import com.xjtu.toolbox.nav.OnPageSpot
 import io.github.dzhz.ui.lists.EntryCard
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.overlay.DialogButtons
@@ -173,6 +183,7 @@ fun ScheduleScreen(
     }
     SchedulePendingDraftEffect(pendingCustomDraft, vm, s, onConsumeCustomDraft)
     ScheduleChangeFocusEffect(host, vm, s)
+    ExamSpotEffect(vm, s)
     // 系统日历：页面在前台时监听日历库（日历 App 里增删改、账户同步完），变了就重读；退到后台即注销
     LaunchedEffect(vm, lifecycleOwner, s.calendarWatch) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { vm.watchSystemCalendar() }
@@ -198,8 +209,8 @@ fun ScheduleScreen(
     if (s.showWallpaper) wallpaperEditor?.invoke(d.courses, vm.currentWeek) { s.showWallpaper = false }
 
     // 学期栏要教材：没加载过就拉；教务会话晚到时随 api 变化补上
-    LaunchedEffect(s.selectedTab, vm.selectedTermCode, vm.textbooksLoaded, vm.activeSource) {
-        if (s.contentOf(s.selectedTab) == "semester") vm.ensureTextbooks()
+    LaunchedEffect(s.selectedTab, vm.selectedTermCode, vm.books.loaded, vm.activeSource) {
+        if (s.contentOf(s.selectedTab) == "semester") vm.books.ensure()
     }
 
     // 注入 TopAppBar actions：[+] [⋮] 两个独立按钮
@@ -272,9 +283,32 @@ private fun SchedulePendingDraftEffect(
         val draft = pendingCustomDraft ?: return@LaunchedEffect
         if (vm.isLoading || vm.isSwitching) return@LaunchedEffect
         if (!vm.ensureTermForAdd()) return@LaunchedEffect
-        vm.addScheduleDraft = draft
+        vm.own.addScheduleDraft = draft
         s.showAddCourseDialog = true
         onConsumeCustomDraft?.invoke()
+    }
+}
+
+/** 从考试提醒点进来：到学期栏，那天只有一场就直接打开。 */
+@Composable
+private fun ExamSpotEffect(vm: ScheduleViewModel, s: ScheduleScreenState) {
+    var wanted by remember { mutableStateOf<String?>(null) }
+    OnPageSpot(AppRoute.Schedule) { wanted = it }
+    LaunchedEffect(wanted, vm.exams, vm.isLoading, vm.isSwitching, vm.initialLoadPending, vm.selectedTermCode, vm.currentTermCode) {
+        val spot = wanted ?: return@LaunchedEffect
+        if (vm.isLoading || vm.isSwitching || vm.selectedTermCode.isBlank()) return@LaunchedEffect
+        // 提醒的都是本学期的考试；正看着别的学期就先切回来
+        if (vm.currentTermCode.isNotBlank() && vm.currentTermCode != vm.selectedTermCode) {
+            vm.switchTerm(vm.currentTermCode)
+            return@LaunchedEffect
+        }
+        val day = ScheduleSpot.examDate(spot)
+        val exams = vm.exams.filter { ExamCountdown.parseDate(it.examDate) == day }
+        // 先放出来的可能是上次看的那个学期，等教务的结果
+        if (exams.isEmpty() && vm.initialLoadPending) return@LaunchedEffect
+        wanted = null
+        s.selectedTab = 2
+        exams.singleOrNull()?.let(s::openExam)
     }
 }
 
@@ -330,12 +364,12 @@ private fun ScheduleUnifiedDetailSheets(
                     s.unifiedSheets.remove(entry)
                     if (s.unifiedSheets.entries.isEmpty()) s.unifiedSelectedCourse = null
                 },
-                textbooks = vm.textbooks,
-                textbooksProblem = vm.textbooksBackgroundError,
-                credits = vm.credits,
+                textbooks = vm.books.items,
+                textbooksProblem = vm.books.backgroundError,
+                credits = vm.extras.credits,
                 termCode = vm.selectedTermCode,
                 occurrence = entry.item.occurrence,
-                onRequestTextbooks = vm::requestTextbooksInBackground,
+                onRequestTextbooks = vm.books::requestInBackground,
                 onNavigate = onNavigate,
             )
         }
@@ -365,6 +399,7 @@ private class ScheduleScreenState(
     val examSheets = DetailSheets<ExamItem>()
     /** 点开的系统日历日程（从日历格 / 时间轴卡片长出来；全天那一行、「接下来」里的从底边滑上来）。 */
     val calendarSheets = DetailSheets<SystemCalendarEvent>()
+    val todoSheets = DetailSheets<SelfTodo>()
     /** 详情在常驻右栏，不弹层。按课表实际宽度算（见 [io.github.dzhz.ui.adaptive.AdaptivePanes]）。 */
     var twoPane by mutableStateOf(false)
     private val wide get() = twoPane
@@ -379,7 +414,7 @@ private class ScheduleScreenState(
     var showWallpaper by mutableStateOf(false)
 
     fun selectCourse(course: CourseItem, occurrence: Occurrence?) {
-        val custom = vm.customCourses.firstOrNull { it.toCourseItem().courseCode == course.courseCode }
+        val custom = vm.own.customCourses.firstOrNull { it.toCourseItem().courseCode == course.courseCode }
         if (custom != null) editingCourse = custom
         else {
             unifiedOccurrence = occurrence
@@ -390,7 +425,11 @@ private class ScheduleScreenState(
 
     /** 点开一场考试 / 一条系统日历日程：从刚点的元素长出来（宽屏没有登记，从底边滑上来）。 */
     fun openExam(exam: ExamItem) = examSheets.open(exam, morphTracker.tapping.takeIf { !wide })
-    fun openEvent(event: SystemCalendarEvent) = calendarSheets.open(event, morphTracker.tapping.takeIf { !wide })
+    fun openEvent(event: SystemCalendarEvent) {
+        val anchor = morphTracker.tapping.takeIf { !wide }
+        if (event.origin != CalendarEventOrigin.TODO) return calendarSheets.open(event, anchor)
+        SelfTodoStore.open().firstOrNull { it.id == event.originId }?.let { todoSheets.open(it, anchor) }
+    }
 
     /** tab 序号 → 这一页放什么：固定今日 / 周视图 / 学期三格。 */
     fun contentOf(tab: Int): String = when (tab) { 0 -> "today"; 1 -> "week"; else -> "semester" }
@@ -424,7 +463,7 @@ private fun rememberScheduleData(s: ScheduleScreenState, campusNow: kotlinx.date
     val vm = s.vm
     val host = s.host
     // 教务课程 + 自定义日程，剔除命中法定节假日的周次
-    val mergedCourses = remember(vm.courses, vm.customCourses) { vm.courses + vm.customCourses.map { it.toCourseItem() } }
+    val mergedCourses = remember(vm.courses, vm.own.customCourses) { vm.courses + vm.own.customCourses.map { it.toCourseItem() } }
     val filteredMergedCourses = remember(mergedCourses, vm.startOfTerm, vm.holidayDates) {
         ScheduleCache.filterByHolidays(mergedCourses, vm.startOfTerm, vm.holidayDates)
     }
@@ -440,8 +479,8 @@ private fun rememberScheduleData(s: ScheduleScreenState, campusNow: kotlinx.date
     // 「接下来」：今日两处 TodayTimeline（窄屏 tab、宽屏常驻栏）共用
     // 取 dev 那一份（它把 `campusNow` 带进了 buildUpcoming / ExamCountdown），
     // 并保留 parity 那一条新加的「作业截止没接就带一句缺口说明」
-    val calendarEvents = remember(vm.systemCalendarEvents, vm.customCourses, vm.startOfTerm) {
-        vm.systemCalendarEvents.withoutSaved(vm.customCourses, vm.startOfTerm)
+    val calendarEvents = remember(vm.systemCalendarEvents, vm.own.customCourses, vm.startOfTerm) {
+        vm.systemCalendarEvents.withoutSaved(vm.own.customCourses, vm.startOfTerm)
     }
     val todoRevision = SelfTodoStore.revision
     val upcomingItems = remember(vm.exams, vm.homeworkDue, calendarEvents, todoRevision, campusNow.date, campusNow.hour, campusNow.minute) {
@@ -608,6 +647,21 @@ private fun ScheduleDialogs(
     }
 
 
+    // 周视图里的待办
+    s.todoSheets.entries.forEach { entry ->
+        key(entry) {
+            TodoDetailSheet(
+                entry,
+                onComplete = {
+                    SelfTodoStore.complete(entry.item.id)
+                    entry.show.value = false
+                    showBriefMessage(ScheduleStrings.current.todoCompletedMsg(stripDatePrefix(entry.item.title)))
+                },
+                onNavigate = onNavigate,
+                onDismiss = { s.todoSheets.remove(entry) },
+            )
+        }
+    }
     // 系统日历的日程：从日历格 / 时间轴卡片长出来（见 DetailSheets）
     s.calendarSheets.entries.forEach { entry ->
         key(entry) {
@@ -620,12 +674,13 @@ private fun ScheduleDialogs(
                             if (!host.openSystemCalendar(event)) showBriefMessage(ScheduleStrings.current.calendarOpenFailed)
                         CalendarEventOrigin.VENUE -> onNavigate(AppRoute.Venue)
                         CalendarEventOrigin.BUS -> onNavigate(AppRoute.CampusBus)
+                        CalendarEventOrigin.TODO -> Unit
                     }
                 },
                 // 存成自建日程要接着弹编辑框：弹层不演收起，当场移出（元素同时放回来）
                 onSave = {
                     s.calendarSheets.remove(entry)
-                    if (vm.draftFromCalendar(event)) s.showAddCourseDialog = true
+                    if (vm.own.draftFromCalendar(event)) s.showAddCourseDialog = true
                     else showBriefMessage(ScheduleStrings.current.calendarSaveUnsupported)
                 }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay && event.origin == CalendarEventOrigin.SYSTEM },
                 // 移出后时间轴上那张卡就没了，弹层照常收起
@@ -648,7 +703,7 @@ private fun ScheduleDialogs(
             },
             onExport = onExportIcs,
             platformContent = systemCalendarPanel?.let { panel ->
-                { closeSheet -> panel(vm::previewIcs, onExportIcs, closeSheet) }
+                { closeSheet -> panel(vm.own::previewIcs, onExportIcs, closeSheet) }
             },
         )
     }
@@ -663,9 +718,9 @@ private fun ScheduleDialogs(
             show = showAddCourseState,
             termCode = vm.selectedTermCode,
             totalWeeks = vm.editableWeeks(),
-            draft = vm.addScheduleDraft,
-            onAutoSave = { vm.addScheduleDraft = it },
-            onSave = vm::saveCustomCourses,
+            draft = vm.own.addScheduleDraft,
+            onAutoSave = { vm.own.addScheduleDraft = it },
+            onSave = vm.own::saveCustomCourses,
             onDismiss = { s.showAddCourseDialog = false }
         )
     }
@@ -676,8 +731,8 @@ private fun ScheduleDialogs(
             existing = entity,
             termCode = vm.selectedTermCode,
             totalWeeks = vm.editableWeeks(),
-            onSave = vm::saveCustomCourses,
-            onDelete = vm::deleteCustomCourse,
+            onSave = vm.own::saveCustomCourses,
+            onDelete = vm.own::deleteCustomCourse,
             onDismiss = { s.editingCourse = null }
         )
     }
@@ -686,7 +741,7 @@ private fun ScheduleDialogs(
 /** 新增的自定义日程和已有日程时间冲突：都保留 / 替换 / 取消。 */
 @Composable
 private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
-    vm.pendingSave?.let { submission ->
+    vm.own.pendingSave?.let { submission ->
         val (courses, conflicts, overlaps) = submission
         val strings = ScheduleStrings.current
         val lines = conflicts.joinToString("\n") { other ->
@@ -709,11 +764,11 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
             }
         }.joinToString("\n\n")
         // Window* 自带窗口，不依赖外层 Scaffold 宿主
-        BackHandler { vm.pendingSave = null }
+        BackHandler { vm.own.pendingSave = null }
         RoundDialog(
             show = true,
             title = strings.conflictTitle,
-            onDismissRequest = { vm.pendingSave = null },
+            onDismissRequest = { vm.own.pendingSave = null },
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -728,14 +783,14 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
                 )
                 PillButton(
                     text = if (overlaps.isEmpty()) strings.conflictKeepBoth else strings.conflictKeepOverlaps,
-                    onClick = { vm.commitCustomCourses(submission, replaceExisting = false) },
+                    onClick = { vm.own.commitCustomCourses(submission, replaceExisting = false) },
                     modifier = Modifier.fillMaxWidth(),
                     primary = true,
                 )
                 if (conflicts.isNotEmpty()) {
                     PillButton(
                         text = if (overlaps.isEmpty()) strings.conflictReplace else strings.conflictKeepAndReplace,
-                        onClick = { vm.commitCustomCourses(submission, replaceExisting = true) },
+                        onClick = { vm.own.commitCustomCourses(submission, replaceExisting = true) },
                         modifier = Modifier.fillMaxWidth(),
                         primary = true, tonal = true,
                     )
@@ -743,7 +798,7 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
                 PillButton(
                     text = if (overlaps.isEmpty()) strings.customActionCancel else strings.conflictBackEdit,
                     onClick = {
-                        vm.pendingSave = null
+                        vm.own.pendingSave = null
                         if (overlaps.isNotEmpty()) onReviseBatch()
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -755,8 +810,8 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
 
 @Composable
 private fun IcsPreviewDialog(vm: ScheduleViewModel) {
-    vm.icsPreview?.let { preview ->
-        val dismiss = { vm.icsPreview = null }
+    vm.own.icsPreview?.let { preview ->
+        val dismiss = { vm.own.icsPreview = null }
         BackHandler(onBack = dismiss)
         val strings = ScheduleStrings.current
         RoundDialog(
@@ -767,7 +822,7 @@ private fun IcsPreviewDialog(vm: ScheduleViewModel) {
                 if (preview.skipped > 0) strings.icsPreviewSkipped(preview.skipped) else "",
             onDismissRequest = dismiss,
         ) {
-            DialogButtons(strings.icsPreviewImportBtn, vm::importIcs, cancel = strings.customActionCancel, onCancel = dismiss)
+            DialogButtons(strings.icsPreviewImportBtn, vm.own::importIcs, cancel = strings.customActionCancel, onCancel = dismiss)
         }
     }
 }
@@ -1004,7 +1059,7 @@ private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData, modifier: 
                 }
                 s.selectedTab = tab
                 // 学期栏第一次打开时才加载教材，别的栏用不上。
-                if (tab == 2) vm.ensureTextbooks(requireApi = false)
+                if (tab == 2) vm.books.ensure(requireApi = false)
             },
         )
         RoundDialog(show = s.showWeekPicker, title = strings.weekPickerTitle, onDismissRequest = { s.showWeekPicker = false }) {
@@ -1082,7 +1137,7 @@ private fun ScheduleMainContent(
     val showStale = vm.showingStaleData && !vm.isLoading
     val showSwitching = ready && s.currentContent == "week" && vm.isSwitching
     val examBanner = d.nextExam?.takeIf { ready }
-    val unscheduled = vm.pendingUnscheduled.takeIf { ready && it.isNotEmpty() }
+    val unscheduled = vm.extras.pendingUnscheduled.takeIf { ready && it.isNotEmpty() }
     // 人不在学校那个时区时的一句提示
     val timeHint = campusTimeHint()
     // 钉在顶栏下面的只剩切周进度条。其余提示与入口是每一栏内容的第一段，跟着内容滚走
@@ -1117,11 +1172,11 @@ private fun ScheduleMainContent(
             )
         }
         var showExamSheet by remember { mutableStateOf(false) }
-        LaunchedEffect(vm.selectedTermCode, vm.isLoading) { if (!vm.isLoading) vm.loadUnscheduled() }
+        LaunchedEffect(vm.selectedTermCode, vm.isLoading) { if (!vm.isLoading) vm.extras.loadUnscheduled() }
         // 学分跟着课程列表走：切到没缓存的学期时课表是后到的，后台刷新也可能多出新课
         // 加载状态也算进去：先显示缓存课表时教务数据源可能还没就绪，联网刷完（课表没变也一样）再补查一次
-        LaunchedEffect(vm.selectedTermCode, vm.courses, vm.pendingUnscheduled, vm.isLoading) {
-            if (!vm.isLoading && (vm.courses.isNotEmpty() || vm.pendingUnscheduled.isNotEmpty())) vm.loadCredits()
+        LaunchedEffect(vm.selectedTermCode, vm.courses, vm.extras.pendingUnscheduled, vm.isLoading) {
+            if (!vm.isLoading && (vm.courses.isNotEmpty() || vm.extras.pendingUnscheduled.isNotEmpty())) vm.extras.loadCredits()
         }
         // 每一栏内容最上面的那一段；什么都没有时不占位
         val pageHeader: (@Composable () -> Unit)? = if (timeHint == null && dndPrompt == null && !showStale &&
@@ -1158,7 +1213,7 @@ private fun ScheduleMainContent(
                 val tab = index + s.firstTab
                 s.selectedTab = tab
                 // 学期栏第一次打开时才加载教材，别的栏用不上（和点标签行的逻辑一致）
-                if (tab == 2) vm.ensureTextbooks(requireApi = false)
+                if (tab == 2) vm.books.ensure(requireApi = false)
             },
             modifier = Modifier.fillMaxSize(),
             swipeDisabledPage = s.weekTabIndex,
@@ -1217,13 +1272,13 @@ private fun SchedulePageHeader(
             UnscheduledBanner(
                 pending,
                 onIgnore = {
-                    vm.ignoreUnscheduled(it.id)
+                    vm.extras.ignoreUnscheduled(it.id)
                     showBriefMessage(ScheduleStrings.current.unscheduledIgnoredToast)
                 },
                 onFill = if (ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored) {
-                    { vm.draftFromUnscheduled(it); s.showAddCourseDialog = true }
+                    { vm.own.draftFromUnscheduled(it); s.showAddCourseDialog = true }
                 } else null,
-                credits = vm.credits,
+                credits = vm.extras.credits,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
@@ -1269,7 +1324,7 @@ private fun WeekPage(
             onWeekChange = { vm.currentWeek = it },
             onOpenExamList = onOpenExamList,
             holidayDates = vm.holidayDates,
-            customCourses = vm.customCourses,
+            customCourses = vm.own.customCourses,
             friendName = overlayFriend?.name,
             friendCourses = d.friendCourses,
             friendOtherTerm = overlayFriend != null && overlayFriend.term != vm.selectedTermCode,
@@ -1278,10 +1333,10 @@ private fun WeekPage(
             bottomPadding = refresh.bottomPadding,
             topPadding = refresh.topPadding,
             header = pageHeader,
-            textbooks = vm.textbooks,
-            textbooksProblem = vm.textbooksBackgroundError,
-            credits = vm.credits,
-            onRequestTextbooks = vm::requestTextbooksInBackground,
+            textbooks = vm.books.items,
+            textbooksProblem = vm.books.backgroundError,
+            credits = vm.extras.credits,
+            onRequestTextbooks = vm.books::requestInBackground,
             onNavigate = onNavigate,
             calendarRevision = vm.calendarRevision,
             onCalendarClick = s::openEvent,
@@ -1333,7 +1388,7 @@ private fun TodayPage(
             upcoming = d.upcomingItems,
             todayHomework = vm.homeworkDue,
             dueHomeworkGap = d.dueHomeworkGap,
-            onAddPlan = vm::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
+            onAddPlan = vm.own::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
             onNavigate = onNavigate,
             calendarEvents = d.calendarEvents,
             onCalendarClick = s::openEvent,
@@ -1354,10 +1409,10 @@ private fun SemesterPage(
 ) {
     val vm = s.vm
     DropRefresh(
-        refreshing = vm.textbooksRefreshing,
+        refreshing = vm.books.refreshing,
         onRefresh = {
             vm.refreshExams()
-            vm.reloadTextbooks()
+            vm.books.reload()
         },
         scrollBehavior = refresh.scrollBehavior,
         topPadding = refresh.topPadding,
@@ -1371,11 +1426,11 @@ private fun SemesterPage(
             courses = d.courses,
             term = term,
             changes = changes,
-            ignored = vm.ignoredUnscheduled,
-            onRestore = { vm.restoreUnscheduled(it.id) },
+            ignored = vm.extras.ignoredUnscheduled,
+            onRestore = { vm.extras.restoreUnscheduled(it.id) },
             focus = s.changeFocus == term && s.currentContent == "semester",
             onFocused = { s.changeFocus = null },
-            textbooks = vm.textbooks,
+            textbooks = vm.books.items,
             // 分级布局没有独立的「考试」页，整学期的考试就落在这一级——
             // 「这学期还有哪些考试」本来就是学期尺度的问题。
             exams = vm.exams,
@@ -1445,16 +1500,16 @@ private fun ScheduleSidePane(
                     host = s.host,
                     course = picked,
                     allCourseNames = d.allCourseNames,
-                    textbooks = vm.textbooks,
-                    textbooksProblem = vm.textbooksBackgroundError,
-                    credits = vm.credits,
+                    textbooks = vm.books.items,
+                    textbooksProblem = vm.books.backgroundError,
+                    credits = vm.extras.credits,
                     termCode = vm.selectedTermCode,
                     occurrence = if (todayFocus != null) {
                         Occurrence(campusNow.date, vm.realCurrentWeek)
                     } else {
                         s.unifiedOccurrence
                     },
-                    onRequestTextbooks = vm::requestTextbooksInBackground,
+                    onRequestTextbooks = vm.books::requestInBackground,
                     onNavigate = onNavigate,
                 )
             }
@@ -1486,7 +1541,7 @@ private fun ScheduleSidePane(
                 upcoming = d.upcomingItems,
                 todayHomework = vm.homeworkDue,
                 dueHomeworkGap = d.dueHomeworkGap,
-                onAddPlan = vm::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
+                onAddPlan = vm.own::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
                 onNavigate = onNavigate,
                 calendarEvents = d.calendarEvents,
                 onCalendarClick = s::openEvent,
@@ -1686,11 +1741,25 @@ private fun ScheduleTabContent(
                 io.github.dzhz.ui.input.HorizontalArrowKeys { step ->
                     (targetPage + step in 0 until pageWeeks).also { if (it) selectWeek(targetPage + step + 1) }
                 }
+                // 各周共用一个滚动位置，在翻页外面只报一份。由每页各报的话，旁边那页一回收就把顶栏的背景清掉，
+                // 正看着的这页位置没变、不会再报，顶栏就闪一下
+                val blankPages = remember(pagerState) { mutableStateMapOf<Int, ScrollState>() }
+                ReportScrollOffset({
+                    when {
+                        gridTopPadding <= 0.dp -> -1f
+                        // 没课的那周有自己的滚动位置
+                        else -> (blankPages[pagerState.currentPage] ?: gridScroll).value.toFloat()
+                    }
+                })
+                CompositionLocalProvider(LocalScrollReportActive provides false) {
                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                     val weekN = page + 1
                     val w = rememberWeekData(host, weekN, courses, friendCourses, startOfTerm, exams, customCourses, calendarRevision)
-                    if (w.slots.isEmpty() && w.friend.isEmpty() && w.allDay.isEmpty()) {
-                        EmptyScrollNotice(ScheduleStrings.current.emptyWeekTitle, ScheduleStrings.current.emptyWeekSubtitle(weekN.toString()), gridHeader, gridTopPadding, bottomPadding)
+                    val blank = w.slots.isEmpty() && w.friend.isEmpty() && w.allDay.isEmpty()
+                    val blankScroll = rememberScrollState()
+                    SideEffect { if (blank) blankPages[page] = blankScroll else blankPages.remove(page) }
+                    if (blank) {
+                        EmptyScrollNotice(ScheduleStrings.current.emptyWeekTitle, ScheduleStrings.current.emptyWeekSubtitle(weekN.toString()), gridHeader, gridTopPadding, bottomPadding, blankScroll)
                     } else {
                         ScheduleGrid(
                             w.slots, allNames,
@@ -1725,6 +1794,7 @@ private fun ScheduleTabContent(
                             }
                         )
                     }
+                }
                 }
             }
         } else {
@@ -1850,8 +1920,8 @@ private fun EmptyScrollNotice(
     gridHeader: (@Composable () -> Unit)?,
     topPadding: androidx.compose.ui.unit.Dp,
     bottomPadding: androidx.compose.ui.unit.Dp,
+    emptyScroll: ScrollState = rememberScrollState(),
 ) {
-    val emptyScroll = rememberScrollState()
     io.github.dzhz.ui.glass.ReportScrollPosition(emptyScroll)
     Column(Modifier.fillMaxSize().verticalScroll(emptyScroll).padding(top = topPadding, bottom = bottomPadding)) {
         gridHeader?.invoke()
@@ -1903,8 +1973,9 @@ private fun rememberWeekData(
             }
         }
     }
-    val weekCal = remember(weekEvents, weekDates, weekN, customCourses, startOfTerm) {
-        weekDates?.let { weekCalendar(it, weekN, weekEvents.withoutSaved(customCourses, startOfTerm)) }
+    val todoRevision = SelfTodoStore.revision
+    val weekCal = remember(weekEvents, weekDates, weekN, customCourses, startOfTerm, todoRevision) {
+        weekDates?.let { weekCalendar(it, weekN, weekEvents.withoutSaved(customCourses, startOfTerm) + SelfTodoStore.open().mapNotNull(SelfTodoRules::toCalendarEvent)) }
             ?: WeekCalendar(emptyList(), emptyMap())
     }
     val weekExam = remember(exams, weekDates, weekN) {
@@ -2037,7 +2108,10 @@ private fun CourseDetailContent(
                     var pickColor by remember { mutableStateOf(false) }
                     val color = rememberCourseColors(allCourseNames).colorOf(course.courseName)
                     if (host.rememberCourseNames) {
-                        AppIconButton({ pickColor = true }, Modifier.semantics { contentDescription = ScheduleStrings.current.cdCourseColor }) { Dot(color, size = 26.dp) }
+                        val label = ScheduleStrings.current.cdCourseColor
+                        HoverTip(label) {
+                            AppIconButton({ pickColor = true }, Modifier.semantics { contentDescription = label }) { Dot(color, size = 26.dp) }
+                        }
                     } else Dot(color, size = 26.dp)
                     if (pickColor) CourseColorDialog(course.courseName, color, agenda = isAgenda) { pickColor = false }
                 }
@@ -2182,7 +2256,7 @@ private fun SlotPreview(course: CourseItem, color: Color, occurrence: Occurrence
             course.teacher,
             course.getWeeks().takeIf { it.isNotEmpty() }?.let { strings.weekRangeShort(TermWeeks.formatRanges(it)) }.orEmpty(),
         ),
-        tag = if (course.isExam) strings.tagExam else if (course.isSystemCalendar) strings.tagCalendar else "",
+        tag = if (course.isExam) strings.tagExam else if (course.isTodo) strings.tagTodo else if (course.isSystemCalendar) strings.tagCalendar else "",
     )
 }
 

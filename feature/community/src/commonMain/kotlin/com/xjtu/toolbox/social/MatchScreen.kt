@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.social
 
+import io.github.dzhz.ui.motion.AnimatedBar
 import com.xjtu.toolbox.community.l10n.CommunityStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 
@@ -85,7 +86,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.CodeMatrixView
+import io.github.dzhz.ui.media.CodeDots
+import io.github.dzhz.ui.media.CodePicture
 import com.xjtu.toolbox.schedule.XjtuTime
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.overlay.RoundDialog
@@ -346,7 +348,7 @@ fun MatchScreen(
                     SaveFriendDialog(
                         initialName = theirName.takeUnless { it == strings.matchPartnerFallback }.orEmpty(),
                         onSave = { name ->
-                            FriendTimetables.save(name, theirs.timetableTerm, theirs.timetable)
+                            FriendTimetables.active.save(name, theirs.timetableTerm, theirs.timetable)
                             savingFriend = false
                             com.xjtu.toolbox.platform.showBriefMessage(CommunityStrings.current.matchFriendSavedToast)
                         },
@@ -371,7 +373,7 @@ fun MatchScreen(
 private sealed interface QrState {
     data object Loading : QrState
 
-    /** [CodeMatrix] 就是格阵本身（画法见 [CodeMatrixView]）。 */
+    /** [CodeMatrix] 就是格阵本身（交给组件库的 [CodePicture] 画）。 */
     data class Ready(val matrix: CodeMatrix) : QrState
     /** [reason] 直接显示给用户，得是一句能照着做的话。 */
     data class Failed(val reason: String) : QrState
@@ -418,7 +420,13 @@ private fun MyCodeCard(
 
             is QrState.Ready -> {
                 Box(Modifier.fillMaxWidth(), Alignment.Center) {
-                    CodePlate(s.matrix, Modifier.size(252.dp)) { CodeMatrixView(matrix = s.matrix, quietZoneModules = 1, modifier = Modifier.size(212.dp)) }
+                    CodePlate(s.matrix, Modifier.size(252.dp)) {
+                        CodePicture(
+                            remember(s.matrix) { CodeDots(s.matrix.width, s.matrix.height) { x, y -> s.matrix[x, y] } },
+                            modifier = Modifier.size(212.dp),
+                            quiet = 1,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -851,7 +859,8 @@ private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDi
         Column {
             TextField(
                 value = name,
-                onValueChange = { name = it.take(12) },
+                onValueChange = { name = it },
+                maxCount = 12,
                 label = strings.matchFriendRemarkLabel,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
@@ -873,7 +882,7 @@ private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDi
 private fun FriendListCard(termNames: Map<String, String>) {
     val strings = CommunityStrings.current
     val common = CommonStrings.current
-    val friends = remember(FriendTimetables.revision) { FriendTimetables.all() }
+    val friends = remember(FriendTimetables.active.revision) { FriendTimetables.active.all() }
     if (friends.isEmpty()) return
     SectionCard(strings.matchFriendListTitle) {
         Text(
@@ -890,7 +899,7 @@ private fun FriendListCard(termNames: Map<String, String>) {
             )
         }
         RoundDialog(deleting, { deleting = null }, title = { strings.matchDeleteFriendTitle(it.name) }, summary = { strings.matchDeleteIrreversible }) { f ->
-            DialogButtons(common.delete, { FriendTimetables.delete(f.id); deleting = null }, cancel = common.cancel, onCancel = { deleting = null }, danger = true)
+            DialogButtons(common.delete, { FriendTimetables.active.delete(f.id); deleting = null }, cancel = common.cancel, onCancel = { deleting = null }, danger = true)
         }
     }
 }
@@ -1108,8 +1117,6 @@ private fun rememberStaggeredEntrance(key: Any, index: Int, durationMillis: Int 
 @Composable
 private fun FacetBar(facet: MatchProfile.Facet, index: Int) {
     val entrance = rememberStaggeredEntrance(facet.label to facet.score, index)
-    val bar = DzhzTheme.colors.accent
-    val track = DzhzTheme.colors.ink.copy(alpha = 0.08f)
 
     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).graphicsLayer { alpha = entrance.value }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1118,12 +1125,7 @@ private fun FacetBar(facet: MatchProfile.Facet, index: Int) {
             Text("${facet.score}%", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(4.dp))
-        Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-            val radius = CornerRadius(size.height / 2)
-            drawRoundRect(track, cornerRadius = radius)
-            val width = size.width * facet.score / 100f * entrance.value
-            if (width > 0f) drawRoundRect(bar, size = Size(width, size.height), cornerRadius = radius)
-        }
+        AnimatedBar(facet.score / 100f, DzhzTheme.colors.accent, trackColor = DzhzTheme.colors.ink.copy(alpha = 0.08f), delayMillis = 70 * index)
         Spacer(Modifier.height(4.dp))
         Text(
             facet.detail,

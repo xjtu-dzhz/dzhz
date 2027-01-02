@@ -40,7 +40,7 @@ class CookieRoundTripTest {
         }
 
         val client = createToolboxClient(cookieStorage = jar, engine = engine)
-        val api = CampusApi(client, "http://campus-api.probe")
+        val api = CampusApi(client, "http://server.probe")
 
         assertEquals("2026-2027-1", api.term())
         assertEquals("2026-2027-1", api.term())

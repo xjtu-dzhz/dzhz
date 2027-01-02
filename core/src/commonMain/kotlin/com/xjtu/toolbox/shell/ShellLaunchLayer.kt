@@ -9,7 +9,7 @@ enum class ShellLaunchLayer {
     /** 自动检查到的新版本（`:app` 的 `AutoUpdateDialog`）。 */
     UPDATE,
 
-    /** 本地更新日志（`:app` 的 `UpdateNoticeDialog`）。 */
+    /** 本地更新日志（`:feature:settings` 的 `ChangelogDialog`）。 */
     CHANGELOG,
     ;
 

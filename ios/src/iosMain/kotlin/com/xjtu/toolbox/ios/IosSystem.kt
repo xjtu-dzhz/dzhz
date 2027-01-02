@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.campus.iosHolidays
+import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.todaySummaryOf
@@ -15,6 +17,8 @@ import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.termreport.TermReportGrades
+import com.xjtu.toolbox.ui.PrivateThings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,10 +44,12 @@ internal object IosSystem {
         IosNotify.install()
         IosBackground.register()
         SelfTodoHooks.onChanged = { _, _, _ -> IosSignals.scheduleChanged() }
+        PrivateThings.onHidesAmountsChanged = { IosSignals.scheduleChanged() }
         StudySeatHooks.canRemind = { IosNotify.allowed }
         StudySeatHooks.onChanged = { IosSignals.scheduleChanged() }
         TimedReminders.supported = true
         TimedReminders.onChanged = { IosSignals.scheduleChanged() }
+        BusTrips.holidays = { account -> iosHolidays.peekCached(iosAccountCache(account)).keys }
     }
 
     /**
@@ -61,12 +67,12 @@ internal object IosSystem {
     }
 
     private suspend fun syncLocked(workspace: IosWorkspace) {
-        if (!workspace.isCurrent()) return
+        if (!workspace.isCurrent() || !workspace.hasAccount) return
         val demo = workspace.demo != null
         // 排队期间可能又切换过：不能把已经离开的那一边写回去
         if (demo != inDemo()) return
         // 切到演示不算换账号，不会触发 clearOwner，真实账号留下的在这里撤掉
-        if (demo) clearOwner()
+        if (demo) clearOwner() else TermReportGrades.startedOn(workspace.accountId)
         val term = IosWidgets.loadTerm(workspace)
         val allowed = IosNotify.refreshStatus()
         val notices = if (demo || !allowed) IosScheduledNotices() else IosReminderPlan.build(workspace.accountId, term, workspace.cache)
@@ -90,22 +96,24 @@ internal object IosSystem {
             IosWidgets.publish(widget, card)
             planned().putString(PLANNED_OWNER, owner)
         }
+        if (!demo && allowed) postImmediate(workspace)
+    }
+
+    /** 刚查到的（校车停开、年度札记）没有提前排过，在这里立即发；系统收下了才算发过，没收下的下次再发。 */
+    private suspend fun postImmediate(workspace: IosWorkspace) {
+        val now = iosNowMs()
+        TimedReminders.all(workspace.accountId, now).filter { it.immediate && it.at <= now }.forEach { item ->
+            val notice = IosNotice("now:${item.id}", item.title, item.text, "xjtu://${item.route}", thread = item.route)
+            if (IosNotify.post(notice, workspace::publishIfCurrent)) TimedReminders.remove(workspace.accountId, item.id)
+        }
+        // 系统不保证会在后台叫醒，打开 App 时也看一眼
+        workspace.reportReminders().year()
     }
 
     /** 换账号、退出：撤掉上一个账号的通知，清掉小组件。可能在后台线程调。 */
     fun clearOwner() {
         IosNotify.clearAll()
         IosWidgets.clear()
-    }
-
-    /** 课表有变。没开这类提醒或没给通知权限时，在应用里提示一句。 */
-    fun notifyScheduleChange(message: String) {
-        if (inDemo()) return
-        if (IosNotify.allowed && ReminderState().isEnabled(ReminderKind.SCHEDULE)) {
-            IosNotify.add(IosNotice("now:schedule", IosStrings.current.systemScheduleChangedTitle, message, IosReminderPlan.SCHEDULE_LINK, thread = "schedule"))
-        } else {
-            showBriefMessage(message)
-        }
     }
 
     /** 每次读到新的「我的预约」就调：约上了排签到提醒，暂离了排返座提醒，签过、取消了就撤。 */
@@ -139,6 +147,7 @@ internal object IosSystem {
             withExamReminderCacheCleared(accountId) {}
             ReminderState().clearLmsAccount(accountId)
             clearIosReminderPlan(accountId)
+            com.xjtu.toolbox.notification.NoticeHandoff.forOwner(accountId).clear()
             IosBackground.clearAccount(accountId)
             IosCalendar.forget(accountId)
         }

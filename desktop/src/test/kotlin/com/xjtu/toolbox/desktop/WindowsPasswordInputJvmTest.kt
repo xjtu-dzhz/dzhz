@@ -57,7 +57,7 @@ class WindowsPasswordInputJvmTest {
                     WindowsPasswordInput(isWindows = true) {
                         XJTUToolBoxTheme {
                             LoginScreen(
-                                title = "登录", subtitle = "", username = "", onUsernameChange = {},
+                                title = "登录", passwordHint = "", username = "", onUsernameChange = {},
                                 password = password.value, onPasswordChange = { password.value = it },
                                 state = LoginUiState.Idle, onSubmit = {},
                             )

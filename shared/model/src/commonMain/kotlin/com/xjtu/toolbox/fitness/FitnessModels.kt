@@ -106,7 +106,7 @@ fun formatFitnessScore(raw: String): String {
     return formatFixed(number, 2)
 }
 
-/** 同上，但入参是**已经是数字**的值（campus-api 的 `value` 可能是 number 也可能是 string）。 */
+/** 同上，但入参是**已经是数字**的值。 */
 fun formatFitnessScore(value: Double): String = formatFitnessScore(value.toString())
 
 /** 体测的取数端口。 */

@@ -7,7 +7,10 @@ import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.AppInsetColor
+import androidx.compose.ui.graphics.compositeOver
+import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.board.CardTintOverlay
+import io.github.dzhz.ui.board.cardTextColor
 import androidx.compose.foundation.layout.PaddingValues
 import com.xjtu.toolbox.nav.cardSource
 import io.github.dzhz.ui.board.BOARD_BAR_HEIGHT
@@ -20,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -51,6 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.dzhz.ui.board.CardVeil
+import io.github.dzhz.ui.effect.PrivacyGroup
+import io.github.dzhz.ui.effect.PrivateContent
 import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.navigation.l10n.NavigationStrings
@@ -103,6 +110,8 @@ fun HomeClassicScreen(
         return serviceRow(service, colorByKey[id], clicks[id] ?: TileClicks.of(host, service)).copy(
             stat = stat?.value,
             statDetail = stat?.detail,
+            sensitive = stat?.sensitive == true,
+            detailSensitive = stat?.detailSensitive == true,
             lines = stat?.lines.orEmpty().ifEmpty { HomeCards.linesOf(id, emptyMap()) },
         )
     }
@@ -133,12 +142,17 @@ fun HomeClassicScreen(
     fun indexRow(service: AppService, stat: String?, detail: String?): HomeServiceRow {
         val glance = host.glances.takeIf { HomeCard.GLANCE in honored }
             ?.firstOrNull { it.route?.id == service.route.id && it.route != AppRoute.Schedule }
-        val value = if (HomeCard.CATEGORY_STATS in honored) {
-            stat ?: glance?.let { g -> g.number?.let { yuanText(it.toFloat()) } ?: g.value }
-                ?: host.stats[service.route.id]?.value
-        } else null
-        return rowOf(service, value?.let { HomeStat(it, detail ?: glance?.caption ?: host.stats[service.route.id]?.detail) })
-            .let { row -> row.copy(tone = glance?.tone ?: HomeTone.NORMAL, lines = host.stats[service.route.id]?.lines?.takeIf { it.isNotEmpty() } ?: row.lines) }
+        val own = host.stats[service.route.id]
+        // 说明依次取状态自己的、速览格的、功能页落盘的
+        val shown = (if (stat != null) HomeStat(stat, detail) else glance?.toStat() ?: own)?.let {
+            when {
+                it.detail != null -> it
+                glance?.caption != null -> it.copy(detail = glance.caption, detailSensitive = glance.captionSensitive)
+                else -> it.copy(detail = own?.detail, detailSensitive = own?.detailSensitive == true)
+            }
+        }
+        return rowOf(service, shown.takeIf { HomeCard.CATEGORY_STATS in honored })
+            .let { row -> row.copy(tone = glance?.tone ?: HomeTone.NORMAL, lines = own?.lines?.takeIf { it.isNotEmpty() } ?: row.lines) }
     }
 
     val scroll = scrollState
@@ -158,7 +172,7 @@ fun HomeClassicScreen(
         Box(Modifier.matchParentSize().then(if (glass) (pageBackdrop?.recordInto(Modifier) ?: Modifier) else Modifier)) {
         HomeWallpaper(background, Modifier.matchParentSize())
         HeadPicture(head.head, animated = !head.showAppearance)
-        // 打开别的页时只有内容往后退，壁纸和头图铺满不动（见 PageRecede）
+        // 打开别的页时只有内容往后退，壁纸、头图和顶栏不动（见 PageRecede）
         RecedingContent(Modifier.matchParentSize()) {
             // 下拉刷新（#950）：圈出在顶栏下面
             HomePullRefresh(refresh, head, contentTopPadding, if (topActions != null) BOARD_BAR_HEIGHT else 0.dp) {
@@ -225,7 +239,7 @@ fun HomeClassicScreen(
         }
         }
         if (topActions != null) {
-            RecedingContent(Modifier.padding(sideInsets)) {
+            Box(Modifier.padding(sideInsets)) {
                 HomeBar(host, refresh, head, scroll, if (glass) pageBackdrop else null, contentTopPadding, topActions, topBarSearch, searching)
             }
         }
@@ -315,9 +329,9 @@ private fun ServiceSection(section: IndexCategorySection) {
 private fun IndexEntry(row: HomeServiceRow, modifier: Modifier = Modifier) {
     val dark = LocalIsDarkTheme.current
     val ink = DzhzTheme.colors.ink
-    val muted = DzhzTheme.colors.muted
     val tintColor = homeCardVividColor(row.key, row.color, dark)
-    val iconColor = homeCardLabelColor(row.key, row.color, dark)
+    val base = AppInsetColor.compositeOver(AppCardColor)
+    val readable: (Color) -> Color = { cardTextColor(it, base, tintColor, dark) }
     // 原卡与转场快照画同一张卡面
     val face: @Composable (Modifier) -> Unit = { m ->
         SolidCard(m, color = AppInsetColor, corner = Corners.Block) {
@@ -330,11 +344,18 @@ private fun IndexEntry(row: HomeServiceRow, modifier: Modifier = Modifier) {
                     cornerRadius = Corners.Block,
                     useSquircle = true,
                     modifier = Modifier.matchParentSize(),
+                    art = row.art,
+                    maxMark = 40.dp,
                 )
-                IndexEntryBody(
-                    row, dark, ink, muted, iconColor,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
-                )
+                val body = @Composable {
+                    IndexEntryBody(
+                        row, dark, ink, readable,
+                        // 右边让给角上的图标，它不随文字方向翻转
+                        modifier = Modifier.fillMaxWidth().absolutePadding(left = 12.dp, top = 11.dp, right = 40.dp, bottom = 11.dp),
+                    )
+                }
+                // 余额和最近消费一起揭开
+                if (row.sensitive || row.detailSensitive) PrivacyGroup(body) else body()
             }
         }
     }
@@ -346,29 +367,40 @@ private fun IndexEntryBody(
     row: HomeServiceRow,
     dark: Boolean,
     ink: Color,
-    muted: Color,
-    iconColor: Color,
+    /** 把字色调到在这一格的底色上看得清。 */
+    readable: (Color) -> Color,
     modifier: Modifier = Modifier,
 ) {
+    val muted = readable(DzhzTheme.colors.muted)
     Column(modifier) {
         Text(row.title, fontSize = TextSizes.Small, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = ink,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(3.dp))
-        Text(row.stat ?: row.subtitle,
-            fontSize = TextSizes.Note, lineHeight = 15.sp,
-            fontWeight = if (row.stat != null) FontWeight.Medium else FontWeight.Normal,
-            color = when {
-                row.stat == null || row.tone == HomeTone.MUTED -> muted
-                row.tone == HomeTone.ALERT -> DzhzTheme.colors.danger
-                row.tone == HomeTone.ACCENT -> iconColor
-                else -> lerp(row.color, ink, if (dark) 0.55f else 0.25f)
-            },
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val statColor = when {
+            row.stat == null || row.tone == HomeTone.MUTED -> muted
+            row.tone == HomeTone.ALERT -> readable(DzhzTheme.colors.danger)
+            row.tone == HomeTone.ACCENT -> readable(homeCardLabelColor(row.key, row.color, dark))
+            else -> readable(lerp(row.color, ink, if (dark) 0.55f else 0.25f))
+        }
+        Veiled(row.statVeil, statColor) {
+            Text(row.stat ?: row.subtitle,
+                fontSize = TextSizes.Note, lineHeight = 15.sp,
+                fontWeight = if (row.stat != null) FontWeight.Medium else FontWeight.Normal,
+                color = statColor,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         row.statDetail?.takeIf { it.isNotBlank() }?.let {
             Spacer(Modifier.height(2.dp))
-            Text(it, fontSize = TextSizes.Note, lineHeight = 14.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Veiled(row.detailVeil, muted) {
+                Text(it, fontSize = TextSizes.Note, lineHeight = 14.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
+}
+
+@Composable
+private fun Veiled(veil: CardVeil?, color: Color, content: @Composable () -> Unit) {
+    if (veil == null) content() else PrivateContent(veil.kind, veil.label, color = color, content = content)
 }
 
 /** 宽屏分类分成高度接近的两列。 */

@@ -1,17 +1,10 @@
 package com.xjtu.toolbox.web
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.main.wideShellTab
+import com.xjtu.toolbox.main.BottomTab
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.shell.ShellTabs
 import com.xjtu.toolbox.shell.ShellTarget
-import com.xjtu.toolbox.web.l10n.WebStrings
 
 /** Web 这一端接共享壳的那一层。 */
 internal object WebRoutes {
@@ -78,56 +71,15 @@ internal fun ShellTarget.toWeb(): WebTarget? = when (this) {
     }
 }
 
-/** Web 那一份 tab 集合（五格与 `:app` 的 `BottomTab` 一致）；campus-api 形态没有小岱的取数，那一格不画。 */
-internal fun webTabs(serveMode: Boolean = true): ShellTabs =
-    if (serveMode) WEB_SHELL_TABS else WEB_CAMPUS_API_TABS
-
-private val WEB_CAMPUS_API_TABS: ShellTabs
-    get() = ShellTabs(WEB_SHELL_TABS.tabs.filterNot { it.target == ShellTarget.App(AppRoute.Agent) })
+/** Web 那一份 tab 集合（五格与 `:app` 的 `BottomTab` 一致）；关掉小岱时不画那一格。 */
+internal fun webTabs(withAgent: Boolean = true): ShellTabs =
+    if (withAgent) WEB_SHELL_TABS
+    else ShellTabs(WEB_SHELL_TABS.tabs.filterNot { it.target == ShellTarget.App(AppRoute.Agent) })
 
 /** 见 [webTabs]。 */
 internal val WEB_SHELL_TABS: ShellTabs
-    get() {
-        val strings = WebStrings.current
-        return ShellTabs(
-            listOf(
-                ShellTab(
-                    id = "HOME",
-                    label = strings.tabHome,
-                    icon = Icons.Filled.Home,
-                    iconSize = 24.dp,
-                    target = ShellTarget.App(AppRoute.Main),
-                ),
-                // 唯一一格里 web 真接上了共享屏的（`:feature:schedule` 的 ScheduleScreen + 本端 ScheduleHost）。
-                ShellTab(
-                    id = "COURSES",
-                    label = strings.tabSchedule,
-                    icon = Icons.Filled.CalendarMonth,
-                    iconSize = 23.dp,
-                    target = ShellTarget.App(AppRoute.Schedule),
-                ),
-                ShellTab(
-                    id = "PIDAI",
-                    label = strings.tabAgent,
-                    icon = Icons.Filled.SmartToy,
-                    iconSize = 27.dp,
-                    target = ShellTarget.App(AppRoute.Agent),
-                ),
-                ShellTab(
-                    id = "TOOLS",
-                    label = strings.tabServices,
-                    icon = Icons.AutoMirrored.Filled.MenuBook,
-                    iconSize = 22.dp,
-                    target = ShellTarget.Custom(WebRoutes.SERVICES),
-                ),
-                ShellTab(
-                    id = "PROFILE",
-                    label = strings.tabProfile,
-                    icon = Icons.Filled.Person,
-                    iconSize = 27.dp,
-                    target = ShellTarget.Custom(WebRoutes.PROFILE),
-                    showsAccountBadge = true,
-                ),
-            ),
-        )
-    }
+    get() = ShellTabs(
+        BottomTab.entries.mapNotNull { tab ->
+            wideShellTab(tab.name, toolsTarget = ShellTarget.Custom(WebRoutes.SERVICES))?.copy(showsAccountBadge = tab == BottomTab.PROFILE)
+        },
+    )

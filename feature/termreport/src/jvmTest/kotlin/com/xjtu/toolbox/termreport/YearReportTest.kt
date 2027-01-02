@@ -1,9 +1,13 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.platform.keyValueStoreRootOverride
+import com.xjtu.toolbox.settings.SettingsStore
+import java.nio.file.Files
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -21,6 +25,21 @@ class YearReportTest {
     fun countsUntilTodayThisYearAndWholeYearAfterwards() {
         assertEquals(LocalDate(2026, 12, 26), YearReportSchedule.until(2026, LocalDate(2026, 12, 26)))
         assertEquals(LocalDate(2026, 12, 31), YearReportSchedule.until(2026, LocalDate(2027, 1, 3)))
+    }
+
+    @Test
+    fun `关了使用记录就看不了年度札记，也不提醒`() {
+        val previous = keyValueStoreRootOverride
+        keyValueStoreRootOverride = Files.createTempDirectory("year-reminder-").toFile()
+        try {
+            val unlocked = LocalDate(2026, 12, 26)
+            SettingsStore().yearRecords = false
+            assertNull(YearReportReminder.notificationIfDue("a", unlocked))
+            SettingsStore().yearRecords = true
+            assertNotNull(YearReportReminder.notificationIfDue("a", unlocked))
+        } finally {
+            keyValueStoreRootOverride = previous
+        }
     }
 
     @Test
@@ -99,6 +118,14 @@ class YearReportTest {
         assertEquals("均分 <span class=\"sens\">85,5</span>", sensHtml("均分 85,5"))
         assertEquals("上了 812 节课", sensHtml("上了 812 节课"), "普通数字不打码")
         assertEquals("&lt;b&gt;", sensHtml("<b>"), "照样转义")
+    }
+
+    @Test
+    fun `留给自己的话照样转义，打码时遮住`() {
+        val report = YearReport(2027, LocalDate(2027, 1, 1), LocalDate(2027, 12, 26),
+            null, null, null, null, null, null, null, null, null)
+        assertFalse("留给自己的话" in report.toHtml())
+        assertTrue("<span class=\"sens\">学会&lt;b&gt;游泳</span>" in report.copy(note = "学会<b>游泳").toHtml())
     }
 
     @Test

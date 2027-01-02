@@ -18,8 +18,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.fitness.*
+import com.xjtu.toolbox.platform.DeviceCapabilities
 import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.testing.ComposeTestApplication
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,11 +49,13 @@ class CampusSportsUiTest {
     @Test fun liveRunEntryLivesOnTheHomePageAndBackReturnsThere() {
         val source = CampusSportsViewModelTest.FakeSource()
         compose.setContent {
-            DzhzTheme {
-                CampusSportsScreen(source, object : FitnessSource {
-                    override suspend fun years() = emptyList<FitnessYear>()
-                    override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
-                }, "live-run-return", {}, { _, _ -> }, {})
+            CompositionLocalProvider(LocalDeviceCapabilities provides DeviceCapabilities.android(smallestScreenWidthDp = 360, apiLevel = 35)) {
+                DzhzTheme {
+                    CampusSportsScreen(source, object : FitnessSource {
+                        override suspend fun years() = emptyList<FitnessYear>()
+                        override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
+                    }, "live-run-return", {}, { _, _ -> }, {})
+                }
             }
         }
         compose.onNodeWithText("开始实时乐跑").performScrollTo().performClick()
@@ -64,11 +68,13 @@ class CampusSportsUiTest {
     @Test fun liveRunEntryAndBackDoNotAnimateTheWebViewOverTheNativePage() {
         val source = CampusSportsViewModelTest.FakeSource()
         compose.setContent {
-            DzhzTheme {
-                CampusSportsScreen(source, object : FitnessSource {
-                    override suspend fun years() = emptyList<FitnessYear>()
-                    override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
-                }, "live-run-motion", {}, { _, _ -> }, {})
+            CompositionLocalProvider(LocalDeviceCapabilities provides DeviceCapabilities.android(smallestScreenWidthDp = 360, apiLevel = 35)) {
+                DzhzTheme {
+                    CampusSportsScreen(source, object : FitnessSource {
+                        override suspend fun years() = emptyList<FitnessYear>()
+                        override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
+                    }, "live-run-motion", {}, { _, _ -> }, {})
+                }
             }
         }
         compose.onNodeWithText("开始实时乐跑").performScrollTo()
@@ -486,7 +492,10 @@ class CampusSportsUiTest {
         val source = CampusSportsViewModelTest.FakeSource()
         compose.setContent {
             DzhzTheme {
-                CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f, 1.6f),
+                    LocalDeviceCapabilities provides DeviceCapabilities.android(smallestScreenWidthDp = 360, apiLevel = 35),
+                ) {
                     CampusSportsScreen(source, object : FitnessSource {
                         override suspend fun years() = emptyList<FitnessYear>()
                         override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
