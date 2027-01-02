@@ -335,7 +335,7 @@
   "shell_not_ported_title": "这一端还没有这一屏",
   "shell_not_ported_body": "当前平台暂未接入这个功能。",
   "telemetry_title": "匿名使用统计",
-  "telemetry_summary": "允许后，每天上报一次随机安装标识、应用版本和平台。不收集学号、账号、成绩、课表和聊天内容。",
+  "telemetry_summary": "允许后，每天上报一次随机安装标识、应用版本和平台，更新后另报一次更新前的版本。不收集学号、账号、成绩、课表和聊天内容。",
   "telemetry_decline_note": "选择「暂不开启」时，只上报随机标识和这一选择，用来统计人数。可随时在「设置 → 数据与隐私」更改。",
   "telemetry_allow": "允许",
   "telemetry_decline": "暂不开启"

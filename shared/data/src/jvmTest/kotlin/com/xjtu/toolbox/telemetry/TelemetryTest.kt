@@ -144,6 +144,46 @@ class TelemetryTest {
     }
 
     @Test
+    fun `更新前的版本只随更新后第一条活跃上报一次`() = runBlocking {
+        val store = TelemetryStore(freshPrefs(), newId = { idA }, now = { dayOne })
+        val transport = FakeTransport()
+        var nowMs = dayOne
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.7.0", 121, "release", "android"), now = { nowMs })
+
+        // 全新安装、没换版本的不记
+        store.notePreviousVersion(null, "6.7.0")
+        store.notePreviousVersion("6.7.0", "6.7.0")
+        assertNull(store.previousVersion())
+
+        // 还没问过同意就先记在本机，同意后才发；中间又更新过一次也留最早的
+        store.notePreviousVersion("4.5.3", "6.7.0")
+        store.notePreviousVersion("6.7.0", "6.7.1")
+        assertTrue(transport.events.isEmpty())
+        transport.eventsOk = false
+        assertFalse(engine.setEnabled(true))
+        transport.eventsOk = true
+        assertTrue(engine.onForeground())
+        assertEquals("4.5.3", transport.lastBatch().previousVersion, "没发成的下次还带着")
+
+        nowMs = dayTwo
+        assertTrue(engine.onForeground())
+        assertFalse("previous_version" in transport.events.last(), "服务端会拒收空的这一项，要整个不写")
+    }
+
+    @Test
+    fun `暂不开启时不留也不报更新前的版本`() = runBlocking {
+        val store = TelemetryStore(freshPrefs(), newId = { idA }, now = { dayOne })
+        val transport = FakeTransport()
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.7.0", 121, "release", "android"), now = { dayOne })
+        store.notePreviousVersion("6.5.0", "6.7.0")
+        assertTrue(engine.setEnabled(false))
+        assertFalse("previous_version" in transport.events.single())
+        assertNull(store.previousVersion())
+        store.notePreviousVersion("6.7.0", "6.7.1")
+        assertNull(store.previousVersion())
+    }
+
+    @Test
     fun failedUploadKeepsQueueAndNextDayAddsSecondEventUntilRetrySucceeds() = runBlocking {
         val prefs = freshPrefs()
         var nowMs = dayOne

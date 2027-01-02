@@ -27,11 +27,13 @@ object TelemetryRecorder {
 
     fun needsConsent(): Boolean = reporter?.needsConsent ?: isAvailable
 
-    /** 在 XjtuApp.onCreate 中、AppForeground.install 之前调用一次。 */
-    fun install(applicationScope: CoroutineScope) {
+    /** 在 XjtuApp.onCreate 中、AppForeground.install 之前调用一次。[lastRunVersion] 要在主界面把它改成当前版本之前读。 */
+    fun install(applicationScope: CoroutineScope, lastRunVersion: String?) {
         if (reporter != null) return
+        val store = TelemetryStore(keyValueStore(TelemetryStore.NAME))
+        if (isAvailable) store.notePreviousVersion(lastRunVersion, BuildConfig.VERSION_NAME)
         reporter = TelemetryReporter(
-            store = TelemetryStore(keyValueStore(TelemetryStore.NAME)),
+            store = store,
             transport = OkHttpTelemetryTransport(BuildConfig.TELEMETRY_BASE_URL),
             version = TelemetryVersionInfo(
                 versionName = BuildConfig.VERSION_NAME,
