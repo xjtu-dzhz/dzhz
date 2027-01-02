@@ -541,7 +541,7 @@ internal class KtorWorkspace(
                 override suspend fun replayDownloadStates(activityId: Int): Map<String, String> =
                     if (interactive && isCurrent()) replayDownloads?.delegate?.states(activityId).orEmpty() else emptyMap()
             },
-            canAnswerRollcall = false,
+            canAnswerRollcall = interactive && platform.canAnswerRollcall,
             createApi = { site ->
                 LmsApi(site) { request -> ktorCampusPublicClient.readLmsReplay(request) }
             },

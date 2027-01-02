@@ -58,36 +58,77 @@ class TermCalendarAndStudySeatWiringTest {
     }
 
     @Test
-    fun calendarPolicyAllowsSelfCreatedChangesAndRejectsTimetableOrDeletions() {
+    fun calendarPolicyAllowsOwnedTimetableAndRemovalsWhileGuardingScopeAndOwnership() {
+        val otherNamespace = "44444444-4444-4444-8444-444444444444"
         val selfKey = CalendarSyncKey(namespace, term, uidA, CalendarSyncKey.SOURCE)
         val timetableKey = CalendarSyncKey(namespace, term, uidB, CalendarSyncKey.TIMETABLE)
+        val timetableKey2 = CalendarSyncKey(namespace, term, uidA, CalendarSyncKey.TIMETABLE)
+        val foreignDest = dest.copy(isAppOwned = false)
         val selfChange = CalendarSyncChange(selfKey, sampleFields, destination = dest)
         val timetableChange = CalendarSyncChange(timetableKey, sampleFields, destination = dest)
-        val removal = CalendarSyncRemoval(selfKey, CalendarSyncSnapshot(11L, sampleFields), dest)
+        val timetableRemoval = CalendarSyncRemoval(timetableKey2, CalendarSyncSnapshot(11L, sampleFields), dest)
 
         assertNull(HarmonyTermCalendarPolicy.rejectUnsupportedChanges(listOf(selfChange)))
+        assertNull(HarmonyTermCalendarPolicy.rejectUnsupportedChanges(listOf(timetableChange)))
         assertEquals(7L, HarmonyTermCalendarPolicy.confirmedCalendarId(selfChange))
         assertNull(HarmonyTermCalendarPolicy.confirmedCalendarId(selfChange.copy(destination = dest.copy(calendarId = null))))
+        assertNull(HarmonyTermCalendarPolicy.confirmedCalendarId(selfChange.copy(destination = foreignDest)))
 
+        // App-owned full-term plan with timetable adds and owned removals is permitted.
+        assertNull(
+            HarmonyTermCalendarPolicy.rejectUnsupportedPlan(
+                CalendarSyncBatchPlan(dest, listOf(timetableChange), listOf(timetableRemoval), 0, 0),
+            ),
+        )
+
+        // Foreign destination is rejected.
         assertEquals(
-            HarmonyTermCalendarPolicy.UNSUPPORTED_TIMETABLE_WRITE_MESSAGE,
-            HarmonyTermCalendarPolicy.rejectUnsupportedChanges(listOf(timetableChange)),
+            HarmonyTermCalendarPolicy.UNSUPPORTED_DESTINATION_MESSAGE,
+            HarmonyTermCalendarPolicy.rejectUnsupportedChanges(listOf(selfChange.copy(destination = foreignDest))),
         )
         assertEquals(
-            HarmonyTermCalendarPolicy.UNSUPPORTED_TIMETABLE_WRITE_MESSAGE,
+            HarmonyTermCalendarPolicy.UNSUPPORTED_DESTINATION_MESSAGE,
+            HarmonyTermCalendarPolicy.rejectUnsupportedPlan(
+                CalendarSyncBatchPlan(foreignDest, listOf(timetableChange), emptyList(), 0, 0),
+            ),
+        )
+
+        // Mixed sources / account namespaces / terms are rejected.
+        assertEquals(
+            HarmonyTermCalendarPolicy.INVALID_SCOPE_MESSAGE,
             HarmonyTermCalendarPolicy.rejectUnsupportedPlan(
                 CalendarSyncBatchPlan(dest, listOf(selfChange, timetableChange), emptyList(), 0, 0),
             ),
         )
+        val otherNsKey = CalendarSyncKey(otherNamespace, term, uidB, CalendarSyncKey.TIMETABLE)
         assertEquals(
-            HarmonyTermCalendarPolicy.UNSUPPORTED_DELETE_MESSAGE,
-            HarmonyTermCalendarPolicy.rejectUnsupportedPlan(
-                CalendarSyncBatchPlan(dest, listOf(selfChange), listOf(removal), 0, 0),
+            HarmonyTermCalendarPolicy.INVALID_SCOPE_MESSAGE,
+            HarmonyTermCalendarPolicy.rejectUnsupportedChanges(
+                listOf(timetableChange, CalendarSyncChange(otherNsKey, sampleFields, destination = dest)),
             ),
         )
-        assertNull(
+
+        // Duplicate keys across changes and removals are rejected.
+        val dupRemoval = CalendarSyncRemoval(timetableKey, CalendarSyncSnapshot(12L, sampleFields), dest)
+        assertEquals(
+            HarmonyTermCalendarPolicy.DUPLICATE_KEYS_MESSAGE,
             HarmonyTermCalendarPolicy.rejectUnsupportedPlan(
-                CalendarSyncBatchPlan(dest, listOf(selfChange), emptyList(), 0, 0),
+                CalendarSyncBatchPlan(dest, listOf(timetableChange), listOf(dupRemoval), 0, 0),
+            ),
+        )
+
+        // Updates or removals without a confirmed calendarId are rejected.
+        val pendingDest = dest.copy(calendarId = null)
+        assertEquals(
+            HarmonyTermCalendarPolicy.UNSUPPORTED_DESTINATION_MESSAGE,
+            HarmonyTermCalendarPolicy.rejectUnsupportedPlan(
+                CalendarSyncBatchPlan(
+                    pendingDest,
+                    listOf(timetableChange.copy(destination = pendingDest, previous = CalendarSyncSnapshot(5L, sampleFields))),
+                    emptyList(),
+                    0,
+                    0,
+                ),
             ),
         )
     }

@@ -5,6 +5,7 @@ import com.xjtu.toolbox.auth.AccountSwitchedException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +21,7 @@ internal class LmsClassroomApi(
     private val putAnswer: (suspend (Int, String) -> Pair<Int, String>)? = null,
     private val deviceId: () -> String = { rollcallDeviceId },
 ) : LmsClassroomSource {
+    private val rollcallInFlight = Mutex()
     private suspend fun student() = checkNotNull(userId()?.takeIf { it > 0 }) { "未取得学堂用户编号" }
 
     override suspend fun currentRollcalls(courseId: Int): List<LmsClassroomItem> {
@@ -75,11 +77,17 @@ internal class LmsClassroomApi(
     suspend fun answerNumberRollcall(target: LmsNumberRollcall, code: String): LmsRollcallResult {
         val send = checkNotNull(putAnswer)
         require(code.length == 4 && code.all { it in '0'..'9' })
-        require(target.courseId > 0 && target.id > 0 && target.studentId == student())
-        val detail = get(LmsPath.ROLLCALL_DETAIL.path(target.id))
-        checkRollcall(detail, target)?.let { return it }
-        currentCoroutineContext().ensureActive()
-        return sendRollcallAnswer(target.id, code, deviceId(), send)
+        require(target.courseId > 0 && target.id > 0)
+        if (!rollcallInFlight.tryLock()) return LmsRollcallResult.UNKNOWN
+        try {
+            require(target.studentId == student())
+            val detail = get(LmsPath.ROLLCALL_DETAIL.path(target.id))
+            checkRollcall(detail, target)?.let { return it }
+            currentCoroutineContext().ensureActive()
+            return sendRollcallAnswer(target.id, code, deviceId(), send)
+        } finally {
+            rollcallInFlight.unlock()
+        }
     }
 
     override suspend fun ongoingInteractions(courseId: Int): List<LmsClassroomItem> {

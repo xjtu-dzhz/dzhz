@@ -28,7 +28,18 @@ import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
 import { updateForms } from '../forms/LauncherUpdates'
 import { GAME_DOCUMENT, GameArea, LocalGameBridge, buildLocalGameHtml, localAsset } from './LocalGame'
-import { calendarOperation, calendarSyncPermission, previewCalendarEvent, writeCalendarEvent } from './Calendar'
+import {
+  calendarOperation,
+  calendarSyncApplyTermPlan,
+  calendarSyncAuthStatus,
+  calendarSyncListWritable,
+  calendarSyncPermission,
+  calendarSyncReadTerm,
+  calendarSyncResolveDestination,
+  calendarSyncSetColor,
+  previewCalendarEvent,
+  writeCalendarEvent,
+} from './Calendar'
 import { calendarReadOperation } from './CalendarRead'
 import { ForegroundGatt } from './BleGatt'
 import { ForegroundNearLink } from './NearLink'
@@ -2135,22 +2146,40 @@ struct Index {
           }
           break
         }
+        case 'calendarSyncAuthStatus':
         case 'calendarSyncPermission':
         case 'calendarSyncPreview':
-        case 'calendarSyncWrite': {
+        case 'calendarSyncWrite':
+        case 'calendarSyncListWritable':
+        case 'calendarSyncResolveDestination':
+        case 'calendarSyncReadTerm':
+        case 'calendarSyncApplyTermPlan':
+        case 'calendarSyncSetColor': {
           const owner = this.subscription
           if (!owner || !this.pageVisible || command.id <= 0) break
           this.exports.add(command.id)
           const active = () => this.exports.has(command.id) && this.controllerReady &&
             owner === this.subscription && this.pageVisible
           try {
-            if (command.op === 'calendarSyncPermission') {
+            if (command.op === 'calendarSyncAuthStatus') {
+              response = calendarSyncAuthStatus(this.context(), command.value)
+            } else if (command.op === 'calendarSyncPermission') {
               response = await calendarSyncPermission(this.context(), command.value)
               if (response && !await this.waitForForeground(command.id)) response = ''
             } else if (command.op === 'calendarSyncPreview') {
               response = await previewCalendarEvent(this.context(), command.value, active)
-            } else {
+            } else if (command.op === 'calendarSyncWrite') {
               response = await writeCalendarEvent(this.context(), command.value, active)
+            } else if (command.op === 'calendarSyncListWritable') {
+              response = await calendarSyncListWritable(this.context(), command.value, active)
+            } else if (command.op === 'calendarSyncResolveDestination') {
+              response = await calendarSyncResolveDestination(this.context(), command.value, active)
+            } else if (command.op === 'calendarSyncReadTerm') {
+              response = await calendarSyncReadTerm(this.context(), command.value, active)
+            } else if (command.op === 'calendarSyncApplyTermPlan') {
+              response = await calendarSyncApplyTermPlan(this.context(), command.value, active)
+            } else {
+              response = await calendarSyncSetColor(this.context(), command.value, active)
             }
           } finally {
             if (!this.exports.delete(command.id)) return

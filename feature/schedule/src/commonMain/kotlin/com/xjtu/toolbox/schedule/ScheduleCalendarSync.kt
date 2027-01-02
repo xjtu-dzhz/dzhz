@@ -551,6 +551,7 @@ internal class ScheduleCalendarSync(
                         it.reminderMinutes == activePrefs.reminderMinutes
                 }
         }
+        if (!writer.ensureAuthorizationLoaded()) return
         if (!writer.hasAuthorization(readOnly = false)) {
             prefs = CalendarSyncStateStore.updatePreferences(account) {
                 it.copy(
