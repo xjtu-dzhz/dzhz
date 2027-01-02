@@ -67,6 +67,25 @@ class MealStoryTest {
     }
 
     @Test
+    fun `一顿跑了两个食堂，常去的那家占比不变`() {
+        val both = run(3, 1, 40, "康桥苑") + run(9, 1, 40, "康桥苑") + run(9, 1, 40, "朗园")
+        val (more, less) = canteenShares(both, LocalDate(2026, 7, 1))
+        assertEquals(CanteenShare("朗园", 0, 100), more)
+        assertNull(less)
+    }
+
+    @Test
+    fun `没写商户名的那笔也算几点吃的`() {
+        val txs = (0 until 20).flatMap {
+            val d = LocalDate(2026, 3, 1).plus(it, DateTimeUnit.DAY)
+            listOf(tx("$d 11:30:00", "电子账户"), tx("$d 12:15:00", "康桥苑一楼面食"))
+        }
+        val story = mealStory(txs, days = 130, split = LocalDate(2026, 5, 1))!!
+        assertEquals(11 * 60 + 30, story.clocks.single().usual)
+        assertEquals(listOf("康桥苑" to 20), story.canteens)
+    }
+
+    @Test
     fun `学期短，门槛跟着放低，前后两半按给的那天分`() {
         fun lunches(from: LocalDate, n: Int, merchant: String) =
             (0 until n).map { tx("${from.plus(it, DateTimeUnit.DAY)} 12:05:00", merchant) }

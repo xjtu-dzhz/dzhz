@@ -92,7 +92,7 @@ internal fun changedLine(span: MealSpan, more: CanteenShare?, less: CanteenShare
     else -> null
 }
 
-internal const val MEAL_HOURS_NOTE = "11 点前算早餐，11 点到 15 点算午餐，17 点到 22 点算晚餐。"
+internal const val MEAL_HOURS_NOTE = "5 点到 11 点算早餐，11 点到 15 点算午餐，17 点到 22 点算晚餐。"
 
 /** 三顿各一条时间轴，标出最早、一般、最晚。 */
 internal fun SlideBuilder.clockLines(clocks: List<MealClock>) = raw(clocks.joinToString("") { c ->

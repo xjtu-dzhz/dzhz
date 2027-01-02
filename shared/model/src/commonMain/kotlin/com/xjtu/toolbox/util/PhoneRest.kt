@@ -86,7 +86,9 @@ object PhoneRest {
         val last = settings.phoneRestTakenAt.takeIf { it in 1..nowMs }
         if (last != null && nowMs - last < leastGapMs) return
         val source = source ?: return
-        val from = maxOf((last ?: (nowMs - FIRST_LOOK_MS)) - DAY_MS, settings.phoneRestSince.takeIf { it <= nowMs } ?: 0)
+        // 手机时间往回调过：从现在算起，不往前补，前面可能是别的账号的
+        if (settings.phoneRestSince > nowMs) settings.phoneRestSince = nowMs
+        val from = maxOf((last ?: (nowMs - FIRST_LOOK_MS)) - DAY_MS, settings.phoneRestSince)
         val moments = runCatching { source.moments(from) }.getOrNull() ?: return
         for ((night, minute) in nights(moments, source.hasLock())) {
             UsageLog.edit(UsageLog.PHONE_OFF, night, account) { it[MINUTE] = maxOf(it[MINUTE] ?: 0L, minute.toLong()) }

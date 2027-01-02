@@ -56,7 +56,9 @@ internal data class MealVisit(val date: LocalDate, val slot: String, val minute:
 
 private fun meals(txs: List<Transaction>) = txs.filter { it.amount < 0 && mealPlace(it) != null }
 
-internal fun mealVisits(txs: List<Transaction>): List<MealVisit> = meals(txs).mapNotNull { tx ->
+internal fun mealVisits(txs: List<Transaction>): List<MealVisit> = visitsOf(meals(txs))
+
+private fun visitsOf(meals: List<Transaction>): List<MealVisit> = meals.mapNotNull { tx ->
     val date = dateOf(tx.time) ?: return@mapNotNull null
     val hm = tx.hm() ?: return@mapNotNull null
     val hour = hm.take(2).toIntOrNull() ?: return@mapNotNull null
@@ -77,7 +79,8 @@ internal fun mealStory(txs: List<Transaction>, days: Int, split: LocalDate): Mea
         faded = fadedPlace(visits, scaled(40, days)),
         more = more,
         less = less,
-        clocks = mealClocks(visits),
+        // 没写商户名的也是一顿，几点吃的照样算
+        clocks = mealClocks(visitsOf(txs.filter { it.amount < 0 && it.isMeal() })),
         receipt = mealReceipt(txs, scaled(60, days)),
     )
 }
@@ -118,8 +121,10 @@ internal fun fadedPlace(visits: List<MealVisit>, daysAfter: Int): FadedPlace? {
 /** 后一半占比涨得最多、跌得最多的食堂。比的是占比，两半在校天数不一样也不影响；哪一半吃得少都不比，差不到 8 个点也不说。 */
 internal fun canteenShares(visits: List<MealVisit>, split: LocalDate): Pair<CanteenShare?, CanteenShare?> {
     val (first, second) = canteenVisits(visits).partition { it.date < split }
-    if (first.size < 40 || second.size < 40) return null to null
-    fun share(half: List<MealVisit>, name: String) = (half.count { it.canteen == name } * 100.0 / half.size + 0.5).toInt()
+    // 一顿跑了两个食堂，两边各算去了一次，总顿数里只算一顿
+    fun meals(half: List<MealVisit>) = half.distinctBy { it.date to it.slot }.size
+    if (meals(first) < 40 || meals(second) < 40) return null to null
+    fun share(half: List<MealVisit>, name: String) = (half.count { it.canteen == name } * 100.0 / meals(half) + 0.5).toInt()
     val all = visits.map { it.canteen }.distinct().map { CanteenShare(it, share(first, it), share(second, it)) }
     return all.maxByOrNull { it.after - it.before }?.takeIf { it.after - it.before >= 8 } to
         all.minByOrNull { it.after - it.before }?.takeIf { it.before - it.after >= 8 }
