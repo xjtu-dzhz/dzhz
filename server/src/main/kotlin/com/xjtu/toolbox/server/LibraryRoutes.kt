@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.library.BOOKING_ACTION_CODES
 import com.xjtu.toolbox.server.l10n.ServerStrings
 
 import com.xjtu.toolbox.error.SessionExpiredFailure
@@ -207,7 +208,7 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                             ServerStrings.current.actionReadMyBooking,
                         )
                     }
-                    val url = booking.getOrNull()?.actionUrls?.get(label)
+                    val url = booking.getOrNull()?.actionUrls?.get(LIBRARY_PAGE_BUTTONS.getValue(action))
                         ?: return@post call.respondActionRejected(ServerStrings.current.libraryActionUnavailableOnBooking(label))
                     call.respondLibraryAction(label) { api.executeAction(url) }
                 }
@@ -295,7 +296,10 @@ private suspend fun ApplicationCall.respondLibraryAction(what: String, action: s
 
 // ── 动作码 ────────────────────────────────────────────────
 
-/** 四个 `/my/` 页面动作 → 「我的预约」页上那个按钮的文案。 */
+/** 动作码 → 学校页面上那个按钮的原文，用来找地址；给用户看的名字在 [LIBRARY_PAGE_ACTION_LABELS]。 */
+private val LIBRARY_PAGE_BUTTONS: Map<String, String> = BOOKING_ACTION_CODES.entries.associate { (button, code) -> code to button }
+
+/** 四个 `/my/` 页面动作的显示名，随界面语言变。 */
 private val LIBRARY_PAGE_ACTION_LABELS: Map<String, String> get() = mapOf(
     LIBRARY_ACTION_SIGNIN to ServerStrings.current.libraryActionSignin,
     LIBRARY_ACTION_LEAVE to ServerStrings.current.libraryActionLeave,
