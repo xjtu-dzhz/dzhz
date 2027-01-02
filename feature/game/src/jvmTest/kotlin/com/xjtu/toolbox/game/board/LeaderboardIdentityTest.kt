@@ -10,6 +10,9 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -47,9 +50,13 @@ class LeaderboardIdentityTest {
     }
 
     @AfterTest fun tearDown() {
+        // 后台上报没跑完就换目录，会把身份写进下一条测试的存储里
+        finishUploads()
         LeaderboardApi.install("")
         keyValueStoreRootOverride = previous
     }
+
+    private fun finishUploads() = runBlocking { Leaderboard.background.coroutineContext.job.children.toList().joinAll() }
 
     /** 换一台设备：存档带得过去的留下，本机的编号和身份不带。 */
     private fun moveToAnotherDevice() = keyValueStore("usage_device").clear()
@@ -160,6 +167,9 @@ class LeaderboardIdentityTest {
         assertTrue(left)
         assertNull(asker.offer)
         assertEquals("aaaaaaaa", LeaderboardStore.uid(GameIds.G2048))
+        finishUploads()
+        assertEquals(mapOf("aaaaaaaa" to 800), rows.toMap())
+        assertNull(LeaderboardRun.pending(GameIds.G2048), "传上去了就不留账")
     }
 
     @Test

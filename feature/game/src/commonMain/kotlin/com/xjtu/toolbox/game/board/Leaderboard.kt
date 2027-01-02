@@ -46,7 +46,8 @@ object Leaderboard {
      * 结算页的上报挂在页面的 `LaunchedEffect` 上，玩家退出得比网络快（拉榜 + 上报两次请求，
      * 超时上限十五秒），协程被取消，这一局就白打了。所以「点上传就退出」那条路走这里。
      */
-    private val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // 测试要等它跑完才能换存储目录，所以不是 private
+    internal val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** 玩家主动打开的榜单浮层。全 App 一个，由 [LeaderboardHost] 渲染（挂在导航外层）。 */
     var sheet: Sheet? by singletonState { mutableStateOf(null) }
