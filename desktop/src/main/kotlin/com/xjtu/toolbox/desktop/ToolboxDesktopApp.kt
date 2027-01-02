@@ -224,6 +224,7 @@ private fun DesktopMainShell(
         proactiveSource = if (agentEnabled) source else null,
         proactiveAccount = account,
         runProactiveLoop = demo == null,
+        agentSessions = { agent.sessions().list() },
         agentOverlay = { open -> DesktopAgentScreen(agent, demo != null, 0.dp) { (it as? DesktopTarget.App)?.let { to -> open(to.route) } } },
     ) { opened, insets ->
         DesktopShellPage(

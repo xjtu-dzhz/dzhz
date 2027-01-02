@@ -66,6 +66,13 @@ const val SYSTEM_CALENDAR_COLOR = 0xFF26A69AL
 /** 系统日历条目的课程号前缀：点开时据此区分，不当成课去查详情。 */
 const val SYSTEM_CALENDAR_CODE_PREFIX = "syscal:"
 
+private const val TODO_SLOT = "待办"
+private const val TODO_DUE_SLOT = "待办截止"
+
+/** 周视图里的自建待办；[isTodoDue] 是没设开始时间、只标截止那一刻的。 */
+val CourseItem.isTodo: Boolean get() = isSystemCalendar && (courseType == TODO_SLOT || isTodoDue)
+val CourseItem.isTodoDue: Boolean get() = isSystemCalendar && courseType == TODO_DUE_SLOT
+
 val CourseItem.isSystemCalendar: Boolean get() = courseCode.startsWith(SYSTEM_CALENDAR_CODE_PREFIX)
 
 /**
@@ -111,7 +118,11 @@ fun weekCalendar(
                 startSection = section(slice.startMinute),
                 endSection = section(end - 1),
                 courseCode = code,
-                courseType = "系统日历",
+                courseType = when {
+                    event.origin != CalendarEventOrigin.TODO -> "系统日历"
+                    event.end > event.begin -> TODO_SLOT
+                    else -> TODO_DUE_SLOT
+                },
                 startMinuteOfDay = slice.startMinute,
                 endMinuteOfDay = end,
             ).also { byCode[it.courseCode] = slice.event }

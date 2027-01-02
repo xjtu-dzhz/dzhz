@@ -144,10 +144,11 @@ fun ScheduleGrid(
             key, slot.slotDayOfWeek - 1, from, to, slot.slotName,
             color = when {
                 course?.isExam == true -> scheme.danger
+                course?.isTodo == true -> TodoAccent
                 course?.isSystemCalendar == true -> SystemCalendarAccent
                 else -> courseColors.colorOf(slot.slotName)
             },
-            note = slot.slotLocation.let { if (it.isBlank() || friend) it else "@$it" },
+            note = if (course?.isTodoDue == true) strings.timelineDue(com.xjtu.toolbox.util.minuteOfDayText(from)) else slot.slotLocation.let { if (it.isBlank() || friend) it else "@$it" },
             detail = formatWeekInfo(slot, showWeeks, strings),
             tag = slotTag(slot, strings).orEmpty(),
             // 没给颜色是正常出勤：跟着格子上的字走
@@ -188,7 +189,7 @@ private fun formatWeekInfo(slot: ScheduleSlot, showWeeks: Boolean, strings: Sche
 }
 
 private fun slotTag(slot: ScheduleSlot, strings: ScheduleStringsTable): String? = (slot as? CourseItem)?.let {
-    if (it.isExam) strings.tagExam else if (it.isSystemCalendar) strings.tagCalendar else null
+    if (it.isExam) strings.tagExam else if (it.isTodo) strings.tagTodo else if (it.isSystemCalendar) strings.tagCalendar else null
 }
 
 /**

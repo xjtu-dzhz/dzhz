@@ -16,7 +16,7 @@ from pathlib import Path
 # Ratcheting ceilings: each platform shell may only shrink or stay flat.
 # Run with --update to lower ceilings after moving UI into shared :feature:* modules.
 BASELINE: dict[str, int] = {
-    "app/src/main/java": 204,
+    "app/src/main/java": 199,
     "desktop/src/main": 46,
     "web/src/wasmJsMain": 48,
     "ios/src/iosMain": 24,

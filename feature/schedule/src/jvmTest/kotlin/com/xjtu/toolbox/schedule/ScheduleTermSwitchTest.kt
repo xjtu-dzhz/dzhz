@@ -582,17 +582,17 @@ class ScheduleTermSwitchTest {
         withSchedule(source) { vm, cache ->
             vm.bind()
             runCurrent()
-            vm.loadCredits()
+            vm.extras.loadCredits()
             runCurrent()
             assertEquals(listOf(listOf("SCH1")), creditCalls)
 
             // 同一个学期内，拉到未排课后不应取消正在飞的 SCH1 请求，应串联补查 TRN05
-            vm.loadUnscheduled()
+            vm.extras.loadUnscheduled()
             runCurrent()
             assertEquals(listOf(listOf("SCH1")), creditCalls)
 
             // 重复调用 loadCredits 不应再次触发重复请求
-            vm.loadCredits()
+            vm.extras.loadCredits()
             runCurrent()
             assertEquals(listOf(listOf("SCH1")), creditCalls)
 
@@ -603,7 +603,7 @@ class ScheduleTermSwitchTest {
             unscheduledCreditGate.complete(CreditLookup(credits = mapOf("TRN05" to 0.5)))
             runCurrent()
 
-            assertEquals(mapOf("SCH1" to 2.0, "TRN05" to 0.5), vm.credits)
+            assertEquals(mapOf("SCH1" to 2.0, "TRN05" to 0.5), vm.extras.credits)
             assertEquals(mapOf("SCH1" to 2.0, "TRN05" to 0.5), ScheduleCache.readCredits(cache, "new"))
         }
     }
@@ -618,19 +618,19 @@ class ScheduleTermSwitchTest {
         withSchedule(source) { vm, _ ->
             vm.bind()
             runCurrent()
-            vm.loadUnscheduled()
+            vm.extras.loadUnscheduled()
             runCurrent()
 
-            vm.ignoreUnscheduled("U1")
+            vm.extras.ignoreUnscheduled("U1")
             // 重新打开页面后仍记得忽略过
-            vm.loadUnscheduled()
+            vm.extras.loadUnscheduled()
             runCurrent()
-            assertEquals(emptyList(), vm.pendingUnscheduled)
-            assertEquals(listOf("U1"), vm.ignoredUnscheduled.map { it.id })
+            assertEquals(emptyList(), vm.extras.pendingUnscheduled)
+            assertEquals(listOf("U1"), vm.extras.ignoredUnscheduled.map { it.id })
 
-            vm.restoreUnscheduled("U1")
-            assertEquals(listOf("U1"), vm.pendingUnscheduled.map { it.id })
-            assertEquals(emptyList(), vm.ignoredUnscheduled)
+            vm.extras.restoreUnscheduled("U1")
+            assertEquals(listOf("U1"), vm.extras.pendingUnscheduled.map { it.id })
+            assertEquals(emptyList(), vm.extras.ignoredUnscheduled)
         }
     }
 
@@ -653,11 +653,11 @@ class ScheduleTermSwitchTest {
         withSchedule(source) { vm, cache ->
             vm.bind()
             runCurrent()
-            vm.loadUnscheduled()
+            vm.extras.loadUnscheduled()
             runCurrent()
 
             assertEquals(listOf(listOf("TRN06")), creditCalls)
-            assertEquals(0.5, vm.credits["TRN06"])
+            assertEquals(0.5, vm.extras.credits["TRN06"])
             assertEquals(0.5, ScheduleCache.readCredits(cache, "new")["TRN06"])
         }
     }
@@ -683,13 +683,13 @@ class ScheduleTermSwitchTest {
             try {
                 vm.bind()
                 runCurrent()
-                vm.loadCredits()
+                vm.extras.loadCredits()
                 runCurrent()
                 assertEquals(1, creditCalls.size)
 
                 // 模拟同一账号/学期下 session epoch 发生变化
                 AccountContext.switchEpoch += 2
-                vm.loadCredits()
+                vm.extras.loadCredits()
                 runCurrent()
                 assertEquals(2, creditCalls.size)
 
@@ -697,7 +697,7 @@ class ScheduleTermSwitchTest {
                 secondGate.complete(CreditLookup(credits = mapOf("TRN07" to 0.5)))
                 runCurrent()
 
-                assertEquals(0.5, vm.credits["TRN07"])
+                assertEquals(0.5, vm.extras.credits["TRN07"])
                 assertEquals(0.5, ScheduleCache.readCredits(cache, "new")["TRN07"])
             } finally {
                 AccountContext.switchEpoch = epoch

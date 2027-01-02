@@ -478,6 +478,7 @@
   "textbook_publisher": "Publisher",
   "textbook_unnamed": "Untitled textbook",
   "timeline_due": "Due {time}",
+  "todo_starts_at": "Starts {time}",
   "timeline_seat": "Seat {seat}",
   "timeline_tbd": "TBD",
   "today_empty_title": "No classes today",

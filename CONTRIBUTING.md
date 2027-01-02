@@ -7,7 +7,7 @@
 ## 1. 版本号
 
 - 普通 PR 不需要改版本号，`-beta.N`、`-dev.N` 后缀由 CI 生成。
-- 用户能感受到的改动，请在 `shared/model/src/commonMain/resources/content/changelog.json` 最上方的版本里加一条，写用户看到的变化，不要另建新版本。重构、测试等不必写。
+- 用户能感受到的改动，请在 `shared/model/src/commonMain/resources/content/changelog.json` 最上方的版本里加一条，写用户看到的变化，不要另建新版本。重构、测试等不必写。条目加在 `groups` 中对应的分组，没有这一组时新建，可用的分组见 [`check_changelog.py`](.github/scripts/check_changelog.py)。`items` 是发版时统一挑选的重点，普通 PR 不改。
 - 合入 `dev` 后会自动发布开发版，只改文档时除外。不需要出包时，在 PR 标题里加 `[skip dev]`，测试照常运行。
 - 版本号如何确定、如何发版和热修复，见 [`docs/release.md`](docs/release.md)。
 

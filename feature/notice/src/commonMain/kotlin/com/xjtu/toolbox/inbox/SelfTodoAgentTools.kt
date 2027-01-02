@@ -1,6 +1,7 @@
 // l10n-ignore-file — LLM function-calling tool schema and protocol responses
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.schedule.ScheduleColorSeen
 import androidx.compose.ui.graphics.toArgb
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.agent.ToolReply
@@ -67,6 +68,7 @@ object SelfTodoAgentTools : AgentTools {
                             "note" to prop("string", "add 的备注。"),
                             "priority" to enumProp("add 的重要程度，只做标注。缺省：none。", "none", "low", "medium", "high"),
                             "color" to prop("string", "add 的图标色 #RRGGBB。缺省：绿。"),
+                            "course" to prop("string", "add 关联的课程名，须是用户课表里的课；关联后按那门课的作业显示。"),
                             required = listOf("action"),
                         ),
                     ),
@@ -82,7 +84,7 @@ object SelfTodoAgentTools : AgentTools {
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrElse { JsonObject(emptyMap()) }
         val action = if (name == "todo") args["action"].safeStringOrNull() else name
         return when (action) {
-            "add", "add_todo" -> addTodo(args["title"].safeStringOrNull(), args["due"].safeStringOrNull(), args["priority"].safeStringOrNull(), args["note"].safeStringOrNull(), args["color"].safeStringOrNull())
+            "add", "add_todo" -> addTodo(args["title"].safeStringOrNull(), args["due"].safeStringOrNull(), args["priority"].safeStringOrNull(), args["note"].safeStringOrNull(), args["color"].safeStringOrNull(), args["course"].safeStringOrNull())
             "list", "get_todos" -> getTodos()
             "done", "complete_todo" -> completeTodo(args["title"].safeStringOrNull())
             null -> ToolReply.missing("action")
@@ -90,7 +92,7 @@ object SelfTodoAgentTools : AgentTools {
         }
     }
 
-    internal fun addTodo(title: String?, due: String?, priority: String?, note: String?, color: String?): String {
+    internal fun addTodo(title: String?, due: String?, priority: String?, note: String?, color: String?, course: String? = null): String {
         val name = title?.trim()?.takeIf { it.isNotBlank() } ?: return ToolReply.missing("title")
         val raw = due?.trim()?.takeIf { it.isNotBlank() }
         val parsed = raw?.let {
@@ -108,8 +110,14 @@ object SelfTodoAgentTools : AgentTools {
         val argb = color?.trim()?.takeIf { it.isNotBlank() }?.let {
             CourseColors.parseHex(it)?.toArgb() ?: return ToolReply.badFormat("color", "#RRGGBB")
         }
+        val subject = course?.trim()?.takeIf { it.isNotBlank() }?.let { asked ->
+            val known = ScheduleColorSeen.names().distinct()
+            known.firstOrNull { it == asked } ?: known.filter { it.contains(asked, ignoreCase = true) }.singleOrNull()
+                ?: return ToolReply.notFound("course", asked, known.filter { it.contains(asked, ignoreCase = true) }.ifEmpty { known }.take(8))
+        }
         val todo = SelfTodoStore.create(
             title = name,
+            course = subject,
             content = note.orEmpty(),
             dueDate = parsed?.first,
             source = "agent",
