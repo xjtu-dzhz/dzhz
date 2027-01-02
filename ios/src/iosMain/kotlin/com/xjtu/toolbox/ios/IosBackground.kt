@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalUuidApi::class)
+
 package com.xjtu.toolbox.ios
 
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.campus.IosCampusSession
@@ -24,6 +28,8 @@ import com.xjtu.toolbox.notification.ExamReminders
 import com.xjtu.toolbox.notification.GradeCursorStore
 import com.xjtu.toolbox.notification.GradeReminder
 import com.xjtu.toolbox.notification.LmsReminder
+import com.xjtu.toolbox.notification.NoticeActions
+import com.xjtu.toolbox.notification.NoticeHandoff
 import com.xjtu.toolbox.notification.NoticePresentation
 import com.xjtu.toolbox.notification.NoticeWatchRefresh
 import com.xjtu.toolbox.notification.NoticeWatchSchedule
@@ -136,7 +142,6 @@ internal fun IosWorkspace.reportReminders() = ReportReminders(
  */
 internal object IosRefreshRound {
     private const val TAG = "IosRefresh"
-    private const val NOTICE_SYNCED = "last_sync_at"
 
     /** 收尾只读写本机，给个上限，免得日历库卡住时拖过系统的时限。 */
     const val SETTLE_MS = 3_000L
@@ -359,8 +364,7 @@ internal object IosRefreshRound {
     // ── 不用登录学校的两项 ──
 
     suspend fun schoolNotices(session: IosCampusSession?) {
-        val store = keyValueStore(NoticeWatchState.PREFS)
-        val state = NoticeWatchState(store)
+        val state = NoticeWatchState()
         if (!NoticeWatchSchedule.enabled(state)) return
         val publish: (() -> Unit) -> Unit = { block ->
             val unlessDemo = { if (!IosSystem.inDemo()) block() }
@@ -368,8 +372,6 @@ internal object IosRefreshRound {
         }
         NoticeWatchRefresh(
             state,
-            lastSync = { store.getLong(NOTICE_SYNCED, 0L) },
-            saveSync = { store.putLong(NOTICE_SYNCED, it) },
             // 首页的通知卡读这一份
             cardRevision = { iosNowMs().toString() },
         ).refresh(
@@ -378,8 +380,11 @@ internal object IosRefreshRound {
             post = { items -> InboxStore.post(items.map(OwnInbox::notice), session?.accountId) },
             published = { poll, _ ->
                 NoticePresentation.from(poll?.toPush.orEmpty())?.let { batch ->
+                    // 通知里不放网址，只放一次性的凭据；点开时按它取出原文，取不到就进通知列表
+                    val target = NoticeActions { Uuid.random().toString() }.prepare("xjtu://notification", batch)
+                    NoticeHandoff.forOwner(session?.accountId).save(target)
                     IosNotify.post(
-                        IosNotice("now:notice", batch.title, batch.lines.joinToString("\n"), "xjtu://notification", thread = "notice"),
+                        IosNotice("now:notice", batch.title, batch.lines.joinToString("\n"), target.click, thread = "notice"),
                         publish,
                     )
                 }

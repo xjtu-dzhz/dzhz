@@ -574,6 +574,9 @@ internal interface KtorMobilePlatform {
     suspend fun onWorkspaceResumed(epoch: Long, accountId: String, isDemo: Boolean) {}
     val externalPendingLinks: StateFlow<String?>? get() = null
     fun consumeExternalLink(url: String) {}
+
+    /** [uri] 是本应用刚发的学校通知时，取出要打开的页面（只有一条的直接看原文），只取一次；不是就返回 null。 */
+    fun consumeNoticeLink(uri: String, owner: String?): AppRoute? = null
     @Composable
     fun HostSlot(slot: KtorHostSlot) {}
 }

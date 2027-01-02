@@ -129,7 +129,9 @@ import com.xjtu.toolbox.mobile.KtorTextbooksBridge
 import com.xjtu.toolbox.mobile.KtorVoiceBridge
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.LmsNoticeAckState
+import com.xjtu.toolbox.notification.NoticeHandoff
 import com.xjtu.toolbox.notification.NoticeWatchState
+import com.xjtu.toolbox.inbox.notificationRoute
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.AlbumHandoff
@@ -283,6 +285,8 @@ internal object IosMobilePlatform : KtorMobilePlatform {
 
     override val externalPendingLinks: StateFlow<String?> get() = IosLinks.pending
     override fun consumeExternalLink(url: String) = IosLinks.consume(url)
+    override fun consumeNoticeLink(uri: String, owner: String?): AppRoute? =
+        NoticeHandoff.forOwner(owner).consume(uri)?.batch?.notificationRoute()
 
     override fun onBeforeNavigateBack() {
         iosKeyWindow?.endEditing(true)

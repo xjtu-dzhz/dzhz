@@ -34,12 +34,10 @@ internal object NoticeWatchBinding {
     val state by lazy { NoticeWatchState(prefs) }
     val enabled get() = state.enabled
     fun cached() = state.cachedTitles()
-    private fun lastSync() = prefs.getString("last_sync_at")?.toLongOrNull() ?: 0L
-    fun plan() = prefs.withFreshSnapshot { NoticeWatchSchedule.plan(state, ::lastSync) }
+    fun plan() = prefs.withFreshSnapshot { NoticeWatchSchedule.plan(state, state::lastSyncAt) }
     private val watcher by lazy {
         NoticeWatchRefresh(
-            state, lastSync = ::lastSync, cardRevision = { kotlin.uuid.Uuid.random().toString() },
-            saveSync = { prefs.putString("last_sync_at", it.toString()) },
+            state, cardRevision = { kotlin.uuid.Uuid.random().toString() },
         )
     }
 

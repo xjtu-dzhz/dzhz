@@ -157,6 +157,7 @@ internal object IosSystem {
             withExamReminderCacheCleared(accountId) {}
             ReminderState().clearLmsAccount(accountId)
             clearIosReminderPlan(accountId)
+            com.xjtu.toolbox.notification.NoticeHandoff.forOwner(accountId).clear()
             IosBackground.clearAccount(accountId)
             IosCalendar.forget(accountId)
         }
