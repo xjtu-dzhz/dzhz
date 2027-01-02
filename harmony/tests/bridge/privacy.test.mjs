@@ -168,3 +168,25 @@ test('numeric brightness honors max active owner and drops cleanly when higher l
   await call('BrightnessOff', 'plugin')
   assert.equal(props.brightness, -1)
 })
+
+test('decimal brightness restores original even when platform stores 32-bit float readback', async () => {
+  const props = { id: 9, brightness: 0.4, isKeepScreenOn: false, isPrivacyMode: false }
+  const changes = []
+  const win = {
+    getWindowProperties: () => props,
+    async setWindowBrightness(value) {
+      changes.push(value)
+      props.brightness = value === -1 ? -1 : Math.fround(value)
+    },
+    async setWindowKeepScreenOn(value) { props.isKeepScreenOn = value },
+    async setWindowPrivacyMode(value) { props.isPrivacyMode = value },
+  }
+  const context = { windowStage: { getMainWindowSync: () => win } }
+  const dispatch = runInNewContext(source, {})
+  await dispatch(context, 'deviceBrightnessOn', 'plugin-screen-ux|0.2')
+  assert.equal(props.brightness, Math.fround(0.2))
+  assert.notEqual(props.brightness, 0.2)
+  await dispatch(context, 'deviceBrightnessOff', 'plugin-screen-ux')
+  assert.equal(props.brightness, Math.fround(0.4))
+  assert.deepEqual(changes, [0.2, 0.4])
+})

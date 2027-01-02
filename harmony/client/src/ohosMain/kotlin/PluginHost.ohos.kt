@@ -582,7 +582,8 @@ internal class OhosPluginHost(
             screenUxLeases.releasePlugin(id)
             consentStore.revokePlugin(id)
             syncPluginReminder(id, nextJson = null, completedJson = null, dismiss = true).let { }
-            reminderSlots.release(id).let { }
+            // Keep the plugin-to-slot mapping so any in-flight reminder write's deferred cleanup
+            // can still post a final dismissal for this slot; reconcileInactive() omits uninstalled IDs.
             try {
                 attemptUnlessCancelled { onSitesInvalidated(id) }
             } finally {

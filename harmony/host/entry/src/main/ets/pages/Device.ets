@@ -164,7 +164,7 @@ class WindowBrightness {
         }
       } else if (this.original !== undefined) {
         // Another owner may have explicitly adjusted the window in the meantime.
-        if (this.applied === undefined || brightness === this.applied) {
+        if (this.applied === undefined || Math.abs(brightness - this.applied) < 0.001) {
           await win.setWindowBrightness(this.original)
         }
         this.original = undefined
