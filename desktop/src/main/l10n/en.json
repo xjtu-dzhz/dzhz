@@ -148,6 +148,8 @@
   "update_no_package_for_os": "No installer package available for this OS yet ({extension})",
   "update_missing_digest": "Release does not provide a checksum",
   "update_server_status": "Server responded {code}",
+  "update_rate_limited": "GitHub is rate limiting requests. Please try again later.",
+  "update_rate_limited_minutes": "GitHub is rate limiting requests. Please try again in {minutes} min.",
   "update_server_empty_body": "Server returned an empty body",
   "update_digest_mismatch": "Installer checksum verification failed",
   "update_write_failed": "Failed to write installer file",

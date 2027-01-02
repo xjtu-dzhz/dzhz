@@ -2,6 +2,7 @@ package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.bulletin.BulletinRules
+import com.xjtu.toolbox.bulletin.GithubRateLimit
 import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.network.HttpClients
@@ -184,9 +185,21 @@ internal object DesktopUpdate {
             .header("User-Agent", userAgent)
             .build()
         return client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IllegalStateException(DesktopStrings.current.updateServerStatus(response.code))
+            if (!response.isSuccessful) {
+                val limit = GithubRateLimit.of(
+                    response.code, response.header("X-RateLimit-Remaining"), response.header("X-RateLimit-Reset"),
+                    response.header("Retry-After"), response.peekBody(2048).string(), System.currentTimeMillis() / 1000,
+                )
+                throw IllegalStateException(describeFailure(response.code, limit))
+            }
             response.body?.string()
         }
+    }
+
+    internal fun describeFailure(code: Int, limit: GithubRateLimit?): String {
+        val strings = DesktopStrings.current
+        if (limit == null) return strings.updateServerStatus(code)
+        return limit.waitMinutes?.let { strings.updateRateLimitedMinutes(it) } ?: strings.updateRateLimited
     }
 
     private fun sha256(file: File): String {
