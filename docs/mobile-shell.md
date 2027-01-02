@@ -1,58 +1,61 @@
 # 手机外壳
 
-安卓、iOS、鸿蒙的手机界面共用一套外壳，在 `:core` 的 `commonMain`。各端只接自己的数据和系统能力。
-
-桌面和网页的窗口结构不同，只共用最底下的 `AppShell`（`core/.../shell/`）。
-
-## 从外到里
-
-| 层 | 文件 | 管什么 |
-|---|---|---|
-| 窗口 | `main/MobileWindow.kt` | 导航、小岱、短提示的上下顺序；宽屏判断和界面风格往下传 |
-| 导航 | `nav/MobileNavHost.kt` | 返回栈、放大转场、页面进退场时的遮挡和触摸、登录门禁、壁纸 |
-| 跳转 | `main/AppRouter.kt` | 打开一页的唯一入口：切底栏、压栈还是弹付款码。能不能开的判断在 `shared/navigation` 的 `MobileRoutePolicy` |
-| 主界面 | `main/MobileMainScreen.kt` | 底栏、顶栏、首页搜索、小岱球、返回键 |
-| 移出底栏的页 | `main/StandalonePages.kt` | 日程、小岱、学辅压栈打开时的顶栏和留白 |
-| 登录门禁 | `main/LoginGate.kt` | 要登录的页先进，在页面里等登录 |
-| 登录失效 | `main/StayOnAuthExpiry.kt` | 进页面后登录失效的，留在原地重登一次，页面已有的内容不收起；什么都没有时显示原因和重试。登录不随界面中断；登不上或 30 秒内又失效就停下，只有用户重试才再登。桌面共用 |
-| 公告 | `main/LaunchBulletins.kt` | 首页公告条、启动弹框、投票，和消息收纳对账 |
-| 首页 | `home/MobileHomeTab.kt` | 首页接上搜索和设置抽屉；连接状态、余额和考试那两块怎么写 |
-
-## 各端要接什么
-
-| 接口 | 内容 | 安卓的实现 |
-|---|---|---|
-| `AppRouterHost` | 有没有网、有没有账号、记使用次数 | `app/.../main/AndroidRouterHost.kt` |
-| `SiteLoginHost` | 会话在不在、登录某个站点 | `app/.../auth/AppLoginState.kt` |
-| `MobilePageHost` | 上一条，加上是不是演示账号 | `AppPageDeps`（`app/.../nav/AppNavHost.kt`） |
-| `mobilePage<路由>` | 登记这一端打得开的子页，只写页面内容 | `appPageEntries`（同上） |
-| `MobileTabPages` | 底栏五格的内容 | `app/.../main/MainScreen.kt` |
-| `MobileSearchHost` | 搜索里的 WebVPN、插件入口，和一起查的目录（官方服务、地图、黄页） | 同上 |
-| `LaunchUpdateHost` | 应用更新 | `app/.../main/LaunchNotices.kt` |
-| `HomeHost` | 首页数据 | `app/.../home/AppHomeHost.kt` |
-| `PidaiStageEnv` | 小岱读界面文字、截图 | `app/.../main/AndroidPidaiStage.kt` |
-
-屏幕圆角由各端读出来，以像素传给 `MobileNavHost` 和 `MobileMainScreen`；读不到传 0。
+安卓、iOS 和鸿蒙的手机界面共用 `:core` 的 `commonMain` 里的外壳，各平台只提供数据和系统能力。桌面端和网页端窗口结构不同，只共用 `AppShell`（`core/.../shell/`）。
 
 ## 加一个页面
 
-页面、ViewModel 和取数写在公共层，再到下面几处登记：
+页面、ViewModel 和取数写在公共层，再按下表登记：
 
-| 端 | 位置 | 做什么 |
+| 平台 | 文件 | 登记内容 |
 |---|---|---|
-| 公共 | `shared/navigation/.../nav/AppRoute.kt` | 声明路由；不带参数的加进 `simpleRoutes`，带参数的在 `appRouteOf` 里解析 |
-| 公共 | `shared/navigation/.../home/AppServices.kt`、`feature/home/.../HomeIcons.kt` | 要在首页和搜索里出现的，写名称、分类和图标 |
-| 安卓 | `app/.../nav/AppNavHost.kt` 的 `appPageEntries` | `page<路由>`，接数据 |
-| iOS、鸿蒙 | `data/src/ktorMain/.../mobile/KtorMobilePages.kt`、`KtorMobileShell.kt` | `page<路由>()`，在 `KtorPage` 加分支，并加进 `KTOR_OPENABLE_ROUTE_IDS`；要用系统能力的经 `KtorMobilePlatform` 由两端各自实现 |
-| 桌面 | `core/.../shell/AppCoreRouteDispatcher.kt`、`desktop/.../DesktopRoutePorts.kt` | 在分发器加分支，由 `DesktopRoutePorts` 接数据，并加进 `DESKTOP_SUPPORTED_ROUTES`；暂时做不了的写 `NotPortedScreen` |
-| 网页 | 同一个分发器、`web/.../WebRoutePorts.kt`、`WebSupport.kt` | 由 `WebRoutePorts` 接数据，并加进 `openableRouteTypes`；暂时做不了的在 `WebSupport` 文件头写明原因 |
+| 公共 | `shared/navigation/.../nav/AppRoute.kt` | 声明路由。不带参数的加进 `simpleRoutes`，带参数的在 `appRouteOf` 里解析 |
+| 公共 | `shared/navigation/.../home/AppServices.kt`、`feature/home/.../HomeIcons.kt` | 在首页和搜索里显示的，写名称、分类和图标 |
+| 安卓 | `app/.../nav/AppNavHost.kt` | 在 `appPageEntries` 里加 `page<路由>` |
+| iOS、鸿蒙 | `data/src/ktorMain/.../mobile/KtorMobilePages.kt`、`KtorMobileShell.kt` | 在 `ktorPageEntries` 里加 `page<路由>()`，在 `KtorPage` 里加分支，并加进 `KTOR_OPENABLE_ROUTE_IDS` |
+| 桌面端、网页端 | `core/.../shell/AppCoreRouteDispatcher.kt` | 两端共用，在分发器里加分支 |
+| 桌面端 | `desktop/.../DesktopRoutePorts.kt` | 接入数据，并加进 `DESKTOP_SUPPORTED_ROUTES` |
+| 网页端 | `web/.../WebRoutePorts.kt`、`WebSupport.kt` | 接入数据，并加进 `openableRouteTypes` |
 
-iOS 的插件运行页和 Web 页使用已安装插件的 ID，由 `PluginHomeServices.kt` 提供入口，`KtorMobileHome.kt` 将这些路由加入首页可打开的名单。插件详情和工具从其他页面带参数进入，在 `RouteRegistrationGuardTest.iosOpenedFromPages` 登记。
+- 需要系统能力的页面，在 `KtorMobilePlatform` 中声明，由 iOS 和鸿蒙各自实现。
+- 某个平台暂不支持时也要登记：iOS 和鸿蒙写 `unsupported<路由>()`，桌面端写 `NotPortedScreen`，网页端在 `WebSupport.kt` 文件头写明原因。
+- 只从其他页面带参数进入、不在首页显示的页面，在 `RouteRegistrationGuardTest` 的 `iosOpenedFromPages` 登记。插件运行页和网页的路由随已安装的插件变化，由 `PluginHomeServices.kt` 提供入口，`KtorMobileHome.kt` 加入首页可打开的名单。
+- 漏登记由测试检查：安卓、iOS 和鸿蒙是 `RouteRegistrationGuardTest`，桌面端是 `DesktopRouteCoverageJvmTest`，网页端是 `WebRouteCoverageTest`。**`AppServices.kt`、`HomeIcons.kt` 和 `DESKTOP_SUPPORTED_ROUTES` 没有测试**，漏了就不显示入口，需要自行核对。
 
-漏登记由测试拦下：安卓、iOS 是 `RouteRegistrationGuardTest`，桌面是 `DesktopRouteCoverageJvmTest`，网页是 `WebRouteCoverageTest`。`AppServices`、图标和桌面的 `DESKTOP_SUPPORTED_ROUTES` 没有测试，要自己看；最后一项漏了，桌面首页不显示入口。
+## 外壳结构
+
+由外到内，文件均在 `core/src/commonMain/kotlin/com/xjtu/toolbox/`：
+
+| 层 | 文件 | 职责 |
+|---|---|---|
+| 窗口 | `main/MobileWindow.kt` | 导航、小岱和短提示的层级，宽屏判断，界面风格 |
+| 导航 | `nav/MobileNavHost.kt` | 返回栈、放大转场、进退场时的遮挡与触摸、登录门禁、壁纸 |
+| 跳转 | `main/AppRouter.kt` | 打开页面的唯一入口：切换底栏、压栈或弹出付款码。能否打开由 `shared/navigation` 的 `MobileRoutePolicy` 判断 |
+| 主界面 | `main/MobileMainScreen.kt` | 底栏、顶栏、首页搜索、小岱球、返回键 |
+| 独立页面 | `main/StandalonePages.kt` | 日程、小岱、学辅移出底栏后，单独打开时的顶栏和留白 |
+| 登录门禁 | `main/LoginGate.kt` | 需要登录的页面先打开，在页面内等待登录 |
+| 登录失效 | `main/StayOnAuthExpiry.kt` | 登录失效时在原页重新登录，保留已有内容。桌面端共用 |
+| 公告 | `main/LaunchBulletins.kt` | 首页公告条、启动弹框、投票，并与消息收纳同步 |
+| 首页 | `home/MobileHomeTab.kt` | 首页与搜索、设置抽屉的衔接，连接状态、余额和考试的文字 |
+
+## 平台接口
+
+iOS 和鸿蒙共用 `data/src/ktorMain/.../mobile/` 中的实现，两端不同的系统能力由 `KtorMobilePlatform` 提供：iOS 为 `IosMobilePlatform.kt`，鸿蒙为 `HarmonyMobilePlatform.kt`。
+
+| 接口 | 提供的内容 | 安卓 | iOS、鸿蒙 |
+|---|---|---|---|
+| `AppRouterHost` | 网络状态、是否有账号、使用次数记录 | `AndroidRouterHost.kt` | `KtorMobileShell.kt` |
+| `SiteLoginHost` | 会话是否有效、登录指定站点 | `AppLoginState.kt` | `KtorMobileShell.kt` |
+| `MobilePageHost` | 该平台的 `SiteLoginHost`，以及是否为演示账号 | `AppNavHost.kt` | `KtorMobileShell.kt` |
+| `MobileTabPages` | 底栏各页的内容 | `MainScreen.kt` | `KtorMobileShell.kt` |
+| `MobileSearchHost` | 搜索里的 WebVPN、插件入口，以及官方服务、地图和黄页目录 | `MainScreen.kt` | `KtorMobileShell.kt` |
+| `LaunchUpdateHost` | 应用更新 | `LaunchNotices.kt` | `KtorMobileApp.kt` |
+| `HomeHost` | 首页数据 | `AppHomeHost.kt` | `KtorMobileHome.kt` |
+| `PidaiStageEnv` | 小岱读取界面文字、截图 | `AndroidPidaiStage.kt` | `KtorMobileShell.kt` |
+
+屏幕圆角由各平台读取，以像素传给 `MobileNavHost` 和 `MobileMainScreen`，读不到时传 0。
 
 ## 约定
 
-- 关掉侧滑返回的页面只在 `MobileNavHost.kt` 的 `noSwipeBack` 里写一份。
-- 没用 `mobilePage` 登记的路由，这一端就打不开；从首页等处进来前要先按路由筛掉入口。
-- 外壳里不判断平台。某一端才有的东西（一镜到底、剪贴板提醒、插件覆盖层）从参数传进来。
+- 外壳不判断平台。某个平台独有的内容（如安卓的一镜到底、剪贴板提醒和插件覆盖层）以参数传入。
+- 未用 `mobilePage` 登记的路由在该平台打不开，入口须先按路由筛除。
+- 关闭侧滑返回的页面统一写在 `MobileNavHost.kt` 的 `noSwipeBack`。

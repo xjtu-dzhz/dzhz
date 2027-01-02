@@ -2,6 +2,7 @@ package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.util.weekdayZh
+import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDate
 
 /**
@@ -151,7 +152,7 @@ fun TermReport.titleCandidates(): List<TermTitle> {
                 add(listOf("饮品爱好者"), "饮品 ${m.drinks} 次", m.drinks / 25.0, 1.1)
                 add(listOf("精打细算"), "平均一顿 ¥%.1f".fmt(m.avgMeal), if (m.meals >= 60 && m.avgMeal > 0) 11.0 / m.avgMeal else 0.0, 1.0)
                 add(listOf("犒劳自己"), "平均一顿 ¥%.1f".fmt(m.avgMeal), if (m.meals >= 30) m.avgMeal / 20.0 else 0.0, 1.05)
-                m.canteen?.let { (name, n) -> add(listOf("${name}老顾客"), "去了 $n 次", n / 60.0, 1.0) }
+                c.topCanteen?.let { (name, n) -> add(listOf("${name}老顾客"), "去了 $n 次", n / 60.0, 1.0) }
             }
             add(listOf("从早吃到晚"), "最长一天从 ${c.longestMealDay?.second} 吃到 ${c.longestMealDay?.third}", if (c.longestMealDay != null) 0.95 else 0.0, 1.1)
             add(listOf("日子过得丰富"), "一学期花了 ¥%.0f".fmt(c.spend), c.spend / 5000.0, 0.9)
@@ -233,7 +234,7 @@ fun TermReport.highlights(): List<String> = buildList {
         c.longestMealDay?.let { (d, first, last) -> add("${d.md()}，你从 $first 吃到了 $last") }
         c.meal?.latest?.let { add("最晚的一顿：${it.stamp()} · ${it.window()}") }
         c.meal?.earliest?.let { add("最早的一顿：${it.stamp()} · ${it.window()}") }
-        c.meal?.canteen?.let { add("最常去：${it.first}（${it.second} 次）") }
+        c.topCanteen?.let { add("最常去：${it.first}（${it.second} 次）") }
         c.priciestDay?.let { (d, v) -> add("花钱最多的一天：${d.md()}，¥%.0f".fmt(v)) }
     }
     usage?.topFeatures?.firstOrNull()?.let { add("最常打开：${it.first}（${it.second} 次）") }
@@ -304,7 +305,13 @@ private fun mealMinutes(tx: Transaction): Int? {
 object Equivalents {
     /** 校内一碗牛肉面按 15 元算。 */
     fun noodles(spend: Double) = (spend / 15).toInt()
-    fun classHours(sections: Int) = sections * 45 / 60
+    /** 两套作息里一节课都是 50 分钟，见 [com.xjtu.toolbox.schedule.XjtuTime]。 */
+    private const val LESSON_MINUTES = 50
+    fun classHours(sections: Int) = sections * LESSON_MINUTES / 60
+    /** 所有的课一节接一节，不到三天的不说。 */
+    fun nonstopLine(sections: Int): String? = (sections * LESSON_MINUTES / (24 * 60.0)).takeIf { it >= 3 }
+        ?.let { "$sections 节课，不吃不睡连着上，要上 ${it.roundToInt()} 天" }
+    const val NONSTOP_NOTE = "按课表上的节数算，一节 $LESSON_MINUTES 分钟，不算课间。"
     /** 一部电影按 110 分钟算。 */
     fun movies(minutes: Long) = (minutes / 110).toInt()
 }

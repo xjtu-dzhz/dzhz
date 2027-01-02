@@ -68,6 +68,14 @@ class PlanTest(unittest.TestCase):
                 self.assertPlan(plan(path), guard=False)
         self.assertPlan(plan("README.md", "app/src/A.kt"), app=True)
 
+    def test_signing_files_run_the_guard_anywhere(self):
+        for path in ("iosApp/distribution.p12", "iosApp/签名/发布.P12", "docs/release.jks.b64", "iosApp/keystore.properties"):
+            with self.subTest(path):
+                self.assertPlan(plan(path))
+                self.assertPlan(plan("README.md", path))
+        self.assertPlan(plan("app/release.jks"), app=True)
+        self.assertPlan(plan("iosApp/keystore.md"), guard=False)
+
     def test_paths_outside_modules_run_everything(self):
         for path in ("build.gradle.kts", "gradle/libs.versions.toml", "build-logic/src/A.kt", "thirdparty/compose-dzhz-ui", "core.kt",
                      "shared/build.gradle.kts", ".github/workflows/pr-gate.yml", ".github/scripts/pr_gate_changes.py"):

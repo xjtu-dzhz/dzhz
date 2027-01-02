@@ -34,7 +34,7 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** serve 模式默认安全配置的验收（契约见 `docs/api-contract.md`「安全口径」）。 */
+/** serve 模式默认安全配置的验收（契约见 `docs/api-contract.md`「访问控制」）。 */
 class ServeServerTest {
 
     private var started: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null

@@ -67,7 +67,7 @@ internal fun TermReport.proofMetrics(taste: TasteProfile?): Map<String, Proof> =
     proof("examPeak", study?.examPeak?.second?.takeIf { it >= 2 }, 2.0) { "一天连考 $it 场" }
     proof("lastMinute", study?.lastMinute, 2.0) { "$it 份作业踩着截止交上" }
     card?.meal?.stall?.let { (s, n) -> proof("stallFav", n, 10.0) { "「$s」吃了 $it 次" } }
-    card?.meal?.canteen?.let { (s, n) -> proof("canteenFav", n, 20.0) { "${s}去了 $it 次" } }
+    card?.topCanteen?.let { (s, n) -> proof("canteenFav", n, 20.0) { "${s}去了 $it 次" } }
     proof("breakfast", card?.meal?.breakfastDays, 20.0) { "吃了 $it 天早饭" }
     proof("meals", card?.meal?.meals, 100.0) { "在学校吃了 $it 顿" }
     proof("drinks", card?.meal?.drinks, 10.0) { "买了 $it 杯饮品" }
@@ -186,7 +186,7 @@ internal fun TermReport.starLots(): StarLots {
             byDow.indices.maxByOrNull { byDow[it] }?.let { add(Lot("幸运日", WEEKDAYS[it], "一周里你最忙的一天")) }
         }
         // 学期颜色已经在海报上，这里不再重复，换成「幸运方位」：这学期最常去的地方
-        (card?.meal?.canteen?.let { (s, n) -> Lot("幸运方位", s, "这学期去了 $n 次") }
+        (card?.topCanteen?.let { (s, n) -> Lot("幸运方位", s, "这学期去了 $n 次") }
             ?: courses?.topBuilding?.let { (s, n) -> Lot("幸运方位", s, "这学期在这儿上了 $n 次课") }
             ?: library?.topArea?.let { (s, n) -> Lot("幸运方位", s.substringAfterLast(' '), "这学期约了 $n 次座") })?.let(::add)
         stallLot(taste, card?.meal?.stall, "这学期")?.let(::add)
