@@ -274,7 +274,7 @@ private fun SchedulePendingDraftEffect(
         val draft = pendingCustomDraft ?: return@LaunchedEffect
         if (vm.isLoading || vm.isSwitching) return@LaunchedEffect
         if (!vm.ensureTermForAdd()) return@LaunchedEffect
-        vm.addScheduleDraft = draft
+        vm.own.addScheduleDraft = draft
         s.showAddCourseDialog = true
         onConsumeCustomDraft?.invoke()
     }
@@ -404,7 +404,7 @@ private class ScheduleScreenState(
     var showWallpaper by mutableStateOf(false)
 
     fun selectCourse(course: CourseItem, occurrence: Occurrence?) {
-        val custom = vm.customCourses.firstOrNull { it.toCourseItem().courseCode == course.courseCode }
+        val custom = vm.own.customCourses.firstOrNull { it.toCourseItem().courseCode == course.courseCode }
         if (custom != null) editingCourse = custom
         else {
             unifiedOccurrence = occurrence
@@ -449,7 +449,7 @@ private fun rememberScheduleData(s: ScheduleScreenState, campusNow: kotlinx.date
     val vm = s.vm
     val host = s.host
     // 教务课程 + 自定义日程，剔除命中法定节假日的周次
-    val mergedCourses = remember(vm.courses, vm.customCourses) { vm.courses + vm.customCourses.map { it.toCourseItem() } }
+    val mergedCourses = remember(vm.courses, vm.own.customCourses) { vm.courses + vm.own.customCourses.map { it.toCourseItem() } }
     val filteredMergedCourses = remember(mergedCourses, vm.startOfTerm, vm.holidayDates) {
         ScheduleCache.filterByHolidays(mergedCourses, vm.startOfTerm, vm.holidayDates)
     }
@@ -465,8 +465,8 @@ private fun rememberScheduleData(s: ScheduleScreenState, campusNow: kotlinx.date
     // 「接下来」：今日两处 TodayTimeline（窄屏 tab、宽屏常驻栏）共用
     // 取 dev 那一份（它把 `campusNow` 带进了 buildUpcoming / ExamCountdown），
     // 并保留 parity 那一条新加的「作业截止没接就带一句缺口说明」
-    val calendarEvents = remember(vm.systemCalendarEvents, vm.customCourses, vm.startOfTerm) {
-        vm.systemCalendarEvents.withoutSaved(vm.customCourses, vm.startOfTerm)
+    val calendarEvents = remember(vm.systemCalendarEvents, vm.own.customCourses, vm.startOfTerm) {
+        vm.systemCalendarEvents.withoutSaved(vm.own.customCourses, vm.startOfTerm)
     }
     val todoRevision = SelfTodoStore.revision
     val upcomingItems = remember(vm.exams, vm.homeworkDue, calendarEvents, todoRevision, campusNow.date, campusNow.hour, campusNow.minute) {
@@ -650,7 +650,7 @@ private fun ScheduleDialogs(
                 // 存成自建日程要接着弹编辑框：弹层不演收起，当场移出（元素同时放回来）
                 onSave = {
                     s.calendarSheets.remove(entry)
-                    if (vm.draftFromCalendar(event)) s.showAddCourseDialog = true
+                    if (vm.own.draftFromCalendar(event)) s.showAddCourseDialog = true
                     else showBriefMessage(ScheduleStrings.current.calendarSaveUnsupported)
                 }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay && event.origin == CalendarEventOrigin.SYSTEM },
                 // 移出后时间轴上那张卡就没了，弹层照常收起
@@ -673,7 +673,7 @@ private fun ScheduleDialogs(
             },
             onExport = onExportIcs,
             platformContent = systemCalendarPanel?.let { panel ->
-                { closeSheet -> panel(vm::previewIcs, onExportIcs, closeSheet) }
+                { closeSheet -> panel(vm.own::previewIcs, onExportIcs, closeSheet) }
             },
         )
     }
@@ -688,9 +688,9 @@ private fun ScheduleDialogs(
             show = showAddCourseState,
             termCode = vm.selectedTermCode,
             totalWeeks = vm.editableWeeks(),
-            draft = vm.addScheduleDraft,
-            onAutoSave = { vm.addScheduleDraft = it },
-            onSave = vm::saveCustomCourses,
+            draft = vm.own.addScheduleDraft,
+            onAutoSave = { vm.own.addScheduleDraft = it },
+            onSave = vm.own::saveCustomCourses,
             onDismiss = { s.showAddCourseDialog = false }
         )
     }
@@ -701,8 +701,8 @@ private fun ScheduleDialogs(
             existing = entity,
             termCode = vm.selectedTermCode,
             totalWeeks = vm.editableWeeks(),
-            onSave = vm::saveCustomCourses,
-            onDelete = vm::deleteCustomCourse,
+            onSave = vm.own::saveCustomCourses,
+            onDelete = vm.own::deleteCustomCourse,
             onDismiss = { s.editingCourse = null }
         )
     }
@@ -711,7 +711,7 @@ private fun ScheduleDialogs(
 /** 新增的自定义日程和已有日程时间冲突：都保留 / 替换 / 取消。 */
 @Composable
 private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
-    vm.pendingSave?.let { submission ->
+    vm.own.pendingSave?.let { submission ->
         val (courses, conflicts, overlaps) = submission
         val strings = ScheduleStrings.current
         val lines = conflicts.joinToString("\n") { other ->
@@ -734,11 +734,11 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
             }
         }.joinToString("\n\n")
         // Window* 自带窗口，不依赖外层 Scaffold 宿主
-        BackHandler { vm.pendingSave = null }
+        BackHandler { vm.own.pendingSave = null }
         RoundDialog(
             show = true,
             title = strings.conflictTitle,
-            onDismissRequest = { vm.pendingSave = null },
+            onDismissRequest = { vm.own.pendingSave = null },
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -753,14 +753,14 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
                 )
                 PillButton(
                     text = if (overlaps.isEmpty()) strings.conflictKeepBoth else strings.conflictKeepOverlaps,
-                    onClick = { vm.commitCustomCourses(submission, replaceExisting = false) },
+                    onClick = { vm.own.commitCustomCourses(submission, replaceExisting = false) },
                     modifier = Modifier.fillMaxWidth(),
                     primary = true,
                 )
                 if (conflicts.isNotEmpty()) {
                     PillButton(
                         text = if (overlaps.isEmpty()) strings.conflictReplace else strings.conflictKeepAndReplace,
-                        onClick = { vm.commitCustomCourses(submission, replaceExisting = true) },
+                        onClick = { vm.own.commitCustomCourses(submission, replaceExisting = true) },
                         modifier = Modifier.fillMaxWidth(),
                         primary = true, tonal = true,
                     )
@@ -768,7 +768,7 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
                 PillButton(
                     text = if (overlaps.isEmpty()) strings.customActionCancel else strings.conflictBackEdit,
                     onClick = {
-                        vm.pendingSave = null
+                        vm.own.pendingSave = null
                         if (overlaps.isNotEmpty()) onReviseBatch()
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -780,8 +780,8 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
 
 @Composable
 private fun IcsPreviewDialog(vm: ScheduleViewModel) {
-    vm.icsPreview?.let { preview ->
-        val dismiss = { vm.icsPreview = null }
+    vm.own.icsPreview?.let { preview ->
+        val dismiss = { vm.own.icsPreview = null }
         BackHandler(onBack = dismiss)
         val strings = ScheduleStrings.current
         RoundDialog(
@@ -792,7 +792,7 @@ private fun IcsPreviewDialog(vm: ScheduleViewModel) {
                 if (preview.skipped > 0) strings.icsPreviewSkipped(preview.skipped) else "",
             onDismissRequest = dismiss,
         ) {
-            DialogButtons(strings.icsPreviewImportBtn, vm::importIcs, cancel = strings.customActionCancel, onCancel = dismiss)
+            DialogButtons(strings.icsPreviewImportBtn, vm.own::importIcs, cancel = strings.customActionCancel, onCancel = dismiss)
         }
     }
 }
@@ -1246,7 +1246,7 @@ private fun SchedulePageHeader(
                     showBriefMessage(ScheduleStrings.current.unscheduledIgnoredToast)
                 },
                 onFill = if (ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored) {
-                    { vm.draftFromUnscheduled(it); s.showAddCourseDialog = true }
+                    { vm.own.draftFromUnscheduled(it); s.showAddCourseDialog = true }
                 } else null,
                 credits = vm.credits,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -1294,7 +1294,7 @@ private fun WeekPage(
             onWeekChange = { vm.currentWeek = it },
             onOpenExamList = onOpenExamList,
             holidayDates = vm.holidayDates,
-            customCourses = vm.customCourses,
+            customCourses = vm.own.customCourses,
             friendName = overlayFriend?.name,
             friendCourses = d.friendCourses,
             friendOtherTerm = overlayFriend != null && overlayFriend.term != vm.selectedTermCode,
@@ -1358,7 +1358,7 @@ private fun TodayPage(
             upcoming = d.upcomingItems,
             todayHomework = vm.homeworkDue,
             dueHomeworkGap = d.dueHomeworkGap,
-            onAddPlan = vm::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
+            onAddPlan = vm.own::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
             onNavigate = onNavigate,
             calendarEvents = d.calendarEvents,
             onCalendarClick = s::openEvent,
@@ -1511,7 +1511,7 @@ private fun ScheduleSidePane(
                 upcoming = d.upcomingItems,
                 todayHomework = vm.homeworkDue,
                 dueHomeworkGap = d.dueHomeworkGap,
-                onAddPlan = vm::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
+                onAddPlan = vm.own::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
                 onNavigate = onNavigate,
                 calendarEvents = d.calendarEvents,
                 onCalendarClick = s::openEvent,
