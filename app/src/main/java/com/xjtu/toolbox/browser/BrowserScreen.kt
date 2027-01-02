@@ -21,6 +21,7 @@ import com.xjtu.toolbox.util.recoverFromRendererGone
 import com.xjtu.toolbox.util.releaseSafely
 import com.xjtu.toolbox.util.WebViewAccountStorage
 import com.xjtu.toolbox.officialservices.CampusOnlyServices
+import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.background
@@ -292,6 +293,8 @@ fun BrowserScreen(
     classroom: Boolean = false,
     /** 移动交大里只能校内访问的服务，校外点开时改走网关（#1207）；null = 不处理。 */
     campusOnly: CampusOnlyServices? = null,
+    /** 网关会话的客户端，换成网关地址时当场取：页面打开时它可能还没登好。 */
+    gatewayClient: () -> OkHttpClient? = { null },
     onBack: () -> Unit
 ) {
     var currentUrl by remember { mutableStateOf(initialUrl) }
@@ -676,14 +679,20 @@ fun BrowserScreen(
     }
     val campusOnlyState = rememberUpdatedState(campusOnly)
     LaunchedEffect(campusOnly, webViewRef) {
-        if (campusOnly != null) webViewRef?.evaluateJavascript(CampusOnlyServices.NETWORK_CHECK_JS, null)
+        val web = webViewRef?.takeIf { campusOnly != null } ?: return@LaunchedEffect
+        // 眼下这页当场补上；重新加载的从一开始就带着，不支持的 WebView 等加载完再补
+        web.evaluateJavascript(CampusOnlyServices.NETWORK_CHECK_JS, null)
+        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(web, CampusOnlyServices.NETWORK_CHECK_JS, setOf(OfficialServicesQuery.ORIGIN))
+        }
     }
+    val currentGatewayClient = rememberUpdatedState(gatewayClient)
 
-    /** 移动交大里点开了校外打不开的服务：换成网关地址加载，网关会话由网页自己走统一认证。 */
+    /** 移动交大里点开了校外打不开的服务：带上网关会话，换成网关地址加载；会话过期了由网页自己走统一认证。 */
     fun openCampusOnly(view: WebView, url: String): Boolean {
         val target = campusOnlyState.value?.gatewayUrl(view.url, url, WebVpnUtil::toVpnUrl) ?: return false
         cancelPendingCampusOpen()
-        syncCookiesToWebView(site, listOfNotNull(hostOf(target)), restrictToSchool, writtenCookies)
+        syncCookiesToWebView(currentGatewayClient.value(), listOfNotNull(hostOf(target)), restrictToSchool, writtenCookies)
         view.loadPage(target)
         return true
     }

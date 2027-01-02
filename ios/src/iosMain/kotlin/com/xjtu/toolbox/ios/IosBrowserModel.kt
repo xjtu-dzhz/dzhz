@@ -172,7 +172,7 @@ internal class IosBrowserModel(
     private var upgrading = false
 
     /** 校外从移动交大点开时要改走网关的服务（#1207）；不在移动交大、在校内时是 null。 */
-    private var campusOnly: CampusOnlyServices? = null
+    private var campusServices: CampusOnlyServices? = null
 
     init {
         IosBrowserData.opened(this)
@@ -219,18 +219,25 @@ internal class IosBrowserModel(
                 if (closed || !workspace.isCurrent()) return@launch
                 cookies.install(login)
                 if (closed || !workspace.isCurrent()) return@launch
-                if (CampusOnlyServices.isSuperapp(address)) {
-                    campusOnly = campusOnlyServices?.invoke()
-                    if (closed || !workspace.isCurrent()) return@launch
-                    installScripts()
-                }
                 continuation = BrowserContinuation(resolved.then, resolved::canContinue)
                 gatewayLogin = session != null && BrowserPreferences.allowsGatewayLogin(address, restricted = false)
                 upgradedHosts.clear()
                 if (upgrade) loadUpgraded(resolved.url) else load(address)
+                if (CampusOnlyServices.isSuperapp(address)) findCampusServices()
             } finally {
                 if (mine == turn) preparing = false
             }
+        }
+    }
+
+    /** 判断在不在校外要联网，不让网页等它；判断完给眼下这页补上脚本。 */
+    private fun findCampusServices() {
+        viewModelScope.launch {
+            val found = campusOnlyServices?.invoke()
+            if (closed || !workspace.isCurrent()) return@launch
+            campusServices = found
+            installScripts()
+            if (found != null) webView.evaluateJavaScript(CampusOnlyServices.NETWORK_CHECK_JS, completionHandler = null)
         }
     }
 
@@ -269,7 +276,7 @@ internal class IosBrowserModel(
 
     /** 移动交大里点开了校外打不开的服务：换成网关地址重新进。 */
     private fun openCampusOnly(target: String): Boolean {
-        val gateway = campusOnly?.gatewayUrl(webView.URL?.absoluteString, target, iosWebVpn::toVpnUrl) ?: return false
+        val gateway = campusServices?.gatewayUrl(webView.URL?.absoluteString, target, iosWebVpn::toVpnUrl) ?: return false
         enter(gateway, then = "", explicit = true)
         return true
     }
@@ -636,7 +643,7 @@ internal class IosBrowserModel(
         )
         add(IosBrowserScripts.back, mainFrameOnly = true)
         add(IosBrowserScripts.POST_FORM, mainFrameOnly = false)
-        if (campusOnly != null) add(CampusOnlyServices.NETWORK_CHECK_JS, mainFrameOnly = true)
+        if (campusServices != null) add(CampusOnlyServices.NETWORK_CHECK_JS, mainFrameOnly = true)
         if (darkTheme) IosBrowserScripts.darkEarly()?.let { add(it, mainFrameOnly = false) }
     }
 

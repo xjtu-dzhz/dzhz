@@ -1328,6 +1328,7 @@ private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, 
         allowedOrigins = if (classroom) listOf("https://xjtu.edu.cn") else emptyList(),
         allowSubdomains = classroom,
         campusOnly = campusOnly,
+        gatewayClient = { loginState.webVpnClientOrNull },
         onAskAgent = router.forwardToPidai(),
         onBack = back,
     )

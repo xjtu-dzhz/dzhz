@@ -42,6 +42,17 @@ class CampusOnlyServicesTest {
         val throughCas = "https://login.xjtu.edu.cn/cas/login?service=http%3A%2F%2Frg.lib.xjtu.edu.cn%3A8086%2Fseat%2F&idToken=t"
         assertEquals("登录后会跳回校内地址，要直接去网关上的服务", "vpn:$seats", open(throughCas))
         assertEquals("vpn:$oauth?state=a%20b&appId=1", open("$oauth?state=a%20b&appId=1"))
+        val routed = "https://health.xjtu.edu.cn/home#/book?idToken=t&superappKey=idToken"
+        assertEquals("没有 ? 时令牌补在 # 后面", "vpn:$routed", open(routed))
+        assertNull("同一页面的其他路由", open("https://health.xjtu.edu.cn/home#/report?idToken=t"))
+    }
+
+    @Test fun spellingDifferencesDoNotMatter() {
+        val listed = CampusOnlyServices(
+            listOf(OfficialServiceGroup("全部", listOf(service("http://RG.lib.xjtu.edu.cn:80/座位/", campusOnly = true)))),
+        ) { true }
+        val opened = "http://rg.lib.xjtu.edu.cn/%E5%BA%A7%E4%BD%8D/"
+        assertEquals("vpn:$opened", listed.gatewayUrl(home, opened) { "vpn:$it" })
     }
 
     @Test fun everythingElseOpensDirectly() {
