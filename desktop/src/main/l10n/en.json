@@ -98,8 +98,6 @@
   "glance_community_value": "Chat",
   "glance_community_caption": "Feedback · Issues",
   "glance_next_exam": "Next exam",
-  "poll_voted": "Vote submitted, thank you",
-  "poll_vote_failed": "Failed to send vote; you can vote on the Feedback page",
   "browser_title": "Open in browser",
   "browser_empty_url": "URL is empty",
   "browser_open_in_system": "Open in system browser",

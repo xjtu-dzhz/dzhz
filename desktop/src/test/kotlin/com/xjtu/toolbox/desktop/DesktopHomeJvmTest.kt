@@ -10,6 +10,8 @@ import com.xjtu.toolbox.home.HomeCard
 import com.xjtu.toolbox.home.HomeCards
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeScheduleStats
+import com.xjtu.toolbox.inbox.InboxCategories
+import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.dataRootOverride
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
@@ -238,7 +240,6 @@ class DesktopHomeJvmTest {
         runBlocking { info.check() }
         assertEquals(listOf("首页公告条（夹具）"), info.heroBulletins.map { it.title })
         assertNull(info.launchBulletin, "INFO 那一条只在公告条上露面，不弹框")
-        assertFalse(info.showLaunchDialog.value)
 
         info.dismissHero(info.heroBulletins.single())
         assertTrue(info.heroBulletins.isEmpty(), "关掉的公告不该还挂在条上")
@@ -253,9 +254,7 @@ class DesktopHomeJvmTest {
         )
         runBlocking { critical.check() }
         assertEquals(criticalId, critical.launchBulletin?.id, "冷启动只弹一条，挑的是等级最高的那条")
-        assertTrue(critical.showLaunchDialog.value)
         critical.dismissDialog(critical.launchBulletin!!)
-        assertFalse(critical.showLaunchDialog.value)
         assertNull(critical.launchBulletin)
         assertFalse(BulletinStore().ackedIds.contains(criticalId), "CRITICAL 的「稍后」不记已确认")
         // 「知道了」才是确认：记已确认，下次冷启动不再弹
@@ -278,6 +277,24 @@ class DesktopHomeJvmTest {
         assertTrue(forced.heroBulletins.none { it.id == forcedId }, "推迟之后条上不该还挂着它")
         assertTrue(BulletinStore.sessionSnoozedIds().contains(forcedId), "推迟只记在进程内，不是永久关闭")
         assertFalse(BulletinStore().dismissedIds.contains(forcedId), "「必须升级」不该被一个 ✕ 永久消掉")
+    }
+
+    @Test
+    fun `公告也进待办与消息，在首页关掉后那边算已读`() = withBulletinRoot {
+        val previous = AccountContext.activeAccountId
+        AccountContext.activeAccountId = account
+        try {
+            val host = DesktopBulletins(CoroutineScope(Dispatchers.Unconfined), FIXTURE_VERSION) {
+                fixtureFetch("info", "inbox-fixture", "进收纳的公告")
+            }
+            runBlocking { host.check() }
+            val stored = InboxStore.load(account).messages.single { it.category == InboxCategories.BULLETIN }
+            assertEquals("进收纳的公告", stored.title)
+            host.dismissHero(host.heroBulletins.single())
+            assertTrue(stored.id in InboxStore.load(account).readAt)
+        } finally {
+            AccountContext.activeAccountId = previous
+        }
     }
 
     private fun withBulletinRoot(block: () -> Unit) {

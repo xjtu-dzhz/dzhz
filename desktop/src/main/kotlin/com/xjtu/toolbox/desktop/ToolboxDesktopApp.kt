@@ -30,7 +30,6 @@ import com.xjtu.toolbox.auth.LoginScreen
 import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.bulletin.BulletinApi
-import com.xjtu.toolbox.bulletin.BulletinLaunchDialog
 import com.xjtu.toolbox.demo.*
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.game.board.LeaderboardHost
@@ -115,6 +114,7 @@ internal fun ToolboxDesktopApp(
 
     val bulletins = remember { DesktopBulletins(scope, fetch = bulletinFetch) }
     LaunchedEffect(bulletins, demo) { if (demo == null) bulletins.check() }
+    LaunchedEffect(bulletins, demo, account) { if (demo == null && !account.isNullOrBlank()) bulletins.followInbox() }
 
     var appearanceTick by remember { mutableIntStateOf(0) }
     val darkModeOverride = remember(appearanceTick) { desktopSettings.darkMode }
@@ -177,15 +177,7 @@ private fun desktopDemoStartTarget(audience: AccountType): DesktopTarget =
 private fun DesktopSessionDialogs(auth: DesktopAuth, bulletins: DesktopBulletins) {
     MfaDialogHost(auth.sessionManager)
     LeaderboardHost()
-    bulletins.launchBulletin?.let { bulletin ->
-        BulletinLaunchDialog(
-            bulletin = bulletin,
-            show = bulletins.showLaunchDialog,
-            onDismiss = { bulletins.dismissDialog(bulletin) },
-            onPrimary = { bulletins.confirmDialog(bulletin) },
-            onSubmitPoll = { bulletins.submitPoll(bulletin, it) },
-        )
-    }
+    bulletins.Dialog()
 }
 
 @Composable
