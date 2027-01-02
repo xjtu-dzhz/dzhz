@@ -10,8 +10,7 @@ import com.xjtu.toolbox.util.AppJson
 /**
  * 后台提醒的开关与去重游标（存储文件 `reminder_watch`，键名不变）。
  *
- * 开关默认**全关**（[ReminderKind.GRADE] 例外）：学校的几项要在后台悄悄登录学校系统，
- * 社区两项要用 GitHub 令牌定时查询，有额外代价的功能由用户自己打开。
+ * 没动过的开关按 [ReminderKind.defaultEnabled]；用户开过或关过的照用户的。
  * 去重游标不进备份：重装后当第一次见到，宁可重复提醒一条，也别因为游标错位漏提醒。
  */
 class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {

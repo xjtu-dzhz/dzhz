@@ -164,6 +164,7 @@ class ScheduleReminderTest {
             suspend fun check(reading: ScheduleReminderReading, active: Boolean = true) =
                 reminder.check(reading, owner, cache, { active }, holidays = { mapOf(monday to "假期") })
 
+            state.setEnabled(ReminderKind.SCHEDULE, false)
             assertTrue(check(initial).isEmpty())
             assertNull(ScheduleCache.readRawCourses(cache, term))
             state.setEnabled(ReminderKind.SCHEDULE, true)

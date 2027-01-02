@@ -274,7 +274,8 @@ class CampusCardReminderTest {
         val txs = recentSpends(days = 8, dailyAmount = 20.0)
         assertEquals(20.0, dailySpendRate(txs)!!, 1e-9)
 
-        // 默认关闭时不提醒
+        // 关着时不提醒
+        state.setEnabled(ReminderKind.CAMPUS_CARD, false)
         checks.checkCampusCardBalance(balance = 50.0, recentTransactions = txs)
         assertTrue(host.delivered.isEmpty())
 

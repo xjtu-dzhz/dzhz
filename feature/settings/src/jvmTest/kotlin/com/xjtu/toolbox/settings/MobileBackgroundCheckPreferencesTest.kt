@@ -27,13 +27,13 @@ class MobileBackgroundCheckPreferencesTest {
     }
 
     @Test
-    fun onlySchoolChecksAppearInAndroidOrderAndOnlyGradesDefaultOn() {
+    fun onlySchoolChecksAppearInAndroidOrderAndOnlyLmsMessagesDefaultOff() {
         assertEquals(
             listOf(ReminderKind.LIBRARY, ReminderKind.SCHEDULE, ReminderKind.SWIPE, ReminderKind.LMS,
                 ReminderKind.LMS_MESSAGE, ReminderKind.GRADE, ReminderKind.CAMPUS_CARD),
             mobileBackgroundCheckKinds,
         )
-        assertEquals(listOf(ReminderKind.GRADE), mobileBackgroundCheckKinds.filter { it.defaultEnabled })
+        assertEquals(listOf(ReminderKind.LMS_MESSAGE), mobileBackgroundCheckKinds.filterNot { it.defaultEnabled })
     }
 
     @Test
