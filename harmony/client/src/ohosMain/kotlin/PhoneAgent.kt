@@ -177,10 +177,12 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         val toolCurrent = { isCurrentAccount() && ownsTurn() }
         val wechat = KtorWechatSearch(current = toolCurrent)
         add(wechat)
-        if (accountId != DEMO_ACCOUNT_ID) add(WeatherAgentTools(refresh = true))
-        config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
-            add(KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = toolCurrent, own = ::ownIdentity))
+        val web = config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
+            KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = toolCurrent, own = ::ownIdentity)
         }
+        // 本机待办在 [reviewedTools] 里，发给模型前要确认
+        if (accountId == DEMO_ACCOUNT_ID) web?.let { add(it) }
+        else addAll(sharedAgentTools(refreshWeather = true, bus = agentBus, todos = false, web = web))
         add(alarmAgentTools(toolCurrent, ::agentSetAlarm))
         if (accountId.isNotBlank() && accountId != DEMO_ACCOUNT_ID) {
             add(ScopedPidaiTaskAgentTools(accountId, isCurrent = toolCurrent, onChanged = {
@@ -244,14 +246,17 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         }
     }
 
-    /**
-     * 对话里给模型用的工具：公开查询、公众号、联网、天气和闹钟。排在第一的 [cardActions] 不公布定义，只接卡片按钮的动作。
-     * 课表、成绩这些个人查询不在内：它们发给模型前要先让用户确认，对话页还没有这一步。
-     */
+    /** 对话里直接能用的工具，个人查询在 [reviewedTools]。排在第一的 [cardActions] 不公布定义，只接卡片按钮的动作。 */
     override fun interactiveTools(config: AgentConfig): AgentTools {
         if (!isCurrentAccount()) return AgentTools.None
         val lookups = academicQueries?.let { readOnlyAcademicTools(queries = it, current = ::isCurrentAccount) }
         return CompositeAgentTools(cardActions(), listOfNotNull(lookups) + visibleExtraTools(config) { true })
+    }
+
+    /** 课表、成绩、校园卡等个人查询：结果每次发给模型前都由用户确认。 */
+    override fun reviewedTools(config: AgentConfig, confirm: suspend (results: String) -> Boolean): AgentTools {
+        if (!isCurrentAccount() || accountId == DEMO_ACCOUNT_ID) return AgentTools.None
+        return academicQueries?.let { personalAcademicTools(it, ::isCurrentAccount, confirm) } ?: AgentTools.None
     }
 
     private fun cardActions(): AgentTools = cardActionTools(
@@ -405,6 +410,8 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         if (mcpConfigIsCurrent()) McpAgentTools.test(server, active = ::mcpConfigIsCurrent)
         else "当前账号的安全库不可用，MCP 已停止"
 }
+
+private val agentBus by lazy { com.xjtu.toolbox.bus.BusApi(com.xjtu.toolbox.auth.ktorCampusPublicClient) }
 
 private val chatClient by lazy {
     HttpClient(toolboxEngine()) {

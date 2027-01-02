@@ -141,6 +141,42 @@ class ReviewedAcademicToolsTest {
         assertEquals(1, wire.bodies.size)
     }
 
+    /** 聊天里个人查询和公开查询并用：只在要发出个人结果时问，每次发送都问，内容只列个人结果。 */
+    @Test fun personalResultsAreReviewedOnEverySendWithoutAskingAboutOtherTools() = runBlocking {
+        val wire = Wire("calculate", "get_schedule", "get_grades")
+        val asked = mutableListOf<String>()
+        fun tools(allow: Boolean) = CompositeAgentTools(
+            readOnlyAcademicTools(queries) { true },
+            listOf(personalAcademicTools(queries, { true }) { asked += it; allow }),
+        )
+        assertEquals("ok", AgentRunner(tools(true), wire).run(transcript(), AgentConfig()))
+        assertEquals(4, wire.bodies.size)
+        assertEquals(listOf("synthetic-get_schedule", "synthetic-get_schedule\n\nsynthetic-grade"), asked)
+
+        val refused = Wire("get_grades")
+        assertFailsWith<CancellationException> { AgentRunner(tools(false), refused).run(transcript(), AgentConfig()) }
+        assertEquals(1, refused.bodies.size)
+    }
+
+    /** 经 call_tool 转一道的、来历不明的结果都照样审。 */
+    @Test fun wrappedAndUnknownResultsAreStillReviewed() = runBlocking {
+        val asked = mutableListOf<String>()
+        val tools = personalAcademicTools(queries, { true }) { asked += it; true } as ToolResultReview
+        fun call(id: String, name: String, arguments: String) = buildJsonObject {
+            put("role", "assistant")
+            putJsonArray("tool_calls") {
+                addJsonObject { put("id", id); putJsonObject("function") { put("name", name); put("arguments", arguments) } }
+            }
+        }
+        fun result(id: String, text: String) = buildJsonObject { put("role", "tool"); put("tool_call_id", id); put("content", text) }
+        tools.beforeSend(listOf(
+            call("a", "call_tool", """{"name":"get_grades","input":{}}"""), result("a", "wrapped"),
+            call("b", "web_search", """{"query":"成绩"}"""), result("b", "public"),
+            result("c", "unknown"),
+        ))
+        assertEquals(listOf("wrapped\n\nunknown"), asked)
+    }
+
     private val profile = HelloProfile(
         departmentName = "fixture-department", professionName = "fixture-major",
         name = "unrequested-name", sno = "unrequested-student", campusName = "unrequested-campus",

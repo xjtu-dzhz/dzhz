@@ -121,6 +121,9 @@ class AcademicQueries(
         })
         put("calculate", Query("计算器") { ScheduleAgentResult(agentCalculate(it.argStr("expression").orEmpty())) })
     }
+    /** 这一端接了哪些查询。 */
+    val names: Set<String> get() = available.keys
+
     /** Capabilities genuinely backed by this session's bound queries. */
     val honoredCapabilities: Set<AgentCapability> get() = buildSet {
         if ("app_setting" in available) add(AgentCapability.APP_SETTINGS)
@@ -203,6 +206,9 @@ private val reviewedAcademicReads = publicAcademicReads + setOf(
     "todo", "activity", "get_lms", "get_lms_activity", "app_guide",
 )
 
+// 聊天里要逐次确认的个人查询。学籍资料另有按字段确认的那一件
+private val personalAcademicReads = reviewedAcademicReads - publicAcademicReads - PublicStudentInfoQuery.NAME
+
 private class AcademicToolSet(
     private val queries: AcademicQueries,
     private val navigate: (suspend (AppRoute) -> Boolean)?,
@@ -263,11 +269,13 @@ internal class ReviewedAcademicTools private constructor(
     private val current: () -> Boolean,
     private val approve: (suspend (String) -> Boolean)?,
     private val readOnly: Boolean = false,
+    private val allowedReads: Set<String> = if (approve == null) publicAcademicReads else reviewedAcademicReads,
+    /** 和别的工具并在一起用：只审自己查出来的结果。 */
+    private val reviewsOwnResultsOnly: Boolean = false,
     private val delegate: AgentTools = if (readOnly) academic else CompositeAgentTools(academic, queries.modules),
 ) : AgentTools by delegate, ToolResultReview {
     private val boundQueries = queries.available.keys
     private val switchesCampus = queries.switchLibraryCampus
-    private val allowedReads = if (approve == null) publicAcademicReads else reviewedAcademicReads
 
     constructor(
         queries: AcademicQueries,
@@ -279,6 +287,12 @@ internal class ReviewedAcademicTools private constructor(
     companion object {
         fun readOnly(queries: AcademicQueries, current: () -> Boolean, approve: (suspend (String) -> Boolean)?) =
             ReviewedAcademicTools(AcademicToolSet(queries, null, current), queries, current, approve, readOnly = true)
+
+        fun personal(queries: AcademicQueries, current: () -> Boolean, approve: suspend (String) -> Boolean) =
+            ReviewedAcademicTools(
+                AcademicToolSet(queries, null, current), queries, current, approve, readOnly = true,
+                allowedReads = personalAcademicReads, reviewsOwnResultsOnly = true,
+            )
     }
 
     override val toolDefinitions by lazy {
@@ -312,11 +326,24 @@ internal class ReviewedAcademicTools private constructor(
         return text
     }
 
+    /** 能确定不是这里查的那些调用；经 `call_tool` 转一道的看参数里的工具名，认不出来的照样审。 */
+    private fun otherCalls(history: List<JsonElement>): Set<String> = history
+        .flatMap { it.jsonObject["tool_calls"] as? JsonArray ?: JsonArray(emptyList()) }
+        .mapNotNull { element ->
+            val call = element.jsonObject
+            val function = call["function"]?.jsonObject ?: return@mapNotNull null
+            val name = function["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            val arguments = function["arguments"]?.jsonPrimitive?.content.orEmpty()
+            call["id"]?.jsonPrimitive?.content?.takeIf { name !in exposed && exposed.none { "\"$it\"" in arguments } }
+        }.toSet()
+
     override suspend fun beforeSend(history: List<JsonElement>) {
         checkOwner()
+        val others = if (reviewsOwnResultsOnly) otherCalls(history) else emptySet()
         val results = history.mapNotNull { element ->
             val message = element.jsonObject
             if (message["role"]?.jsonPrimitive?.content != "tool") return@mapNotNull null
+            if (reviewsOwnResultsOnly && message["tool_call_id"]?.jsonPrimitive?.content in others) return@mapNotNull null
             message.getValue("content").jsonPrimitive.content
         }
         if (results.isEmpty()) return
@@ -341,6 +368,13 @@ fun readOnlyAcademicTools(
     current: () -> Boolean,
     approve: suspend (String) -> Boolean,
 ): AgentTools = ReviewedAcademicTools.readOnly(queries, current, approve)
+
+/** 聊天里的个人查询（课表、成绩、校园卡等）：可以和别的工具并用，自己查出来的结果每次发给模型前都要 [approve]。 */
+fun personalAcademicTools(
+    queries: AcademicQueries,
+    current: () -> Boolean,
+    approve: suspend (String) -> Boolean,
+): AgentTools = ReviewedAcademicTools.personal(queries, current, approve)
 
 /** Direct card-button action entry point shared across hosts; model calls still go through [ReviewedAcademicTools]. */
 fun cardActionTools(

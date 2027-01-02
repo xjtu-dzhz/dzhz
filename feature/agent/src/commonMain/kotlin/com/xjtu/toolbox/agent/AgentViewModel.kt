@@ -111,6 +111,18 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             arguments = fields.joinToString("、"),
             title = "允许小岱读取这些个人信息？",
         )
+
+    /** 个人查询的结果发给模型之前：列出原文和接收方，拒绝就停下这一轮。 */
+    private suspend fun confirmResults(results: String): Boolean {
+        val s = AgentStrings.current
+        // 工具表跨轮复用，接收方按这一轮的配置算
+        val service = (currentTurn?.config ?: host.loadConfig()).effectiveBaseUrl.substringAfter("://").substringBefore('/')
+        return ask(ExternalToolRequest(
+            endpoint = "", tool = "", arguments = "",
+            title = s.sendResultsTitle, body = results, summary = s.sendResultsSummary(service),
+        ))
+    }
+
     companion object {
         /** 只发图没打字时，发给模型的那一句。 */
         private const val IMAGE_ONLY_TEXT = "（见图）"
@@ -628,6 +640,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             buildList {
                 if (mcpServers.isNotEmpty() && host.supportsMcp) add(host.mcpTools(config, ::confirmExternalTool))
                 add(host.studentInfoTools(config, ::confirmStudentFields))
+                add(host.reviewedTools(config, ::confirmResults))
             }
         ).also { tools = it }
     }
@@ -639,7 +652,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     ) {
         private val turnSid = currentSessionId
         private val turnGen = ++turnGeneration
-        private val config get() = input.config
+        val config get() = input.config
         private fun isLatestTurn() = turnGen == turnGeneration
         private var mfaBubbleIdx = -1
         private var mfaJob: kotlinx.coroutines.Job? = null

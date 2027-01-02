@@ -6,22 +6,17 @@ import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.AgentCapability
-import com.xjtu.toolbox.agent.AgentDocReader
 import com.xjtu.toolbox.agent.AgentDocumentCache
 import com.xjtu.toolbox.agent.AgentMemory
-import com.xjtu.toolbox.agent.AgentToolBase
-import com.xjtu.toolbox.agent.AgentToolDeck
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.agent.LmsRef
+import com.xjtu.toolbox.agent.DEMO_AGENT_TOOLS
+import com.xjtu.toolbox.agent.CampusAgentTools
+import com.xjtu.toolbox.agent.AgentFiles
+import com.xjtu.toolbox.agent.AgentEventTarget
 import com.xjtu.toolbox.agent.LmsAgentQueries
 import com.xjtu.toolbox.agent.LmsAttachmentHit
-import com.xjtu.toolbox.agent.ToolReply
-import com.xjtu.toolbox.agent.USER_CONFIRMED_ARG
-import com.xjtu.toolbox.agent.agentToolDefinitions
-import com.xjtu.toolbox.agent.argBool
-import com.xjtu.toolbox.agent.argInt
-import com.xjtu.toolbox.agent.argStr
 import com.xjtu.toolbox.agent.demoAgentQueries
-import com.xjtu.toolbox.agent.emitImage
-import com.xjtu.toolbox.agent.lmsRef
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.campus.IosAgentCampus
 import com.xjtu.toolbox.campus.IosCampusSession
@@ -33,15 +28,10 @@ import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsUpload
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.schedule.ScheduleCache
-import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.zyxf.ZyxfTransfer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 
 internal val IOS_AGENT_CAPABILITIES = setOf(
     AgentCapability.IMAGE_INPUT,
@@ -58,43 +48,23 @@ internal val IOS_AGENT_CAPABILITIES = setOf(
 internal val IOS_DEMO_AGENT_CAPABILITIES =
     setOf(AgentCapability.IMAGE_INPUT, AgentCapability.VOICE_INPUT, AgentCapability.OPEN_PAGE)
 
-/** 演示账号能用的查询，全部读内置的演示数据，不联网；另有偏好和打开页面。 */
-private val DEMO_AGENT_TOOLS = setOf(
-    "get_calendar", "get_schedule", "get_exam_schedule", "search_school_courses", "get_empty_rooms", "get_attendance",
-    "get_grades", "get_card_info", "get_library", "get_textbooks", "get_lms", "get_lms_activity",
-    "preference", "open_page", "calculate", "app_guide", "search_campus_guide",
-)
-
 /** 演示账号的工具：查询之外只有偏好和打开页面。 */
 internal class IosDemoAgentTools(
     private val demo: DemoScheduleHost,
     memory: AgentMemory,
     interactive: Boolean,
-) : AgentToolBase(memory, interactive, Dispatchers.IO) {
-    private val queries = demoAgentQueries(demo)
-    private val profile get() = demo.student.profileLines(CallNames.of(DEMO_ACCOUNT_ID, demo.student.name)).joinToString("\n")
+) : CampusAgentTools(memory, interactive, Dispatchers.IO) {
+    override val queries = demoAgentQueries(demo)
+    override val honored get() = IOS_DEMO_AGENT_CAPABILITIES
+    override val offered get() = DEMO_AGENT_TOOLS
+    override val roomLocation get() = false
+    override val switchLibraryCampus get() = false
 
-    override val toolDefinitions: String by lazy {
-        val all = AppJson.parseToJsonElement(iosToolDefinitions(IOS_DEMO_AGENT_CAPABILITIES)).jsonArray
-        JsonArray(all.filter { AgentToolDeck.nameOf(it.jsonObject) in DEMO_AGENT_TOOLS }).toString()
-    }
+    override fun canOpen(route: AppRoute) = route.id in IOS_OPENABLE_ROUTE_IDS && route.isAvailableInDemo()
 
-    override suspend fun run(name: String, args: JsonObject): String = when (name) {
-        !in DEMO_AGENT_TOOLS -> ToolReply.notFound("tool", name)
-        "open_page" -> openPage(args) { it.id in IOS_OPENABLE_ROUTE_IDS && it.isAvailableInDemo() }
-        "preference" -> changePreference(args)
-        else -> answer(queries, name, args)
-    }
-
-    override suspend fun userContext(allowNetwork: Boolean): String = profile
+    override suspend fun userContext(allowNetwork: Boolean): String =
+        demo.student.profileLines(CallNames.of(DEMO_ACCOUNT_ID, demo.student.name)).joinToString("\n")
 }
-
-private fun iosToolDefinitions(honored: Set<AgentCapability>, settings: AgentAppSettings? = null): String = agentToolDefinitions(
-    honored,
-    settings = settings,
-    roomLocation = false,
-    switchLibraryCampus = false,
-)
 
 /** 真实账号的工具层。每次取用新建一份，跟着当前这份会话走。 */
 internal class IosAgentTools(
@@ -104,32 +74,24 @@ internal class IosAgentTools(
     memory: AgentMemory,
     private val settings: AgentAppSettings,
     interactive: Boolean,
-) : AgentToolBase(memory, interactive, Dispatchers.IO) {
+) : CampusAgentTools(memory, interactive, Dispatchers.IO) {
     private val schedule = IosAgentSchedule(workspace, session, campus)
-    private val queries = iosAgentQueries(workspace, session, campus, schedule, memory)
+    override val queries = iosAgentQueries(workspace, session, campus, schedule, memory)
     private val lmsQueries = LmsAgentQueries(campus.lms, workspace.cache, { LmsDueStore.load(session.accountId) })
-    private val documents = AgentDocumentCache()
 
     override val appSettings: AgentAppSettings? get() = settings.takeIf { interactive }
-    override val toolDefinitions: String by lazy { iosToolDefinitions(IOS_AGENT_CAPABILITIES, appSettings) }
+    override val honored get() = IOS_AGENT_CAPABILITIES
+    override val roomLocation get() = false
+    override val switchLibraryCampus get() = false
+    override val events = AgentEventTarget(
+        session.accountId, workspace.cache, workspace.customCourses, { schedule.load(null) }, IosSignals::scheduleChanged,
+    )
 
     override fun isCurrent(): Boolean = workspace.isCurrent()
+    override fun canOpen(route: AppRoute) = route.id in IOS_OPENABLE_ROUTE_IDS
 
-    override suspend fun run(name: String, args: JsonObject): String = when {
-        name == "open_page" -> openPage(args) { it.id in IOS_OPENABLE_ROUTE_IDS }
-        name == "preference" -> changePreference(args)
-        name == "read_current_page" -> currentPage(args)
-        name == "add_schedule_event" -> addScheduleEvent(
-            args, session.accountId, workspace.cache, workspace.customCourses, { schedule.load(null) }, IosSignals::scheduleChanged,
-        )
-        name == "read_zyxf_file" -> readMaterial(args)
-        name == "save_file" -> saveFile(args)
-        name == "get_lms_activity" && !args.argStr("file").isNullOrBlank() -> readAttachment(args)
-        name == "activity" && args.argStr("action") in setOf("apply", "cancel") ->
-            campus.loginProblem(LoginType.SS)
-                ?: campus.changeActivity(args.argStr("action")!!, args.argStr("id"), args.argBool(USER_CONFIRMED_ARG) == true) { show(it) }
-        else -> answer(queries, name, args)
-    }
+    override suspend fun changeActivity(action: String, id: String?, confirmed: Boolean): String =
+        campus.loginProblem(LoginType.SS) ?: campus.changeActivity(action, id, confirmed) { show(it) }
 
     /** 首条系统提示里的用户画像：只用本机已有的资料，不为它联网。 */
     override suspend fun userContext(allowNetwork: Boolean): String {
@@ -148,19 +110,23 @@ internal class IosAgentTools(
 
     // ── 文件 ──
 
-    private fun options(args: JsonObject) = AgentDocReader.Options(
-        args.argStr("pages"), args.argStr("mode") ?: "auto", args.argInt("text_offset") ?: 0, args.argStr("query"),
-    )
+    override val files: AgentFiles = object : AgentFiles {
+        override val backend get() = IosAgentDocs
 
-    private suspend fun read(document: AgentDocumentCache.Document, args: JsonObject): String {
-        val doc = AgentDocReader.read(IosAgentDocs, document.name, document.bytes, options(args), ocr = null)
-        images.emitImage(doc.images)
-        return doc.text
-    }
+        override suspend fun material(fileId: Int) = downloadMaterial(fileId)
 
-    private suspend fun readMaterial(args: JsonObject): String {
-        val id = args.argInt("file_id")?.takeIf { it > 0 } ?: return ToolReply.missing("file_id")
-        return read(checkNotNull(documents.getOrLoad("zyxf:$id") { downloadMaterial(id) }), args)
+        override suspend fun findAttachment(ref: LmsRef, file: String?): LmsAttachmentHit =
+            campus.loginProblem(LoginType.LMS)?.let { LmsAttachmentHit(reply = it) } ?: lmsQueries.findAttachment(ref, file)
+
+        override suspend fun attachment(upload: LmsUpload): ByteArray {
+            require(upload.size <= MAX_FILE_BYTES) { IosStrings.current.agentFileExceedsLmsLimit }
+            return requireNotNull(campus.lms.uploadBytes(upload)) { IosStrings.current.agentAttachmentNoUrl }
+        }
+
+        override suspend fun saveMaterial(fileId: Int) = saveIosMaterial(workspace, fileId).name
+
+        override suspend fun saveAttachment(upload: LmsUpload, bytes: ByteArray) =
+            IosFiles(workspace).save(upload.name, upload.type.ifBlank { "application/octet-stream" }, bytes, DownloadedFile.CATEGORY_LMS).name
     }
 
     private suspend fun downloadMaterial(id: Int): AgentDocumentCache.Document {
@@ -178,36 +144,6 @@ internal class IosAgentTools(
             offset += it.size
         }
         return AgentDocumentCache.Document(meta.name, bytes)
-    }
-
-    private suspend fun findAttachment(args: JsonObject): LmsAttachmentHit =
-        campus.loginProblem(LoginType.LMS)?.let { LmsAttachmentHit(reply = it) }
-            ?: lmsQueries.findAttachment(args.lmsRef(), args.argStr("file"))
-
-    private suspend fun download(upload: LmsUpload): AgentDocumentCache.Document =
-        checkNotNull(documents.getOrLoad("lms:${upload.id}:${upload.name}") {
-            require(upload.size <= MAX_FILE_BYTES) { IosStrings.current.agentFileExceedsLmsLimit }
-            campus.lms.uploadBytes(upload)?.let { AgentDocumentCache.Document(upload.name, it) }
-        }) { IosStrings.current.agentAttachmentNoUrl }
-
-    private suspend fun readAttachment(args: JsonObject): String {
-        val found = findAttachment(args)
-        val upload = found.upload ?: return found.reply
-        return read(download(upload), args)
-    }
-
-    private suspend fun saveFile(args: JsonObject): String {
-        val saved = when (args.argStr("source")) {
-            "zyxf" -> saveIosMaterial(workspace, args.argInt("file_id")?.takeIf { it > 0 } ?: return ToolReply.missing("file_id"))
-            "lms" -> {
-                val found = findAttachment(args)
-                val upload = found.upload ?: return found.reply
-                val document = download(upload)
-                IosFiles(workspace).save(document.name, upload.type.ifBlank { "application/octet-stream" }, document.bytes, DownloadedFile.CATEGORY_LMS)
-            }
-            else -> return ToolReply.badValue("source", "zyxf/lms")
-        }
-        return fileSaved(saved.name)
     }
 
     private companion object {
