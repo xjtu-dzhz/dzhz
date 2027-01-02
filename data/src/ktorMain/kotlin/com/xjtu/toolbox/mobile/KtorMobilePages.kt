@@ -904,6 +904,7 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
         downloadSummary = downloadSummary,
         showStudentInfo = true,
         studentInfoSubtitle = dataStrings.ktorProfileStudentInfoSubtitle,
+        newFeedbackReplies = com.xjtu.toolbox.feedback.rememberNewFeedbackReplies(context.platform.profile.feedbackSource.takeIf { demo == null }),
         showDownloads = true,
         showPlugins = true,
         pluginsTitle = dataStrings.ktorPluginsTitle,
@@ -1120,6 +1121,7 @@ private fun KtorScorePage(context: KtorPageContext) {
         } else null,
         jwxt = scoreBundle,
         cache = remember(workspace) { StoreJwappScoreCache(workspace.cache, Dispatchers.IO) },
+        newGrades = remember(workspace) { com.xjtu.toolbox.notification.CursorNewGradeMarks(workspace.accountId) },
     )
 }
 
