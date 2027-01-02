@@ -68,7 +68,7 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
 
     override fun captureSession(): () -> Boolean = { campus.isCurrent() }
 
-    override fun enrollYear(): Int? = campus.cachedProfile()?.grade?.takeIf { it > 0 }
+    override fun enrollYear(): Int? = com.xjtu.toolbox.hello.StudentEnrollment.held(workspace.accountId)?.year
 
     override fun cache(accountId: String?): ScheduleCacheStore =
         if (accountId.isNullOrEmpty() || accountId == workspace.accountId) workspace.cache else iosAccountCache(accountId)

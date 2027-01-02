@@ -177,7 +177,7 @@ object ThreeWayMerger {
         for (ek in (local.keys + remote.keys).distinct().sorted()) {
             val l = local[ek]
             val r = remote[ek]
-            val winner = pickKvWinner(base[ek], l, r)
+            val winner = SyncValueUnion.merge(l, r) ?: pickKvWinner(base[ek], l, r)
             if (winner == null) {
                 val sample = l ?: r ?: continue
                 if (l != null && (ArchiveRedLines.isProtected(sample.base) || ArchiveRedLines.isProtected(sample.rawName))) {

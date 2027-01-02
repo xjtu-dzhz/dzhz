@@ -110,7 +110,7 @@ object MatchData {
 
         val exams = current?.let { ScheduleCache.readExams(dc, it) }.orEmpty()
 
-        val transactions = runCatching { host.transactions() }.getOrDefault(emptyList())
+        val transactions = DiningHabit.recent(runCatching { host.transactions() }.getOrDefault(emptyList()))
 
         return Local(
             term = current,

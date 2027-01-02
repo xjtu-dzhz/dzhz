@@ -6,6 +6,9 @@ import com.xjtu.toolbox.card.CampusCardSource
 import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.merchantFromResume
+import com.xjtu.toolbox.card.coversCurrentCardPeriod
+import com.xjtu.toolbox.card.extendedBack
+import com.xjtu.toolbox.card.withTransactions
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.isNull
@@ -88,7 +91,7 @@ class CampusCardNetApi(
         to: LocalDate,
         accountId: String?,
     ): CampusCardSnapshot? {
-        val held = session ?: return null
+        val held = session?.takeIf { sessionOwner == accountId } ?: return null
         return held.copy(
             transactions = held.transactions.filter { tx ->
                 val date = tx.time.take(10)
@@ -107,18 +110,23 @@ class CampusCardNetApi(
         to: LocalDate,
         accountId: String?,
     ) {
-        session = CampusCardSnapshot(
-            cardInfo = card,
-            transactions = transactions,
-            rangeStart = from.toString(),
-            rangeEnd = to.toString(),
-            savedAt = Clock.System.now().toEpochMilliseconds(),
-            transactionsComplete = true,
-        )
+        val now = Clock.System.now().toEpochMilliseconds()
+        val held = session?.takeIf { sessionOwner == accountId }
+        sessionOwner = accountId
+        session = (held?.copy(cardInfo = card, savedAt = now) ?: CampusCardSnapshot(cardInfo = card, savedAt = now))
+            .withTransactions(transactions, from, to)
+    }
+
+    override suspend fun persistTransactions(transactions: List<Transaction>, from: LocalDate, to: LocalDate, accountId: String?) {
+        val held = session?.takeIf { sessionOwner == accountId } ?: return
+        session = if (coversCurrentCardPeriod(to)) held.withTransactions(transactions, from, to) else held.extendedBack(transactions, from, to) ?: held
     }
 
     /** 本次会话里最后落盘的那一份；刷新页面即失效。 */
     private var session: CampusCardSnapshot? = null
+
+    /** [session] 是谁的。切了账号不能把两个人的流水并到一起。 */
+    private var sessionOwner: String? = null
 
     // ─── serve 模式────────────────────────────────────────────
 

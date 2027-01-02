@@ -63,6 +63,8 @@ object HelloProfileStore {
     fun cached(context: Context, account: String?): HelloProfile? {
         held?.takeIf { it.accountId == account }?.let { return it.profile }
         val profile = DataCache(context, account).readProfile()
+        // 旧版只存在档案里，升级后不用等下次联网
+        if (profile != null && StudentEnrollment.held(account) == null) StudentEnrollment.keep(account, profile)
         held = Held(account, profile)
         return profile
     }
@@ -111,6 +113,7 @@ object HelloProfileStore {
                 }
                 accounts.withActivation(activation) {
                     cache.writeProfile(profile)
+                    StudentEnrollment.keep(account, profile)
                     cache.invalidate(FAILED_KEY)
                     held = Held(account, profile)
                     runCatching { MajorHistory.observe(account, local, profile) }
