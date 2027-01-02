@@ -35,6 +35,7 @@ internal fun HomeServiceRow.toFace(openCard: (ZoomOrigin) -> Unit): CardFace {
         scene = AppSkins.scene(key),
         statVeil = statVeil,
         detailVeil = detailVeil,
+        art = art,
     )
 }
 
