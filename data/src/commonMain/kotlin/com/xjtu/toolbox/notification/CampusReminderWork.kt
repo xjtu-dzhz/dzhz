@@ -248,7 +248,9 @@ internal fun deliveryBatch(
                                 )
                             }.getOrNull()?.also { handoffs[index] = it.removePrefix(LmsNoticeHandoff.URI) }
                         } else null
-                        put("clickUri", clickUri ?: XjtuDeepLink.linkFor(if (message.route is com.xjtu.toolbox.nav.AppRoute.Lms) com.xjtu.toolbox.nav.AppRoute.Lms() else message.route, message.spot)
+                        // 带课程编号的学堂链接不能公开传：作业截止退到学堂首页，公告和成绩退到收纳，那里看得到这一条
+                        val open = if (message.tag == ReminderMessage.LMS) com.xjtu.toolbox.nav.AppRoute.Lms() else message.route
+                        put("clickUri", clickUri ?: XjtuDeepLink.linkFor(open, message.spot)
                             ?: XjtuDeepLink.linkFor(com.xjtu.toolbox.nav.AppRoute.Inbox)!!)
                     })
                 })
