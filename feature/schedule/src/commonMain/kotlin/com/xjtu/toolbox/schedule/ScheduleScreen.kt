@@ -360,7 +360,7 @@ private fun ScheduleUnifiedDetailSheets(
                 credits = vm.extras.credits,
                 termCode = vm.selectedTermCode,
                 occurrence = entry.item.occurrence,
-                onRequestTextbooks = vm::requestTextbooksInBackground,
+                onRequestTextbooks = vm.books::requestInBackground,
                 onNavigate = onNavigate,
             )
         }
@@ -1306,7 +1306,7 @@ private fun WeekPage(
             textbooks = vm.books.items,
             textbooksProblem = vm.books.backgroundError,
             credits = vm.extras.credits,
-            onRequestTextbooks = vm::requestTextbooksInBackground,
+            onRequestTextbooks = vm.books::requestInBackground,
             onNavigate = onNavigate,
             calendarRevision = vm.calendarRevision,
             onCalendarClick = s::openEvent,
@@ -1479,7 +1479,7 @@ private fun ScheduleSidePane(
                     } else {
                         s.unifiedOccurrence
                     },
-                    onRequestTextbooks = vm::requestTextbooksInBackground,
+                    onRequestTextbooks = vm.books::requestInBackground,
                     onNavigate = onNavigate,
                 )
             }
