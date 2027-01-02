@@ -144,7 +144,13 @@ data class PhoneAsk(val times: Int = 0, val last: LocalDate? = null, val closed:
 
     fun shown(today: LocalDate): PhoneAsk = if (last == today) this else PhoneAsk(times + 1, today)
 
+    /** 晚上九点起，没别的事时也问；刚装上盒子的前三天先不问。 */
+    fun dueTonight(now: LocalDateTime, installed: LocalDate): Boolean =
+        now.hour >= EVENING && now.date >= installed.plus(SETTLE_DAYS, DateTimeUnit.DAY) && due(now.date)
+
     private companion object {
+        const val EVENING = 21
+        const val SETTLE_DAYS = 3
         val GAP_DAYS = listOf(7, 14, 28)
     }
 }

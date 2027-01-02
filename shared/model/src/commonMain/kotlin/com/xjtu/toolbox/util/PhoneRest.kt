@@ -22,6 +22,9 @@ class ScreenMoment(val atMs: Long, val change: ScreenChange)
 
 /** 系统留着的亮屏、熄屏和解锁时刻。只有安卓给得出来，别的端不接。 */
 interface PhoneRestSource {
+    /** 这台手机第一次装上盒子的时刻，更新不改。 */
+    val installedAtMs: Long get() = 0
+
     /** 用户在系统里给了「使用情况访问权限」。 */
     fun allowed(): Boolean
 

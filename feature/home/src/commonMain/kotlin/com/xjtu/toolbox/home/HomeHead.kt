@@ -6,6 +6,7 @@ import com.xjtu.toolbox.nav.PageSpot
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.inbox.InboxItem
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import io.github.dzhz.ui.overlay.ElementAnchor
@@ -16,6 +17,7 @@ import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.components.CallNameSheet
 import com.xjtu.toolbox.ui.components.PhoneRestSheet
 import com.xjtu.toolbox.util.PhoneRest
+import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.weather.CampusWeather
 import com.xjtu.toolbox.profile.UsualCampus
 import androidx.compose.ui.semantics.Role
@@ -318,15 +320,21 @@ private fun rememberHeadline(host: HomeHost, holdsNameLine: Boolean): Headline {
         HeadItem.AskName(callNameOf(host.fullName).takeIf { it != host.fullName.trim() })
     } else null
     val care = rememberCare(host, weather, todos, exam, now)
-    val askPhone = care == CareKind.LATE_NIGHT && PhoneRest.source != null && SettingsStore().yearRecords &&
-        remember(HomeCare.revision, account, now.date) { HomeCare.phoneAsk(account).due(now.date) } && !SettingsStore().phoneRestChosen
-    val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, askName, care, askPhone, AppLocale.current) {
-        HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat, askName = askName, care = care, askPhone = askPhone)
+    val phone = PhoneRest.source?.takeIf { account != null && account != DEMO_ACCOUNT_ID && SettingsStore().yearRecords && !SettingsStore().phoneRestChosen }
+    val phoneAsk = remember(HomeCare.revision, account) { HomeCare.phoneAsk(account) }
+    val askPhone = phone != null && care == CareKind.LATE_NIGHT && phoneAsk.due(now.date)
+    val askPhoneTonight = phone != null && SettingsStore().homeCare && phoneAsk.dueTonight(now, campusDateTimeOf(phone.installedAtMs).date)
+    val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, askName, care, askPhone, askPhoneTonight, AppLocale.current) {
+        HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat, askName = askName, care = care, askPhone = askPhone, askPhoneTonight = askPhoneTonight)
     }
     (head.line as? HeadItem.Hint)?.care?.let { kind ->
         VisiblePageEffect(Triple(account, now.date, kind)) { HomeCare.said(account, now.date, kind) }
     }
-    if ((head.line as? HeadItem.Hint)?.asksPhone == true) VisiblePageEffect(account to now.date) { HomeCare.phoneAsked(account, now.date) }
+    // 天气、公告晚到会把这句换下去，停够几秒才算问过
+    if ((head.line as? HeadItem.Hint)?.asksPhone == true) VisiblePageEffect(account to now.date) {
+        delay(3_000)
+        HomeCare.phoneAsked(account, now.date)
+    }
     if (head.line is HeadItem.AskName && !holdsNameLine) VisiblePageEffect(account to now.date) { CallNames.asked(account, now.date) }
     return Headline(head, tip, now)
 }
@@ -413,7 +421,7 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
                     is HeadItem.AskName -> editName
                     // 公告、小贴士要看正文、要能关掉，都在弹层里做
                     is HeadItem.Notice, HeadItem.Tip -> openSheet
-                    is HeadItem.Hint, HeadItem.Empty -> if (line is HeadItem.Hint && line.asksPhone) ({ state.askPhone(anchor) }) else if (solo) ({ host.onRoute(AppRoute.Schedule) }) else null
+                    is HeadItem.Hint, HeadItem.Empty -> if (line is HeadItem.Hint && line.asksPhone) ({ HomeCare.phoneAsked(host.studySeatAccount, now.date); state.askPhone(anchor) }) else if (solo) ({ host.onRoute(AppRoute.Schedule) }) else null
                 },
                 onMore = openSheet,
                 onLongClick = configure.takeIf { solo }, onLongClickLabel = strings.headConfigureHero,
