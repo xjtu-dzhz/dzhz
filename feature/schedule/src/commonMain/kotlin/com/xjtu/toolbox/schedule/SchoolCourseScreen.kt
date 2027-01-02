@@ -162,9 +162,11 @@ fun SchoolCourseScreen(
         }
 
         val listState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
+        // 列表和键取自同一份结果：网格里再读 vm.result 会先于重组拿到新列表，和旧键对不上就越界
+        val result = vm.result
         // 教务可能把同一个教学班返回几行，都留着
-        val courseKeys = remember(vm.result) {
-            vm.result?.courses.orEmpty().stableLazyListKeys { it.teachingClassId.ifBlank { "${it.courseCode}_${it.sectionNumber}" } }
+        val courseKeys = remember(result) {
+            result?.courses.orEmpty().stableLazyListKeys { it.teachingClassId.ifBlank { "${it.courseCode}_${it.sectionNumber}" } }
         }
 
         // 宽屏：学期和搜索条件限宽居中，课程卡分两三列（见 AdaptiveCardGrid）。
@@ -411,7 +413,7 @@ fun SchoolCourseScreen(
             }
 
             // ── 课程列表 ──
-            vm.result?.let { r ->
+            result?.let { r ->
                 if (r.courses.isEmpty() && !vm.isSearching) {
                     fullLineItem(key = "empty") {
                         EmptyState(strings.scEmptyTitle, strings.scEmptySubtitle, Icons.Default.SearchOff)

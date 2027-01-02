@@ -96,12 +96,13 @@ internal class CouponViewModel(
                 this@CouponViewModel.page = page
                 savedAt = null
                 // 翻页时前面的券有增减，两页会接上同一张；列表按 listKey 认行，重复会闪退
-                records = if (append) (records + data.records).distinctBy { it.listKey } else data.records
-                // 翻到空页就是到底了：总数偏大时不按总数接着翻，不然会一直请求
-                total = if (append && data.records.isEmpty()) records.size else data.total
+                val shown = if (append) records else emptyList()
+                records = (shown + data.records).distinctBy { it.listKey }
+                // 翻不出新的就是到底了：总数偏大时不按总数接着翻，不然会一直请求
+                total = if (append && records.size == shown.size) records.size else data.total
                 if (!append) {
                     pushHomeStat(filter, data.total)
-                    pages?.write(PAGE_KEY + filter.name, data.records)
+                    pages?.write(PAGE_KEY + filter.name, records)
                 }
             } catch (e: CancellationException) {
                 throw e

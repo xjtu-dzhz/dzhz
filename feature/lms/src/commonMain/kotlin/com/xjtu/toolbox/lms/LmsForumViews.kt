@@ -303,7 +303,7 @@ internal fun LmsForumTopicDetailPage(
             isLoading = true
             errorText = null
             try {
-                val list = source.forumTopicReplies(topic.id)
+                val list = source.forumTopicReplies(topic.id).distinctBy { it.id }
                 cache.topicReplies[topic.id] = list
             } catch (e: Exception) {
                 Log.e(TAG, "loadReplies error", e)
