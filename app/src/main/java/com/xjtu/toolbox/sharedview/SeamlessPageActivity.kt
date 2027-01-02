@@ -58,7 +58,6 @@ import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.refreshHomeAfterLeaving
 import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -269,10 +268,8 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
  */
 @Composable
 private fun WindowLifetime(window: AppWindow, loginState: com.xjtu.toolbox.auth.AppLoginState, router: AppRouter, topRoute: () -> AppRoute) {
-    LaunchedEffect(loginState.pendingRetry) {
-        val retry = loginState.pendingRetry?.takeIf { it.window == window.id } ?: return@LaunchedEffect
+    com.xjtu.toolbox.main.ReopenAfterExit(loginState.pendingRetry?.takeIf { it.window == window.id }) { retry ->
         loginState.pendingRetry = null
-        delay(200)
         if (retry.session == loginState.retrySession()) router.open(retry.route)
     }
     val activity = LocalActivity.current
