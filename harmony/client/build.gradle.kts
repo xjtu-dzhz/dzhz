@@ -201,9 +201,9 @@ kotlin {
         commonMain {
             for (module in listOf("ui", "markdown", "rive")) kotlin.srcDir(uiRoot.resolve("$module/src/commonMain/kotlin"))
             kotlin.srcDir(uiRoot.resolve("markdown/src/ohosMain/kotlin"))
-            for (module in listOf("mime", "client", "coremail")) kotlin.srcDir(emailRoot.resolve("kmp-email-$module/src/commonMain/kotlin"))
             modules.sources("commonMain").forEach { kotlin.srcDir(it) }
             kotlin.srcDir(rootProject.file(".deps/icons"))
+            for (module in listOf("mime", "client", "coremail")) kotlin.srcDir(emailRoot.resolve("kmp-email-$module/src/commonMain/kotlin"))
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
             // Coil 没有鸿蒙版，图片由 CommunityPictures.kt、MarkdownPicturesBinding.kt 加载
             kotlin.exclude("**/ui/markdown/GithubCoil.kt")

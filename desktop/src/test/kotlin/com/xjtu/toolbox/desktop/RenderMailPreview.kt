@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
-import com.xjtu.toolbox.mail.DemoSchoolMail
 import com.xjtu.toolbox.mail.MailAccount
 import com.xjtu.toolbox.mail.MailAccountStore
 import com.xjtu.toolbox.mail.MailScreen
@@ -60,8 +59,8 @@ fun main(args: Array<String>) {
                     XJTUToolBoxTheme(darkModeOverride = if (dark) "dark" else "light") {
                         Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) {
                             MailScreen(
-                                accounts = unbound, onBack = {}, onOpenUrl = {}, saveAttachment = { _, _, _ -> },
-                                demo = if (bind) null else DemoSchoolMail(),
+                                accountId = "preview", isDemo = !bind, accountStore = { unbound },
+                                onBack = {}, onOpenUrl = {}, saveAttachment = { _, _, _ -> },
                             )
                         }
                     }

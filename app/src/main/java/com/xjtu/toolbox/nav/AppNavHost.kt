@@ -818,12 +818,13 @@ private class PageEnv(
         page<AppRoute.SchoolMail> {
             val mailContext = LocalContext.current
             val saver = remember(mailContext) { AppTranscriptSaver(mailContext, com.xjtu.toolbox.lms.LmsDownloadStore.CATEGORY_OTHER) }
-            com.xjtu.toolbox.mail.SchoolMailPage(
+            com.xjtu.toolbox.mail.MailScreen(
                 accountId = loginState.accountId,
                 isDemo = demo != null,
+                accountStore = { com.xjtu.toolbox.mail.SecureMailAccountStore(it) },
                 onBack = back,
                 onOpenUrl = { url -> router.open(AppRoute.Browser(url)) },
-                saver = saver,
+                saveAttachment = { name, type, bytes -> saver.save(name, bytes, type) },
             )
         }
         page<AppRoute.DegreeProgress> {

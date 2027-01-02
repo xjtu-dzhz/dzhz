@@ -368,12 +368,13 @@ internal class DesktopAppCorePorts(
                     onLoaded = { filter, records -> com.xjtu.toolbox.home.CouponStatus.publish(filter, records, account) },
                 )
             }
-            AppRoute.SchoolMail -> com.xjtu.toolbox.mail.SchoolMailPage(
+            AppRoute.SchoolMail -> com.xjtu.toolbox.mail.MailScreen(
                 accountId = com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty(),
                 isDemo = demo != null,
+                accountStore = { com.xjtu.toolbox.mail.SecureMailAccountStore(it) },
                 onBack = onBack,
-                onOpenUrl = ::openInBrowser,
-                saver = DesktopTranscriptSaver,
+                onOpenUrl = { openInBrowser(it) },
+                saveAttachment = { name, type, bytes -> DesktopTranscriptSaver.save(name, bytes, type) },
             )
             AppRoute.Transcript -> DesktopSiteGate(auth, LoginType.DZPZ) { site ->
                 TranscriptScreen(source = remember(site) { TranscriptApi(site) }, onBack = onBack, saveSink = DesktopTranscriptSaver)
