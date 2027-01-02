@@ -286,6 +286,8 @@
     } catch (e) { /* 忽略 */ }
   }
 
+  const hostKeepsBest = () => !!window.AndroidGameBridge && typeof window.AndroidGameBridge.bestScore === 'function';
+
   function submitScoreToHost(score) {
     try {
       if (window.AndroidGameBridge && typeof window.AndroidGameBridge.submitScore === 'function') {
@@ -295,8 +297,8 @@
   }
 
   // 一局打完，单独跟原生端说一声，用来上报全服榜。
-  // 不能借 submitScoreToHost：那个记的是本地最高分，页面加载时补 localStorage 迁移也会调，
-  // 拿它报榜会让玩家一进游戏就被问「要不要上榜」。
+  // 不能借 submitScoreToHost：那个记的是本地最高分，一局里每破一次纪录都会调，
+  // 拿它报榜会让玩家打到一半就被问「要不要上榜」。
   function finishRunToHost(score) {
     try {
       if (window.AndroidGameBridge && typeof window.AndroidGameBridge.finishRun === 'function') {
@@ -389,22 +391,21 @@
     maxReached: 0,
     angels: 0,
 
-    // 记录以原生端为准：切账号时 WebView 的 localStorage 会被整个清掉。
-    // localStorage 只作浏览器里单独调试时的后备，两边取大。
+    // 有原生端时记录只在原生端：页面自己再留一份的话，在别的设备上清除过的最高分会被它带回来。
+    // localStorage 只给没有原生端的浏览器用。
     loadHighscore() {
-      let local = 0, host = 0;
-      try { local = storedBestScore(); } catch (e) { /* 忽略 */ }
       try {
-        if (window.AndroidGameBridge && typeof window.AndroidGameBridge.bestScore === 'function') {
-          host = window.AndroidGameBridge.bestScore() || 0;
+        if (hostKeepsBest()) {
+          localStorage.removeItem(STORAGE_KEY);
+          Game.highscore = window.AndroidGameBridge.bestScore() || 0;
+        } else {
+          Game.highscore = storedBestScore();
         }
       } catch (e) { /* 忽略 */ }
-      Game.highscore = Math.max(local, host);
       els.highscore.innerText = Game.highscore;
-      if (local > host) submitScoreToHost(local);
     },
     saveHighscore() {
-      try { localStorage.setItem(STORAGE_KEY, String(Game.highscore)); } catch (e) { /* 忽略 */ }
+      try { if (!hostKeepsBest()) localStorage.setItem(STORAGE_KEY, String(Game.highscore)); } catch (e) { /* 忽略 */ }
       submitScoreToHost(Game.highscore);
     },
 
@@ -844,7 +845,6 @@
       if (bridge && typeof bridge.restoreBestScore === 'function') {
         restored = Number(await bridge.restoreBestScore(restored));
         if (!Number.isSafeInteger(restored) || restored < scoreToRestore) throw new Error('Score restore failed');
-        try { localStorage.setItem(STORAGE_KEY, String(Math.max(restored, Game.highscore))); } catch (e) { /* 宿主已保存 */ }
       } else {
         if (undoClearId !== localStorage.getItem(CLEAR_ID_KEY)) {
           closeUndo();
