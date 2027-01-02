@@ -105,7 +105,7 @@ internal fun NoticeSourceSheet(
                     )
                     NoticeSheetPage.RULES -> NoticeRulePage(
                         sheet = sheet,
-                        onBack = if (nested) ({ sheet.backToSources() }) else null,
+                        onBack = sheet::backToSources.takeIf { nested },
                         onSave = {
                             onSaveRules(sheet.ruleDraft)
                             if (nested) sheet.backToSources() else onDismiss()
@@ -121,45 +121,16 @@ internal fun NoticeSourceSheet(
 @Composable
 private fun NoticeSourcePage(sheet: NoticeSheetState, rules: Map<NotificationSource, NoticeRule>, onConfirm: () -> Unit) {
     val strings = NoticeStrings.current
-    val colors = DzhzTheme.colors
     val selected = sheet.selected
-    val row: @Composable (NotificationSource) -> Unit = { item ->
-        AppCheckRow(item.localizedName(strings), item in selected) { sheet.toggle(item) }
-    }
     Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
         SearchField(query = sheet.query, onQueryChange = { sheet.query = it }, label = strings.sourceSearchLabel, modifier = Modifier.padding(top = 2.dp))
         // 定高：展开一类或搜索时，弹窗不跟着跳
         Column(Modifier.fillMaxWidth().height(380.dp).verticalScroll(sheet.sourceScroll).padding(top = 12.dp)) {
             val keyword = sheet.query.trim()
             if (keyword.isNotEmpty()) {
-                val matching = NotificationSource.entries.filter { it.displayName.matchesSearch(keyword) || it.localizedName(strings).matchesSearch(keyword) }
-                if (matching.isEmpty()) Text(strings.sourceNoMatch, modifier = Modifier.padding(20.dp), color = colors.muted)
-                else AppOptionGroup { matching.forEach { row(it) } }
+                NoticeSourceMatches(sheet, keyword)
             } else {
-                AppOptionGroup {
-                    SourceCategory.entries.forEach { category ->
-                        val items = NotificationSource.byCategory(category)
-                        val picked = items.count { it in selected }
-                        val open = category in sheet.expanded
-                        ExpandRow(
-                            title = category.localizedName(strings),
-                            expanded = open,
-                            onToggle = { sheet.expanded = if (open) sheet.expanded - category else sheet.expanded + category },
-                            trailing = {
-                                if (open) {
-                                    val allOn = picked == items.size
-                                    TextLink(if (allOn) strings.actionClearAll else strings.actionSelectAll, { sheet.selected = if (allOn) sheet.selected - items.toSet() else sheet.selected + items })
-                                } else {
-                                    Text(
-                                        if (picked == 0) strings.sourceCategoryTotal(items.size) else strings.sourceCategorySelected(picked, items.size),
-                                        style = DzhzTheme.type.note,
-                                        color = colors.muted,
-                                    )
-                                }
-                            },
-                        ) { items.forEach { row(it) } }
-                    }
-                }
+                AppOptionGroup { SourceCategory.entries.forEach { NoticeSourceCategory(sheet, it) } }
                 Spacer(Modifier.height(12.dp))
                 AppOptionGroup {
                     ArrowPreference(
@@ -182,6 +153,48 @@ private fun NoticeSourcePage(sheet: NoticeSheetState, rules: Map<NotificationSou
         Spacer(Modifier.height(12.dp))
     }
 }
+
+/** 搜索结果，不分类。 */
+@Composable
+private fun NoticeSourceMatches(sheet: NoticeSheetState, keyword: String) {
+    val strings = NoticeStrings.current
+    val matching = NotificationSource.entries.filter { it.displayName.matchesSearch(keyword) || it.localizedName(strings).matchesSearch(keyword) }
+    if (matching.isEmpty()) Text(strings.sourceNoMatch, modifier = Modifier.padding(20.dp), color = DzhzTheme.colors.muted)
+    else AppOptionGroup { matching.forEach { NoticeSourceRow(sheet, it) } }
+}
+
+/** 一类来源：收起时右边写选了几个，展开后换成「全选 / 清空」。 */
+@Composable
+private fun NoticeSourceCategory(sheet: NoticeSheetState, category: SourceCategory) {
+    val strings = NoticeStrings.current
+    val items = NotificationSource.byCategory(category)
+    val picked = items.count { it in sheet.selected }
+    val open = category in sheet.expanded
+    ExpandRow(
+        title = category.localizedName(strings),
+        expanded = open,
+        onToggle = { sheet.expanded = if (open) sheet.expanded - category else sheet.expanded + category },
+        trailing = {
+            if (open) {
+                val allOn = picked == items.size
+                TextLink(
+                    if (allOn) strings.actionClearAll else strings.actionSelectAll,
+                    { sheet.selected = if (allOn) sheet.selected - items.toSet() else sheet.selected + items },
+                )
+            } else {
+                Text(
+                    if (picked == 0) strings.sourceCategoryTotal(items.size) else strings.sourceCategorySelected(picked, items.size),
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                )
+            }
+        },
+    ) { items.forEach { NoticeSourceRow(sheet, it) } }
+}
+
+@Composable
+private fun NoticeSourceRow(sheet: NoticeSheetState, source: NotificationSource) =
+    AppCheckRow(source.localizedName(NoticeStrings.current), source in sheet.selected) { sheet.toggle(source) }
 
 /** 只编辑已勾选来源的规则，没选的来源规则原样保留。点保存才生效。[onBack] 为 null 时不画返回按钮。 */
 @Composable
