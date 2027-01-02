@@ -35,6 +35,9 @@ internal object HarmonyPluginPolicy {
     const val CONSENT_STORE_NAME: String = "plugin_consent"
     const val CATALOG_STORE_NAME: String = "plugin_catalog_cache"
     const val SUBSCRIPTIONS_STORE_NAME: String = "plugin_subscriptions"
+    const val REMINDER_SLOTS_STORE_NAME: String = "plugin_reminder_slots"
+    const val REMINDER_SLOT_BASE: Int = 0x500000
+    const val REMINDER_SLOT_COUNT: Int = 0x100000
 
     /**
      * Capabilities that do not yet have a HarmonyOS host delegate or ArkTS IPC channel.
@@ -150,6 +153,66 @@ internal object HarmonyPluginPolicy {
         )
     }
 
+    /**
+     * Parses reminder JSON for `syncPluginReminder`.
+     *
+     * Future-deadline enforcement applies only to `next` reminders (`requireFuture = true`);
+     * `completed` reminders normally carry elapsed deadlines and are accepted when positive.
+     */
+    fun parseReminderPayload(
+        raw: String,
+        nowMs: Long,
+        requireFuture: Boolean,
+    ): ParsedPluginReminder? {
+        val obj = runCatching { AppJson.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject }.getOrNull()
+            ?: return null
+        val deadline = (obj["deadlineMs"] as? kotlinx.serialization.json.JsonPrimitive)?.let {
+            it.content.toLongOrNull()
+        } ?: (obj["endsAtMs"] as? kotlinx.serialization.json.JsonPrimitive)?.let {
+            it.content.toLongOrNull()
+        } ?: return null
+        if (deadline <= 0L) return null
+        if (requireFuture && deadline <= nowMs) return null
+        val title = (obj["title"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        val text = (obj["text"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        return ParsedPluginReminder(deadline, title, text)
+    }
+
+    /**
+     * Computes owners and reminder slots to retain during `reconcileInactive()`, keeping both
+     * `PluginHostBindings` sessions and authorized enabled JS plugins intact across refreshes
+     * and restarts.
+     */
+    fun retainedOwnersAndSlots(
+        env: PluginHostEnvironment,
+        bindingIds: Set<String>,
+        bindingSlots: Set<Int>,
+        installedRecords: List<PluginRecord>,
+        reminderSlots: HarmonyPluginReminderSlots,
+        consentRaw: (pluginId: String, versionCode: Int) -> String?,
+    ): Pair<Set<String>, Set<Int>> {
+        val jsIds = installedRecords.asSequence()
+            .filter { record ->
+                record.enabled &&
+                    record.manifest.isJs &&
+                    record.manifest.jsRuntime == SUPPORTED_JS_RUNTIME &&
+                    unsupportedManifestReason(env, record.manifest) == null
+            }
+            .map { record -> applyConsent(env, record, consentRaw(record.id, record.versionCode)) }
+            .filter { overlaid ->
+                overlaid.enabled &&
+                    overlaid.manifest.missingRequiredConsent(
+                        overlaid.grantedCapabilities,
+                        overlaid.deniedCapabilities,
+                    ).isEmpty()
+            }
+            .map { it.id }
+            .toSet()
+        val retainedIds = bindingIds + jsIds
+        val retainedSlots = bindingSlots + reminderSlots.activeSlotsFor(jsIds)
+        return retainedIds to retainedSlots
+    }
+
     /** Stages versioned consent durably before archive commit; cleans up staged entry on failure. */
     suspend fun commitWithConsent(
         env: PluginHostEnvironment,
@@ -256,7 +319,7 @@ internal class HarmonyPluginLifecycle {
     }
 
     private fun activeEpochLocked(id: String): Long? =
-        if (disposed || id in disabled) null else epochs[id] ?: 0L
+        if (disposed || id in disabled) null else epochs.getOrPut(id) { 0L }
 
     fun activeEpoch(id: String): Long? = synchronizedBlock(lock) { activeEpochLocked(id) }
 
@@ -264,5 +327,103 @@ internal class HarmonyPluginLifecycle {
         if (activeEpochLocked(id) != epoch) return@synchronizedBlock false
         register()
         true
+    }
+}
+
+internal data class ParsedPluginReminder(
+    val deadlineMs: Long,
+    val title: String,
+    val text: String,
+)
+
+/**
+ * Persistent, collision-checked reminder slot allocator in `[0x500000, 0x5fffff]`, keyed by
+ * plugin ID so colliding IDs never overwrite or cancel each other's reminders.
+ */
+internal class HarmonyPluginReminderSlots(private val store: KeyValueStore) {
+    private val lock = Any()
+
+    private fun readSlotLocked(pluginId: String): Int? =
+        store.getString(pluginId)?.toIntOrNull()?.takeIf { isValidSlot(it) }
+
+    private fun usedSlotsLocked(excludeId: String? = null): Set<Int> = buildSet {
+        for (key in store.keys()) {
+            if (key == excludeId) continue
+            store.getString(key)?.toIntOrNull()?.takeIf { isValidSlot(it) }?.let(::add)
+        }
+    }
+
+    private fun isValidSlot(slot: Int): Boolean =
+        slot >= HarmonyPluginPolicy.REMINDER_SLOT_BASE &&
+            slot < HarmonyPluginPolicy.REMINDER_SLOT_BASE + HarmonyPluginPolicy.REMINDER_SLOT_COUNT
+
+    fun slotOf(pluginId: String): Int? = synchronizedBlock(lock) {
+        readSlotLocked(pluginId)
+    }
+
+    fun allocate(pluginId: String): Int = synchronizedBlock(lock) {
+        readSlotLocked(pluginId)?.let { return@synchronizedBlock it }
+        val used = usedSlotsLocked(excludeId = pluginId)
+        val base = HarmonyPluginPolicy.REMINDER_SLOT_BASE
+        val count = HarmonyPluginPolicy.REMINDER_SLOT_COUNT
+        val start = (pluginId.hashCode() and Int.MAX_VALUE) % count
+        for (offset in 0 until count) {
+            val candidate = base + ((start + offset) % count)
+            if (candidate !in used) {
+                store.putStringDurably(pluginId, candidate.toString())
+                return@synchronizedBlock candidate
+            }
+        }
+        error("没有可用的插件提醒槽位")
+    }
+
+    fun release(pluginId: String): Int? = synchronizedBlock(lock) {
+        val existing = readSlotLocked(pluginId)
+        if (store.contains(pluginId)) {
+            store.putStringDurably(pluginId, null)
+        }
+        existing
+    }
+
+    fun activeSlotsFor(activeIds: Set<String>): Set<Int> = synchronizedBlock(lock) {
+        activeIds.mapNotNull(::readSlotLocked).toSet()
+    }
+}
+
+/**
+ * Tracks the last account owner for which plugin runtime cleanup completed across unavailable
+ * snapshots so vault-lock recovery retires plugins when switching to a different owner while
+ * leaving same-owner recovery non-destructive.
+ */
+internal class HarmonyPluginOwnerTracker(
+    private val retire: () -> Unit,
+) {
+    private val lock = Any()
+    private var initialized = false
+    private var lastCleanedOwner: String? = null
+
+    fun onOwnerObserved(currentOwner: String?, isUnavailable: Boolean = false) {
+        if (isUnavailable) return
+        val shouldRetire = synchronizedBlock(lock) {
+            if (!initialized) {
+                initialized = true
+                lastCleanedOwner = currentOwner
+                false
+            } else if (lastCleanedOwner != currentOwner) {
+                lastCleanedOwner = currentOwner
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldRetire) retire()
+    }
+
+    fun onExplicitOwnerChanged(currentOwner: String?) {
+        synchronizedBlock(lock) {
+            initialized = true
+            lastCleanedOwner = currentOwner
+        }
+        retire()
     }
 }

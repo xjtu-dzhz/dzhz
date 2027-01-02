@@ -594,11 +594,15 @@ private class HarmonyJsvmSandboxInstance(
                 checkMemoryPressure(activeVm, activeEnv)
                 call.finish(true)
                 done.complete(Unit)
+            } catch (e: PluginJsTimeoutException) {
+                call.finish(false)
+                done.completeExceptionally(e)
+            } catch (e: PluginJsFaultException) {
+                call.finish(false)
+                done.completeExceptionally(e)
             } catch (e: Throwable) {
                 call.finish(false)
-                done.completeExceptionally(
-                    e as? PluginJsFaultException ?: PluginJsFaultException(e.message ?: "js_eval_failed"),
-                )
+                done.completeExceptionally(PluginJsFaultException(e.message ?: "js_eval_failed"))
             } finally {
                 currentCall = previous
             }

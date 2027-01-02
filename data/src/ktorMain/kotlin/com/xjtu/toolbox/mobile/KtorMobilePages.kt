@@ -537,7 +537,13 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
             val jsBridge = plugins.jsBridge
             when {
                 jsBridge != null && plugins.supportsJsPlugins -> {
-                    KtorPluginJsRoute(jsBridge, route.pluginId, route.page, context.back)
+                    com.xjtu.toolbox.plugin.PluginJsRouteScreen(
+                        bridge = jsBridge,
+                        pluginId = route.pluginId,
+                        pageId = route.page,
+                        defaultTitle = DataStrings.current.ktorWebPluginTitle,
+                        onBack = context.back,
+                    )
                 }
                 plugins.supportsJsPlugins -> {
                     context.platform.HostSlot(KtorHostSlot.PluginJs(route.pluginId, route.page, context.back))
@@ -549,7 +555,11 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
             val plugins = rememberKtorPlugins(context)
             when {
                 plugins.jsBridge != null && plugins.supportsJsPlugins -> {
-                    KtorPluginToolsRoute(plugins.host, route.pluginId, context.back)
+                    com.xjtu.toolbox.plugin.MobilePluginToolsScreen(
+                        host = plugins.host,
+                        pluginId = route.pluginId,
+                        onBack = context.back,
+                    )
                 }
                 plugins.supportsJsPlugins -> {
                     context.platform.HostSlot(KtorHostSlot.PluginTools(route.pluginId, context.back))

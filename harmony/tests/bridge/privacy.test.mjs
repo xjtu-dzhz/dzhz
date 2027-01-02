@@ -143,3 +143,28 @@ test('keep-awake suspends offscreen, but privacy stays until the protected conte
   assert.equal(props.isKeepScreenOn, false)
   assert.equal(props.isPrivacyMode, false)
 })
+
+test('numeric brightness updates apply requested values and restore original on release', async () => {
+  const { call, changes, props } = brightnessFixture(0.4)
+  await call('BrightnessOn', 'plugin-screen-ux|0.2')
+  assert.equal(props.brightness, 0.2)
+  await call('BrightnessOn', 'plugin-screen-ux|0.8')
+  assert.equal(props.brightness, 0.8)
+  await call('BrightnessOn', 'plugin-screen-ux|0.8')
+  assert.deepEqual(changes, [0.2, 0.8])
+  await call('BrightnessOff', 'plugin-screen-ux')
+  assert.equal(props.brightness, 0.4)
+  assert.deepEqual(changes, [0.2, 0.8, 0.4])
+})
+
+test('numeric brightness honors max active owner and drops cleanly when higher lease ends', async () => {
+  const { call, props } = brightnessFixture(-1)
+  await call('BrightnessOn', 'plugin|0.25')
+  assert.equal(props.brightness, 0.25)
+  await call('BrightnessOn', 'qr')
+  assert.equal(props.brightness, 1)
+  await call('BrightnessOff', 'qr')
+  assert.equal(props.brightness, 0.25)
+  await call('BrightnessOff', 'plugin')
+  assert.equal(props.brightness, -1)
+})

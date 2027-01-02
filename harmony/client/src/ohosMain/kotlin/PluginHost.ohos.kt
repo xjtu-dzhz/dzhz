@@ -3,7 +3,6 @@ package com.xjtu.toolbox.harmony
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import com.xjtu.toolbox.core.net.toolboxEngine
-import com.xjtu.toolbox.mobile.KtorJsPluginBridge
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.platform.SystemZipCodec
@@ -31,12 +30,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
@@ -54,6 +48,9 @@ private val store by lazy {
 }
 private val consentStore by lazy {
     HarmonyPluginConsentStore(keyValueStore(HarmonyPluginPolicy.CONSENT_STORE_NAME))
+}
+private val reminderSlots by lazy {
+    HarmonyPluginReminderSlots(keyValueStore(HarmonyPluginPolicy.REMINDER_SLOTS_STORE_NAME))
 }
 private val market by lazy {
     KtorPluginCatalog(
@@ -135,7 +132,7 @@ internal class OhosPluginHost(
     @Volatile private var isDarkThemeNow: Boolean = false
     @Volatile private var primaryColorNow: Int = 0
     @Volatile private var activeKeepScreenOn: Boolean = false
-    @Volatile private var activeBrightness: Boolean = false
+    @Volatile private var activeBrightness: Float? = null
     @Volatile private var activeSensitive: Boolean = false
 
     // Isolated no-cookie HTTP client shared only with plugin HTTPS requests.
@@ -150,14 +147,16 @@ internal class OhosPluginHost(
         }
     }
 
-    override val jsRuntime: PluginJsRuntime = PluginJsRuntime(
-        engine = HarmonyJsvmPluginJsEngine(),
-        policy = HarmonyPluginPolicy.channelPolicy(APPGALLERY_CHANNEL),
-        hostVersionCode = PHONE_CODE,
-        platform = "harmonyos",
-        isDarkTheme = isDarkThemeNow,
-        primaryColor = primaryColorNow,
-    )
+    override val jsRuntime: PluginJsRuntime by lazy {
+        PluginJsRuntime(
+            engine = HarmonyJsvmPluginJsEngine(),
+            policy = HarmonyPluginPolicy.channelPolicy(APPGALLERY_CHANNEL),
+            hostVersionCode = PHONE_CODE,
+            platform = "harmonyos",
+            isDarkTheme = isDarkThemeNow,
+            primaryColor = primaryColorNow,
+        )
+    }
 
     val screenUxLeases: PluginScreenUxLeases = PluginScreenUxLeases { applyScreenState() }
 
@@ -167,10 +166,14 @@ internal class OhosPluginHost(
             activeKeepScreenOn = state.keepScreenOn
             Host.post(if (state.keepScreenOn) "deviceAwakeOn" else "deviceAwakeOff", screenLeaseOwner)
         }
-        val wantBright = state.brightness != null
+        val wantBright = state.brightness?.coerceIn(0f, 1f)
         if (wantBright != activeBrightness) {
             activeBrightness = wantBright
-            Host.post(if (wantBright) "deviceBrightnessOn" else "deviceBrightnessOff", screenLeaseOwner)
+            if (wantBright != null) {
+                Host.post("deviceBrightnessOn", "$screenLeaseOwner|$wantBright")
+            } else {
+                Host.post("deviceBrightnessOff", screenLeaseOwner)
+            }
         }
         if (state.sensitiveContent != activeSensitive) {
             activeSensitive = state.sensitiveContent
@@ -183,8 +186,8 @@ internal class OhosPluginHost(
             activeKeepScreenOn = false
             Host.post("deviceAwakeOff", screenLeaseOwner)
         }
-        if (activeBrightness) {
-            activeBrightness = false
+        if (activeBrightness != null) {
+            activeBrightness = null
             Host.post("deviceBrightnessOff", screenLeaseOwner)
         }
         if (activeSensitive) {
@@ -301,13 +304,15 @@ internal class OhosPluginHost(
         )
     }
 
-    val jsBridge: KtorJsPluginBridge = object : KtorJsPluginBridge {
+    val jsBridge: PluginJsBridge = object : PluginJsBridge {
         override val runtime: PluginJsRuntime get() = jsRuntime
         override val screenUxLeases: PluginScreenUxLeases get() = this@OhosPluginHost.screenUxLeases
         override val records: List<PluginRecord> get() = this@OhosPluginHost.records
         override suspend fun refresh() = this@OhosPluginHost.refresh()
         override suspend fun ensureLoaded(record: PluginRecord, forceReload: Boolean) =
             this@OhosPluginHost.ensureJsLoaded(record, forceReload)
+        override fun updateTheme(dark: Boolean, primaryColor: Int) =
+            this@OhosPluginHost.updateTheme(dark, primaryColor)
         override fun releasePluginScreenUx(pluginId: String) {
             this@OhosPluginHost.screenUxLeases.releasePlugin(pluginId)
         }
@@ -342,16 +347,31 @@ internal class OhosPluginHost(
         primaryColorNow = primaryColor
     }
 
-    // An older test build may have left reminders for an adapter no longer available.
+    internal suspend fun reconcileInactiveAfterLoad() {
+        withContext(Dispatchers.Default) { store.refresh() }
+        reconcileInactive()
+    }
+
+    // Retain active bindings as well as authorized enabled JS plugin owners and slots across refresh/restart.
     fun reconcileInactive() {
+        var retainedSlots: Set<Int> = pluginBindings.activeSlots
         try {
-            PluginQuietRequests.retainOwners(pluginBindings.activeIds)
+            val (owners, slots) = HarmonyPluginPolicy.retainedOwnersAndSlots(
+                env = pluginEnvironment,
+                bindingIds = pluginBindings.activeIds,
+                bindingSlots = pluginBindings.activeSlots,
+                installedRecords = store.records.value,
+                reminderSlots = reminderSlots,
+                consentRaw = consentStore::readRaw,
+            )
+            retainedSlots = slots
+            PluginQuietRequests.retainOwners(owners)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
             showBriefMessage("无法清理停用插件的静默状态")
         } finally {
-            Host.post("pluginReminderPrune", pluginBindings.activeSlots.joinToString(","))
+            Host.post("pluginReminderPrune", retainedSlots.joinToString(","))
         }
     }
 
@@ -531,6 +551,7 @@ internal class OhosPluginHost(
             jsRuntime.retirePlugin(id, uninstall = false)
             capabilityHost.revokePlugin(id, uninstall = false)
             screenUxLeases.releasePlugin(id)
+            syncPluginReminder(id, nextJson = null, completedJson = null, dismiss = true).let { }
             try {
                 attemptUnlessCancelled { onSitesInvalidated(id) }
             } finally {
@@ -560,6 +581,8 @@ internal class OhosPluginHost(
             capabilityHost.revokePlugin(id, uninstall = true)
             screenUxLeases.releasePlugin(id)
             consentStore.revokePlugin(id)
+            syncPluginReminder(id, nextJson = null, completedJson = null, dismiss = true).let { }
+            reminderSlots.release(id).let { }
             try {
                 attemptUnlessCancelled { onSitesInvalidated(id) }
             } finally {
@@ -733,27 +756,17 @@ internal class OhosPluginHost(
         dismiss: Boolean,
     ): Boolean {
         if (!PLUGIN_ID_PATTERN.matches(pluginId)) return false
-        // Map plugin ID deterministically into the reserved host reminder slot range [0x500000, 0x5fffff].
-        val slot = ((pluginId.hashCode() and Int.MAX_VALUE) % 0x100000) + 0x500000
-        val next = nextJson?.let(::parseReminder)
-        val completed = completedJson?.let(::parseReminder)
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        val next = nextJson?.let { HarmonyPluginPolicy.parseReminderPayload(it, nowMs, requireFuture = true) }
+        val completed = completedJson?.let { HarmonyPluginPolicy.parseReminderPayload(it, nowMs, requireFuture = false) }
+        val needsSlot = next != null || completed != null
+        val slot = if (needsSlot) reminderSlots.allocate(pluginId) else (reminderSlots.slotOf(pluginId) ?: return true)
         Host.post("pluginReminderSync", slot.toString(), buildJsonObject {
             if (dismiss) put("dismiss", true)
-            next?.let { put("next", it.payload()) }
-            completed?.let { put("completed", it.payload()) }
+            next?.let { put("next", PluginHostReminder(it.deadlineMs, it.title, it.text).payload()) }
+            completed?.let { put("completed", PluginHostReminder(it.deadlineMs, it.title, it.text).payload()) }
         }.toString())
         return true
-    }
-
-    private fun parseReminder(raw: String): PluginHostReminder? {
-        val obj = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
-        val deadline = (obj["deadlineMs"] as? JsonPrimitive)?.longOrNull
-            ?: (obj["endsAtMs"] as? JsonPrimitive)?.longOrNull
-            ?: return null
-        if (deadline <= Clock.System.now().toEpochMilliseconds()) return null
-        val title = (obj["title"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        val text = (obj["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        return PluginHostReminder(deadline, title, text)
     }
 
     private fun normalizeHapticStyle(style: String): String = when (style.trim().lowercase()) {

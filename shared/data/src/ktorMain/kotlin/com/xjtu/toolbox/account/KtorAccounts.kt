@@ -43,6 +43,7 @@ class KtorAccounts(
     private val allSitesViaWebVpn: () -> Boolean = { SettingsStore().allSitesViaWebVpn },
     private val clearAgentConfig: (String) -> Unit = SecureAgentConfig()::clear,
     private val onOwnerChanged: () -> Unit = {},
+    private val onOwnerPublished: (accountId: String?, unavailable: Boolean) -> Unit = { _, _ -> },
     private val clientFactory: (CookiesStorage) -> CasClient = { CasClient.create(it, hooks = academicCasClientHooks()) },
     /** 每个账号的登录状态各存一处。 */
     private val cookieStore: (String) -> KeyValueStore = { secureKeyValueStore("cookies_normal" + AccountContext.suffixFor(it)) },
@@ -254,6 +255,7 @@ class KtorAccounts(
         committed.value = current.takeIf { active != null }
         visibleEpoch.value = active?.let { AccountContext.switchEpoch }
         updates.value = AccountSnapshot(active, rows, ready = true)
+        onOwnerPublished(active?.accountId, false)
     }
 
     private fun publishUnavailable() {
@@ -261,6 +263,7 @@ class KtorAccounts(
         val current = liveSession()
         committed.value = current
         updates.value = AccountSnapshot(current?.account?.redacted(), state.value.accounts, ready = true, unavailable = true)
+        onOwnerPublished(current?.account?.accountId, true)
     }
 
     private suspend fun <T> change(block: suspend () -> T): T = withContext(Dispatchers.IO) {

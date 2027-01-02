@@ -10,6 +10,10 @@ import com.xjtu.toolbox.auth.publicText
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.platform.clearSessionStores
 
+private val harmonyPluginOwnerTracker = HarmonyPluginOwnerTracker {
+    retireHarmonyJsPluginsForAccountSwitch()
+}
+
 // Window recreation must not sign out the user or discard their saved tasks.
 internal val mobileAccounts by lazy {
     KtorAccounts(
@@ -17,7 +21,10 @@ internal val mobileAccounts by lazy {
         clearMemory = ::clearSessionStores,
         onOwnerChanged = {
             revokeLocalReminders()
-            retireHarmonyJsPluginsForAccountSwitch()
+            harmonyPluginOwnerTracker.onExplicitOwnerChanged(com.xjtu.toolbox.account.AccountContext.activeAccountId)
+        },
+        onOwnerPublished = { accountId, unavailable ->
+            harmonyPluginOwnerTracker.onOwnerObserved(accountId, unavailable)
         },
         vpn = CampusWebVpnCodec(::webVpnAesCfb128),
         deleteData = { account ->

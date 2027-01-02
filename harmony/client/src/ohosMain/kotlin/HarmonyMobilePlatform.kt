@@ -88,8 +88,8 @@ import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.mobile.KtorNoticeDeliveryHandle
 import com.xjtu.toolbox.mobile.KtorNotificationsBridge
-import com.xjtu.toolbox.mobile.KtorJsPluginBridge
 import com.xjtu.toolbox.mobile.KtorPluginsHandle
+import com.xjtu.toolbox.plugin.PluginJsBridge
 import com.xjtu.toolbox.mobile.KtorProfileAvatarHandle
 import com.xjtu.toolbox.mobile.KtorProfileBridge
 import com.xjtu.toolbox.mobile.KtorReplayDownloadsHandle
@@ -782,12 +782,13 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
         return object : KtorPluginsHandle {
             override val host: MobilePluginHost get() = pluginHost
             override fun open(route: AppRoute) = pluginHost.open(route)
-            override suspend fun reconcileInactive() = pluginHost.reconcileInactive()
+            override suspend fun reconcileInactive() = pluginHost.reconcileInactiveAfterLoad()
             override suspend fun readSportsRunUi(): VerifiedWebUiScript? = pluginHost.readSportsRunUi()
             override suspend fun webRecord(pluginId: String): PluginArchiveStore.WebSession =
                 com.xjtu.toolbox.harmony.webRecord(pluginId)
             override val supportsJsPlugins: Boolean get() = !APPGALLERY_CHANNEL
-            override val jsBridge: KtorJsPluginBridge? get() = if (APPGALLERY_CHANNEL) null else pluginHost.jsBridge
+            override val jsBridge: PluginJsBridge? get() = if (APPGALLERY_CHANNEL) null else pluginHost.jsBridge
+            override fun updateTheme(dark: Boolean, primaryColor: Int) = pluginHost.updateTheme(dark, primaryColor)
         }
     }
     override fun createUpdates(current: () -> Boolean): MobileUpdates =

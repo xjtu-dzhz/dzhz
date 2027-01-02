@@ -474,4 +474,124 @@ class HarmonyJsPluginHostTest {
         )
         assertNotNull(node)
     }
+
+    @Test
+    fun reconcileInactiveRetainsAuthorizedEnabledJsOwnersAndSlots() {
+        val env = HarmonyPluginPolicy.hostEnvironment(hostVersionCode = 200, appGalleryChannel = false)
+        val slotStore = MemoryKeyValueStore()
+        val slots = HarmonyPluginReminderSlots(slotStore)
+        val consentBacking = MemoryKeyValueStore()
+        val consents = HarmonyPluginConsentStore(consentBacking)
+
+        val enabledJs = jsRecord(
+            id = "io.example.jsenabled",
+            versionCode = 1,
+            enabled = true,
+            requiredCaps = listOf("cap.reminder"),
+            grantedCaps = listOf("cap.reminder"),
+        )
+        consents.saveGrant(env, enabledJs.manifest, granted = listOf("cap.reminder"), denied = emptyList())
+        val enabledSlot = slots.allocate(enabledJs.id)
+
+        val missingConsentJs = jsRecord(
+            id = "io.example.jsnoconsent",
+            versionCode = 1,
+            enabled = true,
+            requiredCaps = listOf("cap.reminder"),
+        )
+        val missingConsentSlot = slots.allocate(missingConsentJs.id)
+
+        val disabledJs = jsRecord(
+            id = "io.example.jsdisabled",
+            versionCode = 1,
+            enabled = false,
+        )
+        slots.allocate(disabledJs.id)
+
+        val (retainedIds, retainedSlots) = HarmonyPluginPolicy.retainedOwnersAndSlots(
+            env = env,
+            bindingIds = setOf("io.example.binding"),
+            bindingSlots = setOf(0x500001),
+            installedRecords = listOf(enabledJs, missingConsentJs, disabledJs),
+            reminderSlots = slots,
+            consentRaw = consents::readRaw,
+        )
+        assertEquals(setOf("io.example.binding", enabledJs.id), retainedIds)
+        assertEquals(setOf(0x500001, enabledSlot), retainedSlots)
+        assertFalse(missingConsentJs.id in retainedIds)
+        assertFalse(missingConsentSlot in retainedSlots)
+        assertFalse(disabledJs.id in retainedIds)
+    }
+
+    @Test
+    fun reminderSlotsAvoidHashCollisionsAndPersistAcrossInstances() {
+        val backing = MemoryKeyValueStore()
+        val slots = HarmonyPluginReminderSlots(backing)
+        val firstId = "io.example.p10000"
+        val secondId = "io.example.p24641"
+        val firstSlot = slots.allocate(firstId)
+        val secondSlot = slots.allocate(secondId)
+        assertTrue(firstSlot in 0x500000..0x5fffff)
+        assertTrue(secondSlot in 0x500000..0x5fffff)
+        assertTrue(firstSlot != secondSlot, "Colliding plugin IDs must get unique reminder slots")
+
+        val reloaded = HarmonyPluginReminderSlots(backing)
+        assertEquals(firstSlot, reloaded.slotOf(firstId))
+        assertEquals(secondSlot, reloaded.slotOf(secondId))
+
+        reloaded.release(firstId)
+        assertNull(reloaded.slotOf(firstId))
+        assertEquals(secondSlot, reloaded.slotOf(secondId))
+    }
+
+    @Test
+    fun reminderParserEnforcesFutureDeadlineOnlyForNext() {
+        val nowMs = 1_000_000L
+        val elapsedJson = """{"deadlineMs":900000,"title":"Done","text":"Elapsed"}"""
+        val futureJson = """{"deadlineMs":1200000,"title":"Soon","text":"Upcoming"}"""
+
+        assertNull(HarmonyPluginPolicy.parseReminderPayload(elapsedJson, nowMs, requireFuture = true))
+        val next = assertNotNull(HarmonyPluginPolicy.parseReminderPayload(futureJson, nowMs, requireFuture = true))
+        assertEquals(1_200_000L, next.deadlineMs)
+
+        val completed = assertNotNull(HarmonyPluginPolicy.parseReminderPayload(elapsedJson, nowMs, requireFuture = false))
+        assertEquals(900_000L, completed.deadlineMs)
+        assertEquals("Done", completed.title)
+        assertEquals("Elapsed", completed.text)
+    }
+
+    @Test
+    fun ownerTrackerRetiresOnRecoveryToDifferentOwnerOnly() {
+        var retireCalls = 0
+        val tracker = HarmonyPluginOwnerTracker { retireCalls++ }
+
+        tracker.onOwnerObserved("acct-1", isUnavailable = false)
+        assertEquals(0, retireCalls)
+
+        // Vault unavailable snapshot must not disturb tracking.
+        tracker.onOwnerObserved(null, isUnavailable = true)
+        assertEquals(0, retireCalls)
+
+        // Same-owner recovery is non-destructive.
+        tracker.onOwnerObserved("acct-1", isUnavailable = false)
+        assertEquals(0, retireCalls)
+
+        // Recovery to a different owner (e.g. removed account -> null) must retire plugins.
+        tracker.onOwnerObserved(null, isUnavailable = false)
+        assertEquals(1, retireCalls)
+
+        // Explicit owner change records new owner and retires immediately.
+        tracker.onExplicitOwnerChanged("acct-2")
+        assertEquals(2, retireCalls)
+        tracker.onOwnerObserved("acct-2", isUnavailable = false)
+        assertEquals(2, retireCalls)
+    }
+
+    @Test
+    fun activeEpochRecordsFirstTimeIdSoAccountSwitchFencesInFlightLoad() {
+        val lifecycle = HarmonyPluginLifecycle()
+        val captured = assertNotNull(lifecycle.activeEpoch("io.example.firstload"))
+        lifecycle.resetForAccountChange()
+        assertFalse(lifecycle.registerIfCurrent("io.example.firstload", captured) {})
+    }
 }

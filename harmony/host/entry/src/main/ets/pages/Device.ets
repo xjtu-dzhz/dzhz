@@ -104,12 +104,21 @@ class WindowFlag {
 // SDK window brightness applies only to the focused foreground window. During
 // background transitions the OS restores system brightness. Defer writes until show.
 class WindowBrightness {
-  private owners: Set<string> = new Set<string>()
+  private owners: Map<string, number> = new Map<string, number>()
   private original: number | undefined = undefined
+  private applied: number | undefined = undefined
   private visible: boolean = true
 
   get active(): boolean {
     return !this.visible || this.owners.size > 0 || this.original !== undefined
+  }
+
+  private targetBrightness(): number {
+    let target = 0
+    for (const value of this.owners.values()) {
+      if (value > target) target = value
+    }
+    return target
   }
 
   async update(win: window.Window, op: string, owner: string): Promise<boolean> {
@@ -121,21 +130,45 @@ class WindowBrightness {
     else if (op === 'deviceWindowDestroy') {
       this.owners.clear()
       this.visible = true
-    } else if (op === 'deviceBrightnessOn') this.owners.add(owner)
-    else if (op === 'deviceBrightnessOff') this.owners.delete(owner)
+    } else if (op === 'deviceBrightnessOn') {
+      const sep = owner.indexOf('|')
+      let ownerKey = owner
+      let level = 1
+      if (sep > 0) {
+        ownerKey = owner.slice(0, sep)
+        const parsed = Number(owner.slice(sep + 1))
+        if (Number.isFinite(parsed)) {
+          level = Math.max(0, Math.min(1, parsed))
+        }
+      }
+      this.owners.set(ownerKey, level)
+    } else if (op === 'deviceBrightnessOff') {
+      const sep = owner.indexOf('|')
+      this.owners.delete(sep > 0 ? owner.slice(0, sep) : owner)
+    }
     if (!this.visible) return true
     try {
       const brightness = win.getWindowProperties().brightness
       if (this.owners.size > 0) {
-        if (this.original === undefined && brightness !== 1) {
-          if (brightness !== -1 && !(brightness >= 0 && brightness <= 1)) return false
-          await win.setWindowBrightness(1)
-          this.original = brightness
+        const target = this.targetBrightness()
+        if (this.original === undefined) {
+          if (brightness !== target) {
+            if (brightness !== -1 && !(brightness >= 0 && brightness <= 1)) return false
+            await win.setWindowBrightness(target)
+            this.original = brightness
+            this.applied = target
+          }
+        } else if (this.applied !== target) {
+          await win.setWindowBrightness(target)
+          this.applied = target
         }
       } else if (this.original !== undefined) {
         // Another owner may have explicitly adjusted the window in the meantime.
-        if (brightness === 1) await win.setWindowBrightness(this.original)
+        if (this.applied === undefined || brightness === this.applied) {
+          await win.setWindowBrightness(this.original)
+        }
         this.original = undefined
+        this.applied = undefined
       }
       return true
     } catch (_) {
