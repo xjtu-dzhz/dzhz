@@ -169,6 +169,8 @@ internal class PhoneBrowser(
     var pendingCameraToken by mutableStateOf<String?>(null)
         private set
     private var faceCommitted = false
+    var faceCameraOn = false
+        private set
     var shown by mutableStateOf(false)
         private set
     private val document = BrowserDocument(startUrl)
@@ -322,7 +324,7 @@ internal class PhoneBrowser(
                 requestedLink = null
                 clearPendingCameraConfirm(sendDeny = faceCheckIn)
                 faceCommitted = false
-                if (faceCheckIn && id != 0) Host.post("webFaceStop", id.toString())
+                if (faceCheckIn) stopFaceCamera()
                 id = 0
                 menuOpen = false
                 lastArea = null
@@ -378,6 +380,7 @@ internal class PhoneBrowser(
         if (faceCheckIn) {
             clearPendingCameraConfirm(sendDeny = true)
             faceCommitted = false
+            faceCameraOn = false
             if (!KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
                 stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
                 return
@@ -403,7 +406,7 @@ internal class PhoneBrowser(
         if (faceCheckIn) {
             clearPendingCameraConfirm(sendDeny = true)
             faceCommitted = false
-            if (id != 0) Host.post("webFaceStop", id.toString())
+            stopFaceCamera()
         }
         continuation.fail(url)
         // Keep the server's own error page unless this load would trigger a second URL.
@@ -452,7 +455,7 @@ internal class PhoneBrowser(
                 if (historyOnly) document.history(value) else document.navigate(value)
                 if (!KtorFaceCheckInPolicy.isStudentPage(value)) {
                     clearPendingCameraConfirm(sendDeny = true)
-                    if (id != 0) Host.post("webFaceStop", id.toString())
+                    stopFaceCamera()
                 }
             }
         } else if (historyOnly) {
@@ -520,6 +523,13 @@ internal class PhoneBrowser(
         action?.invoke()
     }
 
+    private suspend fun mayLeaveRun(request: Int, revision: String): Boolean = try {
+        withTimeoutOrNull(1500L) { Host.call("webMayLeave", request.toString(), revision) } == "true"
+    } catch (_: HostError) { false }
+
+    suspend fun runOngoing(): Boolean =
+        runWindow?.running == true && id != 0 && failure == null && !mayLeaveRun(id, guardRevision)
+
     fun guardedBack(history: Boolean = true) {
         val window = runWindow ?: return
         if (checkingExit || pendingLeave != null || !current()) return
@@ -542,9 +552,7 @@ internal class PhoneBrowser(
             if (checkingExit || !current() || request != id || pendingLeave != null) return@launch
             checkingExit = true
             try {
-                val idle = try {
-                    withTimeoutOrNull(1500L) { Host.call("webMayLeave", request.toString(), revision) } == "true"
-                } catch (_: HostError) { false }
+                val idle = mayLeaveRun(request, revision)
                 if (current() && id == request && destination == url && revision == guardRevision && !menuOpen) {
                     if (idle && failure == null) leave() else pendingLeave = leave
                 }
@@ -571,7 +579,13 @@ internal class PhoneBrowser(
         val permitted = allow && current() && faceCheckIn && faceVisible && faceCommitted &&
             failure == null && !menuOpen &&
             KtorFaceCheckInPolicy.isStudentPage(url) && !KtorFaceCheckInPolicy.isLoginPage(url)
+        if (permitted) faceCameraOn = true
         Host.post("webFaceCameraDecision", id.toString(), "$token\n${if (permitted) "allow" else "deny"}")
+    }
+
+    private fun stopFaceCamera() {
+        faceCameraOn = false
+        if (id != 0) Host.post("webFaceStop", id.toString())
     }
 
     private fun stopFaceCheckIn(message: String) {
@@ -579,7 +593,7 @@ internal class PhoneBrowser(
         faceCommitted = false
         progress = null
         failure = message
-        if (id != 0) Host.post("webFaceStop", id.toString())
+        stopFaceCamera()
     }
 
     fun setFaceVisible(visible: Boolean) {
@@ -587,7 +601,7 @@ internal class PhoneBrowser(
         faceVisible = visible
         if (!visible) {
             clearPendingCameraConfirm(sendDeny = true)
-            if (id != 0) Host.post("webFaceStop", id.toString())
+            stopFaceCamera()
         }
         updateArea()
     }
@@ -598,7 +612,7 @@ internal class PhoneBrowser(
         faceVisible = false
         faceCommitted = false
         shown = false
-        if (id != 0) Host.post("webFaceStop", id.toString())
+        stopFaceCamera()
     }
 
     private fun canRunFaceScript(): Boolean =
@@ -634,7 +648,7 @@ internal class PhoneBrowser(
             clearPendingCameraConfirm(sendDeny = true)
             faceCommitted = false
             shown = false
-            if (id != 0) Host.post("webFaceStop", id.toString())
+            stopFaceCamera()
         }
         if (id == 0) attempt++
         else Host.post("webRefresh", id.toString())

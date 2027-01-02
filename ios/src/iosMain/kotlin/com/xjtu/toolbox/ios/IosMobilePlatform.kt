@@ -386,6 +386,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             override var darkCover: Boolean = false
             override var bgLocationBridge: Boolean = false
             override suspend fun show(): Boolean = false
+            override suspend fun ongoing(): Boolean = false
             override fun updateArea(dark: Boolean) = Unit
             override fun syncPageScript() = Unit
             override fun guardedBack() = onClose(false)
@@ -941,6 +942,8 @@ private class IosFaceCheckInHandle(
     override val shown: Boolean get() = model.shown
     override val progress: Float? get() = model.progress
     override val cameraConfirming: Boolean = false
+    override val cameraOn: Boolean
+        get() = model.webView.cameraCaptureState == platform.WebKit.WKMediaCaptureState.WKMediaCaptureStateActive
     override val attempt: Int = 0
     override var bounds: Rect by mutableStateOf(Rect.Zero)
 

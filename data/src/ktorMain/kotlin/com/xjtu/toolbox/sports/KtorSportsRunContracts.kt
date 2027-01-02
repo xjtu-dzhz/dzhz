@@ -21,6 +21,8 @@ interface MobileSportsRunController {
     var bgLocationBridge: Boolean
 
     suspend fun show(): Boolean
+    /** 正在跑，或暂停了还没结束；[running] 只说明开着跑步那一页。 */
+    suspend fun ongoing(): Boolean
     fun updateArea(dark: Boolean)
     fun syncPageScript()
     fun guardedBack()

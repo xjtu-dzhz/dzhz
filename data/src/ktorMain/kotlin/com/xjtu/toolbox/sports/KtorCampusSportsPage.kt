@@ -327,6 +327,7 @@ private fun KtorSportsRunView(
         }
     }
 
+    com.xjtu.toolbox.main.OngoingPage { controller.ongoing() }
     BackHandler(enabled = true) {
         if (!darkCover) controller.guardedBack()
     }

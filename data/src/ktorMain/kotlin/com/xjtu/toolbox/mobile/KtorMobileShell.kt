@@ -77,6 +77,7 @@ import com.xjtu.toolbox.main.MobileTabPages
 import com.xjtu.toolbox.main.MobileWindowLayers
 import com.xjtu.toolbox.main.ProvideMobileWindow
 import com.xjtu.toolbox.main.SiteLoginHost
+import com.xjtu.toolbox.main.awaitOngoingPage
 import com.xjtu.toolbox.main.pidaiPageTitle
 import com.xjtu.toolbox.main.pidaiTabTitle
 import com.xjtu.toolbox.main.rememberMainTabs
@@ -361,6 +362,8 @@ internal fun KtorMainShell(
         val pendingUrl by linksFlow.collectAsState()
         LaunchedEffect(pendingUrl) {
             val url = pendingUrl ?: return@LaunchedEffect
+            // 取走之后这段就会重启，得先等；等的时候又点了别的，以新的为准
+            awaitOngoingPage()
             workspace.platform.consumeExternalLink(url)
             val link = XjtuDeepLink.parse(url)
             if (link == null) {
@@ -565,6 +568,8 @@ private fun KtorLaunchIntentEffect(
     DisposableEffect(workspace, router, closePidai) {
         workspace.platform.markLaunchRestored(workspace.epoch)
         val unbind = workspace.launches.bind(workspace::isCurrentAgentSession) { intent, valid ->
+            awaitOngoingPage()
+            if (!valid()) return@bind
             fun open(route: AppRoute) {
                 if (!valid()) return
                 closePidai()

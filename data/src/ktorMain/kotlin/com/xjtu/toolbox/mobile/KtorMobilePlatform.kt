@@ -171,6 +171,8 @@ internal interface KtorFaceCheckInBrowserHandle {
     val shown: Boolean
     val progress: Float?
     val cameraConfirming: Boolean
+    /** 网页正开着相机，也就是正在核验。 */
+    val cameraOn: Boolean
     val attempt: Int
     var bounds: Rect
     fun current(): Boolean
