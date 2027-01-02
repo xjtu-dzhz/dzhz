@@ -39,7 +39,7 @@ object Host {
     val touchExploration = androidx.compose.runtime.mutableStateOf(false)
     val displayRefreshRate = androidx.compose.runtime.mutableFloatStateOf(0f)
     val displayShortSideDp = androidx.compose.runtime.mutableIntStateOf(0)
-    val deviceCapabilitiesSnapshot = androidx.compose.runtime.mutableStateOf(HarmonyDeviceSnapshot())
+    internal val deviceCapabilitiesSnapshot = androidx.compose.runtime.mutableStateOf(HarmonyDeviceSnapshot())
     var onNetworkChanged: (() -> Unit)? = null
     val brandColor = androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.Color?>(null)
     private val outgoingLock = SynchronizedObject()
