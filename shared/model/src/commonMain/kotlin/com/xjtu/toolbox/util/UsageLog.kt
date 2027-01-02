@@ -63,7 +63,7 @@ object UsageLog {
 
     /** 在后台写时，[account] 要在排队之前取好，免得排队期间切了账号记到别人名下。 */
     fun add(
-        name: String, item: String, amount: Long = 1, date: LocalDate = todayOnCampus(),
+        name: String, item: String, amount: Long = 1, date: LocalDate = JournalClock.today(),
         account: String? = AccountContext.activeAccountId,
     ) = edit(name, date, account) { it[item] = (it[item] ?: 0L) + amount }
 
@@ -114,7 +114,7 @@ object UsageLog {
 
     /** [account] 今天和以前的手账记录全部清掉，包括分设备之前的计数和场馆预约，明天起重新记。写不进去会抛。 */
     fun clear(account: String) = synchronizedBlock(lock) {
-        store(account).putStringDurably(CLEARED + deviceId(), todayOnCampus().toString())
+        store(account).putStringDurably(CLEARED + deviceId(), JournalClock.today().toString())
         recentStore(account).clear()
         VenueLog.clear(account)
         countersWaiting.forEach { keyValueStore(it).clear(); keyValueStore(it + AccountContext.suffixFor(null)).clear() }
@@ -140,7 +140,7 @@ object UsageLog {
         }
     }
 
-    private fun settledBefore(): LocalDate = todayOnCampus().minus(1, DateTimeUnit.DAY)
+    private fun settledBefore(): LocalDate = JournalClock.today().minus(1, DateTimeUnit.DAY)
 
     /**
      * 去掉太久以前的和清空过的。清空过的留下空的月份而不删键，删得多了，别的设备同步时会停下来要用户确认。
@@ -150,7 +150,7 @@ object UsageLog {
     private fun dropOld(account: String, clearing: Boolean) {
         val store = store(account)
         val months = store.keys().filter { it.count { c -> c == '|' } == 2 }
-        val oldest = todayOnCampus().minus(KEEP_DAYS, DateTimeUnit.DAY).toString().take(MONTH_LENGTH)
+        val oldest = JournalClock.keepSince()?.toString().orEmpty().take(MONTH_LENGTH)
         months.filter { it.substringAfterLast('|') < oldest }.forEach(store::remove)
         val cleared = clearedThrough(account)?.toString() ?: return
         for (key in months) {

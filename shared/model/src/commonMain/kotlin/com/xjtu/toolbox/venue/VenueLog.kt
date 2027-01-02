@@ -6,10 +6,8 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.JournalClock
 import com.xjtu.toolbox.util.UsageLog
-import com.xjtu.toolbox.util.todayOnCampus
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.minus
 import kotlinx.serialization.Serializable
 
 /** 订过的一场：[date] 是 yyyy-MM-dd，时段、场馆、场地照学校页面上写的存。 */
@@ -27,7 +25,7 @@ object VenueLog {
 
     fun record(account: String?, orders: List<OrderInfo>) {
         if (account.isNullOrBlank() || account == DEMO_ACCOUNT_ID || !SettingsStore().yearRecords) return
-        val oldest = todayOnCampus().minus(UsageLog.KEEP_DAYS, DateTimeUnit.DAY).toString()
+        val oldest = JournalClock.keepSince()?.toString().orEmpty()
         val cleared = UsageLog.clearedThrough(account)?.toString().orEmpty()
         synchronizedBlock(lock) {
             val store = store(account)

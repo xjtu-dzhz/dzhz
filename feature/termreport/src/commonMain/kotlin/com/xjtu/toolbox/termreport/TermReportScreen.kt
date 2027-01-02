@@ -18,7 +18,7 @@ import io.github.dzhz.ui.controls.TextLink
 import kotlinx.coroutines.IO
 import kotlin.time.Clock
 import androidx.compose.ui.input.pointer.pointerInput
-import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.util.JournalClock
 import com.xjtu.toolbox.platform.keyValueStore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.List
@@ -492,7 +492,7 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                 }
 
                 // 年度手账揭晓前一个月：先放一张预告卡（只画过去了几个月，不剧透内容）
-                val today = remember { todayOnCampus() }
+                val today = remember { JournalClock.today() }
                 val yearDaysLeft = (YearReportSchedule.unlockDate(today.year).toEpochDays() - today.toEpochDays()).toInt()
                 if (!settings.yearRecords) YearRecordsOff { settings.yearRecords = true }
                 else if (today.year >= FIRST_REPORT_YEAR && yearDaysLeft in 1..TEASER_DAYS) {
@@ -613,8 +613,8 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                             val demo = demoYearReport()
                             display(Viewing(demo.toHtml(htmlTopInset, htmlBottomInset, host.logoDataUri()), null, null, emptyList(), archive = false, year = demo.year))
                         }
-                        Pill("${todayOnCampus().year} 年度真实数据（调试）", filled = false, enabled = !busy) {
-                            showYear(todayOnCampus().year, archive = false)
+                        Pill("${JournalClock.today().year} 年度真实数据（调试）", filled = false, enabled = !busy) {
+                            showYear(JournalClock.today().year, archive = false)
                         }
                     }
                 }

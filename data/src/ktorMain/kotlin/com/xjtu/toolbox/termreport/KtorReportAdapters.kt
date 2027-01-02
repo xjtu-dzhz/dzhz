@@ -21,7 +21,7 @@ import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.campusDateTimeOf
-import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.util.JournalClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -447,7 +447,7 @@ suspend fun termReportHomeStat(
     status: suspend (LocalDate) -> TermStatus,
     hasYear: (Int) -> Boolean,
     hasTerm: (String) -> Boolean,
-    today: LocalDate = todayOnCampus(),
+    today: LocalDate = JournalClock.today(),
 ): HomeStat = annualHomeStat(today, hasYear) ?: semesterHomeStat(status(today), hasTerm)
 
 suspend fun cachedTermReportHomeStat(
@@ -457,7 +457,7 @@ suspend fun cachedTermReportHomeStat(
     now: Long,
 ): CachedHomeStat? {
     currentCoroutineContext().ensureActive()
-    val today = campusDateTimeOf(now).date
+    val today = campusDateTimeOf(JournalClock.nowMs(now)).date
     val stat = annualHomeStat(today, hasYear) ?: run {
         val terms = calendar.rememberedTerms()
         if (terms.isEmpty()) return null

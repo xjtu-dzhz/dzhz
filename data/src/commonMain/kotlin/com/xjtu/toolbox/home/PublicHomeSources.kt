@@ -22,6 +22,7 @@ import com.xjtu.toolbox.termreport.TermReportStore
 import com.xjtu.toolbox.termreport.YearReportSchedule
 import com.xjtu.toolbox.termreport.YearReportStore
 import com.xjtu.toolbox.termreport.termStatus
+import com.xjtu.toolbox.util.JournalClock
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.yellowpage.YellowPageSource
@@ -86,7 +87,7 @@ private suspend fun termReport(env: TermReportEnv): HomeStat {
     // 关了使用记录就看不了年度手账，只说学期手账
     val yearly = SettingsStore().yearRecords
     if (yearly && year >= FIRST_YEAR_REPORT && year !in YearReportStore.years(env)) return HomeStat(strings.homeAnnualReport, strings.homeYearLabel(year))
-    val today = todayOnCampus()
+    val today = JournalClock.today()
     val left = (YearReportSchedule.unlockDate(today.year).toEpochDays() - today.toEpochDays()).toInt()
     if (yearly && today.year >= FIRST_YEAR_REPORT && left in 1..30) {
         return HomeStat(if (left == 1) strings.homeRevealTomorrow else strings.homeRevealInDays(left), strings.homeAnnualReportYear(today.year))

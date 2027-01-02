@@ -17,7 +17,7 @@ class AppSession private constructor(private val startMs: Long, account: String?
 
     /** 打开时先记一次时刻，免得之后被系统直接杀掉、这一天什么都没留下；退出时再补上最后的时刻和时长。 */
     fun record(endMs: Long? = null) {
-        val start = campusDateTimeOf(startMs)
+        val start = campusDateTimeOf(JournalClock.nowMs(startMs))
         val late = start.hour < DAY_STARTS_AT
         val date = if (late) start.date.minus(1, DateTimeUnit.DAY) else start.date
         val first = start.hour * 60 + start.minute + if (late) DAY_MINUTES else 0

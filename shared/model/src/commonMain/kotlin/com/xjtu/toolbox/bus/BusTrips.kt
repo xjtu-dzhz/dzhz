@@ -9,7 +9,7 @@ import com.xjtu.toolbox.schedule.CalendarEventOrigin
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CampusTimeZone
-import com.xjtu.toolbox.util.UsageLog
+import com.xjtu.toolbox.util.JournalClock
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.minutes
@@ -147,7 +147,6 @@ object BusTrips {
     private const val CHECKED = "checked"
     private const val AHEAD = "ahead"
     /** 年度手账要数坐过几趟；重复班次逐天的改动也留这么久，取消过的、停开的不能又冒出来。 */
-    private const val KEEP_DAYS = UsageLog.KEEP_DAYS
 
     /** 每条重复往后找多久的下一班，要长过一个假期。 */
     private const val LIST_DAYS = 56
@@ -382,8 +381,7 @@ object BusTrips {
 
     /** 改完存下，提醒跟着重排。[change] 拿到的是此刻存着的那份和节假日。 */
     private fun edit(account: String, change: (plan: BusPlan, holidays: Set<LocalDate>) -> BusPlan) {
-        val today = todayOnCampus()
-        val oldest = today.minus(DatePeriod(days = KEEP_DAYS))
+        val oldest = JournalClock.keepSince() ?: LocalDate(2000, 1, 1)
         val free = runCatching { holidays(account) }.getOrDefault(emptySet())
         val (old, next) = synchronizedBlock(lock) {
             val old = read(account)
