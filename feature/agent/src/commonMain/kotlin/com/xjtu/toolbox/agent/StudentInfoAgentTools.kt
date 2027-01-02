@@ -73,8 +73,9 @@ class SharedStudentInfoAgentTools(
         val missing = mutableListOf<String>()
         for (q in requested) {
             // Exact match first, so "姓名" never hits "导师姓名". A longer query such as "父亲姓名" must not fall back to "姓名".
-            val hits = doc.fields.filter { it.caption == q || it.code.equals(q, ignoreCase = true) }
-                .ifEmpty { doc.fields.filter { q in it.caption } }
+            val name = StudentInfoPrivacy.nameOf(q)
+            val hits = doc.fields.filter { it.caption == name || it.code.equals(q, ignoreCase = true) }
+                .ifEmpty { doc.fields.filter { name in it.caption } }
             if (hits.isEmpty()) missing += q else matched += hits
         }
         val public = matched.filter { it.level == StudentFieldLevel.PUBLIC }

@@ -411,6 +411,7 @@ class CampusSessionTest {
         assertEquals("学院", StudentInfoCache.cachedPublic(cache)?.fields?.single()?.caption)
         stored = """[{"caption":"家庭住址","code":"address","value":"private_fixture"}]"""
         assertNull(StudentInfoCache.cachedPublic(cache))
+        assertFalse("private_fixture" in stored.orEmpty())
     }
 
     @Test fun helloProfileDropsIdNumberAndNeverFollowsRedirect() = runBlocking {

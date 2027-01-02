@@ -29,6 +29,7 @@ class SharedStudentInfoAgentToolsTest {
     fun publicFieldsReturnWithoutConfirmationAndPreferExactMatch() = runTest {
         assertEquals("姓名：Alice\n学院：CS School", ask("姓名", "学院"))
         assertEquals("导师姓名：Bob", ask("导师"))
+        assertEquals("学院：CS School", ask("院系"))
     }
 
     @Test
