@@ -2500,6 +2500,7 @@ private fun MobileInstallDialogHost(
                 )
 
                 else -> InstallDialogReviewBody(
+                    modifier = Modifier.weight(1f, fill = false),
                     flow = flow,
                     ready = ready,
                     manifest = manifest,
@@ -2671,11 +2672,12 @@ private fun InstallDialogReviewBody(
     capState: InstallCapabilityState,
     consentDecisions: MutableMap<String, Boolean>,
     onOpenUrl: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val strings = CoreStrings.current
     val common = CommonStrings.current
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(max = 320.dp)
             .verticalScroll(rememberScrollState()),

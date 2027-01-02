@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.main
 
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -9,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -47,5 +45,6 @@ fun BriefMessageHost(dockVisible: Boolean) {
         onDispose { if (BriefMessages.sink === sink) BriefMessages.sink = null }
     }
     val dock = BriefMessageDock.clearance.takeIf { dockVisible && it > 0.dp }
-    BannerHost(state, Modifier.imePadding(), bottomPadding = dock)
+    // 键盘由 BannerHost 自己避让，外面不能再垫一次
+    BannerHost(state, bottomPadding = dock)
 }

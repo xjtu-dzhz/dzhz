@@ -175,6 +175,11 @@ class ArchiveRegistryTest {
             assertEquals(ArchiveRegistry.SyncClass.DEVICE_LOCAL, ArchiveRegistry.syncClassForKey(store, "k"), store)
         }
 
+        // 看没看过新成绩、什么时候查的回复，各台各算；见过哪些成绩仍然同步
+        assertEquals(ArchiveRegistry.SyncClass.DEVICE_LOCAL, ArchiveRegistry.syncClassForKey("score_cursor", "new_grade_keys"))
+        assertEquals(ArchiveRegistry.SyncClass.CORE_SYNC, ArchiveRegistry.syncClassForKey("score_cursor", "seen_grade_keys"))
+        assertEquals(ArchiveRegistry.SyncClass.DEVICE_LOCAL, ArchiveRegistry.syncClassForKey("feedback", "replies_checked_at"))
+
         listOf("download_tasks", "empty_room_cache", "schedule_cache").forEach { store ->
             assertEquals(ArchiveRegistry.SyncClass.REBUILDABLE, ArchiveRegistry.syncClassForKey(store, "k"), store)
         }

@@ -214,7 +214,7 @@
   "profile_plugins_title": "Plugins",
   "profile_plugins_subtitle": "Install and manage extensions",
   "profile_logout": "Sign out",
-  "profile_logout_confirm_title": "Sign out?",
+  "profile_logout_confirm_title": "Sign out of current account?",
   "profile_logout_confirm_body": "Your account and cache are kept; switch back anytime from Accounts.",
   "profile_save_failed_retry": "Save failed; please try again",
   "profile_grade_fmt": "Class of {grade}",

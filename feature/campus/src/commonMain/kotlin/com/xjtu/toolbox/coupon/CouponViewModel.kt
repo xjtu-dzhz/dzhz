@@ -28,6 +28,9 @@ internal class CouponViewModel(
      * 桌面/Web 没有那份首页摘要⇒ 默认空实现。张数只在「待领」「待用」两类都查过时才给，否则 null。
      */
     private val onSummary: (summary: String, detail: String?, count: Int?) -> Unit = { _, _, _ -> },
+    /** 查到某一类最新的第一页（打开、切换、下拉、领券之后）：宿主据此更新待办。 */
+    private val onLoaded: (CouponFilter, List<CouponRecord>) -> Unit = { _, _ -> },
+    initial: CouponFilter = CouponFilter.USABLE,
 ) : ViewModel() {
     /** 正显示着这一类上次的第一页，它是什么时候的。券可能已经用掉或领走，这时不能领、不翻页。 */
     var savedAt by mutableStateOf<Long?>(null); private set
@@ -35,7 +38,7 @@ internal class CouponViewModel(
     private val authExpiredChannel = Channel<Unit>(Channel.CONFLATED)
     val authExpired = authExpiredChannel.receiveAsFlow()
 
-    var filter by mutableStateOf(CouponFilter.USABLE); private set
+    var filter by mutableStateOf(initial); private set
     var records by mutableStateOf<List<CouponRecord>>(emptyList()); private set
     var total by mutableIntStateOf(0); private set
     private var page = 1
@@ -102,6 +105,7 @@ internal class CouponViewModel(
                 total = if (append && records.size == shown.size) records.size else data.total
                 if (!append) {
                     pushHomeStat(filter, data.total)
+                    onLoaded(filter, data.records)
                     pages?.write(PAGE_KEY + filter.name, records)
                 }
             } catch (e: CancellationException) {

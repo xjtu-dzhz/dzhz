@@ -53,6 +53,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -217,7 +219,8 @@ fun FeedbackScreen(
     var pollTick by remember { mutableStateOf(0) }
 
     val tabs = remember(polls) { FeedbackTab.entries.filter { it != FeedbackTab.POLLS || polls != null } }
-    var tabName by rememberSaveable { mutableStateOf(FeedbackTab.ASK.name) }
+    // 有没看过的回复就先看回复
+    var tabName by rememberSaveable { mutableStateOf(if (unread.isEmpty()) FeedbackTab.ASK.name else FeedbackTab.MINE.name) }
     val tab = FeedbackTab.valueOf(tabName)
     var qaQuery by rememberSaveable { mutableStateOf("") }
     /** 「大家在问」按哪一类筛；null 是全部。 */
@@ -810,19 +813,21 @@ private fun AboutDialog(onDismiss: () -> Unit) {
     val strings = CommunityStrings.current
     RoundSheet(show = true, title = strings.aboutBoxLink, onDismissRequest = onDismiss, halfFirst = false) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                strings.aboutBoxSummary,
-                style = DzhzTheme.type.small,
-                color = summary,
-            )
-            Text(strings.aboutBoxTipsHeading, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-            listOf(
-                strings.aboutBoxTip1,
-                strings.aboutBoxTip2,
-                strings.aboutBoxTip3,
-                strings.aboutBoxTip4,
-                strings.aboutBoxTip5,
-            ).forEach { Text("· $it", style = DzhzTheme.type.note, color = summary) }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    strings.aboutBoxSummary,
+                    style = DzhzTheme.type.small,
+                    color = summary,
+                )
+                Text(strings.aboutBoxTipsHeading, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                listOf(
+                    strings.aboutBoxTip1,
+                    strings.aboutBoxTip2,
+                    strings.aboutBoxTip3,
+                    strings.aboutBoxTip4,
+                    strings.aboutBoxTip5,
+                ).forEach { Text("· $it", style = DzhzTheme.type.note, color = summary) }
+            }
             PillButton(text = strings.gotItAction, onClick = onDismiss, primary = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
         }
     }

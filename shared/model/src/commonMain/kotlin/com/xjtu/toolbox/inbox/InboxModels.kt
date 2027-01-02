@@ -46,6 +46,8 @@ data class InboxItem(
     val availableAt: Long = 0L,
     /** 自建的作业所属科目：图标取那门课的颜色，和思源学堂作业一样。 */
     val course: String? = null,
+    /** 办完以后改叫什么；空着就沿用 [title]。「有 2 张加餐券没领」打了勾还这么写，看着像没办。 */
+    val doneTitle: String = "",
 ) {
     /** 按哪门课上色：思源学堂作业是来源，自建作业是 [course]；null = 不按课程上色。 */
     val colorCourse: String? get() = if (category == InboxCategories.LMS) source else course
@@ -331,7 +333,7 @@ object InboxRules {
         }
         val todos = data.todos + (category to items)
         val activeIds = todos.values.flatten().mapTo(HashSet()) { it.id }
-        val finished = (data.finished.filter { it.ignored || it.item.id !in newIds } + vanished.map { FinishedTodo(it, now) })
+        val finished = (data.finished.filter { it.ignored || it.item.id !in newIds } + vanished.map { FinishedTodo(it.copy(title = it.doneTitle.ifBlank { it.title }), now) })
             .filter { now - it.at < FINISHED_KEEP_MS }
         // 各种标注只留还在的 id：重要程度的标签跟着条目走，条目彻底消失（办完过完 7 天）才丢
         val keptIds = activeIds + finished.map { it.item.id }

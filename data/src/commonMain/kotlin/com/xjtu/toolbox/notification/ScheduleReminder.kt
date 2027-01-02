@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.schedule.ScheduleSpot
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.inbox.InboxStore
@@ -158,7 +159,7 @@ class ScheduleReminder(
             post = { InboxStore.postDurably(OwnInbox.examChange(it.id, it.lines.joinToString("\n"), clock()), account) },
             deliver = {
                 send(ReminderMessage(
-                    ReminderMessage.EXAM_CHANGE, DataStrings.current.examChangeTitle, it.lines.first(), AppRoute.Schedule, lines = it.lines,
+                    ReminderMessage.EXAM_CHANGE, DataStrings.current.examChangeTitle, it.lines.first(), AppRoute.Schedule, lines = it.lines, spot = ScheduleSpot.EXAMS,
                 ))
             },
             onExams = { items ->

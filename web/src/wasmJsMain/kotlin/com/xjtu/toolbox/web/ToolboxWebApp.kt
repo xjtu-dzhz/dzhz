@@ -279,6 +279,9 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                             serveAuthorized = serveAuthorized,
                             accounts = accountsState,
                             demo = demo?.student,
+                            feedbackSource = remember(client, pageMode, demo) {
+                                if (demo == null && pageMode == ApiMode.SERVE) com.xjtu.toolbox.core.net.CampusFeedbackApi(client, API_BASE, pageMode) else null
+                            },
                             bottomPadding = insets.bottomBarReserve,
                             visibleRouteIds = visibleRouteIds,
                             onNavigate = navigate,
@@ -332,6 +335,7 @@ private fun WebCustomPage(
     serveAuthorized: Boolean,
     accounts: WebAccountPages,
     demo: DemoStudent?,
+    feedbackSource: com.xjtu.toolbox.feedback.FeedbackSource?,
     bottomPadding: Dp,
     visibleRouteIds: Set<String>,
     onNavigate: (WebTarget) -> Unit,
@@ -384,6 +388,7 @@ private fun WebCustomPage(
                 showPlugins = false,
                 showTips = true,
                 showFeedback = demo != null || serveMode,
+                newFeedbackReplies = com.xjtu.toolbox.feedback.rememberNewFeedbackReplies(feedbackSource),
                 showCommunity = demo == null,
                 showSettings = true,
                 showSponsor = false,
@@ -392,6 +397,7 @@ private fun WebCustomPage(
                     title = if (demo != null) accountStrings.profileExitDemoTitle else accountStrings.profileUnifiedLogoutConfirmTitle,
                     summary = if (demo != null) accountStrings.profileExitDemoSummary else accountStrings.profileUnifiedLogoutConfirmBody,
                     confirmLabel = logout,
+                    danger = true,
                 ),
                 onLogoutClick = if (canLogout) onLogout else null,
                 bottomPadding = bottomPadding,

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.nav.PageSpot
 import com.xjtu.toolbox.platform.Log
 import io.github.dzhz.ui.page.VisiblePageEffect
 import com.xjtu.toolbox.weather.CampusWeatherStore
@@ -380,6 +381,7 @@ internal fun KtorMainShell(
             if (link.route == AppRoute.Agent && !agentEnabled) return@LaunchedEffect
             link.prompt?.let { AgentPendingPrompt.set(it, draftOnly = true) }
             pidai.giveWay()
+            PageSpot.request(link.address)
             router.open(link.route)
         }
     }
@@ -602,6 +604,7 @@ private fun KtorLaunchIntentEffect(
             if (!handled && valid()) {
                 XjtuDeepLink.parse(intent.text)?.let { link ->
                     val prompt = link.prompt
+                    PageSpot.request(link.address)
                     if (prompt == null) open(link.route)
                     else workspace.openAgentPrompt(prompt, draftOnly = true) { open(link.route) }
                 }

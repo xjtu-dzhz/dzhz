@@ -3,21 +3,25 @@ package com.xjtu.toolbox.notification
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
-import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.surface.OnSheet
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.lists.ListRow
-import io.github.dzhz.ui.lists.LegendItem
-import io.github.dzhz.ui.lists.Legend
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import io.github.dzhz.ui.controls.AppFilterChip
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddTask
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,7 +42,6 @@ import io.github.dzhz.ui.lists.InsightContextLine
 import io.github.dzhz.ui.lists.InsightIconAction
 import com.xjtu.toolbox.ui.components.PidaiInsightPanel
 import com.xjtu.toolbox.ui.components.PidaiPanelScope
-import io.github.dzhz.ui.lists.InsightList
 import io.github.dzhz.ui.lists.InsightSummary
 import com.xjtu.toolbox.ui.components.rememberInsight
 import com.xjtu.toolbox.util.safeStringOrNull
@@ -93,6 +96,8 @@ internal fun NoticePicksPanel(scope: PidaiPanelScope, onOpen: (String) -> Unit) 
     }
     val spec = remember(strings) { noticePicksSpec(strings) }
     val state = rememberInsight(spec, input)
+    /** 记过待办的通知标题。重新生成后可能换到别的组，放在这里才不会丢。 */
+    val noted = remember { mutableStateListOf<String>() }
     PidaiInsightPanel(
         title = strings.picksTitle,
         state = state,
@@ -119,26 +124,38 @@ internal fun NoticePicksPanel(scope: PidaiPanelScope, onOpen: (String) -> Unit) 
         InsightSummary(json["summary"].safeStringOrNull())
         val picks = (json["picks"] as? JsonArray).orEmpty().mapNotNull { runCatching { it.jsonObject }.getOrNull() }
             .filter { !it["title"].safeStringOrNull().isNullOrBlank() }
-        InsightList(picks) { PickRow(it, onOpen) }
-        if (picks.isNotEmpty()) LevelLegend()
+        picksByLevel(picks).forEach { (level, group) -> PickGroup(level, group, noted, onOpen) }
     }
 }
 
-/** 色点的意思：三档各说一句。 */
-@Composable
-private fun LevelLegend() {
-    val strings = NoticeStrings.current
-    Legend(
-        listOf(3 to strings.picksLevelHigh, 2 to strings.picksLevelMedium, 1 to strings.picksLevelLow)
-            .map { (level, label) -> LegendItem(label, levelColor(level)) },
-    )
-}
+/** 按轻重分组，重的在前，没有内容的组不出现；组内保持小岱排的先后。认不出的档次算「知道就行」。 */
+internal fun picksByLevel(picks: List<JsonObject>): List<Pair<Int, List<JsonObject>>> =
+    picks.groupBy { it["level"].safeStringOrNull()?.toIntOrNull()?.takeIf { level -> level in 2..3 } ?: 1 }
+        .toList().sortedByDescending { it.first }
 
+/** 一档：组名下面一张卡。一条占好几行，条与条之间靠留白分开，不画线。 */
 @Composable
-private fun levelColor(level: Int) = when (level) {
-    3 -> DzhzTheme.colors.danger
-    2 -> DzhzTheme.colors.accent
-    else -> DzhzTheme.colors.muted.copy(alpha = 0.5f)
+private fun PickGroup(level: Int, picks: List<JsonObject>, noted: MutableList<String>, onOpen: (String) -> Unit) {
+    val strings = NoticeStrings.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            when (level) {
+                3 -> strings.picksLevelHigh
+                2 -> strings.picksLevelMedium
+                else -> strings.picksLevelLow
+            },
+            Modifier.semantics { heading() },
+            style = DzhzTheme.type.note,
+            fontWeight = FontWeight.Medium,
+            color = if (level == 3) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
+        )
+        // 卡片直接放在面板上，不是嵌在另一张卡里：用嵌套那种淡底，浅色下看不出来
+        OnSheet {
+            SolidCard(Modifier.fillMaxWidth(), color = AppCardColor, corner = Corners.Block) {
+                picks.forEach { PickRow(it, noted, onOpen) }
+            }
+        }
+    }
 }
 
 /** `2026-11-30` → 「11月30日」；不是今年的带上年份，认不出的原样返回。 */
@@ -192,13 +209,12 @@ private fun SourcePicker(selected: Set<NotificationSource>, onChange: (Set<Notif
 }
 
 @Composable
-private fun PickRow(pick: JsonObject, onOpen: (String) -> Unit) {
+private fun PickRow(pick: JsonObject, noted: MutableList<String>, onOpen: (String) -> Unit) {
     val strings = NoticeStrings.current
     val title = pick["title"].safeStringOrNull().orEmpty()
     val link = pick["link"].safeStringOrNull().orEmpty()
     val due = pick["due"].safeStringOrNull()?.takeIf { it.isNotBlank() && it != "null" }
-    val level = pick["level"].safeStringOrNull()?.toIntOrNull() ?: 1
-    var added by remember(title) { mutableStateOf(false) }
+    val added = title in noted
     val parsed = due?.let { SelfTodoRules.parseDue(it) }
     val today = remember { todayOnCampus() }
     val (dueText, urgent) = due?.let { dueLabel(it, today, strings) } ?: ("" to false)
@@ -211,23 +227,16 @@ private fun PickRow(pick: JsonObject, onOpen: (String) -> Unit) {
             dueText.takeIf { !urgent },
         ).filter { it.isNotBlank() }.joinToString(" · "),
         overlineAccent = if (urgent) dueText else "",
-        marker = levelColor(level),
         note = pick["why"].safeStringOrNull().orEmpty(),
         noteLines = Int.MAX_VALUE,
-        modifier = Modifier.clip(ContinuousRoundedShape(Corners.Block)),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-        // 一面全是长标题：只有要处理的那档加粗，其余退一档，重点才出得来
-        titleWeight = when (level) {
-            3 -> FontWeight.SemiBold
-            2 -> FontWeight.Medium
-            else -> FontWeight.Normal
-        },
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         onClick = if (link.startsWith("https://") || link.startsWith("http://")) ({ onOpen(link) }) else null,
         // 每条都能记待办：有截止时间的带上截止和提醒，没有的记成不限期
         trailing = {
             InsightIconAction(Icons.Filled.AddTask, if (added) strings.picksTodoAdded else strings.picksAddTodo, emphasized = true, done = added, onClick = {
-                added = SelfTodoStore.create(title = title, content = link, dueDate = parsed?.first,
+                val made = SelfTodoStore.create(title = title, content = link, dueDate = parsed?.first,
                     source = "agent", allDay = parsed?.second ?: false, remind = parsed != null) != null
+                if (made) noted += title
             })
         },
     )

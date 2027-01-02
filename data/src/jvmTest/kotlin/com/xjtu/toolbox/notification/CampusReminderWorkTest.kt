@@ -334,6 +334,16 @@ class CampusReminderWorkTest {
         assertNull(LmsNoticeHandoff.forOwner(owner).consume(failedToken))
     }
 
+    @Test fun aSingleDueHomeworkOpensLmsWithoutExposingTheCourse() {
+        val message = ReminderMessage(
+            tag = ReminderMessage.LMS, title = "作业快截止", text = "第 9 次作业", route = com.xjtu.toolbox.nav.AppRoute.Lms(7, 42),
+        )
+        val output = deliveryBatch(CampusWatch.LEARNING, listOf(message), { true }, null) { _, _ -> }
+        val clickUri = kotlinx.serialization.json.Json.parseToJsonElement(output).jsonObject["notices"]!!
+            .jsonArray.single().jsonObject["body"]!!.jsonObject["clickUri"]!!.jsonPrimitive.content
+        assertEquals(com.xjtu.toolbox.nav.XjtuDeepLink.linkFor(com.xjtu.toolbox.nav.AppRoute.Lms()), clickUri)
+    }
+
     @Test fun lmsHandoffStorageFailureFallsBackWithoutBlockingNoticeBatch() {
         val message = ReminderMessage(
             tag = ReminderMessage.LMS_MESSAGE, title = "公告", text = "更新",

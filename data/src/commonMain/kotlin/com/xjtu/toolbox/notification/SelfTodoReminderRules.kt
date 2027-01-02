@@ -37,6 +37,7 @@ object SelfTodoReminderRules {
             text = message.text,
             route = AppRoute.Inbox,
             key = "self_todo:${todo.id}",
+            spot = todo.id,
         )
     }
 }
