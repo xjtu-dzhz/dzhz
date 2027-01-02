@@ -48,6 +48,11 @@ class TimedReminderPlanTest {
         assertNull(saved, "没有新弹的就不用再写")
     }
 
+    @Test fun anIdStaysWhenAnEarlierReminderExpires() {
+        val key = append(listOf(venue)).slots.values.single()
+        assertEquals(append(listOf(venue)).slots.keys.single(), append(listOf(bus, venue)).slots.entries.single { it.value == key }.key)
+    }
+
     @Test fun wakesAtTheNextDeadlineThenAtExpiry() {
         assertEquals(1_000L, TimedReminderPlan.nextWakeMs(listOf(venue, bus), 500))
         assertEquals(2_000L, TimedReminderPlan.nextWakeMs(listOf(venue, bus), 1_500))

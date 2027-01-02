@@ -20,7 +20,8 @@ import kotlinx.serialization.json.put
  */
 internal object TimedReminderPlan {
     const val DELIVERED_KEY = "timed_reminders_delivered"
-    private const val BASE_SLOT_ID = 0x7ffe00
+    private const val FIRST_ID = 0x700000
+    private const val ID_MASK = 0xfffff
 
     class Batch(val payload: String, internal val slots: Map<Int, String>, internal val delivered: Set<String>)
 
@@ -34,15 +35,17 @@ internal object TimedReminderPlan {
         val base = Json.parseToJsonElement(payloadJson.ifBlank { "[]" }).jsonArray
         val taken = base.mapNotNullTo(HashSet()) { it.jsonObject["id"]?.jsonPrimitive?.intOrNull }
         val slots = LinkedHashMap<Int, String>()
-        var slot = BASE_SLOT_ID
         val payload = buildJsonArray {
             base.forEach(::add)
             if (account != DEMO_ACCOUNT_ID) for (item in items) {
-                while (slot in taken) slot--
                 val key = digest(Json.encodeToString(listOf("timed", account.orEmpty(), item.id, item.at.toString())))
-                slots[slot] = key
+                // 编号跟着内容走：按次序排的话，前一条过时后面的会换编号，还挂着的通知就被系统撤掉了
+                var index = key.take(5).toInt(16)
+                while (!taken.add(FIRST_ID + index)) index = (index + 1) and ID_MASK
+                val id = FIRST_ID + index
+                slots[id] = key
                 addJsonObject {
-                    put("id", slot--)
+                    put("id", id)
                     put("key", key)
                     put("deadlineMs", item.at)
                     put("title", item.title)

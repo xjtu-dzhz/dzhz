@@ -220,7 +220,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         onSelect = { tab -> tab.target.toWeb()?.let(navigate) },
     )
     Box(Modifier.fillMaxSize()) {
-        val sessionKey = demo ?: accountsState.real?.activeAccountId
+        // 只在真正换人时重建页面；账号列表读完、读失败都不算
+        val sessionKey: Any = demo ?: serveIdentityGeneration
         AccountPageScope(sessionKey, demo != null) {
             val agent = rememberWebAgent(client, demo != null, serveIdentityGeneration)
             val source = remember(client, serveIdentityGeneration) {
@@ -437,6 +438,11 @@ private fun WebRouteHistory(
             syncedTarget == null -> browserReplaceRoute(target.routeParam())
             poppedTarget == target -> poppedTarget = null
             syncedTarget == target -> return@LaunchedEffect
+            // 登录页不占一条历史，登录后按返回才不会又回到登录页
+            syncedTarget == WebTarget.Serve || target == WebTarget.Serve -> {
+                poppedTarget = null
+                browserReplaceRoute(target.routeParam())
+            }
             else -> {
                 poppedTarget = null
                 browserPushRoute(target.routeParam())

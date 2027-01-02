@@ -13,6 +13,7 @@ import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.main.LoginGate
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.ensureSite
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,7 +101,7 @@ import com.xjtu.toolbox.jwapp.AppJwappScoreSource
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.library.LibraryScreen
-import com.xjtu.toolbox.lms.AppLmsSource
+import com.xjtu.toolbox.lms.lmsSource
 import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.LocalLmsRoute
@@ -473,11 +474,9 @@ internal class DesktopAppCorePorts(
 /** 要登录的页面：等待、超时、冷却和重试都走公共的 [LoginGate]，登上了把站点会话交给页面。 */
 @Composable
 private fun DesktopSiteGate(auth: DesktopAuth, type: LoginType, route: AppRoute? = null, content: @Composable (SiteSession) -> Unit) {
-    LoginGate(
-        type, title = type.label, loginState = auth,
-        // 有上次内容可看的页面先显示旧内容，登录放在后台
-        cached = route?.showsBeforeLogin(auth.hasCredentials, desktopOnline()) == true,
-    ) {
+    // 有上次内容可看的页面先显示旧内容，登录放在后台
+    val cached = remember(route, auth.hasCredentials) { route?.showsBeforeLogin(auth.hasCredentials, desktopOnline()) == true }
+    LoginGate(type, title = type.label, loginState = auth, cached = cached) {
         content(auth.sessionManager.getSite(type.siteKey()))
     }
 }
@@ -650,11 +649,15 @@ private fun DesktopLmsPage(
             initialMessages = route.messages,
             onBack = back,
         )
-    } else DesktopSiteGate(auth, LoginType.LMS, route) { site ->
+    } else {
+        val manager = auth.sessionManager
         val hintPrefs = remember { keyValueStore("feature_hints") }
         CompositionLocalProvider(LocalLmsRoute provides route) {
             LmsScreen(
-                source = remember(site) { AppLmsSource(site, DesktopLmsSaver) },
+                // 第一次取数时才登录，页面先显示缓存
+                source = remember(manager, auth.activeAccountId) {
+                    lmsSource({ manager.ensureSite(LoginType.LMS, userInitiated = true) }, DesktopLmsSaver)
+                },
                 initialCourseId = route.courseId,
                 initialActivityId = route.activityId,
                 initialBulletinId = route.bulletinId,

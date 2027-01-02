@@ -450,6 +450,12 @@ internal fun KtorMainShell(
                 },
             )
             KtorPaymentCodeOverlay(router, context, host.login)
+            // 放在常驻的这一层：主界面会随页面栈退出组合，挂在那里点过「稍后」回来又会弹
+            if (!demo && loggedIn) {
+                remember(workspace) { workspace.accounts.sessionFor(workspace.epoch, workspace.accountId) }?.let { session ->
+                    PasswordInvalidatedHost(session.passwordRejectedBy) { router.open(AppRoute.Accounts) }
+                }
+            }
         }
     }
 }
@@ -514,9 +520,6 @@ private fun KtorMainTabs(
         canExit = workspace.platform.canExitApp,
         sheets = {
             if (!demo && workspace.isLoggedIn) {
-                remember(workspace) { workspace.accounts.sessionFor(workspace.epoch, workspace.accountId) }?.let { session ->
-                    PasswordInvalidatedHost(session.passwordRejectedBy) { router.open(AppRoute.Accounts) }
-                }
                 FeedbackOnReturn(
                     source = AppFeedbackSource,
                     versionCode = workspace.platform.appVersionCode,

@@ -3,7 +3,6 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.venue.VenueAgentTools
-import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.account.venues
 import io.github.dzhz.ui.platform.decodeImage
@@ -195,11 +194,14 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         }
     }
 
-    /** 场馆余量：只用已有的登录，登录失效就如实告诉模型。 */
+    /** 场馆余量：先静默登录，登不上就把原因告诉模型，不弹短信验证。 */
     private fun venueTools() = VenueAgentTools(
-        source = { mobileAccounts.venues(epoch, interactive = false) },
-        loginFailure = { ToolReply.notLoggedIn(LoginType.VENUE.label) },
-        isLoginFailure = { it is SessionExpiredFailure },
+        source = {
+            val session = mobileAccounts.sessionFor(epoch, accountId) ?: throw StaleSessionOperation()
+            session.loginSite(LoginType.VENUE, interactive = false)
+            mobileAccounts.venues(epoch, interactive = false)
+        },
+        loginFailure = { loginFailureReply(LoginType.VENUE, it) },
     )
 
     override fun transport(): AgentTransport = object : AgentTransport {
