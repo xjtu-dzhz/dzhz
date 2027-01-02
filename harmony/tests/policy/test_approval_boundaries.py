@@ -47,6 +47,8 @@ class ApprovalBoundaries(unittest.TestCase):
                     expected = {'H18c'}
                 if path == main/'ets/pages/OfflineSpeech.ets':
                     expected = {'H19d'}
+                if path == main/'ets/pages/Calendar.ets':
+                    expected = {'H16c'}
                 self.assertEqual(violations(path.read_text()), expected)
 
     def test_h08b_native_rdb_is_only_used_by_approved_bindings(self):
@@ -96,6 +98,23 @@ class ApprovalBoundaries(unittest.TestCase):
         native = (ROOT/'client/src/ohosMain/kotlin/NearLink.ohos.kt').read_text()
         self.assertNotRegex(binding + native, r'GameKind|OnlineQrPayload|gomoku|xiangqi|6e6f740[12]|BleFraming')
         self.assertIn('this.nearLink.stop()', (main/'ets/pages/Index.ets').read_text())
+
+    def test_calendar_delete_is_guarded_in_calendar_ets_only(self):
+        calendar_path = ROOT / 'host/entry/src/main/ets/pages/Calendar.ets'
+        text = calendar_path.read_text()
+        code = re.sub(r'/\*.*?\*/|^\s*//[^\n]*', '', text, flags=re.S | re.M)
+        self.assertNotRegex(code, r'\.\s*(?:deleteEvents|deleteCalendar)\s*\(')
+        deletes = list(re.finditer(r'\.\s*deleteEvent\s*\(', code))
+        self.assertEqual(len(deletes), 1)
+        before = code[max(0, deletes[0].start() - 600):deletes[0].start()]
+        self.assertIn('readOwnedEvent(calendar, identifier', before)
+        self.assertIn('matches[0].eventId !== removal.previous.eventId', before)
+        self.assertIn('!sameFields(matches[0].fields, removal.previous.fields)', before)
+        self.assertIn('ownCalendar(manager, name)', before)
+        self.assertIn('checkAccess(context, active, true)', before)
+        after = code[deletes[0].end():deletes[0].end() + 400]
+        self.assertIn('readOwnedEvent(calendar, identifier', after)
+        self.assertIn('remaining.length !== 0', after)
 
     def test_each_boundary_fails_independently(self):
         samples = {

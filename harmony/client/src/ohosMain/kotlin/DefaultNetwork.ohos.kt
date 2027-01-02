@@ -7,6 +7,9 @@ import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
+import platform.NetworkKit.NetConnection.NETCONN_BEARER_ETHERNET
+import platform.NetworkKit.NetConnection.NETCONN_BEARER_WIFI
+import platform.NetworkKit.NetConnection.NETCONN_MAX_BEARER_TYPE_SIZE
 import platform.NetworkKit.NetConnection.NETCONN_MAX_CAP_SIZE
 import platform.NetworkKit.NetConnection.NETCONN_NET_CAPABILITY_INTERNET
 import platform.NetworkKit.NetConnection.NetConn_NetCapabilities
@@ -30,4 +33,32 @@ internal fun defaultNetworkOnline(): Boolean? = memScoped {
     val count = capabilities.netCapsSize
     if (count !in 0..NETCONN_MAX_CAP_SIZE) return@memScoped null
     (0 until count).any { capabilities.netCaps[it] == NETCONN_NET_CAPABILITY_INTERNET }
+}
+
+/**
+ * Returns true only when the default network has Internet capability over Wi-Fi (or Ethernet).
+ * Fails closed: returns null on query error or unknown/empty bearer types, false when offline or cellular.
+ */
+@OptIn(ExperimentalForeignApi::class)
+internal fun defaultNetworkIsWifi(): Boolean? = memScoped {
+    val hasDefault = alloc<IntVar>()
+    if (OH_NetConn_HasDefaultNet(hasDefault.ptr) != 0) return@memScoped null
+    if (hasDefault.value == 0) return@memScoped false
+
+    val network = alloc<NetConn_NetHandle>()
+    if (OH_NetConn_GetDefaultNet(network.ptr) != 0) return@memScoped null
+
+    val capabilities = alloc<NetConn_NetCapabilities>()
+    if (OH_NetConn_GetNetCapabilities(network.ptr, capabilities.ptr) != 0) return@memScoped null
+    val capsCount = capabilities.netCapsSize
+    if (capsCount !in 0..NETCONN_MAX_CAP_SIZE) return@memScoped null
+    if ((0 until capsCount).none { capabilities.netCaps[it] == NETCONN_NET_CAPABILITY_INTERNET }) {
+        return@memScoped false
+    }
+    val bearerCount = capabilities.bearerTypesSize
+    if (bearerCount !in 1..NETCONN_MAX_BEARER_TYPE_SIZE) return@memScoped null
+    (0 until bearerCount).any {
+        val bearer = capabilities.bearerTypes[it]
+        bearer == NETCONN_BEARER_WIFI || bearer == NETCONN_BEARER_ETHERNET
+    }
 }

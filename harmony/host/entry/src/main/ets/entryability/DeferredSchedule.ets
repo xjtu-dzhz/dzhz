@@ -7,6 +7,7 @@ interface WorkSpec {
   id: number
   interval: number
   enabled: boolean
+  wifiOnly?: boolean
   delayMs?: number
   batteryNotLow?: boolean
   revision?: string
@@ -28,7 +29,9 @@ function work(dest: Destination, task: WorkSpec): workScheduler.WorkInfo {
     workId: task.id,
     bundleName: dest.bundleName,
     abilityName: extension,
-    networkType: workScheduler.NetworkType.NETWORK_TYPE_ANY,
+    networkType: task.wifiOnly === true
+      ? workScheduler.NetworkType.NETWORK_TYPE_WIFI
+      : workScheduler.NetworkType.NETWORK_TYPE_ANY,
     storageRequest: workScheduler.StorageRequest.STORAGE_LEVEL_OKAY,
     isPersisted: true,
     parameters: { module: dest.moduleName, ability: dest.name }
@@ -60,6 +63,7 @@ async function reconcile(dest: Destination, tasks: WorkSpec[], successorId: numb
       (task.interval !== 0 && task.interval < 7200000) ||
       (task.delayMs !== undefined && (task.interval !== 0 || !Number.isSafeInteger(task.delayMs) ||
         task.delayMs < 0 || task.delayMs > 2147483647)) ||
+      (task.wifiOnly !== undefined && typeof task.wifiOnly !== 'boolean') ||
       (task.batteryNotLow !== undefined && typeof task.batteryNotLow !== 'boolean') ||
       (task.revision !== undefined && (typeof task.revision !== 'string' || !/^[a-f0-9-]{36}$/.test(task.revision))) ||
       (task.successorId !== undefined && (task.delayMs === undefined || !Number.isSafeInteger(task.successorId) ||

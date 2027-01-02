@@ -12,7 +12,7 @@ const code = readFileSync(source, 'utf8')
 const files = readFileSync(new URL('Files.ets', source), 'utf8')
 const script = new Script(
   stripTypeScriptTypes((files + '\n' + code).replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
-    '\n({ calendarOperation, calendarSyncPermission, previewCalendarEvent, writeCalendarEvent })',
+    '\n({ calendarOperation, calendarSyncAuthStatus, calendarSyncPermission, previewCalendarEvent, writeCalendarEvent, calendarSyncListWritable, calendarSyncResolveDestination, calendarSyncReadTerm, calendarSyncApplyTermPlan, calendarSyncSetColor })',
   { filename: source.pathname },
 )
 const fixture = readFileSync(new URL('timetable.ics', import.meta.url), 'utf8')
@@ -50,12 +50,18 @@ function setup() {
       id: nextCalendarId++,
       records: structuredClone(records),
       displayName,
+      config: null,
       getAccount: () => ({ name, type, displayName: calendar.displayName }),
+      async setConfig(cfg) {
+        failAt('config')
+        calendar.config = structuredClone(cfg)
+      },
       async getEvents(filter, keys) {
         if (arguments.length > 1 && filter === undefined) throw new Error('401 type error')
         state.reads.push(name)
         failAt('events')
         if (state.fault === 'leave-during-read') state.active = false
+        if (state.fault === 'revoke-before-delete' && filter !== undefined) state.granted.delete(write)
         return calendar.records.filter(row => filter === undefined || filter.includes(row.id)).map(row =>
           Object.fromEntries(Array.from(keys ?? Object.keys(row)).filter(field => field in row).map(field => [field, row[field]])))
       },
@@ -75,6 +81,13 @@ function setup() {
         state.writes.push(['update', name, event.id])
         failAt('update')
         calendar.records[index] = structuredClone(event)
+      },
+      async deleteEvent(eventId) {
+        const index = calendar.records.findIndex(row => row.id === eventId)
+        assert.ok(index >= 0)
+        state.writes.push(['delete', name, eventId])
+        failAt('delete')
+        calendar.records.splice(index, 1)
       },
     }
     state.calendars.push(calendar)
@@ -130,7 +143,12 @@ function setup() {
     },
     async close() { state.opened-- },
   }
-  const { calendarOperation, calendarSyncPermission, previewCalendarEvent, writeCalendarEvent } = script.runInNewContext({
+  const {
+    calendarOperation, calendarSyncAuthStatus, calendarSyncPermission,
+    previewCalendarEvent, writeCalendarEvent, calendarSyncListWritable,
+    calendarSyncResolveDestination, calendarSyncReadTerm, calendarSyncApplyTermPlan,
+    calendarSyncSetColor,
+  } = script.runInNewContext({
     cal: {
       CalendarType: { LOCAL: 'local' }, EventType: { NORMAL: 0 },
       EventFilter: { filterById: ids => ids }, getCalendarManager: () => manager,
@@ -175,7 +193,13 @@ function setup() {
       return name === ownedName && type === 'local'
     })?.records,
     command: (op, value, body) => calendarOperation(context, op, value, body),
+    authStatus: mode => calendarSyncAuthStatus(context, mode),
     permission: mode => calendarSyncPermission(context, mode),
+    listWritable: body => calendarSyncListWritable(context, JSON.stringify(body), () => state.active).then(JSON.parse),
+    resolveDest: body => calendarSyncResolveDestination(context, JSON.stringify(body), () => state.active).then(JSON.parse),
+    readTerm: body => calendarSyncReadTerm(context, JSON.stringify(body), () => state.active).then(JSON.parse),
+    applyTermPlan: body => calendarSyncApplyTermPlan(context, JSON.stringify(body), () => state.active).then(JSON.parse),
+    setColor: body => calendarSyncSetColor(context, JSON.stringify(body), () => state.active),
     review,
     preview: fields => review(fields).then(result => result.matches),
     writeOne,
@@ -461,7 +485,157 @@ test('overlapping explicit writes produce only one mutation', async () => {
   assert.deepEqual(state.writes, [['add', ownedName], ['update', ownedName, id]])
 })
 
-test('production code has no calendar deletion, batch mutation, legacy commands or write UI', () => {
-  assert.doesNotMatch(code, /\b(?:delete\w*|clear\w*|reconcile|addEvents|editEvent|openEventEditPage)\b/)
-  assert.doesNotMatch(code, /\b(?:calendarSync|calendarClear|calendarList|BEGIN:VEVENT|BEGIN:VCALENDAR)\b/)
+test('production code restricts deleteEvent to the guarded term-plan removal path', () => {
+  assert.doesNotMatch(code, /\b(?:deleteEvents|deleteCalendar|clear\w*|reconcile|addEvents|editEvent|openEventEditPage)\b/)
+  const deleteMatches = code.match(/\.\s*deleteEvent\s*\(/g) ?? []
+  assert.equal(deleteMatches.length, 1)
+  assert.doesNotMatch(code, /\b(?:calendarClear|calendarList|BEGIN:VEVENT|BEGIN:VCALENDAR)\b/)
+})
+
+test('calendarSyncAuthStatus checks read and write grants without prompting', () => {
+  const { state, authStatus } = setup()
+  state.granted.clear()
+  assert.equal(authStatus('read'), '')
+  assert.equal(authStatus('write'), '')
+  state.granted.add(read)
+  assert.equal(authStatus('read'), '1')
+  assert.equal(authStatus('write'), '')
+  state.granted.add(write)
+  assert.equal(authStatus('write'), '1')
+  assert.deepEqual(state.permissions, [])
+  state.supported = false
+  assert.equal(authStatus('read'), '')
+  assert.equal(authStatus('write'), '')
+})
+
+test('full-term timetable sync supports add, idempotency, update, reminders, and owned removal without touching foreign events', async () => {
+  const { state, seed, listWritable, resolveDest, readTerm, applyTermPlan, setColor, legacy } = setup()
+  const other = seed('com.xjtu.toolbox.harmony.schedule.v2.' + otherNamespace, [
+    { id: 500, identifier: 'dzhz/schedule/v2/timetable/' + otherNamespace + '/' + term + '/' + uid, title: '他账号课' },
+  ])
+  assert.deepEqual(await listWritable({ accountNamespace }), [])
+  const pending = await resolveDest({ accountNamespace, newDisplayName: '岱宗盒子课表' })
+  assert.deepEqual(pending, { displayName: '岱宗盒子课表', accountName: '', isAppOwned: true })
+  assert.equal(await resolveDest({ accountNamespace, targetCalendarId: other.id }), null)
+
+  const uid1 = '11111111-1111-4111-8111-111111111111'
+  const uid2 = '22222222-2222-4222-8222-222222222222'
+  const k1 = { source: 'timetable', accountNamespace, term, uid: uid1 }
+  const k2 = { source: 'timetable', accountNamespace, term, uid: uid2 }
+  const f1 = { ...sample, title: '高等数学' }
+  const f2 = { ...sample, title: '大学物理', startMs: sample.startMs + 7200000, endMs: sample.endMs + 7200000 }
+
+  // First sync creates the app-owned local calendar and adds both events with reminders.
+  const first = await applyTermPlan({
+    destination: pending,
+    changes: [
+      { key: k1, fields: f1, reminders: [15] },
+      { key: k2, fields: f2, reminders: [30, 10] },
+    ],
+    removals: [],
+  })
+  assert.equal(first.created, true)
+  assert.equal(first.error, undefined)
+  assert.deepEqual(first.committedChanges, [uid1, uid2])
+  const dest = { displayName: '岱宗盒子课表', calendarId: first.calendarId, isAppOwned: true }
+
+  // ListWritable & resolveDest expose only the account's own calendar.
+  assert.deepEqual(await listWritable({ accountNamespace }), [{ ...dest, accountName: '' }])
+  assert.deepEqual(await resolveDest({ accountNamespace, targetCalendarId: dest.calendarId }), { ...dest, accountName: '' })
+
+  // Duplicate read shows normalized reminders and excludes foreign/legacy events.
+  const termRead = await readTerm({ accountNamespace, term, source: 'timetable', destination: dest, withReminders: true })
+  assert.deepEqual(termRead.protectedKeys, [])
+  assert.equal(termRead.entries.length, 2)
+  const e1 = termRead.entries.find(e => e.key.uid === uid1).snapshots[0]
+  const e2 = termRead.entries.find(e => e.key.uid === uid2).snapshots[0]
+  assert.deepEqual(e1.reminders, [15])
+  assert.deepEqual(e2.reminders, [10, 30])
+
+  // Update k1 and delete k2 with verified previous snapshots.
+  const f1Updated = { ...f1, location: '中二 1200' }
+  const second = await applyTermPlan({
+    destination: dest,
+    changes: [{ key: k1, fields: f1Updated, previous: e1, reminders: [15] }],
+    removals: [{ key: k2, previous: e2, destination: dest }],
+  })
+  assert.equal(second.created, false)
+  assert.equal(second.error, undefined)
+  assert.deepEqual(second.committedChanges, [uid1])
+  assert.deepEqual(second.committedRemovals, [uid2])
+
+  const after = await readTerm({ accountNamespace, term, source: 'timetable', destination: dest, withReminders: true })
+  assert.equal(after.entries.length, 1)
+  assert.equal(after.entries[0].snapshots[0].fields.location, '中二 1200')
+
+  // Calendar color updates only the app-owned calendar.
+  assert.equal(await setColor({ accountNamespace, color: '#3482FF' }), '1')
+  const own = state.calendars.find(c => c.id === dest.calendarId)
+  assert.deepEqual(own.config, { color: '#3482FF' })
+  assert.equal(other.config, null)
+
+  // Foreign & legacy calendars are completely untouched.
+  assert.equal(other.records.length, 1)
+  assert.deepEqual(legacy.records, [legacyRecord])
+})
+
+test('readTerm flags externally altered events as protectedKeys and applyTermPlan recovers partially on mid-batch conflict', async () => {
+  const { state, seed, readTerm, applyTermPlan } = setup()
+  const uid1 = '11111111-1111-4111-8111-111111111112'
+  const uid2 = '22222222-2222-4222-8222-222222222223'
+  const uid3 = '33333333-3333-4333-8333-333333333334'
+  const k1 = { source: 'timetable', accountNamespace, term, uid: uid1 }
+  const k2 = { source: 'timetable', accountNamespace, term, uid: uid2 }
+  const k3 = { source: 'timetable', accountNamespace, term, uid: uid3 }
+  const f1 = { ...sample, title: '课A' }
+  const f2 = { ...sample, title: '课B' }
+  const f3 = { ...sample, title: '课C' }
+  const cal = seed(ownedName, [
+    { id: 201, identifier: 'dzhz/schedule/v2/timetable/' + accountNamespace + '/' + term + '/' + uid1,
+      title: f1.title, location: { location: f1.location }, description: f1.description, startTime: f1.startMs, endTime: f1.endMs },
+    { id: 202, identifier: 'dzhz/schedule/v2/timetable/' + accountNamespace + '/' + term + '/' + uid2,
+      title: f2.title, location: { location: f2.location }, description: f2.description, startTime: f2.startMs, endTime: f2.endMs },
+    { id: 203, identifier: 'dzhz/schedule/v2/timetable/' + accountNamespace + '/' + term + '/' + uid3,
+      title: f3.title, location: { location: f3.location }, description: f3.description, startTime: f3.startMs, endTime: f3.endMs,
+      isAllDay: true },
+    { id: 204, title: '用户自己加的日程' },
+  ])
+  const dest = { displayName: '岱宗盒子课表', calendarId: cal.id, isAppOwned: true }
+
+  const termRead = await readTerm({ accountNamespace, term, source: 'timetable', destination: dest })
+  assert.deepEqual(termRead.protectedKeys, [k3])
+  assert.equal(termRead.entries.length, 2)
+
+  // Externally alter k2 before batch apply: k1 update commits, k2 deletion fails safely and reports partial commit!
+  cal.records.find(r => r.id === 202).title = '用户在系统里改过'
+  const res = await applyTermPlan({
+    destination: dest,
+    changes: [{ key: k1, fields: { ...f1, title: '课A-新' }, previous: { eventId: 201, fields: f1 } }],
+    removals: [{ key: k2, previous: { eventId: 202, fields: f2 }, destination: dest }],
+  })
+  assert.deepEqual(res.committedChanges, [uid1])
+  assert.deepEqual(res.committedRemovals, [])
+  assert.match(res.error ?? '', /重新预览/)
+  assert.equal(cal.records.find(r => r.id === 201).title, '课A-新')
+  assert.equal(cal.records.find(r => r.id === 202).title, '用户在系统里改过')
+  assert.equal(cal.records.find(r => r.id === 203).isAllDay, true)
+  assert.equal(cal.records.find(r => r.id === 204).title, '用户自己加的日程')
+
+  // Rejecting non-app-owned destinations stops before touching any calendar.
+  await assert.rejects(applyTermPlan({
+    destination: { ...dest, isAppOwned: false },
+    changes: [{ key: k1, fields: f1 }],
+    removals: [],
+  }), /参数无效/)
+
+  // Revoking write permission before delete aborts safely with zero deletion.
+  state.fault = 'revoke-before-delete'
+  const afterRes = await applyTermPlan({
+    destination: dest,
+    changes: [],
+    removals: [{ key: k1, previous: { eventId: 201, fields: { ...f1, title: '课A-新' } }, destination: dest }],
+  })
+  assert.deepEqual(afterRes.committedRemovals, [])
+  assert.match(afterRes.error ?? '', /权限/)
+  assert.ok(cal.records.some(r => r.id === 201))
 })

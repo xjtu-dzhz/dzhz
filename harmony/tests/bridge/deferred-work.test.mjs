@@ -534,3 +534,38 @@ test('owner lost during publication retracts the delivered item', async () => {
   await tick()
   assert.deepEqual(w.sent, [['Main', '40', '{}'], ['cancel', '40']])
 })
+
+test('wifiOnly selects NETWORK_TYPE_WIFI, validates type, and reconciles network changes', async () => {
+  const works = new Map(), changes = []
+  const workScheduler = {
+    NetworkType: { NETWORK_TYPE_WIFI: 2, NETWORK_TYPE_ANY: 3 },
+    BatteryStatus: { BATTERY_STATUS_OKAY: 5 },
+    StorageRequest: { STORAGE_LEVEL_OKAY: 7 },
+    async obtainAllWorks() { return [...works.values()] },
+    startWork(w) { works.set(w.workId, w); changes.push(w.workId) },
+    stopWork(w, remove) { assert.equal(remove, true); works.delete(w.workId); changes.push(-w.workId) },
+  }
+  const apply = load('DeferredSchedule', 'updateDeferredSchedule', { workScheduler })
+  const update = patch => apply({ abilityInfo: info }, JSON.stringify(patch))
+
+  await assert.rejects(update([{ id: 21, interval: 7200000, enabled: true, wifiOnly: 'yes' }]))
+  assert.deepEqual(changes, [])
+
+  await update([{ id: 21, interval: 7200000, enabled: true, wifiOnly: true }])
+  assert.equal(works.get(21).networkType, 2)
+  assert.deepEqual(changes, [21])
+
+  // Unchanged wifiOnly schedule does not churn registrations.
+  await update([{ id: 21, interval: 7200000, enabled: true, wifiOnly: true }])
+  assert.deepEqual(changes, [21])
+
+  // Toggling wifiOnly off switches back to NETWORK_TYPE_ANY.
+  await update([{ id: 21, interval: 7200000, enabled: true, wifiOnly: false }])
+  assert.equal(works.get(21).networkType, 3)
+  assert.deepEqual(changes, [21, -21, 21])
+
+  // Omitted wifiOnly defaults to NETWORK_TYPE_ANY (no churn).
+  await update([{ id: 21, interval: 7200000, enabled: true }])
+  assert.equal(works.get(21).networkType, 3)
+  assert.deepEqual(changes, [21, -21, 21])
+})

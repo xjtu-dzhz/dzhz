@@ -1,12 +1,17 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.schedule.CalendarSyncBatchPlan
 import com.xjtu.toolbox.schedule.CalendarSyncChange
 import com.xjtu.toolbox.schedule.CalendarSyncCommitted
+import com.xjtu.toolbox.schedule.CalendarSyncDestination
+import com.xjtu.toolbox.schedule.CalendarSyncFields
 import com.xjtu.toolbox.schedule.CalendarSyncIds
 import com.xjtu.toolbox.schedule.CalendarSyncKey
+import com.xjtu.toolbox.schedule.CalendarSyncRemoval
 import com.xjtu.toolbox.schedule.CalendarSyncReview
 import com.xjtu.toolbox.schedule.CalendarSyncSnapshot
+import com.xjtu.toolbox.schedule.CalendarSyncTermRead
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
 import com.xjtu.toolbox.schedule.SystemCalendarRow
@@ -14,16 +19,18 @@ import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.schedule.SystemCalendarSource
 import com.xjtu.toolbox.schedule.SystemCalendarWriter
 import com.xjtu.toolbox.schedule.calendarSyncDisplayName
+import com.xjtu.toolbox.schedule.defaultCalendarDisplayName
+import com.xjtu.toolbox.settings.CalendarReadHost
 import com.xjtu.toolbox.settings.CalendarReadPermission
 import com.xjtu.toolbox.settings.IcsPicker
-import com.xjtu.toolbox.settings.CalendarReadHost
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.concurrent.Volatile
 import kotlin.time.Instant
 
 /** Only the document chosen by the user goes to the shared import preview. */
@@ -37,18 +44,41 @@ internal fun phoneIcsPicker(onLoaded: (String) -> Unit) = IcsPicker {
     onLoaded(text)
 }
 
-/** CalendarKit reads only. This state notifies the shared schedule when its selections change. */
+/** CalendarKit reads and cached permission flags. Notifies the shared schedule when selections change. */
 internal object PhoneCalendar : CalendarReadHost {
     val changes = MutableStateFlow(0L)
+    @Volatile internal var cachedReadAuthorized: Boolean = false
+    @Volatile internal var cachedWriteAuthorized: Boolean = false
+
     override val preferences = SystemCalendarPreferences(onChanged = { changes.value++; Host.post("updateForms", "schedule") })
 
     override val supportsAgentCalendar = true
-    suspend fun readScope(): String? = call("calendarReadStatus")?.takeIf { it == "own" || it == "whole" }
+    suspend fun readScope(): String? = call("calendarReadStatus")?.takeIf { it == "own" || it == "whole" }.also { scope ->
+        if (scope != null) cachedReadAuthorized = true
+        else {
+            cachedReadAuthorized = false
+            cachedWriteAuthorized = false
+        }
+    }
+
+    suspend fun refreshSyncAuthorization() {
+        val read = call("calendarSyncAuthStatus", "read") == "1"
+        val write = if (read) call("calendarSyncAuthStatus", "write") == "1" else false
+        cachedReadAuthorized = read
+        cachedWriteAuthorized = write
+    }
+
     override suspend fun hasReadPermission(): Boolean = readScope() != null
 
     override suspend fun requestRead(): CalendarReadPermission =
-        if (call("calendarReadRequest", "own") in setOf("own", "whole")) CalendarReadPermission.GRANTED
-        else CalendarReadPermission.DENIED
+        if (call("calendarReadRequest", "own") in setOf("own", "whole")) {
+            cachedReadAuthorized = true
+            CalendarReadPermission.GRANTED
+        } else {
+            cachedReadAuthorized = false
+            cachedWriteAuthorized = false
+            CalendarReadPermission.DENIED
+        }
 
     override suspend fun requestAdditionalCalendars(): Boolean = call("calendarReadRequest", "whole") == "whole"
 
@@ -125,28 +155,81 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         opened
     }
 
-    override suspend fun authorize(readOnly: Boolean): Boolean =
-        call("calendarSyncPermission", if (readOnly) "read" else "write") == "1"
+    override val supportsTermSync: Boolean = true
+    override val supportsReminders: Boolean = true
 
-    override val supportsTermSync: Boolean = false
+    override val setCalendarColor: (suspend (String, Int) -> Unit) = { accountNamespace, argb ->
+        val hex = "#" + (argb and 0xFFFFFF).toString(16).padStart(6, '0').uppercase()
+        call("calendarSyncSetColor", Json.encodeToString(CalendarColorRequest(accountNamespace, hex)))
+    }
 
-    // Calendar.ets has no non-interactive auth check or timetable batch write op.
-    override fun hasAuthorization(readOnly: Boolean): Boolean = false
+    override fun hasAuthorization(readOnly: Boolean): Boolean =
+        if (readOnly) PhoneCalendar.cachedReadAuthorized || PhoneCalendar.cachedWriteAuthorized
+        else PhoneCalendar.cachedWriteAuthorized
+
+    override suspend fun authorize(readOnly: Boolean): Boolean {
+        val granted = call("calendarSyncPermission", if (readOnly) "read" else "write") == "1"
+        if (readOnly) {
+            PhoneCalendar.cachedReadAuthorized = granted
+            if (!granted) PhoneCalendar.cachedWriteAuthorized = false
+        } else {
+            PhoneCalendar.cachedWriteAuthorized = granted
+            if (granted) PhoneCalendar.cachedReadAuthorized = true
+        }
+        return granted
+    }
+
+    override suspend fun listWritableCalendars(accountNamespace: String?): List<CalendarSyncDestination> {
+        val ns = accountNamespace?.takeIf(String::isNotBlank) ?: return emptyList()
+        return Json.decodeFromString(call("calendarSyncListWritable", Json.encodeToString(CalendarListRequest(ns))))
+    }
+
+    override suspend fun resolveDestination(
+        accountNamespace: String,
+        targetCalendarId: Long?,
+    ): CalendarSyncDestination? {
+        val newName = if (targetCalendarId == null) defaultNameForNamespace(accountNamespace) else null
+        val raw = call(
+            "calendarSyncResolveDestination",
+            Json.encodeToString(CalendarResolveRequest(accountNamespace, targetCalendarId, newName)),
+        )
+        return if (raw.isBlank() || raw == "null") null else Json.decodeFromString(raw)
+    }
 
     override suspend fun read(key: CalendarSyncKey): List<CalendarSyncSnapshot> =
         preview(key).matches
 
     override suspend fun preview(key: CalendarSyncKey): CalendarSyncReview {
-        val snapshot = mobileAccounts.withIdentityLock {
-            mobileAccounts.state.value.takeIf { isCurrent() }
-        } ?: throw CancellationException("账号已切换")
-        val account = snapshot.active ?: throw CancellationException("账号已切换")
-        if (CalendarSyncIds.knownNamespace(account.accountId) != key.accountNamespace) {
-            throw CancellationException("日历账号归属已变化")
-        }
-        val name = if (snapshot.accounts.size == 1) "岱宗盒子课表" else calendarSyncDisplayName(key, null)
+        val name = defaultNameForNamespace(key.accountNamespace)
         val request = CalendarPreviewRequest(key, name)
         return Json.decodeFromString(call("calendarSyncPreview", Json.encodeToString(request)))
+    }
+
+    override suspend fun readTerm(
+        accountNamespace: String,
+        term: String,
+        source: String,
+        destination: CalendarSyncDestination,
+    ): Map<CalendarSyncKey, List<CalendarSyncSnapshot>> =
+        readTermDetailed(accountNamespace, term, source, destination, withReminders = false).snapshots
+
+    override suspend fun readTermDetailed(
+        accountNamespace: String,
+        term: String,
+        source: String,
+        destination: CalendarSyncDestination,
+        withReminders: Boolean,
+    ): CalendarSyncTermRead {
+        val raw = call(
+            "calendarSyncReadTerm",
+            Json.encodeToString(CalendarReadTermRequest(accountNamespace, term, source, destination, withReminders)),
+        )
+        val decoded = Json.decodeFromString<CalendarTermReadPayload>(raw)
+        val map = LinkedHashMap<CalendarSyncKey, List<CalendarSyncSnapshot>>(decoded.entries.size)
+        for (entry in decoded.entries) {
+            map[entry.key] = entry.snapshots
+        }
+        return CalendarSyncTermRead(snapshots = map, protectedKeys = decoded.protectedKeys.toSet())
     }
 
     override suspend fun write(
@@ -154,14 +237,31 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         isCurrent: () -> Boolean,
         onCommitted: CalendarSyncCommitted,
     ) {
+        if (changes.isEmpty()) return
         HarmonyTermCalendarPolicy.rejectUnsupportedChanges(changes)?.let { throw HostError(it) }
-        for (change in changes) {
+        val destination = checkNotNull(changes.first().destination)
+        if (changes.size == 1 && changes.first().reminders == null) {
+            val change = changes.first()
             call("calendarSyncWrite", Json.encodeToString(change), isCurrent).toLongOrNull()
                 ?: throw HostError("系统日历结果无法确认")
             HarmonyTermCalendarPolicy.confirmedCalendarId(change)?.let { calendarId ->
                 onCommitted(calendarId, listOf(change), emptyList())
             }
+            PhoneCalendar.changes.value++
+            Host.post("updateForms", "schedule")
+            return
         }
+        applyTermPlan(
+            CalendarSyncBatchPlan(
+                destination = destination,
+                changes = changes,
+                removals = emptyList(),
+                unchangedCount = 0,
+                protectedCount = 0,
+            ),
+            isCurrent,
+            onCommitted,
+        )
     }
 
     override suspend fun applyTermPlan(
@@ -169,21 +269,137 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         isCurrent: () -> Boolean,
         onCommitted: CalendarSyncCommitted,
     ) {
+        if (!plan.hasMutations) return
         HarmonyTermCalendarPolicy.rejectUnsupportedPlan(plan)?.let { throw HostError(it) }
-        if (plan.changes.isNotEmpty()) {
-            write(plan.changes, isCurrent, onCommitted)
+        var activeDestination = plan.destination
+        var anyCommitted = false
+        try {
+            val changeChunks = plan.changes.chunked(BATCH_CHUNK_SIZE)
+            for (chunk in changeChunks) {
+                val payload = CalendarBatchPlanRequest(
+                    destination = activeDestination,
+                    changes = chunk,
+                    removals = emptyList(),
+                )
+                val result = Json.decodeFromString<CalendarBatchResult>(
+                    call("calendarSyncApplyTermPlan", Json.encodeToString(payload), isCurrent),
+                )
+                val calendarId = result.calendarId
+                if (result.created && calendarId > 0L) {
+                    onCommitted(calendarId, emptyList(), emptyList())
+                    activeDestination = activeDestination.copy(calendarId = calendarId)
+                }
+                val committedChangeIds = result.committedChanges.toSet()
+                val committed = chunk.filter { it.key.uid in committedChangeIds }
+                if (committed.isNotEmpty() && calendarId > 0L) {
+                    onCommitted(calendarId, committed, emptyList())
+                    anyCommitted = true
+                }
+                result.error?.let { throw HostError(it) }
+            }
+            val removalChunks = plan.removals.chunked(BATCH_CHUNK_SIZE)
+            for (chunk in removalChunks) {
+                val payload = CalendarBatchPlanRequest(
+                    destination = activeDestination,
+                    changes = emptyList(),
+                    removals = chunk,
+                )
+                val result = Json.decodeFromString<CalendarBatchResult>(
+                    call("calendarSyncApplyTermPlan", Json.encodeToString(payload), isCurrent),
+                )
+                val calendarId = result.calendarId
+                val committedRemovalIds = result.committedRemovals.toSet()
+                val committed = chunk.filter { it.key.uid in committedRemovalIds }
+                if (committed.isNotEmpty() && calendarId > 0L) {
+                    onCommitted(calendarId, emptyList(), committed)
+                    anyCommitted = true
+                }
+                result.error?.let { throw HostError(it) }
+            }
+        } finally {
+            if (anyCommitted) {
+                PhoneCalendar.changes.value++
+                Host.post("updateForms", "schedule")
+            }
+        }
+    }
+
+    private fun defaultNameForNamespace(accountNamespace: String): String {
+        val snapshot = mobileAccounts.withIdentityLock {
+            mobileAccounts.state.value.takeIf { isCurrent() }
+        } ?: throw CancellationException("账号已切换")
+        val account = snapshot.active ?: throw CancellationException("账号已切换")
+        if (CalendarSyncIds.knownNamespace(account.accountId) != accountNamespace) {
+            throw CancellationException("日历账号归属已变化")
+        }
+        val nonDemoCount = snapshot.accounts.count { it.accountId != DEMO_ACCOUNT_ID }
+        return if (nonDemoCount == 1) {
+            defaultCalendarDisplayName(accountNamespace, singleAccount = true)
+        } else {
+            val probeKey = CalendarSyncKey(
+                accountNamespace = accountNamespace,
+                term = "2026-2027-1",
+                uid = "00000000-0000-4000-8000-000000000000",
+                source = CalendarSyncKey.TIMETABLE,
+            )
+            calendarSyncDisplayName(probeKey, null)
         }
     }
 
     private suspend fun call(op: String, payload: String, validReview: () -> Boolean = { true }): String {
         val valid = { isCurrent() && validReview() }
         if (!valid()) throw CancellationException("账号或学期已切换")
-        val value = Host.call(op, payload, enqueueWith = { enqueue ->
-            mobileAccounts.withIdentityLock { if (valid()) enqueue() }
-        })
+        val value = try {
+            Host.call(op, payload, enqueueWith = { enqueue ->
+                mobileAccounts.withIdentityLock { if (valid()) enqueue() }
+            })
+        } catch (error: HostError) {
+            if (error.message?.contains("日历权限") == true) {
+                PhoneCalendar.cachedWriteAuthorized = false
+            }
+            throw error
+        }
         if (!valid()) throw CancellationException("账号或学期已切换")
         return value
     }
 
+    private companion object {
+        const val BATCH_CHUNK_SIZE = 50
+    }
+
     @Serializable private data class CalendarPreviewRequest(val key: CalendarSyncKey, val newDisplayName: String)
+    @Serializable private data class CalendarListRequest(val accountNamespace: String)
+    @Serializable private data class CalendarResolveRequest(
+        val accountNamespace: String,
+        val targetCalendarId: Long? = null,
+        val newDisplayName: String? = null,
+    )
+    @Serializable private data class CalendarReadTermRequest(
+        val accountNamespace: String,
+        val term: String,
+        val source: String,
+        val destination: CalendarSyncDestination,
+        val withReminders: Boolean = false,
+    )
+    @Serializable private data class CalendarTermEntryPayload(
+        val key: CalendarSyncKey,
+        val snapshots: List<CalendarSyncSnapshot>,
+    )
+    @Serializable private data class CalendarTermReadPayload(
+        val entries: List<CalendarTermEntryPayload>,
+        val protectedKeys: List<CalendarSyncKey> = emptyList(),
+    )
+    @Serializable private data class CalendarBatchPlanRequest(
+        val destination: CalendarSyncDestination,
+        val changes: List<CalendarSyncChange>,
+        val removals: List<CalendarSyncRemoval>,
+    )
+    @Serializable private data class CalendarBatchResult(
+        val calendarId: Long,
+        val created: Boolean = false,
+        val committedChanges: List<String> = emptyList(),
+        val committedRemovals: List<String> = emptyList(),
+        val error: String? = null,
+    )
+    @Serializable private data class CalendarColorRequest(val accountNamespace: String, val color: String)
 }
