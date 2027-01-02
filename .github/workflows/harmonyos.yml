@@ -3,6 +3,14 @@ name: HarmonyOS Packaging
 on:
   workflow_dispatch:
     inputs:
+      build_mode:
+        description: "ARM64 build mode (release for shipping/perf, debug for fast full-pipeline verification; forced to release when publish_hapstore is true)"
+        required: false
+        type: choice
+        default: release
+        options:
+          - release
+          - debug
       publish_hapstore:
         description: "Opt-in: run HAP Store publish job after packaging (default false; never runs on PRs)"
         required: false
@@ -145,18 +153,59 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
-      - name: Reuse pinned compiler downloads and OHPM packages
+      - name: Cache Kotlin/Native toolchain
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/dzhz-cpf/*.tar.gz
-            ~/.ohpm/cache
+            ~/.konan/dependencies
+          key: harmony-konan-${{ hashFiles('harmony/tools/ui-deps.sh') }}
+      - name: Cache pinned JARs and team Maven dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
             harmony/.deps/*.jar
             harmony/.deps/team-maven
-          key: harmony-linux-${{ hashFiles('harmony/**/oh-package-lock.json5', 'harmony/tools/build.sh', 'harmony/tools/sdk.sh', 'harmony/tools/sources.sh', 'harmony/tools/ui-deps.sh', 'harmony/gradle.properties', 'harmony/client/build.gradle.kts', 'harmony/client/c_export_entry_points.txt') }}
+          key: harmony-deps-${{ hashFiles('harmony/tools/sources.sh', 'harmony/tools/ui-deps.sh', 'harmony/markdown-sources.lock') }}
+      - name: Cache OHPM packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.ohpm/cache
+          key: harmony-ohpm-${{ hashFiles('harmony/**/oh-package-lock.json5') }}
+          restore-keys: |
+            harmony-ohpm-
+      - name: Restore HarmonyOS SDK cache
+        id: sdk
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/dzhz-sdk
+          key: harmony-sdk-${{ hashFiles('harmony/tools/sdk.sh') }}
+      - name: Install and verify HarmonyOS SDK
+        run: bash harmony/tools/sdk.sh
+      # Save before build.sh runs packaging tools that may write into the SDK directory.
+      - name: Save HarmonyOS SDK cache
+        if: steps.sdk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/dzhz-sdk
+          key: harmony-sdk-${{ hashFiles('harmony/tools/sdk.sh') }}
+      - name: Select ARM64 build mode
+        id: mode
+        run: |
+          if [[ "${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_mode == 'debug' && inputs.publish_hapstore != true) }}" == "true" ]]; then
+            echo "build_type=debug" >> "$GITHUB_OUTPUT"
+            echo "hvigor_mode=debug" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_type=release" >> "$GITHUB_OUTPUT"
+            echo "hvigor_mode=release" >> "$GITHUB_OUTPUT"
+          fi
       - name: Compile Kotlin/Native, package and validate the unsigned HAP
+        env:
+          DZHZ_BUILD_TYPE: ${{ steps.mode.outputs.build_type }}
+          DZHZ_HVIGOR_MODE: ${{ steps.mode.outputs.hvigor_mode }}
         run: harmony/tools/build.sh --skip-tests "$ABI"
       - name: Build unsigned AppGallery App Pack from the verified HAP
+        if: steps.mode.outputs.hvigor_mode == 'release'
         run: |
           set -euo pipefail
           source harmony/tools/sdk.sh
@@ -186,6 +235,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           cd "harmony/build/artifacts/$ABI"
           printf '%s\n' "source=$GITHUB_REPOSITORY@$GITHUB_SHA" "abi=$ABI" "signing=unsigned" \
+            "build_type=${{ steps.mode.outputs.build_type }}" "hvigor_mode=${{ steps.mode.outputs.hvigor_mode }}" \
             "run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             "attempt=$GITHUB_RUN_ATTEMPT" "project_artwork=$DZHZ_ARTWORK_AUTHORIZED" > source.txt
           cat "../../../client/build/phoneVersion/version.properties" >> source.txt
@@ -201,6 +251,7 @@ jobs:
           compression-level: 0
           path: harmony/build/artifacts/${{ env.ABI }}/
       - name: Upload unsigned App Pack separately
+        if: steps.mode.outputs.hvigor_mode == 'release'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dzhz-appgallery-unsigned-${{ github.sha }}
@@ -214,7 +265,7 @@ jobs:
         env:
           URL: ${{ steps.package.outputs.artifact-url }}
         run: |
-          echo "[$ABI unsigned HAP and SHA-256]($URL) · Package verified. Device execution was not tested on this runner." >> "$GITHUB_STEP_SUMMARY"
+          echo "[$ABI ${{ steps.mode.outputs.build_type }} unsigned HAP and SHA-256]($URL) · Package verified. Device execution was not tested on this runner." >> "$GITHUB_STEP_SUMMARY"
       - name: Validate HAP Store submission offline without publishing credentials
         if: github.event_name != 'pull_request' && inputs.publish_hapstore && inputs.hapstore_dry_run
         run: bash harmony/tools/hapstore_ci.sh dry-run

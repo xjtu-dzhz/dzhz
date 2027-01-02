@@ -46,7 +46,6 @@ internal class NotificationViewModel(
     private val ruleStore = NoticeRuleStore(preferences)
     /** 各来源的标题规则（只看 / 屏蔽），列表和站内搜索都按它过滤。 */
     var rules by mutableStateOf(ruleStore.load()); private set
-    val rulesActive: Boolean get() = selectedSources.any { it in rules }
 
     fun saveRules(newRules: Map<NotificationSource, NoticeRule>) {
         ruleStore.save(newRules)
@@ -143,6 +142,8 @@ internal class NotificationViewModel(
     var errorMessage by mutableStateOf<UiText?>(null); private set
     /** 本轮被静默跳过的来源（域名级失败）：告诉用户可能没拉到，不是没人发通知。 */
     var skippedSourceNotice by mutableStateOf<UiText?>(null); private set
+    /** 页面取到了但认不出来的来源，可以去反馈。 */
+    var unrecognizedSources by mutableStateOf<Set<NotificationSource>>(emptySet()); private set
     var hasMorePages by mutableStateOf(true); private set
     private var page = 1
 
@@ -191,7 +192,8 @@ internal class NotificationViewModel(
             if (added.isNotEmpty()) todayOnCampus().let { today -> readStore.update(today) { it.join(added, today) } }
             preferences.putStringSet("sources", sources.map { it.name }.toSet())
             selectedSources = sources.toSet()
-            if (focusedSource !in selectedSources) focusedSource = null
+            // 只剩一个来源时来源条不显示，留着点中的那个，以后再加来源会莫名只看它
+            if (sources.size == 1 || focusedSource !in selectedSources) focusedSource = null
             // 分类是各来源自己的，换来源后旧分类大概率没有了
             selectTag(null)
         }
@@ -261,9 +263,15 @@ internal class NotificationViewModel(
             skippedSourceNotice = fetched.skipped.takeIf { it.isNotEmpty() }?.let { skipped ->
                 UiText.dynamic { lang ->
                     val s = NoticeStrings.of(lang)
-                    s.skippedSourcesNotice(skipped.joinToString(s.listSeparator) { it.localizedName(s) })
+                    fun names(sources: Collection<NotificationSource>) = sources.joinToString(s.listSeparator) { it.localizedName(s) }
+                    val unreachable = skipped - fetched.unrecognized
+                    listOfNotNull(
+                        unreachable.takeIf { it.isNotEmpty() }?.let { s.skippedSourcesNotice(names(it)) },
+                        fetched.unrecognized.takeIf { it.isNotEmpty() }?.let { s.unrecognizedSourcesNotice(names(it)) },
+                    ).joinToString("\n")
                 }
             }
+            unrecognizedSources = fetched.unrecognized
             if (append) {
                 val end = lastShown()
                 val before = reached

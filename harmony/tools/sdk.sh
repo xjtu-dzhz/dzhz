@@ -24,7 +24,7 @@ fi
 version=26.0.1.450
 filename="commandline-tools-linux-x64-$version.zip"
 zip_sha=a884ba67162d1678a352fbe4eddb233042953429b5bd93802232e0feeb2022c3
-base="${RUNNER_TEMP:-${XDG_CACHE_HOME:-$HOME/.cache}}/dzhz-sdk/$version"
+base="${DZHZ_SDK_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/dzhz-sdk}/$version"
 mkdir -p "$base"
 base="$(realpath "$base")"
 

@@ -112,7 +112,8 @@ fun DeveloperOptions(
     fun close() {
         if (master || options.disable()) onBack() else showFailure(CommonStrings.current.saveFailed)
     }
-    BackHandler { if (confirming) confirming = false else close() }
+    // 没有别的事要做时不拦，由外面那层接返回手势
+    BackHandler(enabled = confirming || !master) { if (confirming) confirming = false else close() }
     SettingsSubPage(title = strings.devOptionsTitle, onBack = ::close) {
         if (!forced) SettingsCard {
             SwitchPreference(title = strings.devOptionsTitle, checked = master, onCheckedChange = { master = it })
