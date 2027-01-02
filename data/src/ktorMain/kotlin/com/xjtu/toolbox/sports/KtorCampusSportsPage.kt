@@ -59,6 +59,7 @@ import com.xjtu.toolbox.mobile.rememberKtorPlugins
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.plugin.VerifiedWebUiScript
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.Icon
@@ -117,7 +118,7 @@ private fun KtorCampusSportsContent(
         workspace.platform.setSportsBgLocationBridgeEnabled(false)
         bgBridgeEnabled = false
     }
-    val liveRun = workspace.platform.supportsLiveSportsRun
+    val liveRun = workspace.platform.supportsLiveSportsRun && LocalDeviceCapabilities.current.showMobileFitnessRun
 
     CampusSportsPages(
         source = sports.sports,

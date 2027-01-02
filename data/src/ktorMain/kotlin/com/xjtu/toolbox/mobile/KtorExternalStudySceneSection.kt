@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.SettingsCard
@@ -38,6 +39,7 @@ internal data class ExternalStudySceneSpec(
  */
 @Composable
 internal fun KtorExternalStudySceneSection(platform: KtorMobilePlatform) {
+    if (!LocalDeviceCapabilities.current.showXiaoyiGuide) return
     val spec = platform.externalStudySceneSpec() ?: return
     val scope = rememberCoroutineScope()
     var enabled by remember(platform) { mutableStateOf(platform.externalStudySceneEnabled()) }

@@ -24,7 +24,8 @@ object ThreeWayMerger {
         val localKv = SyncLocalApply.flattenSharedStores(local.stores, suffixes, config.syncMedia)
         val remoteKv = SyncLocalApply.flattenSharedStores(remote.stores, suffixes, config.syncMedia)
         val kv = mergeKv(base?.keys.orEmpty(), localKv, remoteKv, allBlobs)
-        val profile = mergeProfile(base?.profileKeys.orEmpty(), local.profileKeys, remote.profileKeys, config.syncProfile)
+        val profileBase = if (config.profileSlotChanged) emptyMap() else base?.profileKeys.orEmpty()
+        val profile = mergeProfile(profileBase, local.profileKeys, remote.profileKeys, config.syncProfile)
         val keyMutations = kv.mutations + profile.mutations
         val deletedKeys = keyMutations.count { it.value == null }
         val localTotal = localKv.size + if (config.syncProfile) local.profileKeys.size else 0
@@ -107,6 +108,7 @@ object ThreeWayMerger {
             nextBaseline = SyncBaseline(
                 keys = nextKeys,
                 profileKeys = profile.baseline,
+                profileFormFactor = if (config.syncProfile) config.formFactor.slotId else base?.profileFormFactor.orEmpty(),
                 files = plains.hashes + sessions.fileHashes,
                 binaryHashes = bins.hashes,
                 rowHashes = rows.rowHashes,

@@ -110,6 +110,7 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.ThemedLoader
 import io.github.dzhz.ui.glass.GlassWindow
 import io.github.dzhz.ui.glass.glassBarSupported
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -161,7 +162,12 @@ internal fun KtorMobileApp(
         platform.onAppearanceApplied(look.darkMode)
     }
 
-    CompositionLocalProvider(LocalViewModelStoreOwner provides owner, LocalUriHandler provides links) {
+    val deviceCapabilities = platform.currentCapabilities()
+    CompositionLocalProvider(
+        LocalViewModelStoreOwner provides owner,
+        LocalUriHandler provides links,
+        LocalDeviceCapabilities provides deviceCapabilities,
+    ) {
         XJTUToolBoxTheme(
             useHomeWallpaperSeed = true,
             darkModeOverride = look.darkMode,
