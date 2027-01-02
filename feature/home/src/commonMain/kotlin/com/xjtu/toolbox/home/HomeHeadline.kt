@@ -53,18 +53,20 @@ data class HomeExam(
 /**
  * 头部要显示的全部内容：大卡 [lead]、它下面一行 [line]、展开后的 [rest]。
  * [lead] 为 null 时没有带时间的事可说：[line] 自己当主角，卡片跟着变矮，不拿一张大卡讲「没有安排」。
- * [more] 是大卡和小行都没露出来的件数。
+ * [more] 是大卡和小行都没露出来的件数，[overdue] 是其中过了截止的待办。
  */
 data class HomeHeadline(
     val lead: HomeNextUp?,
     val line: HeadItem?,
     val rest: List<HeadItem>,
     val more: Int,
+    val overdue: Int = 0,
 )
 
 /**
  * 头部的取舍（纯规则，不碰界面）：
  * - 大卡给最先到的那一件：课和日程、待办截止、考试、自习的教室有课按时间比；登录、同步这类提示不让。
+ * - 过了截止的待办不占小行，只在右边说有几件；实在没有别的可说才露出来。
  * - 小行只露一条，按重要公告 → 今天截止或明天以内的考试 → 关心的话 → 顺带提示 → 其余待办和考试 → 问称呼 → 普通公告 → 小贴士挑。
  */
 object HomeHeadlines {
@@ -102,7 +104,7 @@ object HomeHeadlines {
             routine.map { HeadItem.Notice(it, urgent = false) }
 
         val line = rest.firstOrNull { it is HeadItem.Notice && it.urgent }
-            ?: dated.firstOrNull { it.isPressing(now) }
+            ?: dated.firstOrNull { it.isPressing(now) && !it.isOverdue(now) }
             // 大卡里考场那一行已经很挤，开考时的天气写在它下面
             ?: leadExam?.weather?.let { HeadItem.Hint(it) }
             ?: care?.let {
@@ -110,12 +112,12 @@ object HomeHeadlines {
                 else HeadItem.Hint(it.text(), it)
             }
             ?: hint?.takeIf { it.isNotBlank() }?.let { HeadItem.Hint(it) }
-            ?: dated.firstOrNull()
+            ?: dated.firstOrNull { !it.isOverdue(now) }
             ?: askName
             ?: rest.firstOrNull()
             ?: HeadItem.Tip.takeIf { hasTip }
             ?: HeadItem.Empty.takeIf { lead == null && scheduled != null }
-        return HomeHeadline(lead, line, rest, more = rest.count { it != line })
+        return HomeHeadline(lead, line, rest, more = rest.count { it != line }, overdue = rest.count { it != line && it.isOverdue(now) })
     }
 
     /** 考试比 [scheduled] 先到时顶上大卡，规则同 [HomeHero.dueLead]；只有日期的考试当天零点就算到，不拿它比钟点。 */
@@ -161,6 +163,8 @@ object HomeHeadlines {
             route = AppRoute.EmptyRoom,
         )
     }
+
+    private fun HeadItem.isOverdue(now: LocalDateTime): Boolean = this is HeadItem.Todo && at != null && at <= now
 
     /** 今天之内截止（含已经逾期还没办的），或明天以内的考试。 */
     private fun HeadItem.isPressing(now: LocalDateTime): Boolean = when (this) {
