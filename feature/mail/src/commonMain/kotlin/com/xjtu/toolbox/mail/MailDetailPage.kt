@@ -85,7 +85,7 @@ internal fun MailDetailPage(
                     }
                     option(if (mail.flagged) strings.unflag else strings.flag) { vm.toggleFlag(mail) }
                     option(if (mail.seen) strings.markUnread else strings.markRead) { vm.toggleSeen(mail) }
-                    option(strings.trash, danger = true) { vm.trash(mail) }
+                    if (!vm.inTrash) option(strings.trash, danger = true) { vm.trash(mail) }
                 }
             }
         },
@@ -159,7 +159,7 @@ private fun MailBody(message: MailMessage, scope: String, onLink: (String) -> Un
     val loader: HtmlImageLoader = remember(message, showRemote) {
         { url ->
             if (url.startsWith("cid:", ignoreCase = true)) {
-                val id = url.substringAfter("$scope/")
+                val id = url.substringAfter("$scope/").replace("%40", "@")
                 message.inlineImages.firstOrNull { it.contentId == id }?.content
             } else if (showRemote) remote(url) else null
         }

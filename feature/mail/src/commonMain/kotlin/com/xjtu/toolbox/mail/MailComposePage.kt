@@ -103,10 +103,13 @@ internal class MailComposeState(
 }
 
 internal fun replyTo(message: MailMessage, self: String, all: Boolean): MailComposeState {
+    val strings = MailStrings.current
     val reply = message.reply(self = listOf(self), all = all)
+    val head = strings.quoteHeading(mailFullTime(message.date), message.from.joinToString { it.full }).trim()
+    val quote = message.readableText.trimEnd().lines().joinToString("\n") { "> $it" }
     return MailComposeState(
         to = reply.to.joinToString(", ") { it.address }, cc = reply.cc.joinToString(", ") { it.address }, subject = reply.subject,
-        initialBody = "\n\n" + reply.quote, inReplyTo = reply.inReplyTo, references = reply.references,
+        initialBody = "\n\n$head\n$quote", inReplyTo = reply.inReplyTo, references = reply.references,
     )
 }
 

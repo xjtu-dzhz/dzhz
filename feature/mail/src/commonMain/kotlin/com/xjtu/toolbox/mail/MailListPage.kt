@@ -61,7 +61,7 @@ internal fun MailListPage(vm: MailViewModel, onCompose: () -> Unit, onBack: () -
     var folderMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var confirmUnbind by remember { mutableStateOf(false) }
-    val folder = vm.folders.firstOrNull { it.id == vm.folderId }
+    val folder = vm.folder
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     PageScaffold(
@@ -127,7 +127,7 @@ internal fun MailListPage(vm: MailViewModel, onCompose: () -> Unit, onBack: () -
                         } else null,
                     )
                 }
-                else -> MailList(vm, page.top, sent = folder?.role == MailFolderRole.Sent || folder?.role == MailFolderRole.Drafts, inTrash = folder?.role == MailFolderRole.Trash)
+                else -> MailList(vm, page.top, sent = folder?.role == MailFolderRole.Sent || folder?.role == MailFolderRole.Drafts)
             }
         }
     }
@@ -138,7 +138,7 @@ internal fun MailListPage(vm: MailViewModel, onCompose: () -> Unit, onBack: () -
 }
 
 @Composable
-private fun MailList(vm: MailViewModel, top: Dp, sent: Boolean, inTrash: Boolean) {
+private fun MailList(vm: MailViewModel, top: Dp, sent: Boolean) {
     val state = rememberReportedLazyListState()
     val nearEnd by remember(state) {
         derivedStateOf {
@@ -155,7 +155,7 @@ private fun MailList(vm: MailViewModel, top: Dp, sent: Boolean, inTrash: Boolean
         verticalArrangement = Arrangement.spacedBy(8.dp), state = state,
     ) {
         items(vm.items, key = { "${it.ref.uidValidity}-${it.ref.uid}" }) { mail ->
-            MailRow(mail, sent, onOpen = { vm.open(mail) }, onSeen = { vm.toggleSeen(mail) }, onTrash = if (inTrash) null else ({ vm.trash(mail) }))
+            MailRow(mail, sent, onOpen = { vm.open(mail) }, onSeen = { vm.toggleSeen(mail) }, onTrash = if (vm.inTrash) null else ({ vm.trash(mail) }))
         }
         val error = vm.moreError
         if (vm.hasMore || error != null) item(key = "more") {

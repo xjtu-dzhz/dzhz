@@ -21,7 +21,7 @@
   "action_save_draft": "保存草稿",
   "error_password": "邮箱地址或专用密码不正确",
   "error_network": "无法连接邮箱服务器，请检查网络后重试",
-  "error_tls": "无法确认邮箱服务器的身份，已停止连接",
+  "error_tls": "无法与邮箱服务器建立安全连接，请检查网络环境后重试",
   "error_gone": "邮件已不存在，请刷新列表",
   "error_rejected": "{action}失败：邮箱服务器拒绝了请求",
   "error_protocol": "{action}失败：无法识别服务器的响应",
@@ -90,5 +90,6 @@
   "leave_summary": "草稿保存在邮箱的草稿箱中。",
   "save_draft": "保存草稿",
   "discard": "不保存",
-  "draft_saved": "草稿已保存"
+  "draft_saved": "草稿已保存",
+  "quote_heading": "{time} {name} 写道："
 }

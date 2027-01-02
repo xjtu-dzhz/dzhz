@@ -11,6 +11,7 @@ import com.xjtu.toolbox.platform.showFailure
 import io.github.xjtudzhz.email.client.MailException
 import io.github.xjtudzhz.email.coremail.MailContent
 import io.github.xjtudzhz.email.coremail.MailFolder
+import io.github.xjtudzhz.email.coremail.MailFolderRole
 import io.github.xjtudzhz.email.coremail.MailMoveOutcome
 import io.github.xjtudzhz.email.coremail.MailQuery
 import io.github.xjtudzhz.email.coremail.MailRef
@@ -40,6 +41,8 @@ internal class MailViewModel(
 
     var folders by mutableStateOf<List<MailFolder>>(emptyList()); private set
     var folderId by mutableStateOf("INBOX"); private set
+    val folder: MailFolder? get() = folders.firstOrNull { it.id == folderId }
+    val inTrash: Boolean get() = folder?.role == MailFolderRole.Trash
     var filter by mutableStateOf(MailFilter.All); private set
     var keyword by mutableStateOf(""); private set
 

@@ -21,7 +21,7 @@
   "action_save_draft": "save the draft",
   "error_password": "Incorrect address or client password",
   "error_network": "Unable to reach the mail server. Check your network and try again.",
-  "error_tls": "The mail server's identity could not be verified, so the connection was stopped",
+  "error_tls": "A secure connection to the mail server could not be established. Check your network and try again.",
   "error_gone": "This message no longer exists. Refresh the list.",
   "error_rejected": "Failed to {action}: the mail server rejected the request",
   "error_protocol": "Failed to {action}: unrecognized server response",
@@ -90,5 +90,6 @@
   "leave_summary": "The draft is saved to your mailbox's Drafts folder.",
   "save_draft": "Save draft",
   "discard": "Discard",
-  "draft_saved": "Draft saved"
+  "draft_saved": "Draft saved",
+  "quote_heading": "On {time}, {name} wrote:"
 }

@@ -160,6 +160,9 @@ kotlin {
     }
     phoneTargets.forEach { target ->
         target.compilations.getByName("main").cinterops.create("textbookCharset")
+        target.compilations.getByName("main").cinterops.create("kmpemail") {
+            defFile(emailRoot.resolve("ohos/src/nativeInterop/cinterop/kmpemail.def"))
+        }
         target.compilations.getByName("main").cinterops.create("snapshotLock") { includeDirs("src/nativeInterop/cinterop") }
         target.compilations.getByName("main").cinterops.create("replayRdb") { includeDirs("src/nativeInterop/cinterop") }
         target.compilations.getByName("main").cinterops.create("jsvm") { includeDirs("src/nativeInterop/cinterop") }

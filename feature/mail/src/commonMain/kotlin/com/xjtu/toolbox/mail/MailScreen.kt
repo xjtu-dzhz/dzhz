@@ -56,7 +56,7 @@ fun MailScreen(
                     }
                 }
             }
-            val leave = { if (composing?.requestLeave() != false) composing = null }
+            val leave: () -> Unit = { if (composing?.requestLeave() != false) composing = null }
             PageLevelContent(compose, onBack = leave) {
                 shownCompose?.let { state ->
                     key(state) { MailComposePage(vm, state, onBack = leave, onClose = { composing = null }) }
