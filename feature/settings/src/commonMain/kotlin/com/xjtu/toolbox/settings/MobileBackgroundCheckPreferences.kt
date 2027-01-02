@@ -62,6 +62,10 @@ fun MobileBackgroundCheckPreferences(
     separateLmsChannels: Boolean = false,
     ready: Boolean = true,
     restoresPermissionResult: Boolean = true,
+    /** 这一端查得了的几项。 */
+    kinds: List<ReminderKind> = mobileBackgroundCheckKinds,
+    /** 卡片第一行，系统没给通知权限时在这儿说明。 */
+    header: @Composable () -> Unit = {},
     afterLmsDue: @Composable () -> Unit = {},
     /** 这一端查的内容和时刻与公共说明不同时，给出自己的说明。 */
     summaryOf: (ReminderKind) -> String? = { null },
@@ -92,7 +96,8 @@ fun MobileBackgroundCheckPreferences(
     }
     SmallTitle(SettingsStrings.current.settingsGroupBgRemind)
     SettingsCard {
-        mobileBackgroundChecks.forEach { row ->
+        header()
+        mobileBackgroundChecks.filter { it.kind in kinds }.forEach { row ->
             SwitchPreference(
                 title = row.kind.title,
                 enabled = ready && pending == null,

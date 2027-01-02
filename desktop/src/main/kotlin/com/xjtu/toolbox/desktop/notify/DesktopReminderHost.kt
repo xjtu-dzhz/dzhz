@@ -29,7 +29,7 @@ internal class DesktopReminderHost(
 
     override val account: String? get() = AccountContext.activeAccountId
 
-    // 桌面的手账页（DesktopTermReportScreen）只有学期手账
+    // 桌面的札记页（DesktopTermReportScreen）只有学期札记
     override val supportsYearReport: Boolean = false
 
     override suspend fun site(type: LoginType): SiteSession? = runCatching {

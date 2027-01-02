@@ -30,7 +30,7 @@ class VenueLogTest {
     }
 
     @Test
-    fun `清空手账记录后，再看到那些订单也不记回来`() {
+    fun `清空札记记录后，再看到那些订单也不记回来`() {
         VenueLog.record("a", listOf(order("1", 1)))
         UsageLog.clear("a")
         VenueLog.record("a", listOf(order("1", 1)))

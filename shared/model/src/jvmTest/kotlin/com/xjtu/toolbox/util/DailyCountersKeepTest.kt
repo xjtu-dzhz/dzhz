@@ -59,7 +59,7 @@ class DailyCountersKeepTest {
     }
 
     @Test
-    fun `次年底重算年度手账时，前一年年初的记录还在`() {
+    fun `次年底重算年度札记时，前一年年初的记录还在`() {
         val counters = DailyCounters("keep_${System.nanoTime()}")
         counters.add("open", 3, LocalDate(2026, 1, 1))
         counters.add("open", 1, LocalDate(2027, 12, 25))

@@ -33,7 +33,7 @@ interface ReminderHost {
     /** 当前账号（切账号后与启动时不同，检查就不再落盘）。 */
     val account: String?
 
-    /** 这一端有没有年度手账页。没有的不发年度手账提醒，也不记「已提醒」。 */
+    /** 这一端有没有年度札记页。没有的不发年度札记提醒，也不记「已提醒」。 */
     val supportsYearReport: Boolean
 
     fun isCurrent(): Boolean = true
@@ -176,7 +176,7 @@ class ReminderChecks(
     }
 
     /**
-     * 年度手账的提醒单独一个入口：只读本机、不联网，不依赖成绩提醒开没开
+     * 年度札记的提醒单独一个入口：只读本机、不联网，不依赖成绩提醒开没开
      * （Android 上由一个定在 12 月 26 日的一次性任务调，查成绩那一轮也会顺带看一眼）。
      */
     suspend fun yearReport() {

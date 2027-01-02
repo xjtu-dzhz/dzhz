@@ -118,7 +118,7 @@ private data class Viewing(
     val year: Int? = null,
 ) {
     /** 导出相册名、分享标题用。 */
-    val title: String get() = year?.let { "$it 年度手账" } ?: "学期手账 ${term?.name ?: termCode.orEmpty()}".trim()
+    val title: String get() = year?.let { "$it 年度札记" } ?: "学期札记 ${term?.name ?: termCode.orEmpty()}".trim()
 }
 
 /** WebView 的内容只留在导航条目的内存中。 */
@@ -154,7 +154,7 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
     val account = AccountContext.activeAccountId
     val viewer = viewModel(key = "term-report:${account.orEmpty()}") { TermReportViewerState() }
     val viewing = viewer.viewing
-    // 首次打开先过隐私授权；不同意就退出手账
+    // 首次打开先过隐私授权；不同意就退出札记
     ReportPrivacyNotice(onDecline = onBack)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -307,13 +307,13 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                     display(it)
                     pendingSourceId = null
                     reloadSaved()
-                    // 自动补项只刷新当前手账；主动生成可能补到了往年学期，再重算往期列表。
+                    // 自动补项只刷新当前札记；主动生成可能补到了往年学期，再重算往期列表。
                     if (pendingSource == null) runCatching { status = termStatus(history = true) }
                     if (archive && pendingSource != null) showBriefMessage("已补上这一块，原来那份总结也还在")
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
                     if (archive && viewer.viewing == null) openArchived(term.code)
-                    val message = FriendlyError.of(e, "生成学期手账")
+                    val message = FriendlyError.of(e, "生成学期札记")
                     if (viewer.viewing != null) {
                         showBriefMessage(message)
                     } else {
@@ -393,11 +393,11 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                     if (switched()) return@onSuccess
                     display(it)
                     reloadSaved()
-                    // 年度手账补数据时会从教务补往年的学期：往期列表重算一次，不用退出重进
+                    // 年度札记补数据时会从教务补往年的学期：往期列表重算一次，不用退出重进
                     runCatching { status = termStatus(history = true) }
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
-                    val message = FriendlyError.of(e, "生成年度手账")
+                    val message = FriendlyError.of(e, "生成年度札记")
                     if (viewer.viewing != null) showBriefMessage(message) else error = message
                 }
             } finally {
@@ -488,12 +488,12 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                     Column {
-                        Text("学期手账", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("学期札记", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Small("只在你手机上算，不会上传")
                     }
                 }
 
-                // 年度手账揭晓前一个月：先放一张预告卡（只画过去了几个月，不剧透内容）
+                // 年度札记揭晓前一个月：先放一张预告卡（只画过去了几个月，不剧透内容）
                 val today = remember(clockChecks) { JournalClock.today() }
                 val yearDaysLeft = (YearReportSchedule.unlockDate(today.year).toEpochDays() - today.toEpochDays()).toInt()
                 if (!settings.yearRecords) YearRecordsOff { settings.yearRecords = true }
@@ -508,11 +508,11 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                         onRefresh = { showYear(reportYear) })
                 }
 
-                // 今年还没留过话就一直放着这一行，留过就不再出现；当年手账能看了也不再收
+                // 今年还没留过话就一直放着这一行，留过就不再出现；当年札记能看了也不再收
                 var noted by remember(account) { mutableStateOf(YearNote.of(account, today.year) != null) }
                 if (settings.yearRecords && !noted && yearDaysLeft > 0) {
                     var writing by rememberSaveable { mutableStateOf(false) }
-                    EntryRow("给年底的自己留句话", "12 月 26 日在年度手账里打开") { writing = true }
+                    EntryRow("给年底的自己留句话", "12 月 26 日在年度札记里打开") { writing = true }
                     YearNoteDialog(writing, today.year, onDismiss = { writing = false }) { text ->
                         runCatching { YearNote.save(account, today.year, text) }.onSuccess {
                             writing = false
@@ -552,7 +552,7 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                             val (t, week) = current
                             Big("第 $week / ${t.weeks} 周")
                             WeekProgress(week, t.weeks)
-                            Body("${t.name}进行中。${t.endDate.monthNumber} 月 ${t.endDate.dayOfMonth} 日学期结束后，这里会揭晓你的学期手账。")
+                            Body("${t.name}进行中。${t.endDate.monthNumber} 月 ${t.endDate.dayOfMonth} 日学期结束后，这里会揭晓你的学期札记。")
                         }
                         ended == null -> {
                             Big("还没到时候")
@@ -581,8 +581,8 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                         }
                         else -> {
                             Big("${ended.name}\n结束了")
-                            Body("这学期的课表、考勤、成绩和食堂三餐，都整理进这几页手账里了。")
-                            Pill("打开手账", enabled = !busy) { show(ended) }
+                            Body("这学期的课表、考勤、成绩和食堂三餐，都整理进这几页札记里了。")
+                            Pill("打开札记", enabled = !busy) { show(ended) }
                             progress?.takeIf { it.term.code == ended.code && !it.complete && it.expected.isNotEmpty() }?.let {
                                 Small("还有 ${it.missing.size} 门成绩没出，出齐时会通知你，刷新一下就能补上")
                             }
@@ -611,7 +611,7 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                         Pill("$DEBUG_TERM 真实数据（调试）", filled = false, enabled = !busy) {
                             show(archive = false) { resolveTerm(env, DEBUG_TERM) }
                         }
-                        Pill("年度手账示例（调试）", filled = false, enabled = !busy) {
+                        Pill("年度札记示例（调试）", filled = false, enabled = !busy) {
                             val demo = demoYearReport()
                             display(Viewing(demo.toHtml(htmlTopInset, htmlBottomInset, host.logoDataUri()), null, null, emptyList(), archive = false, year = demo.year))
                         }
@@ -639,7 +639,7 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("$y 年度手账", color = Color(0xFF2B2622), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text("$y 年度札记", color = Color(0xFF2B2622), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF2B2622).copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
                         }
                     }
@@ -726,14 +726,14 @@ private fun YearCard(year: Int, saved: Boolean, enabled: Boolean, onOpen: () -> 
             MONTH_DOT_COLORS.forEach { c -> Dot(c, size = 10.dp) }
         }
         Text("$year", color = ink, fontSize = 56.sp, fontWeight = FontWeight.Black, lineHeight = 58.sp)
-        Text(if (saved) "年度手账 · 点开回看" else "年度手账写好了，坐下来慢慢翻吧", color = ink.copy(alpha = 0.75f), fontSize = 14.sp)
+        Text(if (saved) "年度札记 · 点开回看" else "年度札记写好了，坐下来慢慢翻吧", color = ink.copy(alpha = 0.75f), fontSize = 14.sp)
         if (saved) {
             TextLink("重新计算", onRefresh, enabled = enabled, color = ink.copy(alpha = 0.55f))
         }
     }
 }
 
-/** 手账页上的一行入口。 */
+/** 札记页上的一行入口。 */
 @Composable
 private fun EntryRow(title: String, note: String, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.08f))
@@ -747,22 +747,22 @@ private fun EntryRow(title: String, note: String, onClick: () -> Unit) = Row(
     Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
 }
 
-/** 用户在设置里关了使用记录：年度手账看不了，可以在这里重新打开。 */
+/** 用户在设置里关了使用记录：年度札记看不了，可以在这里重新打开。 */
 @Composable
 private fun YearRecordsOff(onTurnOn: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.08f)).padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Body("使用记录已关闭，暂时看不了年度手账")
+        Body("使用记录已关闭，暂时看不了年度札记")
         Pill("打开记录", onClick = onTurnOn)
     }
 }
 
-/** 年度手账揭晓前多少天开始放预告卡。 */
+/** 年度札记揭晓前多少天开始放预告卡。 */
 private const val TEASER_DAYS = 30
 
-/** 年度手账预告：12 个月的色点，过去的亮着、没到的是虚圈；不剧透任何数。 */
+/** 年度札记预告：12 个月的色点，过去的亮着、没到的是虚圈；不剧透任何数。 */
 @Composable
 private fun YearTeaser(year: Int, month: Int, daysLeft: Int) {
     val ink = Color(0xFF2B2622)
@@ -780,7 +780,7 @@ private fun YearTeaser(year: Int, month: Int, daysLeft: Int) {
         }
         Text("$year", color = ink, fontSize = 56.sp, fontWeight = FontWeight.Black, lineHeight = 58.sp)
         Text(
-            "年度手账 12 月 26 日揭晓 · " + if (daysLeft == 1) "明天就能看" else "还有 $daysLeft 天",
+            "年度札记 12 月 26 日揭晓 · " + if (daysLeft == 1) "明天就能看" else "还有 $daysLeft 天",
             color = ink.copy(alpha = 0.75f), fontSize = 14.sp,
         )
         Text("在交大走过的这一年，快要装订成册了", color = Color(0xFFD9534F), fontSize = 15.sp, fontFamily = FontFamily.Serif)

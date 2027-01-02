@@ -15,7 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
 
 /**
- * 手账提醒：学期手账写好了、成绩出齐了、年度手账写好了。什么时候发、发过没有都在这里，各端只管取成绩和送达。
+ * 札记提醒：学期札记写好了、成绩出齐了、年度札记写好了。什么时候发、发过没有都在这里，各端只管取成绩和送达。
  *
  * [deliver] 真的送出去了才返回 true；没送出去（没授权、中途换了账号）就不记，下一轮再试。
  */
@@ -29,7 +29,7 @@ class ReportReminders(
     private val today: LocalDate get() = campusDateTimeOf(JournalClock.nowMs(clock().toEpochMilliseconds())).date
 
     /**
-     * 后台查完成绩后调：记下各学期哪些课已出分（只记出没出，不存分数），再看学期手账该不该提醒。
+     * 后台查完成绩后调：记下各学期哪些课已出分（只记出没出，不存分数），再看学期札记该不该提醒。
      *
      * [timetable] 只在要补查学分时才取。[skipEnded] 见 [TermReportGrades.notificationAfterGrades]。
      */
@@ -45,7 +45,7 @@ class ReportReminders(
         }
     }
 
-    /** 年度手账：只读本机、不联网，与成绩提醒开没开无关。每个账号每年一次。 */
+    /** 年度札记：只读本机、不联网，与成绩提醒开没开无关。每个账号每年一次。 */
     suspend fun year() = send(ReminderMessage.YEAR_REPORT) { YearReportReminder.notificationIfDue(account, today) }
 
     private suspend fun send(tag: String, find: suspend () -> ReportReminder?) {

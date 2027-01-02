@@ -37,7 +37,7 @@ internal fun publicHomeFeeds(
         legacyBody = { keyValueStore("phone").getString("calendar") },
     ) { publicRequest(it, null) },
     yellowPage = mobileYellowPageApi(ktorCampusPublicClient, cache),
-    rooms = publicRoomSource(ktorCampusPublicClient),
+    rooms = publicRoomSource(ktorCampusPublicClient, com.xjtu.toolbox.emptyroom.KeyValueRoomStore()),
 )
 
 internal class FacultyImages(private val transport: FacultyKtor) {

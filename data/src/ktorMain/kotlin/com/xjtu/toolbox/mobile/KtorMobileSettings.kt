@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -418,8 +419,17 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
     val bulletinQuiet by platform.notifications.bulletinQuietChanges.collectAsState()
     val reminders = remember { ReminderState() }
 
+    var noticesAllowed by remember(noticeDelivery) { mutableStateOf(true) }
+    suspend fun checkAllowed() {
+        val now = noticeDelivery.allowed()
+        // 去系统设置里补上权限回来，排好的提醒也要补上
+        if (now && !noticesAllowed) noticeDelivery.schedule(report = false)
+        noticesAllowed = now
+    }
+
     LaunchedEffect(noticeDelivery) {
         noticeDelivery.campus.reconcile()
+        checkAllowed()
     }
     LaunchedEffect(noticeDelivery) {
         noticeDelivery.observeCommunity()
@@ -428,7 +438,7 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
         notifications.refreshAccess()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        scope.launch { notifications.refreshAccess() }
+        scope.launch { notifications.refreshAccess(); checkAllowed() }
     }
 
     MobileNotificationPreferences(
@@ -499,6 +509,15 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
                 permissionLauncher = permissionLauncher,
                 ready = enabledKinds != null,
                 restoresPermissionResult = false,
+                kinds = noticeDelivery.campus.supported,
+                header = {
+                    if (!noticesAllowed) ArrowPreference(
+                        title = s.ktorNoticePermissionOffTitle,
+                        summary = s.ktorNoticePermissionOffSummary,
+                        startAction = { SettingsIcon(Icons.Default.NotificationsOff, SettingsColors.Pink) },
+                        onClick = { scope.launch { noticeDelivery.fixPermission(); checkAllowed() } },
+                    )
+                },
                 afterLmsDue = {
                     LmsReminderFilterPreference(read = { reminders.filterCompletedLms }) {
                         reminders.filterCompletedLms = it

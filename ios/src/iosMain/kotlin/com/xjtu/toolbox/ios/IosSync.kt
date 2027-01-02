@@ -210,9 +210,6 @@ internal object IosSync {
  * 离上次够久就同步一次，失败按公共层算好的时间退避，密码不对就停下等用户处理。
  */
 internal object IosAutoSync {
-    /** 选了「仅打开应用」时，来回切应用不必每次都同步。 */
-    private const val OPEN_GAP_MINUTES = 10
-    private const val MIN_INTERVAL_MINUTES = 30
     private val running = Mutex()
 
     suspend fun runIfDue(workspace: IosWorkspace) {
@@ -242,12 +239,7 @@ internal object IosAutoSync {
 
     private suspend fun isDue(): Boolean {
         val state = IosSync.store.loadAutoSyncState()
-        if (!state.options.enabled || state.pausedAuth || !IosSync.store.isConfigured()) return false
-        val now = iosNowMs()
-        if (now < state.nextRetryAtMs) return false
-        val minutes = state.options.intervalMinutes.let { if (it <= 0) OPEN_GAP_MINUTES else it.coerceAtLeast(MIN_INTERVAL_MINUTES) }
-        // 时钟往回拨过的话上次的时间在未来，按到期算
-        if (state.lastAtMs in 1..now && now - state.lastAtMs < minutes * 60_000L) return false
+        if (!state.isDueOnOpen(iosNowMs()) || !IosSync.store.isConfigured()) return false
         return !state.options.wifiOnly || IosWifi.isConnected()
     }
 }

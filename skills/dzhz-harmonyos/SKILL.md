@@ -14,7 +14,7 @@ description: 给岱宗盒子适配 HarmonyOS、同步上游功能、评审共享
 
 | 要改的行为 | 从哪里找 |
 | --- | --- |
-| 页面、导航、共享控件 | `thirdparty/compose-dzhz-ui`（`compose-dzhz-ui`）、`feature/`、`shared/designsystem/` 和 `core/` 的 `MobileWindow`、`MobileNavHost`（学期手账见 `:feature:termreport`） |
+| 页面、导航、共享控件 | `thirdparty/compose-dzhz-ui`（`compose-dzhz-ui`）、`feature/`、`shared/designsystem/` 和 `core/` 的 `MobileWindow`、`MobileNavHost`（学期札记见 `:feature:termreport`） |
 | 业务规则、账号隔离、网络与缓存 | `shared/model/`、`shared/data/`、`shared/network/` |
 | 移动端会话、页面与 Ktor 服务如何接起来 | `data/src/ktorMain/`（`KtorMobileApp`） |
 | 权限、窗口、原生视图、系统回调 | `harmony/client/src/ohosMain/` 的 `HarmonyMobilePlatform.kt`、`Host.kt` 和 `harmony/host/entry/src/main/ets/` |
@@ -51,7 +51,7 @@ description: 给岱宗盒子适配 HarmonyOS、同步上游功能、评审共享
 - **异步结果可能已经过期。** 文件选择、登录、网络和后台回调返回时，账号、窗口或权限可能已变。复核发起时的身份和生命周期，丢弃过期结果，释放监听与资源。切号后收到旧回调是有价值的回归用例。
 - **编译通过，链接仍可能失败。** 遇到 `already bound`，查同一个包是否既在依赖的 KLIB 中，又被编进了客户端。Material 3 已传递引入 `graphics-shapes`，再引入它的源码就会重复定义。
 - **系统入口打开了，操作未必成功。** 区分请求已发出、系统已确认和回读结果。没有公开写接口时说明替代行为和差异。例如应用内静默只能影响本应用。
-- **资源搬家要核对整条链路。** 学期手账迁移涉及资源源集、打包、验包和运行时读取。只在仓库里找到文件，无法证明设备能打开它。
+- **资源搬家要核对整条链路。** 学期札记迁移涉及资源源集、打包、验包和运行时读取。只在仓库里找到文件，无法证明设备能打开它。
 
 ## 如何判断验证是否充分
 

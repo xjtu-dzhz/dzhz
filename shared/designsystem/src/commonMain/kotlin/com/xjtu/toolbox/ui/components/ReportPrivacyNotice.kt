@@ -20,12 +20,12 @@ private const val PREFS = "feature_hints"
 private const val KEY = "term_report_consent_v1"
 
 /**
- * 首次打开学期 / 年度手账时的隐私授权（写法同教材全文库的使用声明）。
+ * 首次打开学期 / 年度札记时的隐私授权（写法同教材全文库的使用声明）。
  *
- * 只有点「同意并继续」才记下已同意；返回键和点弹窗外面都按「不同意」处理：退出手账，下次进来照旧弹。
+ * 只有点「同意并继续」才记下已同意；返回键和点弹窗外面都按「不同意」处理：退出札记，下次进来照旧弹。
  * onDismissRequest 不能传 null：[WindowDialog] 是独立窗口，没有回调的话透明窗口会一直盖着页面。
  *
- * @param onDecline 不同意或按返回时调用，应当把用户带离手账。
+ * @param onDecline 不同意或按返回时调用，应当把用户带离札记。
  */
 @Composable
 fun ReportPrivacyNotice(onDecline: () -> Unit) {

@@ -274,6 +274,29 @@ class CampusCardViewModelTest {
     }
 
     @Test
+    fun `札记和小岱要用的流水先读存着的，缺的补回同一份`() = runBlocking {
+        val source = LedgerSource()
+        val today = todayOnCampus()
+        fun ago(days: Int) = today.minus(days, DateTimeUnit.DAY)
+        source.hold(ago(60), today)
+        assertEquals(source.between(ago(200), ago(90)), source.ledger(ago(200), ago(90), null) { true })
+        assertEquals(source.between(ago(200), today), source.held?.transactions, "补到的存了回去")
+        source.asked.clear()
+        source.ledger(ago(200), ago(90), null) { true }
+        assertTrue(source.asked.size <= 2, "第二次只看有没有新的：${source.asked}")
+    }
+
+    @Test
+    fun `取的途中切了账号，不存进原来那份`() = runBlocking {
+        val source = LedgerSource()
+        val today = todayOnCampus()
+        source.hold(today.minus(60, DateTimeUnit.DAY), today)
+        val before = source.held
+        source.ledger(today.minus(200, DateTimeUnit.DAY), today, null) { false }
+        assertEquals(before, source.held)
+    }
+
+    @Test
     fun `八月报到的新生，休学过的，流水都从更早存起`() {
         assertTrue(StudentEnrollment(2024, 4).keepCardSince <= LocalDate(2024, 8, 1))
         assertTrue(StudentEnrollment(2024, 4).keepCardSince <= LocalDate(2023, 8, 15), "休学一年，年级记成了下一届")
@@ -384,7 +407,7 @@ class CampusCardViewModelTest {
         }
 
         override suspend fun persistTransactions(transactions: List<Transaction>, from: LocalDate, to: LocalDate, accountId: String?) {
-            held = held?.extendedBack(transactions, from, to) ?: held
+            held = if (coversCurrentCardPeriod(to)) held?.withTransactions(transactions, from, to) else held?.extendedBack(transactions, from, to) ?: held
         }
     }
 

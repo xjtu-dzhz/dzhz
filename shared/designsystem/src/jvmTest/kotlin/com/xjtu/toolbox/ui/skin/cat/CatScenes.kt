@@ -659,7 +659,7 @@ private val ActivityScene = scene(
     ),
 )
 
-/** 学期手账：摊着的手账贴满照片，只在照片里有猫。 */
+/** 学期札记：摊着的札记贴满照片，只在照片里有猫。 */
 private val JournalScene = scene(
     Peach,
     SkinLayer(box(70f, 44f, +line("M0 3Q35 15 70 3", Color(0xFFEBC4A0), 1.4f), +fill("M12 8l19 3l-3 22l-19 -3Z", Paper), +fill("M13.500 11l14 2.200l-2 13l-14 -2.200Z", Color(0xFFBFDDE8)), +fill("M42 11l19 -3l3 22l-19 3Z", Paper), +fill("M44 13.500l14 -2.200l2 13l-14 2.200Z", Color(0xFFF7D37A)), +fill(rect(20f, 6f, 4f, 7f, 1f) + rect(49f, 6f, 4f, 7f, 1f), WoodDark)), 42f, LayerEdge.TOP, x = .5f, minSide = 130f),

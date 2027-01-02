@@ -48,7 +48,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getBoolean("skip_poll_popups", false)
         set(value) = store.putBoolean("skip_poll_popups", value)
 
-    /** 记不记年度手账要用的使用情况（见 `UsageLog`）；关掉就看不了年度手账。 */
+    /** 记不记年度札记要用的使用情况（见 `UsageLog`）；关掉就看不了年度札记。 */
     var yearRecords: Boolean
         get() = yearRecordsRevision.let { store.getBoolean("year_records", true) }
         set(value) {
@@ -56,7 +56,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
             yearRecordsRevision++
         }
 
-    /** 不进存档、同步和系统备份的那份，和手账的设备编号放在一起。 */
+    /** 不进存档、同步和系统备份的那份，和札记的设备编号放在一起。 */
     private val thisDevice by lazy { keyValueStore("usage_device") }
 
     /** 记不记每晚几点放下手机（见 `PhoneRest`）。要用户在每台手机上单独打开，换手机不带过去。 */

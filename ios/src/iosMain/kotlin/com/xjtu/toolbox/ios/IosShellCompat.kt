@@ -54,7 +54,7 @@ internal const val IOS_LIBRARY_STORE = "library_seat_fact"
 /** 付款时勾了哪些加餐券，在钥匙串里。删账号时要清。 */
 internal fun iosPaymentStore(accountId: String): String = "payment_code" + iosAccountSuffix(accountId)
 
-/** 生成过的手账放在 Application Support 里：系统不会清，也不出现在「文件」App 中。 */
+/** 生成过的札记放在 Application Support 里：系统不会清，也不出现在「文件」App 中。 */
 internal fun iosReportsPath(accountId: String?): String = "${keyValueStoreRootPath()}/term_reports${iosAccountSuffix(accountId)}"
 
 internal fun deleteIosReports(accountId: String) {

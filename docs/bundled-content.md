@@ -33,4 +33,4 @@
 
 不使用 Compose 的 `composeResources`：它的 `Res` 类由 Gradle 插件生成，鸿蒙端直接编译源码，没有这一步；`:shared:model` 也不包含 Compose 界面库。
 
-学期手账的样式和脚本在 `feature/termreport/src/commonMain/resources/termreport/`，使用 `reportAsset(name)` 同步读取。安卓和桌面端从类路径读取，iOS 由 `project.yml`、鸿蒙由 `package.sh` 打包到 `termreport/`。
+学期札记的样式和脚本在 `feature/termreport/src/commonMain/resources/termreport/`，使用 `reportAsset(name)` 同步读取。安卓和桌面端从类路径读取，iOS 由 `project.yml`、鸿蒙由 `package.sh` 打包到 `termreport/`。

@@ -2,9 +2,9 @@ package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.MEAL_HOURS
 
-// 吃饭的几页和版权页，年度、学期两份手账共用。底色、点缀色由各自的页面给，文案规矩同 YearReportHtml 开头写的。
+// 吃饭的几页和版权页，年度、学期两份札记共用。底色、点缀色由各自的页面给，文案规矩同 YearReportHtml 开头写的。
 
-/** 两份手账对这段日子和前后两半的叫法。 */
+/** 两份札记对这段日子和前后两半的叫法。 */
 internal enum class MealSpan(val whole: String, val first: String, val second: String, val shareNote: String) {
     YEAR("这一年", "上半年", "下半年", "百分比是占那半年全部顿数的多少，寒暑假长短不影响。"),
     TERM("这学期", "前半学期", "后半学期", "百分比是占那半学期全部顿数的多少，前后两半按天数对半分。"),
@@ -148,7 +148,7 @@ internal fun YearReport.colophonSlide(from: String, to: String, accent: String):
         courses?.sections?.takeIf { it > 0 }?.let { "课 $it 节" },
         library?.days?.takeIf { it > 0 }?.let { "图书馆约座 $it 天" },
     )
-    return slide("版权页", from, to, accent, null) { colophon(year.inChinese(), year, "年度手账", author, sources) }
+    return slide("版权页", from, to, accent, null) { colophon(year.inChinese(), year, "年度札记", author, sources) }
 }
 
 internal fun TermReport.colophonSlide(from: String, to: String, accent: String): String {
@@ -160,7 +160,7 @@ internal fun TermReport.colophonSlide(from: String, to: String, accent: String):
     val season = when (term.code.takeLast(2)) { "-1" -> "秋"; "-2" -> "春"; "-3" -> "夏"; else -> "" }
     return slide("版权页", from, to, accent, null) {
         // 秋季学期放寒假时还没过年，春季学期过完年才开学：都按开学那年算
-        colophon("${start.year.inChinese()}年$season", start.year, "学期手账", author, sources)
+        colophon("${start.year.inChinese()}年$season", start.year, "学期札记", author, sources)
     }
 }
 

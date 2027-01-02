@@ -82,7 +82,7 @@ object YearReportStore {
 
     fun load(env: TermReportEnv, year: Int): String? = dir(env).read("$year.html")
 
-    /** 这一年的几个总数另存一份，下一年的手账拿来比。网页里取不出数，流水缓存又会随更新清空。 */
+    /** 这一年的几个总数另存一份，下一年的札记拿来比。网页里取不出数，流水缓存又会随更新清空。 */
     fun saveTotals(env: TermReportEnv, account: String?, year: Int, totals: YearTotals) {
         dir(env, account).write("$year.totals.json", AppJson.encodeToString(totals))
     }

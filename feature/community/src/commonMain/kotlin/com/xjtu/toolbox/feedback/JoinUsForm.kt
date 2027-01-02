@@ -2,8 +2,9 @@ package com.xjtu.toolbox.feedback
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -40,8 +41,8 @@ private const val INTRO_MIN = 5
  * 申请的正文。后台「加入申请」页按这几个【标题】拆开显示（`dzhz-server` 的 `join-requests.tsx`），改名要两边一起改；
  * 所以标题固定用中文，不跟界面语言走。没填的不写。
  */
-internal fun joinUsContent(dev: Boolean, mod: Boolean, intro: String, experience: String, github: String): String = listOf(
-    "想做什么" to listOfNotNull("开发".takeIf { dev }, "社区管理".takeIf { mod }).joinToString("、"), // l10n-ignore
+internal fun joinUsContent(dev: Boolean, mod: Boolean, other: Boolean, intro: String, experience: String, github: String): String = listOf(
+    "想做什么" to listOfNotNull("开发".takeIf { dev }, "社区管理".takeIf { mod }, "设计、测试与翻译".takeIf { other }).joinToString("、"), // l10n-ignore
     "自我介绍" to intro, // l10n-ignore
     "相关经验" to experience, // l10n-ignore
     "GitHub" to github.trim().removePrefix("@"),
@@ -51,9 +52,10 @@ internal fun joinUsContent(dev: Boolean, mod: Boolean, intro: String, experience
  * 正在填的申请。只在内存里：退出页面再进来还在，发送中也认得，不会再交出一份；
  * 联系方式不落盘，所以整张表都不存。
  */
-private object JoinUsDraft {
+internal object JoinUsDraft {
     var dev by mutableStateOf(false)
     var mod by mutableStateOf(false)
+    var other by mutableStateOf(false)
     var intro by mutableStateOf("")
     var experience by mutableStateOf("")
     var contact by mutableStateOf("")
@@ -65,7 +67,7 @@ private object JoinUsDraft {
     /** 能发就返回 true，不能发的原因放进 [error]。 */
     fun check(strings: CommunityStringsTable): Boolean {
         error = when {
-            !dev && !mod -> strings.joinUsNeedTeam
+            !dev && !mod && !other -> strings.joinUsNeedTeam
             intro.trim().length < INTRO_MIN -> strings.joinUsNeedIntro
             contact.isBlank() -> strings.joinUsNeedContact
             else -> null
@@ -76,11 +78,12 @@ private object JoinUsDraft {
     suspend fun send(source: FeedbackSource) {
         sending = true
         runCatching {
-            FeedbackStore.send(source, FeedbackStore.JOIN_US, joinUsContent(dev, mod, intro, experience, github), contact = contact.trim())
+            FeedbackStore.send(source, FeedbackStore.JOIN_US, joinUsContent(dev, mod, other, intro, experience, github), contact = contact.trim())
         }.onSuccess {
             sentTicket = it
             dev = false
             mod = false
+            other = false
             intro = ""
             experience = ""
             contact = ""
@@ -94,11 +97,12 @@ private object JoinUsDraft {
 fun joinUsPageOf(source: FeedbackSource): (@Composable () -> Unit)? = if (source.isConfigured) ({ JoinUsForm(source) }) else null
 
 /**
- * 设置「关于 → 加入我们」的申请表，外壳、顶栏和滚动由设置页给。
+ * 「加入我们」的申请表，外壳、顶栏和滚动由打开它的页面给：设置的「关于」和反馈中心的「提反馈」，填到一半的内容两边通用。
  * 申请当一条工单交给反馈后端，不公开；联系方式单独一格，不写进正文，本机也不留。回复在「我的反馈」里看。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun JoinUsForm(source: FeedbackSource) {
+internal fun JoinUsForm(source: FeedbackSource) {
     val strings = CommunityStrings.current
     val scope = rememberCoroutineScope()
     val form = JoinUsDraft
@@ -112,9 +116,10 @@ private fun JoinUsForm(source: FeedbackSource) {
         SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Question(strings.joinUsTeams) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AppFilterChip(form.dev, { form.dev = !form.dev }, strings.joinUsTeamDev, multi = true)
                         AppFilterChip(form.mod, { form.mod = !form.mod }, strings.joinUsTeamMod, multi = true)
+                        AppFilterChip(form.other, { form.other = !form.other }, strings.joinUsTeamOther, multi = true)
                     }
                 }
                 Answer(strings.joinUsIntro, strings.joinUsIntroHint, form.intro, { form.intro = it }, lines = 4)

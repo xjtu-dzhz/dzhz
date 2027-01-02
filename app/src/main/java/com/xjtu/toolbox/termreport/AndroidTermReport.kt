@@ -7,6 +7,7 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.card.CampusCardSnapshot
+import com.xjtu.toolbox.card.CampusCardStore
 import com.xjtu.toolbox.card.appCampusCardStore
 import com.xjtu.toolbox.data.AppDatabase
 import com.xjtu.toolbox.data.DataCache
@@ -53,7 +54,9 @@ class AndroidTermReportEnv(context: Context) : SiteTermReportEnv() {
     override fun majorHistory(account: String?): List<TermMajorRecord> =
         MajorHistory.read(account).map { TermMajorRecord(it.at, it.profession, it.department) }
 
-    override suspend fun cardSnapshot(account: String?): CampusCardSnapshot? = appCampusCardStore(context).load(account)
+    override val cardStore: CampusCardStore get() = appCampusCardStore(context)
+
+    override suspend fun cardSnapshot(account: String?): CampusCardSnapshot? = cardStore.load(account)
 
     override suspend fun site(type: LoginType): SiteSession? {
         // Report generation is user-initiated. Use the same foreground fitness session as the sports page.

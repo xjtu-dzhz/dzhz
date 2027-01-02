@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withTimeoutOrNull
 
-/* 手账在 iOS、鸿蒙上的截图、分享和播放。数据和页面在 `:feature:termreport`。 */
+/* 札记在 iOS、鸿蒙上的截图、分享和播放。数据和页面在 `:feature:termreport`。 */
 
 data class ReportImageExport(
     val savedCount: Int,

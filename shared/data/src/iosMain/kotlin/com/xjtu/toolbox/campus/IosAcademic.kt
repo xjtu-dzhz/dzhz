@@ -174,7 +174,7 @@ fun IosCampusSession.attendanceRecords(onChanged: () -> Unit): AttendanceSource 
     publishIfCurrent = this::publishIfCurrent,
 )
 
-/** 考勤的原始接口，静默：学期手账按学期取整段流水用。 */
+/** 考勤的原始接口，静默：学期札记按学期取整段流水用。 */
 fun IosCampusSession.attendanceApi(): AttendanceApi = AttendanceApi(campus.channel(LoginType.ATTENDANCE, interactive = false))
 
 /** 快速考勤的刷脸流水。 */

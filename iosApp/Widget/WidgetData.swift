@@ -97,7 +97,7 @@ struct CardSnapshot: Decodable {
 }
 
 enum SharedStore {
-    private static let group = "group.com.xjtu.toolbox"
+    private static let group = "group.com.xjtu.dzhz"
 
     static func schedule() -> ScheduleSnapshot? { load("schedule.json") }
     static func card() -> CardSnapshot? { load("card.json") }
