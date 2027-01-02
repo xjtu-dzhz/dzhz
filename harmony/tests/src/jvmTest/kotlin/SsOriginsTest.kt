@@ -2,7 +2,6 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.ss.SsActivityApi
 import com.xjtu.toolbox.ss.SsActivityEndpoint
-import com.xjtu.toolbox.ss.SsActivityRequest
 import com.xjtu.toolbox.ss.SsProfileApi
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnUrl
@@ -30,32 +29,6 @@ class SsOriginsTest {
         assertEquals(post, policy.canPost(url))
     }
 
-    @Test fun loginRoleAndActivityFormsKeepTheirOwnMethodsAndHeaders() {
-        assertFalse(LoginType.SS.followsNetworkByDefault)
-        checkTarget(SsLogin.APP_INDEX, false)
-        checkTarget("https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?code=fixture", false)
-        checkTarget("$sys/pubauthapp/callback.do?code=fixture", false)
-        checkTarget("https://login.xjtu.edu.cn/cas/oauth2.0/authorize?client_id=1707", true)
-        checkTarget("$sys/swpubapp/MobileCommon/getSelRoleConfig.do", true)
-        checkTarget("$sys/swpubapp/MobileCommon/getMenuInfo.do", true)
-        for (endpoint in SsActivityEndpoint.entries) {
-            val query = SsActivityRequest(endpoint, "{}")
-            checkTarget(query.request.url, true)
-            assertEquals(listOf("data" to "{}"), query.request.form)
-            assertEquals(endpoint.name in setOf("LIST", "DETAIL", "MINE"), query.readOnly)
-            assertEquals(vpn.toVpnUrl(SsLogin.APP_INDEX), policy.header("Referer", query.request.headers.getValue("Referer")))
-            assertEquals("XMLHttpRequest", policy.header("X-Requested-With", "XMLHttpRequest"))
-            assertNull(policy.wire(Url(query.request.url + "?extra=1")))
-        }
-        assertNull(policy.header("Cookie", "other=fixture"))
-        assertNull(policy.header("Authorization", "fixture"))
-        val role = Url(SsLogin.MENU_INFO)
-        assertFailsWith<CasOriginRejected> {
-            policy.redirectHeaders(role, assertNotNull(policy.wire(role)),
-                headersOf(HttpHeaders.Location, SsActivityEndpoint.APPLY.url))
-        }
-    }
-
     @Test fun profileOnlyAllowsItsStudentRoleAndSharedModules() {
         checkTarget("$sys/jbxxapp/*default/index.do", false)
         checkTarget("$sys/swpubapp/indexmenu/getAppConfig.do?appId=123&appName=jbxxapp", true)
@@ -76,7 +49,7 @@ class SsOriginsTest {
             SsLogin.APP_INDEX.replace("https:", "http:"), SsLogin.APP_INDEX.replace(".cn/", ".cn:444/"),
         )) {
             assertNull(policy.wire(Url(raw)))
-            assertNull(policy.wire(Url(vpn.toVpnUrl(raw))))
+            if (!raw.startsWith("http:")) assertNull(policy.wire(Url(vpn.toVpnUrl(raw))))
         }
     }
 

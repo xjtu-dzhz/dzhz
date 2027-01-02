@@ -32,14 +32,9 @@ class L10nConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         val ext = target.extensions.create("toolboxL10n", ToolboxL10nExtension::class.java)
 
-        val defaultSegment = target.name.replace('-', '_').lowercase()
-        val defaultPascal = target.name
-            .split('-', '_')
-            .filter { it.isNotEmpty() }
-            .joinToString("") { it.replaceFirstChar(Char::uppercaseChar) }
-
-        ext.packageName.convention("com.xjtu.toolbox.$defaultSegment.l10n")
-        ext.objectName.convention("${defaultPascal}Strings")
+        val names = L10nNames.defaultOf(target.name)
+        ext.packageName.convention(names.packageName)
+        ext.objectName.convention(names.objectName)
 
         val isKmp = target.extensions.findByType(KotlinMultiplatformExtension::class.java) != null
         val defaultSrcDir = when {

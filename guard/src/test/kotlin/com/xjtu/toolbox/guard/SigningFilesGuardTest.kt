@@ -14,6 +14,7 @@ import kotlin.test.assertEquals
 class SigningFilesGuardTest {
     private val mustIgnore = listOf("release.jks", "release.jks.b64", "keystore.properties")
 
+    /** 改这里时同步 `pr_gate_changes.py` 的 `SIGNING_FILE`，它保证只加签名文件的 PR 也会跑到这项检查。 */
     private val signingFile = Regex("""(.*/)?([^/]+\.(jks|jks\.b64|keystore|p12|p7b|pfx)|keystore\.properties)""", RegexOption.IGNORE_CASE)
 
     /** 特意公开的测试签名，只签 PR 测试包。 */
@@ -26,9 +27,9 @@ class SigningFilesGuardTest {
 
     @Test
     fun `仓库里没有提交签名文件`() {
-        val committed = signingFiles(git(Repo.root, "ls-files"))
-        assertNoViolations("签名文件不能提交。已经推送的要视为泄露，立即更换：", committed - published)
-        assertNoStaleExceptions(published - committed.toSet())
+        val found = signingFiles(committed(Repo.root))
+        assertNoViolations("签名文件不能提交。已经推送的要视为泄露，立即更换：", found - published)
+        assertNoStaleExceptions(published - found.toSet())
     }
 
     @Test
@@ -43,6 +44,11 @@ class SigningFilesGuardTest {
             assertEquals(listOf("release.jks"), notIgnored(repo))
             ignore.writeText("release.jks\n")
             assertEquals(listOf("release.jks.b64", "keystore.properties"), notIgnored(repo))
+            // git 默认给中文路径加引号并转义，不能按它显示的样子匹配
+            File(repo, "签名").mkdir()
+            File(repo, "签名/发布.p12").writeText("")
+            git(repo, "add", "-f", "签名/发布.p12", ".gitignore")
+            assertEquals(listOf("签名/发布.p12"), signingFiles(committed(repo)))
         } finally {
             repo.deleteRecursively()
         }
@@ -54,6 +60,8 @@ class SigningFilesGuardTest {
 
     private fun notIgnored(root: File) =
         mustIgnore - git(root, "check-ignore", "--no-index", *mustIgnore.toTypedArray()).toSet()
+
+    private fun committed(root: File) = git(root, "ls-files", "-z").flatMap { it.split('\u0000') }.filter(String::isNotEmpty)
 
     private fun signingFiles(paths: List<String>) = paths.filter(signingFile::matches)
 

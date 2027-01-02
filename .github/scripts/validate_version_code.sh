@@ -9,7 +9,7 @@ set -euo pipefail
 case "${VERSION_CODE:-}" in
   ''|*[!0-9]*) echo "::error::versionCode 解析失败: '${VERSION_CODE:-}'"; exit 1 ;;
 esac
-# 后面的步骤会删掉同名 tag 重新发布，放过去就会覆盖已发布的正式版
+# 在构建之前就拦下；上传前 reserve_release_tag.sh 还会以远端标签为准再核对一次
 if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
   RELEASED_SHA=$(git rev-parse -q --verify "refs/tags/v${VERSION}^{commit}" || true)
   if [ -n "$RELEASED_SHA" ] && [ "$RELEASED_SHA" != "${GITHUB_SHA:-}" ]; then

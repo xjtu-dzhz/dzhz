@@ -135,7 +135,9 @@ internal fun IosPage(context: IosPageContext, route: AppRoute) {
         AppRoute.EmptyRoom -> IosEmptyRoomPage(context)
         AppRoute.CampusBus -> IosBusPage(context)
         AppRoute.YellowPage -> IosYellowPagePage(context)
-        is AppRoute.CampusMap -> com.xjtu.toolbox.campusmap.CampusMapScreen(route.place, context.back, locate = { IosLocation.current() })
+        is AppRoute.CampusMap -> com.xjtu.toolbox.campusmap.CampusMapScreen(
+            route.place, context.back, locate = { IosLocation.current() }, cacheRoot = { com.xjtu.toolbox.campus.iosCachesDirectory() },
+        )
         AppRoute.Faculty -> IosFacultyPage(context)
         AppRoute.Notification -> IosNotificationPage(context)
         AppRoute.Inbox -> IosInboxPage(context)

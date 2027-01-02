@@ -85,18 +85,20 @@ import kotlinx.coroutines.launch
  * 能搜地点/楼翼/教室号、按类别筛选，沿校内道路算步行路线。
  *
  * [initialPlace] 是从别处带过来要看的地点（楼名或教室号）；[locate] 取一次当前位置，这一端不能定位时为 null。
+ * [cacheRoot] 是系统缓存目录，看过的联网底图存在它下面；没有的端为 null。
  */
 @Composable
 fun CampusMapScreen(
     initialPlace: String,
     onBack: () -> Unit,
     locate: (suspend () -> Pair<Double, Double>?)? = null,
+    cacheRoot: (suspend () -> String)? = null,
 ) {
     val initial = remember(initialPlace) { initialPlace.takeIf { it.isNotBlank() }?.let { CampusMaps.find(it) } }
     var campus by rememberSaveable { mutableStateOf((initial?.first ?: CampusMaps.all.first()).campus) }
     val map = CampusMaps.all.first { it.campus == campus }
     val state = rememberCampusMapState(map)
-    val tileLoader = rememberCampusTileLoader()
+    val tileLoader = rememberCampusTileLoader(cacheRoot)
     val prefs = remember { keyValueStore("campus_map") }
     var underlayState by remember { mutableStateOf(CampusMapUnderlayPrefs.read(prefs)) }
     val showUnderlay = underlayState.showUnderlay
