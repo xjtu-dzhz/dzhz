@@ -31,7 +31,7 @@
 |---|---|
 | `app/build.gradle.kts` | `versionName`（不带后缀）、`versionCode` |
 | `desktop/build.gradle.kts` | `desktopPackageVersion`，与 `versionName` 相同 |
-| `shared/model/src/commonMain/resources/content/changelog.json` | 最上方加新版本的条目，测试版与正式版共用 |
+| `shared/model/src/commonMain/resources/content/changelog.json` | 最上方加新版本的条目，测试版与正式版共用。平时只写 `groups`，`items` 留空数组，发版前补上 |
 
 ## 发版步骤
 
@@ -39,7 +39,7 @@
 
 1. 必须在这一版解决的问题，提 issue 并标 P1；崩溃、数据丢失和账号、隐私问题标 P0。全部关闭后再发版，期间 `dev` 只收与本次发版有关的修复。
 2. 在 `dev` 上手动运行 `Build & Release`，勾选 `release_preview`，出测试版并在真机上验证主要流程。开发版和 PR 包不开 R8，混淆问题只能在这一步发现。
-3. 补全 `changelog.json`，`issues` 只写发版时仍存在的问题。确认 `main` 上独有的改动都已合回 `dev`：`git log --no-merges --cherry-pick --right-only dev...main`。
+3. 补全 `changelog.json`：按[下文](#更新日志的重点)挑选重点，`issues` 只写发版时仍存在的问题。确认 `main` 上独有的改动都已合回 `dev`：`git log --no-merges --cherry-pick --right-only dev...main`。
 4. 通过 PR 把 `dev` 合入 `main`，CI 自动发布。版本号没有提升时 CI 会拒绝发布。上传安装包前会先创建标签，此后该版本号只能由同一个提交重跑；需要改代码的，提升版本号再发。
 5. 在 `dev` 上提升版本号，加入新的更新日志条目，否则 `dev` 无法出包。
 
@@ -53,6 +53,16 @@
 **撤回测试版**
 
 优先修复后发布更高的测试版。来不及时，把 R2 的 `preview.json` 换回上一版，并将 GitHub 上的 Pre-release 转为草稿；不要删除，否则版本号会被重用。
+
+## 更新日志的重点
+
+`items` 直接显示在更新弹窗和更新日志的最上方，`groups` 中的全部改动按组折叠。发版前从各组挑出 8 到 12 条写入 `items`，原条目保留在组里。没有重点时，合入 `main` 的 PR 和正式版构建都会失败。
+
+- 选多数人用得上的新功能、一打开就会发现的变化，以及需要用户操作的事项。修复一般不选，影响面很大的除外。
+- 每条一句话，写清具体变化，相关的改动可以合并。不写「优化体验」这类概括。
+- 更新后的弹窗只有安卓显示，只涉及其他平台的改动不选。
+- 引言用 🪶 写在第一条，不计入条数。
+- 改动少的版本（如热修复）可以不分组，全部写在 `items`。
 
 ## 渠道
 
@@ -89,7 +99,7 @@ R2（`https://dl.dzhz.top`）是默认更新渠道，由 [`r2_publish.py`](../.g
 | `apk/latest/app-release.apk` | 最新正式版的固定地址，官网和二维码使用 |
 | `project_story.json` | 学期札记「关于岱宗盒子」的数据 |
 
-- R2 清单里的更新说明来自 `changelog.json`，GitHub Release 的说明按 PR 自动生成。
+- R2 清单里的更新说明来自 `changelog.json`，各组写成 `<details>`，安卓 6.3.0 起可以折叠显示；GitHub Release 的说明按 PR 自动生成。
 - 凭据在仓库 secrets 的 `R2_*`，API Token 只授予桶 `dzhz-releases` 的对象读写权限。
 
 ## 签名与发布校验

@@ -370,6 +370,26 @@ class HapStorePublishTest(unittest.TestCase):
             self.assertIn("完整更新日志请见应用内", truncated)
             self.assertIn("鸿蒙 ARM64 未签名安装包", truncated)
 
+            # 分组很长时只截分组的末尾，重点和已知问题都要留下
+            big_changelog.write_text(
+                json.dumps(
+                    [{
+                        "version": "9.0.0",
+                        "items": [["🎨", "一条重点"]],
+                        "groups": [{"title": "小岱", "items": [["🔧", "说明文字" * 40] for _ in range(120)]}],
+                        "issues": ["仍存在的问题"],
+                    }],
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            grouped = hapstore_publish.render_harmony_notes("9.0.0", big_changelog, version_code="999")
+            self.assertLessEqual(len(grouped), 10000)
+            self.assertIn("- 🎨 一条重点", grouped)
+            self.assertIn("### 已知问题\n\n- 仍存在的问题", grouped)
+            self.assertIn("### 小岱", grouped)
+            self.assertIn("完整更新日志请见应用内", grouped)
+
     def test_dry_run_without_credentials_and_with_credentials_never_calls_network(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fx = self._create_fixture(tmp)
