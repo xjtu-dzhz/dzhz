@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.schedule.TermWeeks
+import com.xjtu.toolbox.sports.sportsScheduleTerm
+import com.xjtu.toolbox.sports.SportsWriteStore
+import com.xjtu.toolbox.sports.CampusSportsPages
+import com.xjtu.toolbox.core.net.CampusSportsNetApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -209,7 +214,7 @@ internal class WebAppCorePorts(
                     }
                 }
             }
-            AppRoute.Fitness -> FitnessScreen(source = remember(client, mode) { CampusFitnessApi(client, API_BASE, mode) }, onBack = onBack)
+            AppRoute.Fitness -> WebSportsPage(client, mode, onBack)
             AppRoute.CampusBus -> WebServeOnlyScreen(title = strings.appBusTitle)
             AppRoute.GameHop -> HopScreen(onBack = onBack, landmarkImages = rememberWebHopLandmarkImages())
             AppRoute.GameMerge -> WebGameMergeScreen(onBack = onBack)
@@ -399,6 +404,23 @@ internal class WebAppCorePorts(
             else -> unavailable(route)
         }
     }
+}
+
+/** 校园体育：只读，选课在手机或桌面上办；campus-api 形态只有体测成绩。 */
+@Composable
+private fun WebSportsPage(client: HttpClient, mode: ApiMode, back: () -> Unit) {
+    val fitness = remember(client, mode) { CampusFitnessApi(client, API_BASE, mode) }
+    if (mode != ApiMode.SERVE) return FitnessScreen(source = fitness, onBack = back)
+    val schedule = remember(client, mode) { CampusJwxtScheduleApi(client, API_BASE, mode) }
+    CampusSportsPages(
+        source = remember(client) { CampusSportsNetApi(client, API_BASE) },
+        fitnessSource = fitness,
+        accountKey = "web_$serveIdentityGeneration",
+        writeStore = remember { SportsWriteStore() },
+        onBack = back,
+        onOpenWeb = { openInNewTab(it) },
+        loadTermStart = { term -> sportsScheduleTerm(term.name)?.let { TermWeeks.dateOf(schedule.termStartDate(it), 1, 1) } },
+    )
 }
 
 @Composable

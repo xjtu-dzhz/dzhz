@@ -48,6 +48,7 @@
 | `calendar` | `GET school` · `GET holidays` | 校历；`holidays` 是 ISO 日期 → 节日名 |
 | `info` | `GET yellowpage` · `GET faculty` | 黄页、教师检索（`contactsAvailable` 固定 `false`） |
 | `fitness` | `GET years` · `GET score?year=` | 体测（需登录） |
+| `sports` | `GET modules` · `notices` · `notice?id=` · `graduation` · `item?year=&item=` · `courses?term=&list=` · `course?id=&term=` · `course-score` · `run-terms` · `run-score?term=` · `run-records?term=` · `run-rules` | 校园体育，只读（需登录）。模型取自 `:shared:model` 的 `CampusSportsModels`；`canSubmit`、`canFavorite` 固定为 `false`，学校页面地址为空，不提供体测二维码（内容是学号） |
 | `notification` | `GET sources` · `GET list` | 通知聚合 |
 | `inbox` | `GET` | 消息收纳（只读投影） |
 | `emptyroom` | `GET cdn` · `GET rooms?source=direct\|live` · `GET seat-count?room=` | 空闲教室；未登录只有 `cdn` 档，座位数拿不到时为 `null` |

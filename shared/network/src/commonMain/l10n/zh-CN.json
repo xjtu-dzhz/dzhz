@@ -160,6 +160,8 @@
   "fitness_missing_item": "缺项",
   "fitness_query_score": "查询体测成绩",
   "fitness_load": "加载体测",
+  "sports_load": "加载校园体育",
+  "sports_write_unavailable": "网页版不能办理选课，请在手机或桌面版操作。",
   "iclassface_query_records": "查询签到记录",
   "inbox_module_name": "收纳",
   "inbox_source_reservations": "预约中心",

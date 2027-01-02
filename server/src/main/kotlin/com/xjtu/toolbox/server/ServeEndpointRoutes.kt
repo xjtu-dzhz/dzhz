@@ -69,6 +69,7 @@ internal fun Route.serveEndpointRoutes(
     infoRoutes(yellowpage, faculty)
     busRoutes()
     fitnessRoutes(session)
+    sportsRoutes(session)
     notificationRoutes(notification)
     inboxRoutes(session)
     emptyRoomRoutes(session)
@@ -841,7 +842,7 @@ private fun queriedBuildings(campus: String, raw: String?): List<String> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** 取数失败 → 信封：`401` = 需要先登录 / 登录态失效（重发没意义），`502` = 上游或网络的故障（稍后重试可能就成）。 */
-private suspend fun ApplicationCall.respondFetchError(e: Throwable, action: String) {
+internal suspend fun ApplicationCall.respondFetchError(e: Throwable, action: String) {
     if (e is CancellationException) throw e
     val message = FriendlyError.of(e, action, ResolvedLanguage.ZH_CN)
     val needsLogin = FriendlyError.isAuthFailure(e) || "登录" in message // l10n-ignore

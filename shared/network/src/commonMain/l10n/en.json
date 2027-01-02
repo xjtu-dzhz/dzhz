@@ -160,6 +160,8 @@
   "fitness_missing_item": "Missing",
   "fitness_query_score": "Query physical fitness scores",
   "fitness_load": "Load physical fitness data",
+  "sports_load": "Load campus sports",
+  "sports_write_unavailable": "Course enrollment is not available on the web. Please use the mobile or desktop app.",
   "iclassface_query_records": "Query check-in records",
   "inbox_module_name": "Inbox",
   "inbox_source_reservations": "Reservation Center (?)",

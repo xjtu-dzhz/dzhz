@@ -11,6 +11,7 @@ data class SportsInformation(val title: String, val fields: List<SportsField>, v
 enum class SportsCourseList { MINE, AVAILABLE, NEXT_TERM, FAVORITES }
 enum class SportsCourseAction { ENROLLMENT, FAVORITE }
 
+@kotlinx.serialization.Serializable
 data class SportsCourse(
     val id: String,
     val name: String,
@@ -20,12 +21,14 @@ data class SportsCourse(
     val quota: String,
 )
 
+@kotlinx.serialization.Serializable
 data class SportsCourses(
     val terms: List<SportsTerm>,
     val termId: String,
     val items: List<SportsCourse>,
 )
 
+@kotlinx.serialization.Serializable
 data class SportsCourseDetail(
     val course: SportsCourse,
     val termId: String,
@@ -66,6 +69,8 @@ class SportsWriteUncertainException(cause: Throwable) :
     com.xjtu.toolbox.error.UserFacingFailure
 
 interface CampusSportsSource {
+    /** 有没有体测二维码：内容就是学号，网页的接口不返回本人学号，所以那一端没有。 */
+    val hasFitnessQrCode: Boolean get() = true
     suspend fun fitnessModules(): List<SportsFitnessModule>
     suspend fun fitnessNotices(page: Int): List<SportsFitnessRecord>
     suspend fun fitnessNotice(id: String): SportsFitnessDocument
@@ -84,6 +89,9 @@ interface CampusSportsSource {
     suspend fun runRules(): SportsInformation
 }
 
+@kotlinx.serialization.Serializable
 data class SportsFitnessModule(val id: String, val name: String, val url: String, val message: String)
+@kotlinx.serialization.Serializable
 data class SportsFitnessRecord(val id: String, val title: String, val summary: String)
+@kotlinx.serialization.Serializable
 data class SportsFitnessDocument(val information: SportsInformation, val links: List<String> = emptyList())

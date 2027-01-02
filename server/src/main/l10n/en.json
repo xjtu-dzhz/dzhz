@@ -252,6 +252,7 @@
   "action_load_fitness_years": "load fitness test years",
   "fitness_year_required": "year parameter is required (e.g., 2026)",
   "action_query_fitness_score": "query fitness test score",
+  "action_load_sports": "load campus sports",
   "notification_unknown_source": "Unknown notification source: {code}",
   "action_load_notifications": "load notifications",
   "notification_missing_keyword": "Missing search keyword",
