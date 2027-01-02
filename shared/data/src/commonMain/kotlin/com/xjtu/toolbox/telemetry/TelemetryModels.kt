@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.telemetry
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -23,6 +25,7 @@ data class TelemetryEvent(
     val props: Map<String, String> = emptyMap(),
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class TelemetryBatch(
     @SerialName("schema_version") val schemaVersion: Int,
@@ -32,6 +35,9 @@ data class TelemetryBatch(
     @SerialName("version_code") val versionCode: Int,
     val channel: String,
     val events: List<TelemetryEvent>,
+    /** 更新前的版本，只在更新后第一次报活跃时带。服务端遇到没见过的字段会整批拒收，没有就不写这一项。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("previous_version") val previousVersion: String? = null,
 )
 
 @Serializable
