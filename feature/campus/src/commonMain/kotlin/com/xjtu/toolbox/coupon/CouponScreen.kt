@@ -215,7 +215,7 @@ private fun CouponList(
                 statusMessage = statusMessage
             )
         }
-        items(records, key = { it.showCardId.ifBlank { it.sendId } }) { coupon ->
+        items(records, key = { it.listKey }) { coupon ->
             CouponRecordCard(
                 source = source,
                 coupon = coupon,
