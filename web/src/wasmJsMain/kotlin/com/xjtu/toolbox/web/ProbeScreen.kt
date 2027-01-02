@@ -26,10 +26,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.home.AppServices
-import com.xjtu.toolbox.schedule.CampusScheduleApi
+import com.xjtu.toolbox.core.net.CampusApi
 import com.xjtu.toolbox.web.l10n.WebStrings
 
-/** 后端自检：CORS 检查。 */
+/** 后端自检。 */
 @Composable
 fun ProbeScreen() {
     val cs = DzhzTheme.colors
@@ -43,9 +43,8 @@ fun ProbeScreen() {
         list += probe(client, strings.probeSameOriginTerm, "$API_BASE/api/jwxt/term")
         list += probe(client, strings.probeSameOriginTermStart, "$API_BASE/api/jwxt/term-start")
         // 课表要用当前学期；拿不到就退化成不带 term 的请求，让失败结果自己说话
-        val term = runCatching { CampusScheduleApi(client, API_BASE).load().term }.getOrNull()
+        val term = runCatching { CampusApi(client, API_BASE).term() }.getOrNull()
         list += probe(client, strings.probeSameOriginSchedule, "$API_BASE/api/jwxt/schedule" + (term?.let { "?term=$it" } ?: ""))
-        list += probe(client, strings.probeCrossOriginStatus, "$DIRECT_BASE/api/status")
         results = list
     }
 

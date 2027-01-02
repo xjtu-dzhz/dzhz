@@ -8,7 +8,6 @@ import com.xjtu.toolbox.emptyroom.NoDataException
 import com.xjtu.toolbox.emptyroom.RoomInfo
 import com.xjtu.toolbox.emptyroom.RoomSource
 import com.xjtu.toolbox.util.todayOnCampus
-import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.intValue
 import com.xjtu.toolbox.util.isNull
@@ -17,28 +16,23 @@ import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.safeInt
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
-import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.plus
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-/** 空闲教室的 campus-api 版取数：给 Web 端用（Android 端走 `:shared:data` 的 `AppEmptyRoomSource`）。 */
+/** 空闲教室的网页端取数，走 `:server`（`docs/api-contract.md`）（Android 端走 `:shared:data` 的 `AppEmptyRoomSource`）。 */
 class CampusEmptyRoomApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api 形状，serve 模式读 serve 契约的形状。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : EmptyRoomSource {
 
     /** 本端能提供哪几档，屏据此画「数据源」菜单（见 [EmptyRoomSource.availableSources]）。 */
     override val availableSources: List<RoomSource>
-        get() = if (mode == ApiMode.SERVE) serveSources else listOf(RoomSource.CDN)
+        get() = serveSources
 
-    /** serve 模式最后一次响应报的档位；默认是最保守的那一档（见 [availableSources]）。 */
+    /** 最后一次响应报的档位；默认是最保守的那一档（见 [availableSources]）。 */
     private var serveSources: List<RoomSource> = listOf(RoomSource.CDN)
 
     /** CDN 是预生成的按天快照，只有今天/明天两档。 */
@@ -48,9 +42,6 @@ class CampusEmptyRoomApi(
     }
 
     override suspend fun liveSnapshot(campus: String, force: Boolean): LiveSnapshot {
-        if (mode != ApiMode.SERVE) {
-            throw RuntimeException(NetworkStrings.current.emptyRoomCdnOnly)
-        }
         val data = getData(
             "/api/emptyroom/rooms",
             "source" to "live",
@@ -89,119 +80,6 @@ class CampusEmptyRoomApi(
         force: Boolean,
         onProgress: (done: Int, total: Int) -> Unit,
     ): List<RoomInfo> {
-        // serve 的 CDN / 直查两档都能真取数（见 serveRooms 的 KDoc）
-        if (mode == ApiMode.SERVE) return serveRooms(campus, buildings, date, direct, force, onProgress)
-        requireCdn(direct)
-        if (buildings.isEmpty()) return emptyList()
-        // 直查那种"逐楼逐节、报进度"的形态这里不存在：一次请求就拿到整天的数据，不调 onProgress。
-        return dayRooms(date, force)
-            .filter { it.campus == campus && it.building in buildings }
-            .map { RoomInfo(name = it.room, size = it.seats, status = it.status) }
-            .sortedBy { it.name }
-    }
-
-    /** 联网失败时的兜底：本次会话已经拉过的那一份（带当初拿到的时刻）。 */
-    override fun readStaleRooms(
-        campus: String,
-        buildings: Set<String>,
-        date: String,
-        direct: Boolean,
-    ): Pair<List<RoomInfo>, Long>? {
-        if (direct) return null
-        if (date != cachedDate || cachedAt <= 0L) return null
-        val rooms = cachedRooms
-            .filter { it.campus == campus && it.building in buildings }
-            .map { RoomInfo(name = it.room, size = it.seats, status = it.status) }
-            .sortedBy { it.name }
-        // 空的不算兜底：屏要靠"有没有数据"决定是显示缓存还是整页报错（与 :app 的 fallbackToStale 同一判据）
-        return if (rooms.isEmpty()) null else rooms to cachedAt
-    }
-
-    /** 教室名 → 座位数（课表详情里「N座」那一格）。 */
-    override suspend fun seatCount(roomName: String): Int? {
-        if (roomName.isBlank()) return null
-        if (mode == ApiMode.SERVE) {
-            val room = roomName.trim()
-            val data = getData("/api/emptyroom/seat-count", "room" to room)
-            val seats = data["seats"] ?: error("serve seats response missing seats ($room)")
-            return if (seats.isNull) null else seats.intValue
-        }
-        return cachedRooms.firstOrNull { it.room == roomName }?.seats?.takeIf { it > 0 }
-    }
-
-    private fun requireCdn(direct: Boolean) {
-        if (direct) throw RuntimeException(NetworkStrings.current.emptyRoomNoDirectJwxt)
-    }
-
-    /** 某天全校区全楼的教室行（[cachedDate] 命中就不重复请求，[force] 绕过）。 */
-    private suspend fun dayRooms(date: String, force: Boolean): List<RoomRow> {
-        if (!force && date == cachedDate && cachedAt > 0L) return cachedRooms
-        val data = getData("/api/emptyroom/cdn", "date" to date)
-        if (data["noData"].safeBoolean()) {
-            // campus-api 的 note 就是它自己的话（"该日期暂无数据（CDN 404）"），原样往上报
-            throw NoDataException(data["note"].safeString().ifBlank { NetworkStrings.current.emptyRoomNoDataToday })
-        }
-        val rows = data.arr("rooms").orEmpty().mapNotNull { row ->
-            val obj = row as? JsonObject ?: return@mapNotNull null
-            val room = obj["room"].safeString().trim()
-            if (room.isEmpty()) return@mapNotNull null
-            val status = runCatching { obj.requireArr("status").map { it.intValue } }.getOrNull()
-                ?: return@mapNotNull null
-            RoomRow(
-                campus = obj["campus"].safeString(),
-                building = obj["building"].safeString(),
-                room = room,
-                seats = obj["seats"]?.let { if (it.isNull) 0 else it.intValue } ?: 0,
-                status = status,
-            )
-        }
-        cachedDate = date
-        cachedAt = Clock.System.now().toEpochMilliseconds()
-        cachedRooms = rows
-        return rows
-    }
-
-    /** 整天全校区的一份，按日期缓存（[Clock] 取到的时刻就是屏上"缓存于 HH:mm"的那个时刻）。 */
-    private var cachedDate: String? = null
-    private var cachedAt: Long = 0L
-    private var cachedRooms: List<RoomRow> = emptyList()
-
-    /** campus-api 的 `rooms[]` 一行；字段名与上游一致（`seats` 可能是 null，见类 KDoc）。 */
-    private data class RoomRow(
-        val campus: String,
-        val building: String,
-        val room: String,
-        val seats: Int,
-        val status: List<Int>,
-    )
-
-
-    private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject {
-        // serve 契约的信封见 ApiMode / serveData：code == HTTP 状态码、失败文案在 message
-        if (mode == ApiMode.SERVE) return client.serveData(NetworkStrings.current.emptyRoomLoad, baseUrl, path, query.toList())
-        val text = client.get("$baseUrl$path") {
-            query.forEach { (k, v) -> if (v.isNotEmpty()) parameter(k, v) }
-        }.bodyAsText()
-        val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.emptyRoomModuleName))
-        if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
-            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.emptyRoomModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
-        }
-        return envelope["data"] as? JsonObject
-            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.emptyRoomModuleName, text.take(120)))
-    }
-
-    // ─── serve 模式────────────────────────────────────────────
-
-    /** CDN / 直查两档（实时那一档见 [liveSnapshot]）：一次请求拿到整天（CDN）或整批楼（直查）。 */
-    private suspend fun serveRooms(
-        campus: String,
-        buildings: Set<String>,
-        date: String,
-        direct: Boolean,
-        force: Boolean,
-        onProgress: (done: Int, total: Int) -> Unit,
-    ): List<RoomInfo> {
         if (buildings.isEmpty()) return emptyList()
         val requested = buildings.sorted()
         val data = if (direct) {
@@ -231,6 +109,34 @@ class CampusEmptyRoomApi(
             .map { RoomInfo(name = it.room, size = it.seats, status = it.status) }
             .sortedBy { it.name }
     }
+
+    override fun readStaleRooms(
+        campus: String,
+        buildings: Set<String>,
+        date: String,
+        direct: Boolean,
+    ): Pair<List<RoomInfo>, Long>? = null
+
+    /** 教室名 → 座位数（课表详情里「N座」那一格）。 */
+    override suspend fun seatCount(roomName: String): Int? {
+        if (roomName.isBlank()) return null
+        val room = roomName.trim()
+        val data = getData("/api/emptyroom/seat-count", "room" to room)
+        val seats = data["seats"] ?: error("serve seats response missing seats ($room)")
+        return if (seats.isNull) null else seats.intValue
+    }
+
+    /** `rooms[]` 一行；`seats` 可能是 null，按 0 算。 */
+    private data class RoomRow(
+        val campus: String,
+        val building: String,
+        val room: String,
+        val seats: Int,
+        val status: List<Int>,
+    )
+
+    private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject =
+        client.serveData(NetworkStrings.current.emptyRoomLoad, baseUrl, path, query.toList())
 
     /** serve 的 `rooms[]`（`{campus,building,room,seats,status[11]}`）→ 内部的 [RoomRow]。 */
     private fun parseServeRoomRows(data: JsonObject): List<RoomRow> =
@@ -262,6 +168,4 @@ class CampusEmptyRoomApi(
     private fun parseIsoMillis(raw: String): Long? =
         raw.takeIf { it.isNotBlank() }
             ?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
-
-
 }

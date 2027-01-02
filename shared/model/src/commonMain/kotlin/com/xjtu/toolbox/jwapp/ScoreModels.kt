@@ -48,6 +48,7 @@ data class ScoreItem(
 
 class NoScoreDetailException(message: String = "该课程暂无分项成绩") : RuntimeException(message)
 
+@Serializable
 data class ScoreDetailItem(
     val itemName: String,
     val itemPercent: Double,
@@ -55,6 +56,7 @@ data class ScoreDetailItem(
     val itemScoreValue: Double?
 )
 
+@Serializable
 data class ScoreDetail(
     val courseName: String,
     val coursePoint: Double,
@@ -86,6 +88,7 @@ data class GpaInfo(
 
 
 /** 教务 `xscjcx.do` 的一行：对所有课程（含等级制）都给精确总评与绩点。 */
+@Serializable
 data class CjcxScore(
     val courseName: String,
     val termCode: String,

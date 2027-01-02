@@ -11,6 +11,10 @@ class FitnessFakeUpstream {
 
     companion object {
         const val HOST = "tyxylp.xjtu.edu.cn"
+
+        /** 学校页面入口（真实的会带登录凭据）和课程口令：都不该出现在网页端接口里。 */
+        const val MODULE_URL = "https://tyxylp.xjtu.edu.cn/fixture-module?token=fixture"
+        const val COURSE_PASS_CODE = "fixture-pass"
         const val ORIGIN = "https://$HOST"
 
         const val LOGIN_URL =
@@ -153,6 +157,23 @@ class FitnessFakeUpstream {
             path == "$V3_ROOT_PATH/Report/getStudentScore" -> requireV3Envelope(exchange) {
                 v3Calls.incrementAndGet()
                 if (v3Down.get()) respondJson(exchange, v3DownJson) else respondJson(exchange, envelope(scoreJson))
+            }
+
+            path == "$V3_ROOT_PATH/Discover/getSubModuleV330" -> requireV3Envelope(exchange) {
+                respondJson(exchange, envelope("""[{"module_id":"1415","module_name":"毕业分数","module_url":"$MODULE_URL","msg":""}]"""))
+            }
+            path == "$V3_ROOT_PATH/WpCourse/studentCourseHome" -> requireV3Envelope(exchange) {
+                respondJson(exchange, envelope("""{"all_term":[{"id":"31","name":"2026-2027-1"}]}"""))
+            }
+            path == "$V3_ROOT_PATH/WpCourse/myCourse" -> requireV3Envelope(exchange) { respondJson(exchange, envelope("[]")) }
+            path == "$V3_ROOT_PATH/WpCourse/courseDetail" -> requireV3Envelope(exchange) {
+                respondJson(
+                    exchange,
+                    envelope(
+                        """{"course_id":"9","course_name":"羽毛球（夹具）","course_teacher":"教师甲","pass_code":"$COURSE_PASS_CODE",
+                            "is_choose_course":"0","button_info":{"name":"加入课程","desc":"","code":"221","is_request":"1"}}""",
+                    ),
+                )
             }
 
             path == "$LEGACY_ROOT_PATH/fitness/fitnessYear" -> requireLegacyPost(exchange) {

@@ -16,27 +16,23 @@ import com.xjtu.toolbox.util.safeStringOrNull
 import io.ktor.client.HttpClient
 import kotlinx.serialization.json.JsonObject
 
-/** 学业进度的 serve 版取数（`/api/degree`）：给 `:web` 用。campus-api 里没有这条链。 */
+/** 学业进度的网页端取数，走 `:server` 的 `/api/degree`。 */
 class CampusDegreeApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : DegreeSource {
 
     override suspend fun fetch(): DegreeRaw {
-        requireServe()
         return client.serveData(NetworkStrings.current.degreeLoadProgress, baseUrl, PROGRESS_PATH).toDegreeRaw()
     }
 
     override suspend fun recalculate(): Boolean {
-        requireServe()
         val outcome = client.serveAction(baseUrl, RECALCULATE_PATH, "{}")
         if (!outcome.ok) error(outcome.message)
         return outcome.data?.get("done").safeBoolean()
     }
 
     override suspend fun searchPlans(keyword: String, grade: String): DegreePlanPage {
-        requireServe()
         val data = client.serveData(
             NetworkStrings.current.degreeSearchPlans,
             baseUrl,
@@ -57,17 +53,12 @@ class CampusDegreeApi(
     }
 
     override suspend fun fetchPlan(plan: DegreePlanSummary): DegreeRaw {
-        requireServe()
         return client.serveData(
             NetworkStrings.current.degreeLoadPlan,
             baseUrl,
             PLAN_PATH,
             listOf("code" to plan.code, "name" to plan.name, "college" to plan.college, "grade" to plan.grade),
         ).toDegreeRaw()
-    }
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("degree progress", "GET /api/degree/progress ...")
     }
 
     private companion object {

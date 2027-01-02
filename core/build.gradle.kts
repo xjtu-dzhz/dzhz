@@ -78,7 +78,7 @@ kotlin {
             // 跨端图标：CMP 多平台版停在 1.7.3。
             api(libs.compose.material.icons.extended)
             api(libs.compose.ui.backhandler)
-            // 用 api：CourseTable.termStart 是公开的 LocalDate，消费方必须能看到这个类型。
+            // 用 api：公开接口里有 LocalDate，消费方必须能看到这个类型。
             api(libs.kotlinx.datetime)
             // 社区屏要的 Coil 与 GFM renderer（全 KMP）；`coil-network-okhttp` 留在 :app。
             api(libs.coil.compose)

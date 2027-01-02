@@ -252,6 +252,7 @@
   "action_load_fitness_years": "加载体测学年",
   "fitness_year_required": "参数 year 必填：要查询的体测学年，如 2026",
   "action_query_fitness_score": "查询体测成绩",
+  "action_load_sports": "加载校园体育",
   "notification_unknown_source": "未知的通知来源：{code}",
   "action_load_notifications": "加载通知",
   "notification_missing_keyword": "缺少搜索关键词",

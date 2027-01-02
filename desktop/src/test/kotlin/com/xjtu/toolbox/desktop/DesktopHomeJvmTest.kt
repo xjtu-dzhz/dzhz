@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.shell.ShellHomeState
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.BulletinApi
 import com.xjtu.toolbox.bulletin.BulletinRules
@@ -146,7 +147,7 @@ class DesktopHomeJvmTest {
         assertEquals("主楼A-101", next.detail)
         assertEquals(AppRoute.Schedule, next.route)
 
-        val state = DesktopHomeState().apply {
+        val state = ShellHomeState().apply {
             this.nextUp = next
             isLoaded = true
             weekNumber = HomeHero.weekNumber(start, today)
@@ -177,7 +178,7 @@ class DesktopHomeJvmTest {
 
     @Test
     fun `如实声明：这一端有哪几块、打不开的入口不画`() = withTempDataRoot {
-        val state = DesktopHomeState()
+        val state = ShellHomeState()
         val host = DesktopHomeHost(
             bulletinHost = offlineBulletins(),
             state = state,
@@ -196,7 +197,7 @@ class DesktopHomeJvmTest {
         host.onQuickRoutesChange(listOf(AppRoute.Library))
         assertEquals(listOf(AppRoute.Library), host.quickRoutes, "置顶后按置顶的来")
         val hidden = DesktopHomeHost(
-            bulletinHost = offlineBulletins(), state = DesktopHomeState(), inboxSummary = null,
+            bulletinHost = offlineBulletins(), state = ShellHomeState(), inboxSummary = null,
             today = { todayOnCampus() }, onNavigate = {}, showQuickActions = false,
         )
         assertEquals(emptyList(), hidden.quickRoutes, "设置里关掉「常用功能」就不画")

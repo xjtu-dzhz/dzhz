@@ -11,19 +11,15 @@ import kotlinx.serialization.json.put
 class CampusWebVpnApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：这一份实现只认 serve 契约。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : WebVpnAsyncCodec {
 
     override suspend fun toVpnUrl(url: String): String {
-        requireServe()
         val outcome = convert(url, DIRECTION_TO_VPN)
         if (!outcome.ok) error(NetworkStrings.current.webvpnConvertFailed(outcome.message))
         return outcome.readUrl("to_vpn")
     }
 
     override suspend fun fromVpnUrl(vpnUrl: String): String? {
-        requireServe()
         val outcome = convert(vpnUrl, DIRECTION_FROM_VPN)
         if (!outcome.ok) {
             if (outcome.code == HTTP_BAD_REQUEST) return null
@@ -51,10 +47,6 @@ class CampusWebVpnApi(
             )
         }
         return converted
-    }
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("WebVPN URL conversion", CONVERT_PATH)
     }
 }
 

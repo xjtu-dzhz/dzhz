@@ -59,37 +59,16 @@ class CampusLibraryMappingTest {
     private val seatsPayload = """
         {"code":0,"data":{"area":"south2","total":5,"available":2,
           "seats":[
-            {"id":"C39","available":false,"raw":1},
-            {"id":"C38","available":true,"raw":0},
-            {"id":"C100","available":true,"raw":0},
-            {"id":"C9","available":false,"raw":1},
-            {"id":"","available":true,"raw":0}
+            {"seatId":"C39","available":false},
+            {"seatId":"C38","available":true},
+            {"seatId":"C100","available":true},
+            {"seatId":"C9","available":false},
+            {"seatId":"","available":true}
           ],"cached":false}}
     """.trimIndent()
 
-    private val myNonePayload = """
-        {"code":0,"data":{"url":"http://rg.lib.xjtu.edu.cn:8086/my/","state":"none","verified":true,
-          "statusText":null,"seatId":null,"seatLine":null,"actions":[],
-          "markers":{"hasWell":false,"hasNotWell":false,"hasStatusLabel":false,"emptyHints":["暂无"]},
-          "note":null,"cached":false}}
-    """.trimIndent()
-
-    /** ⚠️ campus-api 自己给这一支标了 `verified:false`（它没有预约样本）；`actions` 只有文案没有地址。 */
-    private val myBookedPayload = """
-        {"code":0,"data":{"url":"http://rg.lib.xjtu.edu.cn:8086/my/","state":"booked","verified":false,
-          "statusText":"使用中","seatId":"056","seatLine":"北楼四层西南侧 056",
-          "actions":["入馆签到","中途离开"],"markers":{"hasWell":true},
-          "note":"booked 分支解析未经真机验证（无预约样本）；字段可能为空，请以网页为准。","cached":false}}
-    """.trimIndent()
-
-    /** 认不出来（改版/错误页）—— 必须失败，不能当成「没有预约」。 */
-    private val myUnrecognizedPayload = """
-        {"code":0,"data":{"state":"unrecognized","verified":false,"statusText":null,"seatId":null,
-          "seatLine":null,"actions":[],"markers":{},"note":null,"cached":false}}
-    """.trimIndent()
-
     private val errorPayload = """
-        {"code":1,"error":"图书馆 qspace status=500","msg":"图书馆 qspace status=500"}
+        {"code":1,"message":"图书馆 qspace status=500"}
     """.trimIndent()
 
     private fun apiFor(vararg bodies: Pair<String, String>): CampusLibraryApi {
@@ -178,51 +157,29 @@ class CampusLibraryMappingTest {
 
         // ⚠️ 与 :app 的 getSeats 同一个排序（首个字母 → 数字部分），不是上游的对象键序
         assertEquals(listOf("C9", "C38", "C39", "C100"), result.seats.map { it.seatId })
-        // 没有座位号的那一行丢掉；available 直接照搬（campus-api 已翻过）
+        // 没有座位号的那一行丢掉；available 直接照搬
         assertEquals(listOf(false, true, false, true), result.seats.map { it.available })
         // 附带的就是本端已经学到的那份区域统计
         assertEquals(AreaStats(available = 29, total = 108), result.areaStatsMap["south2"])
     }
 
     @Test
-    fun myBookingStatesMapToSuccessOrFailure() = runTest {
-        // 明确没有预约 ⇒ success(null)
-        assertNull(apiFor("/api/library/my" to myNonePayload).myBooking().getOrThrow())
-
-        val booked = apiFor("/api/library/my" to myBookedPayload).myBooking().getOrThrow()!!
+    fun myBookingKeepsNoneApartFromBooked() = runTest {
+        assertNull(apiFor("/api/library/my" to """{"code":0,"data":{"my":null}}""").myBooking().getOrThrow())
+        val body = """{"code":0,"data":{"my":{"seatId":"056","area":"北楼四层西南侧","statusText":"使用中","actionUrls":{"入馆签到":"/my/?ri=1"}}}}"""
+        val booked = apiFor("/api/library/my" to body).myBooking().getOrThrow()!!
         assertEquals("056", booked.seatId)
-        assertEquals("使用中", booked.statusText)
         assertEquals("北楼四层西南侧", booked.area)
-        // ⚠️ 上游只给按钮文案、不给地址（ri 也没投影）⇒ 留空；而且本端也不能执行这些动作
-        assertTrue(booked.actionUrls.isEmpty())
-
-        // 认不出来 ⇒ 失败，绝不装作「没有预约」
-        assertTrue(apiFor("/api/library/my" to myUnrecognizedPayload).myBooking().isFailure)
+        assertEquals(mapOf("入馆签到" to "/my/?ri=1"), booked.actionUrls)
     }
 
     @Test
-    fun seatLineWithoutTrailingSeatIdLeavesAreaEmpty() = runTest {
-        // 上游给的整行如果行尾不是座位号，就不猜区域名（屏上不画那一段）
-        val payload = """
-            {"code":0,"data":{"state":"booked","verified":false,"statusText":"已预约","seatId":"056",
-              "seatLine":"北楼四层西南侧 A 区（东头）","actions":[],"markers":{},"cached":false}}
-        """.trimIndent()
-        val booked = apiFor("/api/library/my" to payload).myBooking().getOrThrow()!!
-        assertEquals("056", booked.seatId)
-        assertNull(booked.area)
-    }
-
-    @Test
-    fun readOnlySideThrowsInsteadOfFaking() = runTest {
+    fun missingEndpointsThrowInsteadOfFaking() = runTest {
         val api = apiFor("/api/library/areas" to areasPayload)
         assertFalse(api.canBook)
         assertFalse(api.hasSeatPlan)
 
-        // 写操作与「本端没有的端点」一律抛：真被调到就是有人画了不该画的按钮
-        assertFailsWith<RuntimeException> { api.switchCampus(LibraryCampus.YANTA) }
-        assertFailsWith<RuntimeException> { api.bookSeat("056", "north4southwest", autoSwap = true) }
-        assertFailsWith<RuntimeException> { api.swapSeat("056", "north4southwest") }
-        assertFailsWith<RuntimeException> { api.action("/my/?firstruguan=1&ri=1") }
+        // 没有的端点一律抛：真被调到就是有人画了不该画的按钮
         assertFailsWith<RuntimeException> { api.seatLayout("north2east") }
         assertFailsWith<RuntimeException> { api.planBase("north2east") }
         assertFailsWith<RuntimeException> { api.planTiles("north2east") }
@@ -235,5 +192,4 @@ class CampusLibraryMappingTest {
         val error = assertFailsWith<IllegalStateException> { api.areas("xingqing2floor") }
         assertTrue("图书馆 qspace status=500" in error.message.orEmpty())
     }
-
 }

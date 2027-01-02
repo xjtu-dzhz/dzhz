@@ -80,7 +80,7 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
             }
             respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType to listOf("application/json")))
         }
-        val api = CampusLmsApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusLmsApi(createToolboxClient(engine = engine))
 
         val course = api.myCourses().single()
         assertEquals("/api/lms/courses", calls[0].first)
@@ -115,7 +115,7 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
               "deadline":"2026-10-10T15:59:00Z","published":true,"createdAt":"2026-09-18T02:00:00Z",
               "updatedAt":"2026-09-19T02:00:00Z","isClosed":false,
               "uploads":[{"id":77,"name":"题目.pdf","type":"application/pdf","size":2048}],
-              "homework":{"submitByGroup":false,"groupId":null,"groupSetName":null,"userSubmitCount":2,
+              "homework":{"submitByGroup":true,"groupId":null,"groupSetName":null,"userSubmitCount":2,
                 "averageScore":88.5,"highestScore":95.0,"lowestScore":70.0,"hasScoreCount":30,
                 "submitTimes":3,"nonSubmitTimes":false},
               "lesson":null,"live":null}}
@@ -125,13 +125,14 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
             record(calls, request)
             respond(detailBody, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType to listOf("application/json")))
         }
-        val api = CampusLmsApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusLmsApi(createToolboxClient(engine = engine))
 
         val brief = LmsActivity(id = 9001, courseId = 101)
         val detail = api.activityDetail(9001, brief)
         assertEquals(mapOf("courseId" to "101", "activityId" to "9001"), calls.single().second, "详情那一发两个参数都要带")
         assertEquals(LmsActivityType.HOMEWORK, detail.type)
         assertEquals("2026-10-10T15:59:00Z", detail.deadline, "服务端并进来的那个 deadline（本端不自己并）")
+        assertTrue(detail.submitByGroup, "小组作业的标记在 homework 块里")
         assertEquals(2, detail.userSubmitCount)
         assertEquals(88.5, detail.averageScore)
         assertEquals(3, detail.submitTimes)
@@ -165,15 +166,15 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
     @Test
     fun serveLmsActivityDetailWithoutBriefRefusesToGuessCourseId() = runTest {
         val engine = engineFor("/api/lms/activity" to """{"code":0,"data":{}}""")
-        val api = CampusLmsApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusLmsApi(createToolboxClient(engine = engine))
         val e = assertFailsWith<UnsupportedOperationException> { api.activityDetail(9001, null) }
         assertTrue(e.message?.contains("courseId") == true, "理由要写在错误里，实际：${e.message}")
     }
 
-    /** 正文那半：契约刻意不端 `htmlToPlainText` 这个纯函数（`:data` 那份用 jsoup，wasm 编不过） ⇒ 本端自己去掉标签。 */
+    /** 正文转纯文本和各端用同一份，不走接口。 */
     @Test
     fun serveLmsHtmlToPlainTextKeepsTheFourPinnedShapes() = runTest {
-        val api = CampusLmsApi(createToolboxClient(engine = engineFor("unused" to "{}")), "", ApiMode.SERVE)
+        val api = CampusLmsApi(createToolboxClient(engine = engineFor("unused" to "{}")))
         assertEquals("1. 完成习题\n2. 提交报告", api.htmlToPlainText("<p>1. 完成习题<br>2. 提交报告</p>"))
         assertEquals("第一行\n第二行", api.htmlToPlainText("<p>第一行<br>第二行</p>"))
         assertEquals("截止 周五", api.htmlToPlainText("<p>截止\n      周五</p>"))
@@ -192,8 +193,6 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
                     "/api/lms/courses" to """{"code":502,"data":null,"message":"学堂暂时连不上，请稍后再试"}""",
                 ),
             ),
-            "",
-            ApiMode.SERVE,
         )
         val e = assertFailsWith<IllegalStateException> { api.myCourses() }
         assertTrue(e.message?.contains("学堂暂时连不上") == true, "实际：${e.message}")
@@ -222,7 +221,7 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
             }
             respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType to listOf("application/json")))
         }
-        val api = CampusJiaocaiApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusJiaocaiApi(createToolboxClient(engine = engine))
 
         val books = api.search("高等数学")
         assertEquals(
@@ -251,8 +250,6 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
         // `ssno: null` = 这本书没有开放本地全文（不是错误、也不编一个书目号）
         val missing = CampusJiaocaiApi(
             createToolboxClient(engine = engineFor("/api/jiaocai/ssno" to """{"code":0,"data":{"id":"x","ssno":null}}""")),
-            "",
-            ApiMode.SERVE,
         )
         assertNull(missing.fetchSsno(book))
     }
@@ -289,7 +286,7 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
             }
             respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType to listOf("application/json")))
         }
-        val api = CampusJwappScoreApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusJwappScoreApi(createToolboxClient(engine = engine))
 
         // 省略 term = 全部学期：那一发不许自己编一个学期码
         val terms = api.getGrade(null)
@@ -327,8 +324,6 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
                         """{"code":0,"data":{"count":1,"scores":[{"courseName":"大学物理","termCode":"2026-2027-1","zcj":80.0,"xfjd":3.0,"xf":3.0,"djcjlxdm":"","djcjmc":null,"pscj":null,"pscjxs":null,"qmcj":null,"qmcjxs":null,"kch":"PHYS1001","jxbid":"JXB-2","passFlag":true,"examProp":"必修","kclbdm":"01"}]}}""",
                 ),
             ),
-            "",
-            ApiMode.SERVE,
         )
         val noSubItems = sentinel.preciseScores().single()
         assertNull(noSubItems.pscj, "服务端归一过的哨兵值 ⇒ null")
@@ -356,8 +351,6 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
                         """{"code":502,"data":null,"message":"教务会话已失效，请重新登录"}""",
                 ),
             ),
-            "",
-            ApiMode.SERVE,
         )
         val e = assertFailsWith<IllegalStateException> { failing.preciseScores() }
         assertTrue(e.message?.contains("教务会话已失效") == true, "实际：${e.message}")
@@ -378,7 +371,7 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
             val body = if (request.url.parameters["date"] == "2026-10-13") emptyBody else recordsBody
             respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType to listOf("application/json")))
         }
-        val api = CampusIclassfaceApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
+        val api = CampusIclassfaceApi(createToolboxClient(engine = engine))
 
         val records = api.fetchRecords(LocalDate(2026, 10, 14))
         assertEquals(mapOf("date" to "2026-10-14"), calls[0].second, "日期按屏上选中的那一天原样发出去")
@@ -391,24 +384,5 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
 
         // 空表 = 那天确实没有记录（含「还没刷上卡」），**不是**错误
         assertTrue(api.fetchRecords(LocalDate(2026, 10, 13)).isEmpty())
-    }
-
-    /** 这四个域在 campus-api 里没有端点（它们是 `:app` / 桌面直接走 `:data` 的 okhttp 抓的）。 */
-    @Test
-    fun campusApiModeThrowsInsteadOfFakingEmptyData() = runTest {
-        val engine = engineFor(
-            "/api/lms/courses" to """{"code":0,"data":{"courses":[]}}""",
-            "/api/jiaocai/search" to """{"code":0,"data":{"books":[]}}""",
-            "/api/jwapp/scores" to """{"code":0,"data":{"terms":[]}}""",
-            "/api/iclassface/records" to """{"code":0,"data":{"records":[]}}""",
-        )
-        val client = createToolboxClient(engine = engine)
-        // 注意：不传 mode（默认 = CAMPUS_API）
-        assertAllServeOnly {
-            row("lms.myCourses") { CampusLmsApi(client, "").myCourses() }
-            row("jiaocai.search") { CampusJiaocaiApi(client, "").search("高等数学") }
-            row("jwapp.getGrade") { CampusJwappScoreApi(client, "").getGrade(null) }
-            row("iclassface.fetchRecords") { CampusIclassfaceApi(client, "").fetchRecords(LocalDate(2026, 10, 14)) }
-        }
     }
 }

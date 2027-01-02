@@ -27,7 +27,7 @@ class KtorDeepSeekWebTools(
 ) : AgentTools by DeepSeekWebToolLayer(
     localFetch = localFetch,
     own = own,
-    refuse = { url -> KtorAgentWebPolicy.BLOCKED_MESSAGE.takeUnless { KtorAgentWebPolicy.isPublicHttpUrl(url) } },
+    refuse = { url -> AgentWebPolicy.BLOCKED_MESSAGE.takeUnless { AgentWebPolicy.isPublicHttpUrl(url) } },
     send = { endpoint, body -> post(client, apiKey, baseUrl, endpoint, body, current) },
 ) {
     private companion object {

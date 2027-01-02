@@ -1,27 +1,20 @@
 package com.xjtu.toolbox.account
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
@@ -35,31 +28,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.l10n.AccountStrings
+import com.xjtu.toolbox.auth.LoginCard
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.BuildNotice
-import com.xjtu.toolbox.ui.components.LocalBuildNotices
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.adaptive.readableWidth
-import io.github.dzhz.ui.controls.ButtonPhase
-import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.overScrollVertical
-import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.lists.SettingsIcon
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.platform.BackHandler
-import io.github.dzhz.ui.platform.sensitive
-import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.DzhzTheme
 
 // 固定图标配色（与 SettingsColors 同色板）：feature:account 不依赖 feature:settings。
@@ -68,23 +50,6 @@ private val PROFILE_TINT_BLUE = Color(0xFF42A5F5)
 private val PROFILE_TINT_TEAL = Color(0xFF26A69A)
 private val PROFILE_TINT_INDIGO = Color(0xFF5C6BC0)
 private val PROFILE_TINT_ORANGE = Color(0xFFFFA726)
-
-/** 未登录态「我的」页内嵌统一身份认证表单的状态。 */
-data class ProfileInlineLoginState(
-    val username: String,
-    val onUsernameChange: (String) -> Unit,
-    val password: String,
-    val onPasswordChange: (String) -> Unit,
-    val isBusy: Boolean,
-    val error: String? = null,
-    val progress: (() -> Float)? = null,
-    val busyText: String? = null,
-    val title: String? = null,
-    val subtitle: String? = null,
-    val buttonLabel: String? = null,
-    val localHint: String? = null,
-    val onSubmit: () -> Unit,
-)
 
 /** 点击退出登录行后弹出的确认框文案。 */
 data class ProfileLogoutDialogState(
@@ -168,7 +133,7 @@ fun ProfileScreen(
 
             if (!isLoggedIn) {
                 if (inlineLogin != null) {
-                    ProfileInlineLoginCard(inlineLogin, strings)
+                    LoginCard(inlineLogin, Modifier.enterOnce())
                     if (showTips) {
                         Spacer(Modifier.height(PROFILE_GAP))
                         ProfileMenuGroup(Modifier.enterOnce()) { ProfileTipsRow(PROFILE_TINT_ORANGE, onNavigate) }
@@ -343,85 +308,6 @@ fun ProfileScreen(
                 cancel = logoutDialog.cancelLabel ?: commonStrings.cancel,
                 onCancel = { showLogoutDialog = false },
                 danger = logoutDialog.danger,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProfileInlineLoginCard(
-    state: ProfileInlineLoginState,
-    strings: com.xjtu.toolbox.account.l10n.AccountStringsTable,
-) {
-    SolidCard(Modifier.enterOnce().fillMaxWidth(), padding = PaddingValues(20.dp)) {
-        Text(
-            state.title ?: strings.profileUnifiedLoginTitle,
-            style = DzhzTheme.type.title,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            state.subtitle ?: strings.profileUnifiedLoginSubtitle,
-            style = DzhzTheme.type.note,
-            color = DzhzTheme.colors.muted,
-        )
-        BuildNotice(LocalBuildNotices.current.login, Modifier.padding(top = 12.dp))
-        Spacer(Modifier.height(18.dp))
-        TextField(
-            value = state.username,
-            onValueChange = state.onUsernameChange,
-            label = strings.fieldUsernameLabel,
-            singleLine = true,
-            enabled = !state.isBusy,
-            modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-        )
-        Spacer(Modifier.height(12.dp))
-        TextField(
-            value = state.password,
-            onValueChange = state.onPasswordChange,
-            label = strings.fieldPasswordLabel,
-            singleLine = true,
-            enabled = !state.isBusy,
-            modifier = Modifier.fillMaxWidth().sensitive(),
-            password = true,
-        )
-        state.error?.let { msg ->
-            Spacer(Modifier.height(6.dp))
-            Text(
-                msg,
-                color = DzhzTheme.colors.danger,
-                style = DzhzTheme.type.note,
-                modifier = Modifier.padding(start = 4.dp),
-            )
-        }
-        Spacer(Modifier.height(18.dp))
-        PillButton(
-            text = state.buttonLabel ?: strings.loginButton,
-            onClick = state.onSubmit,
-            modifier = Modifier.fillMaxWidth(),
-            primary = true,
-            phase = if (state.isBusy) ButtonPhase.Busy else ButtonPhase.Idle,
-            progress = state.progress,
-            busyText = state.busyText ?: strings.loginBusy,
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Default.Lock,
-                null,
-                Modifier.size(12.dp),
-                tint = DzhzTheme.colors.muted.copy(alpha = 0.6f),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                state.localHint ?: strings.profileUnifiedPasswordLocalHint,
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted.copy(alpha = 0.6f),
-                textAlign = TextAlign.Center,
             )
         }
     }

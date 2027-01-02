@@ -143,9 +143,11 @@ class AgentFileSessions(
             if (lockTitle && !isLocked(id)) rename(id, title, lock = true)
         }
 
-    private fun readIndex(): List<AgentSession> =
-        runCatching { files.read(INDEX_FILE)?.let { AppJson.decodeFromString<List<AgentSession>>(it) } }
-            .getOrNull().orEmpty()
+    /** 读取出错照样抛出：当成空表的话，接着一写就把原来的标题和锁定标记全盖掉了。内容解析不了才按空表重建。 */
+    private fun readIndex(): List<AgentSession> {
+        val raw = files.read(INDEX_FILE) ?: return emptyList()
+        return runCatching { AppJson.decodeFromString<List<AgentSession>>(raw) }.getOrDefault(emptyList())
+    }
 
     private fun writeIndex(list: List<AgentSession>) {
         files.replace(INDEX_FILE, AppJson.encodeToString(list))

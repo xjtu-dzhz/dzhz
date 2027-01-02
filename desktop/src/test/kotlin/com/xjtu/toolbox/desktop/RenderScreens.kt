@@ -80,7 +80,7 @@ import com.xjtu.toolbox.util.todayOnCampus
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
     val outDir = File(args.firstOrNull() ?: "build/screenshots").apply { mkdirs() }
-    // 先清掉上一次的 PNG：Stage 0 那几张（`library-live.png` / `shell-live.png`）是 campus-api 脚手架
+    // 先清掉上一次的 PNG：Stage 0 那几张（`library-live.png` / `shell-live.png`）是 旧脚手架
     // 时代的证据，已经不对应今天的实现 —— 留着只会被当成「现在的桌面端长这样」。
     outDir.listFiles { f -> f.isFile && f.name.endsWith(".png") }?.forEach { it.delete() }
 

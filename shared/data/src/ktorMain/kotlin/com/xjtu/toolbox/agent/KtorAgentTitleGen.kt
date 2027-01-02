@@ -108,7 +108,7 @@ private fun isBlockedImageIpv4(host: String): Boolean {
     val match = IPV4_HOST.matchEntire(host) ?: return false
     val octets = match.groupValues.drop(1).map { it.toIntOrNull() ?: return true }
     if (octets.any { it !in 0..255 }) return true
-    return KtorAgentWebPolicy.isNonPublicIpLiteral(host)
+    return AgentWebPolicy.isNonPublicIpLiteral(host)
 }
 
 /**
@@ -149,7 +149,7 @@ private suspend fun resolvesToPublicIps(
     } catch (_: Exception) {
         return false
     }
-    return ips.isNotEmpty() && ips.none(KtorAgentWebPolicy::isNonPublicIpLiteral)
+    return ips.isNotEmpty() && ips.none(AgentWebPolicy::isNonPublicIpLiteral)
 }
 
 private suspend fun readImageBytes(

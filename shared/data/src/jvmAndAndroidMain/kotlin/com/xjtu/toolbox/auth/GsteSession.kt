@@ -24,6 +24,6 @@ class GsteSession : CasSiteSession("gste", "研究生评教", mustUseWebVpn = tr
 
     companion object {
         const val LOGIN_URL = "https://cas.xjtu.edu.cn/login?TARGET=http%3A%2F%2Fgste.xjtu.edu.cn%2Flogin.do"
-        const val LIST_URL = "http://gste.xjtu.edu.cn/app/sshd4Stu/list.do"
+        const val LIST_URL = com.xjtu.toolbox.judge.GraduateJudgeApi.LIST_URL
     }
 }

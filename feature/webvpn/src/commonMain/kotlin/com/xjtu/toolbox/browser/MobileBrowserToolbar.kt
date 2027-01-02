@@ -48,7 +48,8 @@ fun MobileBrowserToolbar(
     vpn: com.xjtu.toolbox.webvpn.WebVpnCodec,
     isWebVpn: Boolean,
     progress: Float?,
-    desktop: Boolean,
+    /** null = 这一页不提供「桌面版」。 */
+    desktop: Boolean?,
     siteDark: Boolean?,
     onClose: () -> Unit,
     onRefresh: () -> Unit,
@@ -86,7 +87,7 @@ fun MobileBrowserToolbar(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (host.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (currentUrl.startsWith("https://")) {
+                        if (currentUrl.startsWith("https://", ignoreCase = true)) {
                             Icon(
                                 Icons.Default.Lock, contentDescription = null,
                                 tint = DzhzTheme.colors.muted,
@@ -113,12 +114,12 @@ fun MobileBrowserToolbar(
                         icon = { Icon(Icons.Default.MoreHoriz, contentDescription = common.more) },
                     ) {
                         option(common.refresh, icon = Icons.Default.Refresh, onClick = onRefresh)
-                        option(
+                        if (desktop != null) option(
                             if (desktop) strings.switchToMobile else strings.desktopSite,
                             icon = Icons.Default.DesktopWindows,
                             onClick = onToggleDesktop,
                         )
-                        val isWeb = currentUrl.startsWith("http")
+                        val isWeb = currentUrl.startsWith("http", ignoreCase = true)
                         if (isWeb && siteDark != null && onToggleSiteDark != null) {
                             option(
                                 if (siteDark) strings.siteDarkOff else strings.siteDarkOn,
@@ -166,10 +167,12 @@ fun MobileBrowserError(
     openOriginal: (() -> Unit)?,
     modifier: Modifier = Modifier,
     openInWebVpn: (() -> Unit)? = null,
+    /** 重试已经发出、还没有结果：按钮换成加载圈。 */
+    retrying: Boolean = false,
 ) {
     val strings = WebVpnStrings.current
     io.github.dzhz.ui.feedback.ErrorState(
-        message, retry, modifier,
+        message, retry, modifier, retrying = retrying,
         secondaryAction = if (openOriginal == null && openInWebVpn == null) null else {
             {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -7,6 +7,7 @@ import com.xjtu.toolbox.calendar.LoadedCalendarImage
 import com.xjtu.toolbox.calendar.SchoolCalendarImage
 import com.xjtu.toolbox.calendar.SchoolCalendarImages
 import com.xjtu.toolbox.campus.schoolCalendarBytes
+import com.xjtu.toolbox.campus.schoolCalendarPage
 import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -49,7 +50,7 @@ internal suspend fun shareIosBytes(name: String, bytes: ByteArray): Boolean {
 /** 教务处的校历原图。取过的留在系统缓存目录，换图时地址会变，不用管过期。 */
 internal object IosCalendarImages : CalendarImageSource {
     override suspend fun refresh(): List<SchoolCalendarImage> = withContext(Dispatchers.IO) {
-        val html = schoolCalendarBytes(SchoolCalendarImages.PAGE_URL).decodeToString()
+        val html = schoolCalendarPage(SchoolCalendarImages.PAGE_URL)
         SchoolCalendarImages.parse(html).also(SchoolCalendarImages::rememberImages)
     }
 

@@ -54,7 +54,7 @@ import io.github.dzhz.ui.theme.SemanticColors
  *
  * [canPay] / [canCancel] 是「这一端做不做得到」，与订单模型自己的同名字段（服务端允不允许）是两回事。
  *
- * 订单字段缺失时这块 UI 会如实留白：campus-api 的订单明细没有场地名与场馆名
+ * 订单字段缺失时这块 UI 会如实留白：订单明细可能没有场地名与场馆名
  *（见 `CampusVenueApi` 的 KDoc），于是 [OrderCard] 的行摘要落到「暂无场地明细」、
  * 标题落到「体育场馆订单」——这是 :app 原本就有的兜底，不是新编出来的内容。
  */
@@ -191,7 +191,7 @@ private fun OrderCard(
             }
 
             // 场地明细：空的明细行不参与拼接，字段缺失时不要把空串冒充成一条明细
-            //（campus-api 的订单没有 areaName，不过滤会画出一个光秃秃的「、」）
+            //（有的订单没有 areaName，不过滤会画出一个光秃秃的「、」）
             val summary = order.details
                 .map { detail ->
                     listOf(detail.date, detail.timeSlot, detail.areaName)

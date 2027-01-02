@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import kotlinx.io.IOException
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.util.safeStringOrNull
 import io.ktor.http.Url
@@ -57,6 +59,23 @@ private fun extractMarkedUrlMap(data: JsonObject): Map<String, String> = buildMa
     }
 }
 
+private val mimePattern = Regex("[a-zA-Z0-9!#$&^_.+*-]+/[a-zA-Z0-9!#$&^_.+*-]+")
+
+/**
+ * 附件的类型，顺带核对收到的是不是附件本身：文件不在了、要重新登录时学堂也会回 200 的网页，存下来只会打不开，这时抛出。
+ * [prefix] 是正文开头的一段。
+ */
+internal fun lmsAttachmentMime(name: String, expectedMime: String, contentType: String?, prefix: ByteArray): String {
+    val requested = expectedMime.substringBefore(';').trim().lowercase().takeIf(mimePattern::matches)
+    val received = contentType?.substringBefore(';')?.trim()?.lowercase()?.takeIf(mimePattern::matches)
+    val html = requested == "text/html" || name.substringAfterLast('.').lowercase() in setOf("html", "htm")
+    val preview = prefix.decodeToString(endIndex = minOf(256, prefix.size)).trimStart('\uFEFF', ' ', '\r', '\n', '\t')
+    if (!html && (received == "text/html" || preview.startsWith("<!doctype html", true) || preview.startsWith("<html", true))) {
+        throw IOException(SharedDataStrings.current.lmsAttachmentMissing)
+    }
+    return requested ?: received ?: "application/octet-stream"
+}
+
 /** 仅思源学堂同源图片携带登录态，其余内联图片统一走匿名通道。 */
 internal suspend fun readLmsInlineImage(
     raw: String,
@@ -82,6 +101,8 @@ private fun parseSafeImageUrl(raw: String): Url? {
         raw.startsWith("//") -> return null
         raw.startsWith("/") -> LMS_SITE_URL + raw
         raw.startsWith("https://", ignoreCase = true) -> raw
+        // 老课件里的校内图片还写着 http，学校的站点都有 https
+        raw.startsWith("http://", ignoreCase = true) && isCampusImage(raw) -> "https" + raw.substring("http".length)
         else -> return null
     }
     val target = runCatching { Url(absolute) }.getOrNull() ?: return null
@@ -91,4 +112,9 @@ private fun parseSafeImageUrl(raw: String): Url? {
         target.user == null &&
         target.password == null
     return target.takeIf { valid }
+}
+
+private fun isCampusImage(raw: String): Boolean {
+    val host = runCatching { Url(raw) }.getOrNull()?.takeIf { it.port == 80 }?.host?.lowercase() ?: return false
+    return host == "xjtu.edu.cn" || host.endsWith(".xjtu.edu.cn")
 }

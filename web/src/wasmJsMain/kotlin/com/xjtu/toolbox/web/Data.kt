@@ -15,11 +15,8 @@ import kotlin.time.TimeSource
 
 /** :web 的数据入口。 */
 
-/** 同源基址：留空 ⇒ 页面请求 `/api/...`，由 webpack dev-server（开发）/ nginx（生产）同源反代到`127.0.0.1:3099`。 */
+/** 同源基址：留空 ⇒ 页面请求 `/api/...`，页面本来就由 `:server` 托管；开发时由 webpack dev-server 转给它。 */
 const val API_BASE: String = ""
-
-/** 直连基址：只用来在自检屏上当场证明 CORS 真的会说 no。 */
-const val DIRECT_BASE: String = "http://127.0.0.1:3099"
 
 /** 当前页面的 query string（深链与自检屏用），给无头浏览器截图也靠它。 */
 @JsFun("() => window.location.search")

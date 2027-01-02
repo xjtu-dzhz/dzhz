@@ -51,8 +51,6 @@ class ServeJwxtScheduleMergedApiTest {
         createToolboxClient(
             engine = engineFor("/api/jwxt/schedule" to mergedBody, calls = calls),
         ),
-        "",
-        ApiMode.SERVE,
     )
 
     /** 已合并的那一份解回 `:core` 的两个列表（`SourceSchedule`），字段与枚举零转换。 */
@@ -105,7 +103,7 @@ class ServeJwxtScheduleMergedApiTest {
 
     /** 形状没对上就抛错，不是回一份空课表。 */
     @Test
-    fun missingListsAndCampusApiModeThrow() = runTest {
+    fun missingListsThrow() = runTest {
         // 少了 `courses` 那一格（服务端换形状 / 打到了别的端点）
         val missingCourses = CampusJwxtScheduleApi(
             createToolboxClient(
@@ -114,8 +112,6 @@ class ServeJwxtScheduleMergedApiTest {
                         """{"code":0,"data":{"term":"2026-2027-1","count":0,"changes":[]}}""",
                 ),
             ),
-            "",
-            ApiMode.SERVE,
         )
         assertFailsWith<IllegalStateException> { missingCourses.mergedSchedule("2026-2027-1") }
 
@@ -127,16 +123,7 @@ class ServeJwxtScheduleMergedApiTest {
                         """{"code":0,"data":{"term":"2026-2027-1","count":0,"courses":[]}}""",
                 ),
             ),
-            "",
-            ApiMode.SERVE,
         )
         assertFailsWith<IllegalStateException> { missingChanges.mergedSchedule("2026-2027-1") }
-
-        // 非 serve 形态（默认 = CAMPUS_API）：直接抛，不返回空表
-        val campusApi = CampusJwxtScheduleApi(
-            createToolboxClient(engine = engineFor("/api/jwxt/schedule" to mergedBody)),
-            "",
-        )
-        assertFailsWith<UnsupportedOperationException> { campusApi.mergedSchedule("2026-2027-1") }
     }
 }

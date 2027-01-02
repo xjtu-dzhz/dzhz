@@ -71,12 +71,10 @@ internal fun ShellTarget.toWeb(): WebTarget? = when (this) {
     }
 }
 
-/** Web 那一份 tab 集合（五格与 `:app` 的 `BottomTab` 一致）；campus-api 形态没有小岱的取数，那一格不画。 */
-internal fun webTabs(serveMode: Boolean = true): ShellTabs =
-    if (serveMode) WEB_SHELL_TABS else WEB_CAMPUS_API_TABS
-
-private val WEB_CAMPUS_API_TABS: ShellTabs
-    get() = ShellTabs(WEB_SHELL_TABS.tabs.filterNot { it.target == ShellTarget.App(AppRoute.Agent) })
+/** Web 那一份 tab 集合（五格与 `:app` 的 `BottomTab` 一致）；关掉小岱时不画那一格。 */
+internal fun webTabs(withAgent: Boolean = true): ShellTabs =
+    if (withAgent) WEB_SHELL_TABS
+    else ShellTabs(WEB_SHELL_TABS.tabs.filterNot { it.target == ShellTarget.App(AppRoute.Agent) })
 
 /** 见 [webTabs]。 */
 internal val WEB_SHELL_TABS: ShellTabs

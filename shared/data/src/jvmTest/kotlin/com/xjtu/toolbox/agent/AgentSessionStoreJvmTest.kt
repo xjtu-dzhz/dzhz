@@ -218,7 +218,7 @@ class AgentSessionStoreJvmTest {
             "中文id",
         )
         badIds.forEach { badId ->
-            assertFalse(AgentSessionStore.isValidSessionId(badId), "应判定为非法 id：$badId")
+            assertFalse(AgentFileSessions.isValidSessionId(badId), "应判定为非法 id：$badId")
             assertNull(s.load(badId), "非法 id 读取应返回 null：$badId")
             assertFailsWith<IllegalArgumentException>("非法 id 保存应抛异常：$badId") {
                 s.save(badId, StoredConversation(), "坏会话")

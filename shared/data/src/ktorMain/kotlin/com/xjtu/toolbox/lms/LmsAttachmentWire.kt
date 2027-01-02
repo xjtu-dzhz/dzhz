@@ -30,8 +30,6 @@ internal data class LmsAttachment(val bytes: ByteArray, val mime: String)
 
 internal fun isLmsMediaUrl(url: String) = casAtSite(url, "media.xjtu.edu.cn")
 
-private val mimePattern = Regex("[a-zA-Z0-9!#$&^_.+*-]+/[a-zA-Z0-9!#$&^_.+*-]+")
-
 internal fun lmsMediaLocation(response: CasResponse): Url? {
     if (response.code !in setOf(301, 302, 303, 307, 308)) return null
     val location = response.casHeader(HttpHeaders.Location) ?: return null
@@ -88,17 +86,8 @@ private fun attachmentUrl(raw: String): String {
     return url
 }
 
-private fun attachmentMime(name: String, expectedMime: String, headers: Headers, bytes: ByteArray): String {
-    val requested = expectedMime.substringBefore(';').trim().lowercase().takeIf(mimePattern::matches)
-    val received = headers[HttpHeaders.ContentType]?.substringBefore(';')?.trim()?.lowercase()
-        ?.takeIf(mimePattern::matches)
-    val html = requested == "text/html" || name.substringAfterLast('.').lowercase() in setOf("html", "htm")
-    val preview = bytes.decodeToString(endIndex = minOf(256, bytes.size)).trimStart('\uFEFF', ' ', '\r', '\n', '\t')
-    if (!html && (received == "text/html" || preview.startsWith("<!doctype html", true) || preview.startsWith("<html", true))) {
-        throw IOException(SharedDataStrings.current.lmsAttachmentMissing)
-    }
-    return requested ?: received ?: "application/octet-stream"
-}
+private fun attachmentMime(name: String, expectedMime: String, headers: Headers, bytes: ByteArray): String =
+    lmsAttachmentMime(name, expectedMime, headers[HttpHeaders.ContentType], bytes)
 
 /** 直连附件与匿名媒体跳转共用的流式写入器。 */
 internal class LmsDownloadBody(

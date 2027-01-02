@@ -18,7 +18,7 @@ class ChatCompletionFrameTest {
 
     @Test fun errorsTakePrecedence() {
         val failure = assertNotNull(ChatCompletionFrame.parse("""data: {"error":{"message":"failed","code":401},"choices":[{"delta":{"content":"discard"}}]}"""))
-        assertEquals("failed（401）", failure.error)
+        assertEquals("failed" to "401", failure.error to failure.errorCode)
         assertNull(failure.content)
         assertEquals("bad", ChatCompletionFrame.parse("""data: {"error":"bad"}""")?.error)
     }

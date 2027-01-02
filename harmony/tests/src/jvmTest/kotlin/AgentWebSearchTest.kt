@@ -122,7 +122,7 @@ class AgentWebSearchTest {
             "http://[::1/",
         )
         blocked.forEach { url ->
-            assertFalse(KtorAgentWebPolicy.isPublicHttpUrl(url), "Expected blocked: $url")
+            assertFalse(AgentWebPolicy.isPublicHttpUrl(url), "Expected blocked: $url")
         }
 
         val allowed = listOf(
@@ -137,19 +137,19 @@ class AgentWebSearchTest {
             "http://[::ffff:8.8.8.8]/",
         )
         allowed.forEach { url ->
-            assertTrue(KtorAgentWebPolicy.isPublicHttpUrl(url), "Expected allowed: $url")
+            assertTrue(AgentWebPolicy.isPublicHttpUrl(url), "Expected allowed: $url")
         }
     }
 
     @Test
     fun dnsResolutionHookBlocksPrivateAndEmptyResolutions() = runBlocking {
         assertFailsWith<IllegalArgumentException> {
-            KtorAgentWebPolicy.requirePublicHttpUrl("https://rebind.example.com/") { listOf("93.184.216.34", "10.0.0.8") }
+            AgentWebPolicy.requirePublicHttpUrl("https://rebind.example.com/") { listOf("93.184.216.34", "10.0.0.8") }
         }
         assertFailsWith<IllegalArgumentException> {
-            KtorAgentWebPolicy.requirePublicHttpUrl("https://empty.example.com/") { emptyList() }
+            AgentWebPolicy.requirePublicHttpUrl("https://empty.example.com/") { emptyList() }
         }
-        val ok = KtorAgentWebPolicy.requirePublicHttpUrl("https://public.example.com/") { listOf("93.184.216.34") }
+        val ok = AgentWebPolicy.requirePublicHttpUrl("https://public.example.com/") { listOf("93.184.216.34") }
         assertEquals("public.example.com", ok.host)
     }
 
@@ -323,7 +323,7 @@ class AgentWebSearchTest {
               </ul>
             </body></html>
         """.trimIndent()
-        val rows = KtorWechatSearch.parseResults(html, limit = 2, baseUrl = "https://weixin.sogou.com/weixin?type=2&query=x")
+        val rows = SogouWechat.parseResults(html, limit = 2, baseUrl = "https://weixin.sogou.com/weixin?type=2&query=x")
         assertEquals(2, rows.size)
         assertEquals("校历 & 放假中", rows[0].title)
         assertEquals("https://weixin.sogou.com/link?url=article1&type=2", rows[0].link)
@@ -349,8 +349,8 @@ class AgentWebSearchTest {
               </body>
             </html>
         """.trimIndent()
-        assertEquals("西安交大 & 通知", KtorAgentWebPolicy.extractTitle(wechatHtml))
-        val text = KtorAgentWebPolicy.extractArticleText(wechatHtml, "https://mp.weixin.qq.com/s/abc")
+        assertEquals("西安交大 & 通知", AgentWebPolicy.extractTitle(wechatHtml))
+        val text = AgentWebPolicy.extractArticleText(wechatHtml, "https://mp.weixin.qq.com/s/abc")
         assertTrue(text.contains("第一段：校历已发布"), text)
         assertTrue(text.contains("第二段： <测试>&符号\n换行后继续 显示。"), text)
         assertFalse(text.contains("壳标题不应出现在正文"), text)
@@ -367,14 +367,14 @@ class AgentWebSearchTest {
               <footer>忽略页脚</footer>
             </body></html>
         """.trimIndent()
-        val generalText = KtorAgentWebPolicy.extractArticleText(generalHtml, "http://dean.xjtu.edu.cn/")
+        val generalText = AgentWebPolicy.extractArticleText(generalHtml, "http://dean.xjtu.edu.cn/")
         assertTrue(generalText.contains("教务公告"), generalText)
         assertTrue(generalText.contains("[教务处](http://dean.xjtu.edu.cn/info.html)"), generalText)
         assertFalse(generalText.contains("忽略导航"), generalText)
         assertFalse(generalText.contains("captcha()"), generalText)
         assertFalse(generalText.contains("忽略页脚"), generalText)
 
-        val truncated = KtorAgentWebPolicy.truncateMarkdown("abcdef", maxLength = 3)
+        val truncated = AgentWebPolicy.truncateMarkdown("abcdef", maxLength = 3)
         assertTrue(truncated.startsWith("abc"))
         assertTrue(truncated.contains("truncated"))
     }
@@ -397,9 +397,9 @@ class AgentWebSearchTest {
         }
 
         // WeChat empty #js_content / environment warning reports wechat_blocked.
-        assertTrue(KtorAgentWebPolicy.looksLikeWeChatBlock("<html>环境异常</html>"))
-        assertTrue(KtorAgentWebPolicy.looksLikeWeChatBlock("""<div id="js_content"></div>"""))
-        assertFalse(KtorAgentWebPolicy.looksLikeWeChatBlock("<html><p>普通网页</p></html>"))
+        assertTrue(AgentWebPolicy.looksLikeWeChatBlock("<html>环境异常</html>"))
+        assertTrue(AgentWebPolicy.looksLikeWeChatBlock("""<div id="js_content"></div>"""))
+        assertFalse(AgentWebPolicy.looksLikeWeChatBlock("<html><p>普通网页</p></html>"))
 
         // Sogou jump link returning captcha must not be retried with extraOffset or APP_UA.
         var jumpHits = 0
@@ -491,7 +491,7 @@ class AgentWebSearchTest {
             // Fetch: SSRF rejected before localFetch/network; WeChat goes to localFetch; others go to DeepSeek.
             assertEquals(ToolReply.badFormat("url", "http(s)://…"), tools.execute("web_fetch", """{"url":"file:///etc/passwd"}"""))
             assertEquals(
-                ToolReply.failed("web_fetch", KtorAgentWebPolicy.BLOCKED_MESSAGE),
+                ToolReply.failed("web_fetch", AgentWebPolicy.BLOCKED_MESSAGE),
                 tools.execute("web_fetch", """{"url":"http://127.0.0.1/secret"}"""),
             )
             assertEquals("本地公众号正文", tools.execute("web_fetch", """{"url":"https://mp.weixin.qq.com/s/a"}"""))

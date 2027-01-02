@@ -49,6 +49,7 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureLmsWebSso
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.ensureYwtbWebSso
+import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.browser.BrowserScreen
 import com.xjtu.toolbox.browser.SchoolLinksScreen
 import com.xjtu.toolbox.browser.browserEntryUrl
@@ -1216,21 +1217,6 @@ private fun diagnosticsText(context: android.content.Context, startup: String?):
 private fun jiaocaiSite(loginState: AppLoginState): SiteSession? =
     loginState.sessionManager?.getSiteOrNull("jiaocai")?.takeIf { loginState.hasCredentials }
 
-private fun siteKeyForHost(host: String): String = when {
-    host == "dzpz.xjtu.edu.cn" -> "dzpz"
-    "tyxylp.xjtu.edu.cn" in host -> "fitness"
-    "rg.lib.xjtu.edu.cn" in host -> "library"
-    "jwapp.xjtu.edu.cn" in host -> "jwapp"
-    "ywtb.xjtu.edu.cn" in host || "workflow.xjtu.edu.cn" in host -> "ywtb"
-    "ncard.xjtu.edu.cn" in host -> "campus_card"
-    "kq.xjtu.edu.cn" in host -> "new_attendance"
-    // 学堂与它的移动端站点（作业提交页在那儿）同一个站点会话：不写这一条会落到 else 的
-    // 「jwxt」，虽然眼下两者都锁在 NORMAL backend、拿的是同一罐 cookie，但那是巧合不是语义。
-    "lms-new.xjtu.edu.cn" in host || "lms-h5.xjtu.edu.cn" in host -> "lms"
-    "202.117.17.144" in host -> "venue"
-    else -> "jwxt"
-}
-
 /**
  * 把通知、活动、网页转给小岱：开新对话，问题填进输入框、页面内容挂成「附带」标签，
  * 由用户自己改一改再点发送（不替他发）。
@@ -1260,7 +1246,7 @@ private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, 
     // 走网关（#1020）。cookie 注入仍受 restrictToSchool 白名单约束，目录自己的域拿不到任何会话 cookie。
     val carriesSession = browserCarriesCampusSession(host, destinationHost, browser.url)
     val site = if (carriesSession) {
-        manager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
+        manager?.getSiteOrNull(com.xjtu.toolbox.browser.BrowserDestination(browser.url, browser.then).site.siteKey())
             ?: manager?.getSiteOrNull("jwxt")
     } else {
         null

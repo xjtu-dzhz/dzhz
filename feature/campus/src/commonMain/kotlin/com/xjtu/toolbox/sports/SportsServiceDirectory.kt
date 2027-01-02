@@ -43,12 +43,13 @@ fun sportsHomeGroups(vm: CampusSportsViewModel): List<SportsServiceGroup> {
             SportsService(CampusStrings.current.sportsDirRunScores, CampusStrings.current.sportsDirRunScoresSub, Icons.Outlined.Insights) { vm.enter(SportsDestination.Run()) },
             SportsService(CampusStrings.current.sportsDirRunRules, CampusStrings.current.sportsDirRunRulesSub, Icons.AutoMirrored.Outlined.Rule) { vm.enter(SportsDestination.RunRules) },
         )),
-        SportsServiceGroup(CampusStrings.current.sportsDirFitness, fitnessColor, listOf(
+        SportsServiceGroup(CampusStrings.current.sportsDirFitness, fitnessColor, listOfNotNull(
             fitness(CampusStrings.current.sportsTitleFitness, CampusStrings.current.sportsDirFitnessScoresSub, Icons.Outlined.Assessment, SportsDestination.Fitness, module = "一年多测成绩"), // l10n-ignore
             fitness(CampusStrings.current.sportsTitleGraduation, CampusStrings.current.sportsDirFitnessGradSub, Icons.Outlined.School, SportsDestination.Graduation),
             SportsService(CampusStrings.current.sportsDirStandards, CampusStrings.current.sportsDirStandardsSub, Icons.Outlined.Equalizer) { vm.enter(SportsDestination.Standards) },
             fitness(CampusStrings.current.sportsTitleNotices, CampusStrings.current.sportsDirNoticesSub, Icons.Outlined.Campaign, SportsDestination.Notices()),
-            fitness(CampusStrings.current.sportsTitleQrcode, CampusStrings.current.sportsDirQrSub, Icons.Outlined.QrCode2, SportsDestination.QrCode),
+            fitness(CampusStrings.current.sportsTitleQrcode, CampusStrings.current.sportsDirQrSub, Icons.Outlined.QrCode2, SportsDestination.QrCode)
+                .takeIf { vm.hasFitnessQrCode },
         )),
         SportsServiceGroup(CampusStrings.current.sportsTitleCourses, courseColor, listOf(
             SportsService(CampusStrings.current.sportsDirCourseQuery, CampusStrings.current.sportsDirCourseQuerySub, Icons.Outlined.SportsBasketball) { vm.enter(SportsDestination.Courses()) },

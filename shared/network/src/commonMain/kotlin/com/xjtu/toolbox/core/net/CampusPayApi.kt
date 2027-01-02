@@ -13,12 +13,10 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 付款码（`ncard.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [PaymentCodeSource]。 */
+/** 付款码（`ncard.xjtu.edu.cn`）的网页端取数，走 `:server`（`docs/api-contract.md`），实现 [PaymentCodeSource]。 */
 class CampusPayApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
-    private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : PaymentCodeSource {
 
     /** 见类 KDoc：勾选同步端了（`POST /api/pay/vouchers/select`）⇒ 屏上那几行券照旧可勾。 */
@@ -28,7 +26,6 @@ class CampusPayApi(
     override fun authenticate() = Unit
 
     override suspend fun getBarCode(): String {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.payFetchCode, baseUrl, CODE_PATH)
         val barCode = data["barCode"].safeString().trim()
         if (barCode.isEmpty()) {
@@ -40,7 +37,6 @@ class CampusPayApi(
     }
 
     override suspend fun getVouchers(): List<PaymentVoucher> {
-        requireServe()
         val data = client.serveData(NetworkStrings.current.couponLoadList, baseUrl, VOUCHERS_PATH)
         return data.arr("vouchers").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
@@ -62,17 +58,12 @@ class CampusPayApi(
 
     /** 见类 KDoc：端点是 `POST /api/pay/vouchers/select`，body 只有一格 `{showCardIds}`（顺序取调用方给的先后，去重去空白；空表也照发——取消全部勾选就是空表）。 */
     override suspend fun updateVoucherStatus(selectedIds: Collection<String>) {
-        requireServe()
         val ids = selectedIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val body = buildJsonObject {
             put("showCardIds", buildJsonArray { ids.forEach { add(it) } })
         }.toString()
         val outcome = client.serveAction(baseUrl, VOUCHERS_SELECT_PATH, body)
         if (!outcome.ok) error(NetworkStrings.current.paySyncVouchersFailed(outcome.message))
-    }
-
-    private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("campus pay", "$CODE_PATH + $VOUCHERS_PATH + $VOUCHERS_SELECT_PATH")
     }
 }
 
