@@ -10,6 +10,7 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.RecordRows
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -34,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.util.campusDateTimeOf
@@ -114,7 +114,14 @@ private fun LazyListScope.sessionItems(
     }
     model.pinned?.let { pinned ->
         item(key = pinned.id) {
-            SessionRow(pinned, pinned.id == currentId, onSelect = { onSelect(pinned.id) }, icon = Icons.Default.Notifications)
+            RecordRows(
+                items = listOf(pinned),
+                current = if (pinned.id == currentId) 0 else -1,
+                title = { it.title },
+                note = { formatSessionTime(it.updatedAt) },
+                onClick = { onSelect(it.id) },
+                leading = { Icon(Icons.Default.Notifications, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted) },
+            )
         }
     }
     model.sections.forEach { section ->
@@ -127,35 +134,45 @@ private fun LazyListScope.sessionItems(
                 color = DzhzTheme.colors.muted,
             )
         }
-        section.sessions.forEach { session ->
-            item(key = session.id) {
-                SessionRow(
-                    session,
-                    session.id == currentId,
-                    onSelect = { onSelect(session.id) },
-                    onLongClick = { onLongPress(session) },
+        if (section.group == SessionGroup.EARLIER) {
+            section.sessions.forEach { session ->
+                item(key = session.id) {
+                    SessionRow(
+                        session = session,
+                        isCurrent = session.id == currentId,
+                        onSelect = { onSelect(session.id) },
+                        onLongClick = { onLongPress(session) },
+                    )
+                }
+            }
+        } else {
+            item(key = "section-${section.group.name}") {
+                RecordRows(
+                    items = section.sessions,
+                    current = section.sessions.indexOfFirst { it.id == currentId },
+                    title = { it.title },
+                    note = { formatSessionTime(it.updatedAt) },
+                    onClick = { onSelect(it.id) },
+                    onLongClick = { onLongPress(it) },
                 )
             }
         }
     }
 }
 
-/** 一条会话：标题和时间，正开着的那条垫一层淡底。没有 [onLongClick] 就不响应长按。 */
+/** 较早分组的惰性行：条数可能很多，保持按需组合。 */
 @Composable
 private fun SessionRow(
     session: AgentSession,
     isCurrent: Boolean,
     onSelect: () -> Unit,
-    modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
-    icon: ImageVector? = null,
+    onLongClick: () -> Unit,
 ) {
     val fill by animateColorAsState(if (isCurrent) DzhzTheme.colors.fill else Color.Transparent, tween(200), label = "sessionRow")
     ListRow(
         session.title,
-        modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(fill),
+        Modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(fill),
         note = formatSessionTime(session.updatedAt),
-        leading = icon?.let { { Icon(it, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted) } },
         titleWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
         titleLines = 1,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),

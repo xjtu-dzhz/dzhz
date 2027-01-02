@@ -111,21 +111,22 @@ object CampusProbe {
     /**
      * 判一次校内外并切 [manager] 的访问模式：校外时只在校内可达的站点走内置 WebVPN。没网时不改判。
      * 桌面与 serve 用；安卓有带缓存与复查的那一套（`AppLoginState.detectCampusNetwork`）。
-     * [forced] 非空（用户在设置里指定了连接模式）就跳过探测，直接用它。
+     * [forced] 非空（用户在设置里指定了连接模式）就跳过探测，直接用它。返回 false 表示没网、没判出来。
      */
-    suspend fun applyAccessMode(manager: SessionManager, forced: AccessMode? = null) {
+    suspend fun applyAccessMode(manager: SessionManager, forced: AccessMode? = null): Boolean {
         manager.unsettleAccessMode()
         try {
             if (forced != null) {
                 manager.recordDiagnostic("INFO", "network", "连接模式手动指定：$forced")
                 manager.onNetworkChanged(forced)
-                return
+                return true
             }
             val verdict = detect(ywtbToken)
             manager.recordDiagnostic("INFO", "network", "校内外判定：${verdict.why}")
             if (!verdict.offline) {
                 manager.onNetworkChanged(if (verdict.onCampus) AccessMode.NORMAL else AccessMode.WEBVPN)
             }
+            return !verdict.offline
         } finally {
             manager.settleAccessMode()
         }

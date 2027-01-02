@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -140,7 +141,7 @@ internal fun WebSchedulePage(
                     if (loading) strings.scheduleOwnerLoading
                     else strings.scheduleOwnerUnavailable,
                 )
-                TextLink(text = strings.scheduleRetry, onClick = { reset() })
+                TextLink(text = CommonStrings.current.retry, onClick = { reset() })
             } else {
                 UnassignedCourses(host, active)
             }

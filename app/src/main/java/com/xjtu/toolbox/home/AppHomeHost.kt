@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.l10n.L10nFormat
 import android.app.Activity
 import android.content.Context
 import com.xjtu.toolbox.notification.AutoDndScheduler
@@ -44,7 +45,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import java.util.Locale
 import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 首页在 `:app` 这一端：宿主面（[host]）+ 主页设置抽屉的开关。 */
@@ -203,7 +203,7 @@ internal fun rememberAppHome(
     ) else null
 
     val today = campusNow.date.toJavaTime()
-    val weekDay = today.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.CHINESE)
+    val weekDay = L10nFormat.weekdayFull(campusNow.date.dayOfWeek)
 
     // 待办与消息摘要放进首页头卡。
     val inboxVersion = com.xjtu.toolbox.inbox.InboxStore.version

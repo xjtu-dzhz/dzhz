@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.attendance.FaceCheckInPolicy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -134,7 +135,7 @@ private fun KtorFaceVerification(
     RoundDialog(
         show = handle.cameraConfirming,
         title = dataStrings.ktorFaceCameraDialogTitle,
-        summary = dataStrings.ktorFaceCameraDialogBody(KtorFaceCheckInPolicy.HOST),
+        summary = dataStrings.ktorFaceCameraDialogBody(FaceCheckInPolicy.HOST),
         onDismissRequest = { handle.decideFaceCamera(false) },
     ) {
         DialogButtons(

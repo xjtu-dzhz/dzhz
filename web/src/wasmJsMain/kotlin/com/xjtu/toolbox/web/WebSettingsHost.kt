@@ -39,6 +39,7 @@ internal class WebSettingsHost(
     private val archive: WebArchiveActions,
     private val apiClient: HttpClient? = null,
     private val demo: Boolean = false,
+    override val changelog: List<ChangelogEntry> = emptyList(),
 ) : SettingsHost {
 
     override val versionText: String get() = WebStrings.current.archiveAppVersion
@@ -61,9 +62,6 @@ internal class WebSettingsHost(
         add(SettingsRow.WIDE_NAVIGATION)
         add(SettingsRow.SCHEDULE_ATTENDANCE)
     }
-
-    /** 本端没有更新日志（`:app` 的 `AppChangelog` 在更新域里）⇒ 那一行不画。 */
-    override val changelog: List<ChangelogEntry> = emptyList()
 
     /** 见类 KDoc：本端只有教务一个课表来源 ⇒ 空表 ⇒ 那一行不画。 */
     override val scheduleSourceOptions: List<ScheduleSourceOption> = emptyList()

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -129,9 +130,9 @@ fun WebServeSessionScreen(
     ) {
         Row {
             Text(strings.serveSessionTitle, color = colors.ink, fontSize = TextSizes.Title, modifier = Modifier.weight(1f))
-            TextLink(text = strings.serveSessionBack, onClick = onBack, chevron = true, enabled = !busy)
+            TextLink(text = CommonStrings.current.back, onClick = onBack, chevron = true, enabled = !busy)
             if (!busy) {
-                TextLink(text = strings.serveSessionSettings, onClick = onOpenSettings)
+                TextLink(text = CommonStrings.current.settings, onClick = onOpenSettings)
                 TextLink(text = strings.serveSessionAccounts, onClick = onOpenAccounts)
             }
         }

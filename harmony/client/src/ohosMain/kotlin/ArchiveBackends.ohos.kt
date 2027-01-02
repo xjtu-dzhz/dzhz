@@ -6,7 +6,6 @@ import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.harmony.Host
 import com.xjtu.toolbox.harmony.PHONE_VERSION
 import com.xjtu.toolbox.harmony.attemptUnlessCancelled
-import com.xjtu.toolbox.harmony.syncScalar
 import com.xjtu.toolbox.harmony.syncSnapshot
 import com.xjtu.toolbox.harmony.isAgentSessionFileName
 import com.xjtu.toolbox.harmony.lastModifiedMillis
@@ -303,13 +302,7 @@ private fun keyValueSnapshot(name: String, base: String): Map<String, StoreValue
         if (ArchiveRegistry.isStringSet(base, key)) {
             attemptUnlessCancelled { store.getStringSet(key) }.getOrNull()?.let { StoreValue.SetValue(it.toList()) }
                 ?: StoreValue.S(raw)
-        } else when (val value = syncScalar(raw)) {
-            is Boolean -> StoreValue.B(value)
-            is Int -> StoreValue.I(value)
-            is Long -> StoreValue.L(value)
-            is Float -> StoreValue.F(value)
-            else -> StoreValue.S(raw)
-        }
+        } else inferStoreValue(raw)
     }.takeIf { it.isNotEmpty() }
 }
 

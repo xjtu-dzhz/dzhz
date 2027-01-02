@@ -6,6 +6,7 @@ import com.xjtu.toolbox.library.LibrarySeatsData
 import com.xjtu.toolbox.library.LibraryAreaRow
 import com.xjtu.toolbox.library.LibraryAreasData
 import com.xjtu.toolbox.library.LibraryCampusData
+import com.xjtu.toolbox.library.BOOKING_ACTION_CODES
 import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.library.AreaStats
 import com.xjtu.toolbox.library.BookResult
@@ -166,7 +167,7 @@ class CampusLibraryApi(
         // 标签在这四个里才有人画这个按钮（`/api/library/action` 的动作表）。
         val label = serveUrlToLabel[actionUrl]
             ?: throw IllegalStateException(NetworkStrings.current.libraryUnexpectedActionUrl(actionUrl))
-        return postAction(SERVE_PAGE_ACTION_CODES[label]
+        return postAction(BOOKING_ACTION_CODES[label]
             ?: throw IllegalStateException(NetworkStrings.current.libraryUnknownAction(label)))
     }
 
@@ -233,14 +234,6 @@ class CampusLibraryApi(
     private companion object {
         /** serve 契约里 library 写端点的路径。 */
         const val LIBRARY_ACTION_PATH = "/api/library/action"
-
-        /** 「我的预约」页上那四个动作的文案 → 动作码（服务端那张「动作码 → 文案」表的反表）。 */
-        val SERVE_PAGE_ACTION_CODES = mapOf(
-            "入馆签到" to "signin", // l10n-ignore
-            "中途离开" to "leave", // l10n-ignore
-            "中途返回" to "back", // l10n-ignore
-            "取消预约" to "cancel", // l10n-ignore
-        )
 
         /** serve 契约里有没有座位布局 / 平面图端点。 */
         const val SERVE_PLAN_ENDPOINTS_READY = false

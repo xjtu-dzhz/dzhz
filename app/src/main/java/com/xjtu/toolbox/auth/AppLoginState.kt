@@ -17,7 +17,6 @@ import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 切网后那轮登录被作废时，隔这么久按新的一边再登。 */
-private const val REBIND_RETRY_MS = 500L
 
 // ── 登录状态 ──────────────────────────────
 
@@ -53,60 +52,10 @@ class AppLoginState internal constructor(
     // 页面先进、登录在页内等：登录任务归进程，不归哪个页面或哪个窗口。
     // 用户等不及先返回、甚至关掉一镜到底的独立窗口，它照样跑完；再点开时接上的还是同一份。
     // 按「账号 + 切号代数 + 站点」一份，规则与 iOS 共用。
-    private val siteLogins = SiteLoginTasks<SiteLoginGateResult>()
+    private val siteLogins = SiteGateLogins { accountId }
 
-    /**
-     * 登录 [type] 对应的站点：已经有一份在跑就接上它，不叠第二份。一次最多跑一分钟（见 [SiteLoginTasks]）；
-     * 页面里等多久、超时怎么说由门禁自己定（见 `LoginGate`）。
-     */
-    override fun siteLogin(type: LoginType): kotlinx.coroutines.Deferred<SiteLoginGateResult> = siteLogins.start(
-        type,
-        account = { accountId },
-        epoch = { com.xjtu.toolbox.account.AccountContext.switchEpoch },
-        waiting = { awaitingMfaInput ?: kotlinx.coroutines.flow.MutableStateFlow(false) },
-        timeout = { SiteLoginGateResult(AppStrings.current.authSiteTimeout(type.label)) },
-    ) { account, epoch ->
-        // 到点连同正在阻塞读的请求一起取消，登录任务和站点锁才放得开
-        com.xjtu.toolbox.network.cancellingCalls { runSiteLogin(type, account, epoch) }
-    }
-
-    /**
-     * 登到 [type] 的站点真有登录态为止。切网换绑会让 `ensureSite` 正常返回、却把这轮登录作废，
-     * 这时按换绑后的那一边再登。登录途中切了账号则整次作废：会话守卫按发起时的切号代数 [epoch]
-     * 拦住后续每一步，旧凭据不会落到新账号的后端上。重试与首次共用 [siteLogin] 的一个截止时间。
-     */
-    private suspend fun runSiteLogin(type: LoginType, account: String, epoch: Long): SiteLoginGateResult {
-        val manager = sessionManager ?: return SiteLoginGateResult(AppStrings.current.authAccountNotRestored)
-        var expiredRetried = false
-        while (true) {
-            if (accountId != account) return SiteLoginGateResult(AppStrings.current.authAccountSwitched)
-            try {
-                // 用户点开了这一页，算前台等待：豁免站点失败冷却
-                val site = withSessionGuard({ com.xjtu.toolbox.account.AccountContext.switchEpoch == epoch && accountId == account }) {
-                    manager.ensureSite(type, userInitiated = true)
-                }
-                if (accountId != account) return SiteLoginGateResult(AppStrings.current.authAccountSwitched)
-                if (site.hasLogin) return SiteLoginGateResult(null)
-                kotlinx.coroutines.delay(REBIND_RETRY_MS)
-            } catch (e: StaleSessionOperation) {
-                return SiteLoginGateResult(AppStrings.current.authAccountSwitched)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: AuthExpiredException) {
-                if (expiredRetried) return SiteLoginGateResult(AppStrings.current.authSiteNotReady(type.label))
-                expiredRetried = true
-                // 登录态失效：清站点会话再完整登一次
-                android.util.Log.w("AppLoginState", "AuthExpired for $type, retrying full SiteSession login")
-                manager.getSiteOrNull(type.siteKey())?.invalidateLogin()
-            } catch (e: Exception) {
-                android.util.Log.e("AppLoginState", "ensureSite($type) failed", e)
-                return SiteLoginGateResult(
-                    com.xjtu.toolbox.error.FriendlyError.of(e, AppStrings.current.authConnectAction(type.label)),
-                    (e as? LoginCooldownException)?.retryAfterSeconds ?: 0L,
-                )
-            }
-        }
-    }
+    /** 登录 [type] 对应的站点（见 [SiteGateLogins]）；页面里等多久、超时怎么说由门禁自己定（见 `LoginGate`）。 */
+    override fun siteLogin(type: LoginType): kotlinx.coroutines.Deferred<SiteLoginGateResult> = siteLogins.start(type, sessionManager)
 
     // ── 密码全局失效熔断 ──────────────────────────────────────────
     // 真相只有会话层那一份（SessionManager.passwordInvalidated：统一认证明确拒了密码时置上，

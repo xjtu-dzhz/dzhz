@@ -1,17 +1,13 @@
-package com.xjtu.toolbox.mobile
+package com.xjtu.toolbox.attendance
 
 /**
- * Pure origin, navigation, camera-permission, and JS-injection policy for isolated FaceCheckIn WebViews.
+ * 人脸签到网页的准入规则，各端同一份。
  *
- * Security invariants:
- * - Only HTTPS URLs on default port (implicit or explicit `:443`) with no userinfo, backslashes,
- *   whitespace, control characters, percent-encoding, or `.`/`..` path segments are accepted.
- * - Main-frame navigation is restricted to `bk-kq.xjtu.edu.cn` student/CAS paths and XJTU CAS hosts.
- * - Camera permission (`onPermissionRequest`) is restricted to `https://bk-kq.xjtu.edu.cn` on a
- *   committed student page (`/studenth5/student/...`) in the foreground for the active account.
- * - `face-navigation.js` injection is forbidden on login/CAS pages and redirect origins.
+ * - 只认 HTTPS 默认端口（写不写 `:443` 都行），不接受账号信息、反斜杠、空白、控制字符、百分号编码和 `.`、`..` 路径段。
+ * - 主框架只能在考勤站的学生页、认证落地页和学校统一认证之间跳转。
+ * - 相机只给考勤站、且当前在前台已加载完的学生页；登录页和同站其他业务不能申请，也不注入脚本。
  */
-internal object KtorFaceCheckInPolicy {
+object FaceCheckInPolicy {
     const val ORIGIN = "https://bk-kq.xjtu.edu.cn"
     const val HOST = "bk-kq.xjtu.edu.cn"
     val LOGIN_HOSTS: Set<String> = setOf("login.xjtu.edu.cn", "cas.xjtu.edu.cn")

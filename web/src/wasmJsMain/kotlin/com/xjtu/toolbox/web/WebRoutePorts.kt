@@ -5,6 +5,7 @@ import com.xjtu.toolbox.sports.sportsScheduleTerm
 import com.xjtu.toolbox.sports.SportsWriteStore
 import com.xjtu.toolbox.sports.CampusSportsPages
 import com.xjtu.toolbox.core.net.CampusSportsNetApi
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -423,6 +424,6 @@ private fun WebLmsPage(
 private fun NotPortedScreen(onNavigate: (WebTarget) -> Unit) {
     val strings = WebStrings.current
     WebUnavailableScreen(title = strings.appNotPortedTitle, why = strings.appNotPortedWhy) {
-        PillButton(text = strings.appBack, onClick = { onNavigate(WebTarget.App(AppRoute.Schedule)) }, primary = true)
+        PillButton(text = CommonStrings.current.back, onClick = { onNavigate(WebTarget.App(AppRoute.Schedule)) }, primary = true)
     }
 }

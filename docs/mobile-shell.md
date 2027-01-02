@@ -32,9 +32,9 @@
 | 跳转 | `main/AppRouter.kt` | 打开页面的唯一入口：切换底栏、压栈或弹出付款码。能否打开由 `shared/navigation` 的 `MobileRoutePolicy` 判断 |
 | 主界面 | `main/MobileMainScreen.kt` | 底栏、顶栏、首页搜索、小岱球、返回键 |
 | 独立页面 | `main/StandalonePages.kt` | 日程、小岱、学辅移出底栏后，单独打开时的顶栏和留白 |
-| 登录门禁 | `main/LoginGate.kt` | 需要登录的页面先打开，在页面内等待登录 |
+| 登录门禁 | `main/LoginGate.kt` | 需要登录的页面先打开，在页面内等待登录。桌面端共用 |
 | 登录失效 | `main/StayOnAuthExpiry.kt` | 登录失效时在原页重新登录，保留已有内容。桌面端共用 |
-| 公告 | `main/LaunchBulletins.kt` | 首页公告条、启动弹框、投票，并与消息收纳同步 |
+| 公告 | `main/LaunchBulletins.kt` | 首页公告条、启动弹框、投票，并与消息收纳同步。桌面端共用 |
 | 首页 | `home/MobileHomeTab.kt` | 首页与搜索、设置抽屉的衔接，连接状态、余额和考试的文字 |
 
 ## 平台接口

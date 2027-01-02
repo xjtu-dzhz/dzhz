@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.settings.loadChangelog
+import com.xjtu.toolbox.settings.ChangelogEntry
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -196,13 +199,15 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     val visibleRouteIds = remember(agentEnabled) {
         if (agentEnabled) WebSupport.openableRouteIds else WebSupport.openableRouteIds - AppRoute.Agent.id
     }
-    val settingsHost = remember(guestSettings, serveAuthorized, forced, options, demo, client) {
+    val changelog by produceState(emptyList<ChangelogEntry>()) { value = loadChangelog() }
+    val settingsHost = remember(guestSettings, serveAuthorized, forced, options, demo, client, changelog) {
         val host = if (demo == null && !serveAuthorized) guestSettings
         else WebSettingsHost(
             notifyShellAppearance,
             archiveActions,
             apiClient = client.takeIf { demo == null },
             demo = demo != null,
+            changelog = changelog,
         )
         host.withDeveloperOptions(options, forced).let { if (demo != null) it.withDemoCapabilities() else it }
     }
