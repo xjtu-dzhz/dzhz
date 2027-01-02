@@ -96,7 +96,7 @@ object LmsDueCollector {
         val since = (Clock.System.now() - SUBMIT_SETTLES).toEpochMilliseconds()
         val done = LmsDueStore.load(account).filter { it.submitted && !it.exam && it.fetchedAt >= since }
             .mapTo(HashSet()) { it.courseId to it.activityId }
-        return todos.filterTo(HashSet()) { it.type == LmsActivityType.HOMEWORK.value && (it.courseId to it.id) in done }
+        return todos.filterTo(HashSet()) { it.type == LmsActivityType.HOMEWORK.value && it.courseId to it.id in done }
     }
 
     private fun pending(account: String): Set<List<Any>> {
