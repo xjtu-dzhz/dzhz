@@ -15,7 +15,7 @@ class StudentInfoStateTest {
     @Test
     fun initialFetchIsSilentAndCachedProfileSurvivesUntilInteractiveRetry() = runTest {
         val cached = StudentInfoDoc(emptyList())
-        val fresh = StudentInfoDoc(listOf(StudentInfoPart("base", emptyList(), restricted = false)))
+        val fresh = StudentInfoDoc(emptyList())
         val requests = mutableListOf<Boolean>()
         val saved = mutableListOf<StudentInfoDoc>()
         val state = StudentInfoState(
@@ -36,23 +36,17 @@ class StudentInfoStateTest {
         assertEquals(listOf(false), requests)
         assertSame(cached, state.doc)
         assertNotNull(state.error)
-        assertEquals(0, state.revealToken)
 
         state.load(interactive = true)
         testScheduler.advanceUntilIdle()
         assertSame(fresh, state.doc)
         assertNull(state.error)
-        assertEquals(0, state.revealToken)
-
-        state.reveal()
-        testScheduler.advanceUntilIdle()
-        assertEquals(listOf(false, true, true), requests)
-        assertEquals(1, state.revealToken)
+        assertEquals(listOf(false, true), requests)
         assertEquals(listOf(fresh), saved)
     }
 
     @Test
-    fun lateSilentResultCannotReplaceOrUnlockTheLatestRequest() = runTest {
+    fun lateSilentResultCannotReplaceTheLatestRequest() = runTest {
         val stale = StudentInfoDoc(emptyList())
         val verified = StudentInfoDoc(emptyList())
         val old = CompletableDeferred<Unit>()
@@ -76,17 +70,15 @@ class StudentInfoStateTest {
         )
         state.load()
         testScheduler.runCurrent()
-        state.reveal()
+        state.load(interactive = true)
         old.complete(Unit)
         testScheduler.runCurrent()
         assertEquals(true, state.loading)
         assertNull(state.doc)
-        assertEquals(0, state.revealToken)
         latest.complete(Unit)
         testScheduler.advanceUntilIdle()
         assertSame(verified, state.doc)
         assertEquals(false, state.loading)
-        assertEquals(1, state.revealToken)
-        assertEquals(emptyList(), saved)
+        assertEquals(listOf(verified), saved)
     }
 }

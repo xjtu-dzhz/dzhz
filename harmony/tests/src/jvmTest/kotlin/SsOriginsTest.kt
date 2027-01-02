@@ -2,7 +2,6 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.ss.SsActivityApi
 import com.xjtu.toolbox.ss.SsActivityEndpoint
-import com.xjtu.toolbox.ss.SsProfileApi
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.http.*
@@ -35,16 +34,14 @@ class SsOriginsTest {
         checkTarget("$sys/funauthapp/api/changeAppRole/jbxxapp/student-1.do", true)
         checkTarget("$sys/swpubapp/userinfo/setXgCommonAppRole.do", true)
         checkTarget("$sys/jbxxapp/modules/infoStudent/getStuFieldSet.do", true)
-        for (part in SsProfileApi.Part.entries) {
-            checkTarget("$sys/jbxxapp/${part.module}", true)
-            checkTarget("$sys/jbxxapp/modules/infoStudent/${part.path}.do", true)
-        }
+        checkTarget("$sys/jbxxapp/modules/wdxx.do", true)
+        checkTarget("$sys/jbxxapp/modules/infoStudent/getStuBaseInfo.do", true)
         for (raw in listOf(
             "$sys/swpubapp/indexmenu/getAppConfig.do?appId=123&appName=other",
             "$sys/swpubapp/indexmenu/getAppConfig.do?appId=123&appId=456&appName=jbxxapp",
             "$sys/funauthapp/api/changeAppRole/jbxxapp/path/student.do",
             "$sys/funauthapp/api/changeAppRole/jbxxapp/a%2Fb.do",
-            "$sys/swpubapp/MobileCommon/other.do", "$sys/jbxxapp/modules/infoStudent/other.do",
+            "$sys/swpubapp/MobileCommon/other.do", "$sys/jbxxapp/modules/infoStudent/getStuFamilyInfo.do",
             "https://org.xjtu.edu.cn/openplatform/other", SsLogin.MENU_INFO.replace("ss.", "other."),
             SsLogin.APP_INDEX.replace("https:", "http:"), SsLogin.APP_INDEX.replace(".cn/", ".cn:444/"),
         )) {

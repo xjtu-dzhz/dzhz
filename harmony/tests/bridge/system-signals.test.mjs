@@ -234,3 +234,113 @@ test('NetworkWatcher rechecks reconnects, default route changes and foreground r
   watcher.stop()
   assert.equal(released, 2)
 })
+
+test('TouchExplorationWatcher reads initial state, combines and dedupes toggles, unsubscribes on stop, and checks SysCap', () => {
+  const listeners = new Map()
+  let touchGuide = true
+  let screenReader = false
+  const events = []
+  const accessibility = {
+    isOpenTouchGuideSync: () => touchGuide,
+    isScreenReaderOpenSync: () => screenReader,
+    on(name, cb) { listeners.set(name, cb) },
+    off(name, cb) {
+      assert.equal(listeners.get(name), cb)
+      listeners.delete(name)
+    },
+  }
+  const { TouchExplorationWatcher } = runInNewContext(read('Device') + '\n({ TouchExplorationWatcher })', {
+    canIUse: () => true,
+    accessibility,
+  })
+  const watcher = new TouchExplorationWatcher()
+  watcher.start(enabled => events.push(enabled))
+  assert.deepEqual(events, [true])
+  listeners.get('touchGuideStateChange')(true)
+  listeners.get('screenReaderStateChange')(true)
+  listeners.get('touchGuideStateChange')(false)
+  listeners.get('screenReaderStateChange')(false)
+  listeners.get('screenReaderStateChange')(false)
+  listeners.get('touchGuideStateChange')(true)
+  assert.deepEqual(events, [true, false, true])
+  watcher.stop()
+  assert.equal(listeners.size, 0)
+
+  const coreOnlyEvents = []
+  const coreOnly = runInNewContext(read('Device') + '\n({ TouchExplorationWatcher })', {
+    canIUse: cap => cap === 'SystemCapability.BarrierFree.Accessibility.Core',
+    accessibility: {
+      isOpenTouchGuideSync: () => false,
+      isScreenReaderOpenSync() { throw new Error('vision unavailable') },
+      on(name, cb) { assert.equal(name, 'touchGuideStateChange'); listeners.set(name, cb) },
+      off(name, cb) { assert.equal(name, 'touchGuideStateChange'); assert.equal(listeners.get(name), cb); listeners.delete(name) },
+    },
+  })
+  const coreWatcher = new coreOnly.TouchExplorationWatcher()
+  coreWatcher.start(enabled => coreOnlyEvents.push(enabled))
+  listeners.get('touchGuideStateChange')(true)
+  assert.deepEqual(coreOnlyEvents, [false, true])
+  coreWatcher.stop()
+  assert.equal(listeners.size, 0)
+
+  const disabled = []
+  const noCap = runInNewContext(read('Device') + '\n({ TouchExplorationWatcher })', {
+    canIUse: () => false,
+    accessibility: {
+      isOpenTouchGuideSync() { throw new Error('should not be called') },
+      isScreenReaderOpenSync() { throw new Error('should not be called') },
+      on() { throw new Error('should not be called') },
+      off() { throw new Error('should not be called') },
+    },
+  })
+  new noCap.TouchExplorationWatcher().start(enabled => disabled.push(enabled))
+  assert.deepEqual(disabled, [])
+
+  const throwingInitEvents = []
+  const throwingInit = runInNewContext(read('Device') + '\n({ TouchExplorationWatcher })', {
+    canIUse: () => true,
+    accessibility: {
+      isOpenTouchGuideSync() { throw new Error('unavailable') },
+      isScreenReaderOpenSync() { throw new Error('unavailable') },
+      on() {},
+      off() {},
+    },
+  })
+  const throwingWatcher = new throwingInit.TouchExplorationWatcher()
+  throwingWatcher.start(enabled => throwingInitEvents.push(enabled))
+  assert.deepEqual(throwingInitEvents, [false])
+  throwingWatcher.stop()
+})
+
+test('deviceAppLanguage enforces allowlist, checks SysCap, and handles errors', async () => {
+  const calls = []
+  let shouldThrow = false
+  let hasCap = true
+  const i18n = {
+    System: {
+      setAppPreferredLanguage(tag) {
+        if (shouldThrow) throw new Error('i18n offline')
+        calls.push(tag)
+      },
+    },
+  }
+  const dispatch = runInNewContext(read('Device') + '\ndeviceOperation', {
+    canIUse: cap => cap === 'SystemCapability.Global.I18n' && hasCap,
+    i18n,
+  })
+  for (const tag of ['default', 'zh-Hans', 'zh-CN', 'en']) {
+    assert.equal(await dispatch({}, 'deviceAppLanguage', tag), 'ok')
+  }
+  assert.deepEqual(calls, ['default', 'zh-Hans', 'zh-CN', 'en'])
+
+  for (const bad of ['', 'fr', 'en-US', 'zh', 'default\n', 'zh_CN']) {
+    assert.equal(await dispatch({}, 'deviceAppLanguage', bad), 'invalid')
+  }
+  assert.deepEqual(calls, ['default', 'zh-Hans', 'zh-CN', 'en'])
+
+  hasCap = false
+  assert.equal(await dispatch({}, 'deviceAppLanguage', 'en'), 'unavailable')
+  hasCap = true
+  shouldThrow = true
+  assert.equal(await dispatch({}, 'deviceAppLanguage', 'zh-Hans'), 'unavailable')
+})

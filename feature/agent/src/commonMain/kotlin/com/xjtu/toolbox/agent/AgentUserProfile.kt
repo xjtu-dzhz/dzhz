@@ -6,7 +6,7 @@ import com.xjtu.toolbox.hello.HelloProfile
 
 /**
  * 首条系统提示里的用户画像，各端共用。每段新对话都会发给模型服务商：
- * 不写真实姓名和学号，[studentId] 只在本机用来算入学年和生源地；辅导员、班主任用 `advisor_contact` 查。
+ * 不写真实姓名和学号，[studentId] 只在本机用来算入学年；辅导员、班主任用 `advisor_contact` 查。
  *
  * @param callName 用户选的称呼，空串不写
  * @param campus 常用校区
@@ -31,7 +31,6 @@ fun agentUserProfile(
     line("身份", if (postgraduate) "研究生" else "本科生")
     val enrolled = profile?.grade?.takeIf { it > 0 } ?: ProvinceCode.enrollYear(studentId, thisYear)
     line("年级", listOfNotNull(enrolled?.let { "$it 级" }, term?.let { studyStage(it, enrolled, postgraduate) }).joinToString("，"))
-    line("生源地", ProvinceCode.of(studentId, thisYear))
     line("学院", profile?.departmentName?.ifBlank { null } ?: college)
     line("书院", profile?.academyName)
     line("专业", profile?.professionName)

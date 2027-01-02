@@ -75,31 +75,51 @@ private suspend fun playBuffer(pcm: ByteArray) {
 internal object OhosGameAudio : GameAudio {
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val streams = linkedMapOf<Int, Job>()
+    private val policy = HarmonyGameAudioPolicy()
     private var bank: Deferred<Map<Sfx, FloatArray>>? = null
     private var next = 0
-    private var foreground = false
 
-    // GameSound and the lifecycle binding run on main. Synthesis and renderer setup stay off main.
-    fun foreground(visible: Boolean) {
-        foreground = visible
-        if (!visible) {
-            streams.values.forEach { it.cancel() }
-            streams.clear()
-            bank?.cancel()
-            bank = null
+    private fun apply(action: HarmonyGameAudioPolicy.Action) {
+        when (action) {
+            HarmonyGameAudioPolicy.Action.NONE -> Unit
+            HarmonyGameAudioPolicy.Action.CANCEL_STREAMS -> cancelStreams()
+            HarmonyGameAudioPolicy.Action.RELEASE_ALL -> releaseAll()
         }
     }
 
+    private fun cancelStreams() {
+        streams.values.forEach { it.cancel() }
+        streams.clear()
+    }
+
+    private fun releaseAll() {
+        cancelStreams()
+        bank?.cancel()
+        bank = null
+    }
+
+    private fun pruneCompletedStreams() {
+        streams.entries.removeAll { it.value.isCompleted }
+    }
+
+    // GameSound and the lifecycle binding run on main. Synthesis and renderer setup stay off main.
+    fun acquirePage() = apply(policy.acquirePage())
+    fun releasePage() = apply(policy.releasePage())
+    fun setAppForeground(visible: Boolean) = apply(policy.setForeground(visible))
+    fun detach() = apply(policy.detach())
+
     override fun prepare() {
-        if (foreground && bank == null) {
+        // Preload whenever a game route holds a lease, even if the page is not yet RESUMED during push.
+        if (policy.canPrepare && bank == null) {
             bank = worker.async { Sfx.entries.associateWith { ensureActive(); Synth.make(it) } }
         }
     }
 
     override fun play(sfx: Sfx, volume: Float, rate: Float): Int {
-        if (!foreground || !volume.isFinite() || !rate.isFinite()) return 0
+        if (!policy.canPlay || !volume.isFinite() || !rate.isFinite()) return 0
         prepare()
         val samples = bank ?: return 0
+        pruneCompletedStreams()
         if (streams.size >= 6) stop(streams.keys.first())
         val id = ++next
         streams[id] = worker.launch {

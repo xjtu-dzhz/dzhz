@@ -35,8 +35,7 @@ import { ForegroundNearLink } from './NearLink'
 import { CameraPreview } from './CameraPreview'
 import { ForegroundFix } from './ForegroundFix'
 import { MicrophonePermission } from './MicrophonePermission'
-import { DeviceVerification } from './DeviceVerification'
-import { RingerModeWatcher, deviceOperation, publishSystemLanguage } from './Device'
+import { RingerModeWatcher, TouchExplorationWatcher, deviceOperation, publishSystemLanguage } from './Device'
 import { hasPendingLaunch, observeLaunch, deliverLaunch } from '../entryability/Launch'
 import { cleanShareCache, fileOperation } from './Files'
 import { AgentPdfSessions, pdfOperation, pdfUnavailableMessage } from './PdfFiles'
@@ -262,10 +261,10 @@ struct Index {
   private fix: ForegroundFix = new ForegroundFix()
   private speech: OfflineSpeech = new OfflineSpeech()
   private ringer: RingerModeWatcher = new RingerModeWatcher()
+  private touchExploration: TouchExplorationWatcher = new TouchExplorationWatcher()
   private network: NetworkWatcher = new NetworkWatcher()
   private agentLease: TransientLease = new TransientLease()
   private microphone: MicrophonePermission = new MicrophonePermission()
-  private verification: DeviceVerification = new DeviceVerification()
   private scheduleNotice: ScheduleNotice = new ScheduleNotice()
   private controllerReady: boolean = false
   private subscription?: HostSubscription
@@ -1145,8 +1144,15 @@ struct Index {
     publishSystemLanguage((tag: string) => { native.receive(0, 56, tag) })
   }
 
+  private publishTouchExploration(): void {
+    this.touchExploration.start((enabled: boolean) => {
+      native.receive(0, 58, enabled ? '1' : '0')
+    })
+  }
+
   private observeWindow(): void {
     this.publishLanguage()
+    this.publishTouchExploration()
     this.corners.start(
       this.context(),
       (radius: number) => {
@@ -1201,6 +1207,7 @@ struct Index {
       // The previous window can have a different display. Reset before Compose reads its first frame.
       native.receive(0, 51, '0')
       this.publishLanguage()
+      this.publishTouchExploration()
       const context = this.context()
       cleanShareCache(context)
       let windowId = -1
@@ -1284,13 +1291,13 @@ struct Index {
   private stop(): void {
     this.corners.stop()
     this.ringer.stop()
+    this.touchExploration.stop()
     this.network.stop()
     this.gatt.stop()
     this.nearLink.stop()
     this.cameraPreview.cancel()
     this.fix.cancel()
     this.speech.cancel()
-    this.verification.cancel()
     const subscription = this.subscription
     if (!subscription) return
     this.subscription = undefined
@@ -1792,7 +1799,6 @@ struct Index {
           this.cameraPreview.cancel(id)
           this.fix.cancel(id)
           this.speech.cancel(id)
-          this.verification.cancel(id)
           this.exports.delete(id)
           this.foregroundWaiters.get(id)?.(false)
           this.foregroundWaiters.delete(id)
@@ -1850,13 +1856,6 @@ struct Index {
             response = await this.fix.read(this.context(), command.id, Number(command.value))
             if (owner !== this.subscription || !this.pageVisible || !this.controllerReady) response = ''
           }
-          break
-        }
-        case 'verifyDevice': {
-          const owner = this.subscription
-          response = owner && this.pageVisible && this.controllerReady
-            ? await this.verification.verify(command.id, command.value) : 'denied'
-          if (owner !== this.subscription || !this.pageVisible) response = 'denied'
           break
         }
         case 'marketCheck':
@@ -2420,6 +2419,7 @@ struct Index {
     this.gestureSource = ''
     this.corners.stop()
     this.ringer.stop()
+    this.touchExploration.stop()
     this.network.stop()
     this.downloads?.abort()
     this.speech.cancel()
@@ -2455,7 +2455,6 @@ struct Index {
       this.nearLink.stop()
       this.cameraPreview.cancel()
       this.fix.cancel()
-      this.verification.cancel()
     }
     if (!this.pageVisible && this.controllerReady) this.controller?.onPageHide()
   }
@@ -2488,6 +2487,7 @@ struct Index {
     this.webLease.close()
     this.corners.stop()
     this.ringer.stop()
+    this.touchExploration.stop()
     this.network.stop()
     this.downloads?.clear()
     this.finishWebFiles()

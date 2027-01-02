@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 
+import io.github.dzhz.ui.controls.HoverTip
 import androidx.compose.foundation.ScrollState
 import io.github.dzhz.ui.glass.ReportScrollOffset
 import io.github.dzhz.ui.glass.LocalScrollReportActive
@@ -2107,7 +2108,10 @@ private fun CourseDetailContent(
                     var pickColor by remember { mutableStateOf(false) }
                     val color = rememberCourseColors(allCourseNames).colorOf(course.courseName)
                     if (host.rememberCourseNames) {
-                        AppIconButton({ pickColor = true }, Modifier.semantics { contentDescription = ScheduleStrings.current.cdCourseColor }) { Dot(color, size = 26.dp) }
+                        val label = ScheduleStrings.current.cdCourseColor
+                        HoverTip(label) {
+                            AppIconButton({ pickColor = true }, Modifier.semantics { contentDescription = label }) { Dot(color, size = 26.dp) }
+                        }
                     } else Dot(color, size = 26.dp)
                     if (pickColor) CourseColorDialog(course.courseName, color, agenda = isAgenda) { pickColor = false }
                 }

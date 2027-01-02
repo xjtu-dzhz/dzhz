@@ -1,4 +1,5 @@
 import io
+import re
 import json
 import os
 import shutil
@@ -169,15 +170,38 @@ class PhonePackageTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, f'missing bundled asset {missing}'):
                         verify_bundled_assets(hap, check_source=False)
 
+    def test_dev_refills_the_cache_when_a_key_changes(self):
+        workflows = Path(__file__).resolve().parents[2] / '.github/workflows'
+        build = (workflows / 'harmonyos.yml').read_text(encoding='utf-8')
+        warm = (workflows / 'harmonyos-cache.yml').read_text(encoding='utf-8')
+        keyed = {name for call in re.findall(r"key: harmony-\S+?-\$\{\{ hashFiles\(([^)]*)\)", build) for name in re.findall(r"'([^']+)'", call)}
+        self.assertGreaterEqual(len(keyed), 6)
+        for name in keyed:
+            self.assertIn(f"- '{name}'", warm)
+        self.assertIn('branches: [dev]', warm)
+        self.assertIn('uses: ./.github/workflows/harmonyos.yml', warm)
+        self.assertIn('build_mode: debug', warm)
+
     def test_harmonyos_workflow_splits_caches_and_uses_debug_for_prs(self):
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/harmonyos.yml').read_text(encoding='utf-8')
         # Caches are split so lockfile or SDK tweaks do not invalidate everything.
-        for key_prefix in ('harmony-konan-', 'harmony-deps-', 'harmony-ohpm-', 'harmony-sdk-'):
+        for key_prefix in ('harmony-konan-', 'harmony-modules-', 'harmony-deps-', 'harmony-ohpm-', 'harmony-sdk-'):
             self.assertIn(key_prefix, workflow)
         # SDK cache must be saved before build.sh runs packaging tools that may write into it.
         save_idx = workflow.index('Save HarmonyOS SDK cache')
         build_idx = workflow.index('harmony/tools/build.sh --skip-tests "$ABI"')
         self.assertLess(save_idx, build_idx)
+        # PRs read the base branch's caches. Their own copies of the large ones would fill the repository quota.
+        def step(name):
+            return workflow.split(f'- name: {name}\n')[1].split('\n      - name: ')[0]
+        for name in ('Save HarmonyOS SDK cache', 'Save Kotlin/Native toolchain', 'Save Gradle plugins and modules',
+                     'Keep modules downloaded before a failure'):
+            self.assertIn("if: github.event_name != 'pull_request' && ", step(name))
+        # The team Maven cache must survive a later compile failure, but never hold a half-built repository.
+        self.assertIn("steps.built.outputs.deps == 'true'", step('Save pinned JARs and team Maven dependencies'))
+        build = (Path(__file__).resolve().parents[1] / 'tools/build.sh').read_text(encoding='utf-8')
+        self.assertIn("grep -q 'PASS Team Maven dependencies'", step('Check which dependencies are complete'))
+        self.assertIn("run_phase 'Team Maven dependencies' prepare_colors", build)
         # PRs use ARM64 debug; publishing forces release and app_pack only runs for release.
         mode_step = workflow.split('- name: Select ARM64 build mode\n')[1].split('\n      - name: ')[0]
         pr_branch, release_branch = mode_step.split('\n          else\n', 1)

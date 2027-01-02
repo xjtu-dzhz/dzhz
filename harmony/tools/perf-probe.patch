@@ -11,7 +11,7 @@
      com.xjtu.toolbox.platform.discardLegacyCampusCaches(Host.directory)
 +    com.xjtu.toolbox.harmony.perfSample("controller")
      initMainHandler(env)
-     val rootBack = RootBack()
+     com.xjtu.toolbox.l10n.resetSyncedPlatformLanguage()
 --- a/harmony/client/src/commonMain/kotlin/FrameInputs.kt
 +++ b/harmony/client/src/commonMain/kotlin/FrameInputs.kt
 @@ -31,2 +31,7 @@

@@ -1,0 +1,26 @@
+name: HarmonyOS Dependency Cache
+
+# 在 dev 上完整编一次鸿蒙调试包，把依赖存进 dev 的缓存，供提给 dev 的 PR 读取。
+# 只在决定依赖版本的文件变化时运行。缓存被清理后要重存，手动在 dev 上运行 harmonyos.yml，build_mode 选 debug。
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'harmony/**/*.gradle.kts'
+      - 'harmony/gradle.properties'
+      - 'harmony/markdown-sources.lock'
+      - 'harmony/**/oh-package-lock.json5'
+      - 'harmony/tools/sdk.sh'
+      - 'harmony/tools/sources.sh'
+      - 'harmony/tools/ui-deps.sh'
+      - '.github/workflows/harmonyos.yml'
+      - '.github/workflows/harmonyos-cache.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    uses: ./.github/workflows/harmonyos.yml
+    with:
+      build_mode: debug

@@ -13,6 +13,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** 反馈的本地账本（[FeedbackStore]）在 JVM 上的口径。 */
@@ -23,6 +24,7 @@ class FeedbackStoreJvmTest {
     @BeforeTest
     fun clearStore() {
         raw.clear()
+        keyValueStore("usage_device").remove("anon_id")
     }
 
     @Test
@@ -143,7 +145,16 @@ class FeedbackStoreJvmTest {
         assertEquals(8, id.length, "8 位（搬迁前是 UUID 的前 8 位十六进制）")
         assertTrue(id.all { it in "0123456789abcdef" }, "十六进制：$id")
         assertEquals(id, FeedbackStore.anonId(), "已经落盘 ⇒ 每次都一样")
-        assertEquals(id, raw.getString("anon_id"))
+        assertEquals(id, keyValueStore("usage_device").getString("anon_id"))
+        assertNull(raw.getString("anon_id"), "这份会进存档，写了会盖掉别的设备的")
+    }
+
+    @Test
+    fun `匿名标识：旧版本存下的接着用，之后同步来别的也不变`() {
+        raw.putString("anon_id", "0123abcd")
+        assertEquals("0123abcd", FeedbackStore.anonId())
+        raw.putString("anon_id", "ffffffff")
+        assertEquals("0123abcd", FeedbackStore.anonId())
     }
 
     @Test

@@ -5,9 +5,7 @@ import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.inbox.SelfTodo
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.profile.StudentFieldLevel
 import com.xjtu.toolbox.profile.StudentInfoCache
-import com.xjtu.toolbox.profile.StudentInfoPrivacy
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.ui.PrivateThings
 import kotlinx.coroutines.CancellationException
@@ -331,7 +329,6 @@ class ReviewedAcademicToolsTest {
         val fields = AgentToolDeck.parametersOf(definition).getValue("properties").jsonObject.getValue("fields")
             .jsonObject.getValue("items").jsonObject.getValue("enum").jsonArray.map { it.jsonPrimitive.content }
         assertEquals(setOf("学院", "书院", "专业", "班级", "校区", "学制", "年级"), fields.toSet())
-        assertTrue(fields.all { StudentInfoPrivacy.levelOf(it) == StudentFieldLevel.PUBLIC })
         for (bad in listOf("手机", "身份证号", "姓名", "学号", "辅导员电话", "父亲姓名", "学院地址", "院", "*")) {
             assertContains(tools.execute("student_info", """{"fields":["学院","$bad"]}"""), "bad_value")
         }
@@ -361,14 +358,14 @@ class ReviewedAcademicToolsTest {
                     {"caption":"专业类别","code":"专业","value":"unrequested-type"},
                     {"caption":"姓名","code":"name","value":"unrequested-name"},
                     {"caption":"学号","code":"id","value":"unrequested-id"},
-                    {"caption":"班级","code":"class","value":"unrequested-class"},
+                    {"caption":"专业班级","code":"class","value":"unrequested-class"},
                     {"caption":"专业","code":"major","value":"fixture-major"},
-                    {"caption":"学院","code":"department","value":"fixture-department"}
+                    {"caption":"院系","code":"department","value":"fixture-department"}
                 ]"""
             }
             override fun readJson(key: String, ttlMs: Long): String? = error("unexpected read")
             override fun ageMsOfJson(key: String): Long? = error("unexpected age check")
-            override fun writeJson(key: String, json: String): Unit = error("unexpected write")
+            override fun writeJson(key: String, json: String) = assertFalse("学院辅导员电话" in json)
             override fun dropJson(key: String): Unit = error("unexpected delete")
         }
         val bound = AcademicQueries(queries.schedule, queries.grades,
