@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import kotlinx.coroutines.CancellationException
+import com.xjtu.toolbox.platform.readBundledText
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -101,4 +103,13 @@ object ChangelogSource {
         runCatching { parseVersions(source) }
             .getOrDefault(emptyList())
             .map { entry(it.version, it.items, it.issues, it.groups) }
+}
+
+/** 读随包带上的更新日志；读不到或解析不出时为空表（设置页那一行就不画）。 */
+suspend fun loadChangelog(): List<ChangelogEntry> = try {
+    ChangelogSource.parse(readBundledText("changelog.json"))
+} catch (cancel: CancellationException) {
+    throw cancel
+} catch (_: Exception) {
+    emptyList()
 }

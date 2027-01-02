@@ -30,10 +30,8 @@ import com.xjtu.toolbox.bus.BusAgentTools
 import com.xjtu.toolbox.campus.IosAgentCampus
 import com.xjtu.toolbox.campus.IosAgentModel
 import com.xjtu.toolbox.campus.IosAgentVault
-import com.xjtu.toolbox.campus.IosAgentWebTools
 import com.xjtu.toolbox.campus.IosCommunity
 import com.xjtu.toolbox.campus.degreeProgress
-import com.xjtu.toolbox.campus.iosAgentTitle
 import com.xjtu.toolbox.campus.iosBus
 import com.xjtu.toolbox.campus.iosLibraryPlan
 import com.xjtu.toolbox.campusmap.CampusMapAgentTools
@@ -142,7 +140,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     override fun transport(): AgentTransport = model
     override suspend fun fetchModels(config: AgentConfig): List<String> = model.models(config)
     override suspend fun generateTitle(config: AgentConfig, userMsg: String, assistantMsg: String): String? =
-        iosAgentTitle(config, userMsg, assistantMsg)
+        com.xjtu.toolbox.agent.KtorAgentTitleGen.generate(config, userMsg, assistantMsg)
 
     /** 生成期间向系统借一段后台时间，切出去几十秒内回答不会断。 */
     private var answering: CompletableDeferred<Unit>? = null
@@ -190,9 +188,11 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
                 CampusMapAgentTools(),
                 BusAgentTools(iosBus),
                 venueTools(source),
-                config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key -> IosAgentWebTools(key) {
+                config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
+                    com.xjtu.toolbox.agent.KtorDeepSeekWebTools(key, own = {
                         com.xjtu.toolbox.agent.OwnIdentity.of(workspace.accountId, workspace.fullName, session.cachedProfile()?.sno)
-                    } },
+                    })
+                },
                 jsPluginTools(),
             ),
         )

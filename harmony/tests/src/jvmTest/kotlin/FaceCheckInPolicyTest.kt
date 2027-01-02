@@ -1,10 +1,10 @@
-import com.xjtu.toolbox.mobile.KtorFaceCheckInPolicy
+import com.xjtu.toolbox.attendance.FaceCheckInPolicy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class KtorFaceCheckInPolicyTest {
+class FaceCheckInPolicyTest {
     private val home = "https://bk-kq.xjtu.edu.cn/studenth5/student/home"
     private val explicitPort = "https://bk-kq.xjtu.edu.cn:443/studenth5/student/home"
     private val origin = "https://bk-kq.xjtu.edu.cn"
@@ -13,7 +13,7 @@ class KtorFaceCheckInPolicyTest {
     fun navigationAllowAndDenyMatrix() {
         assertEquals(
             listOf("https://bk-kq.xjtu.edu.cn", "https://login.xjtu.edu.cn", "https://cas.xjtu.edu.cn"),
-            KtorFaceCheckInPolicy.navigationOrigins,
+            FaceCheckInPolicy.navigationOrigins,
         )
         for (url in listOf(
             home,
@@ -27,7 +27,7 @@ class KtorFaceCheckInPolicyTest {
             "https://login.xjtu.edu.cn:443/cas/login",
             "https://cas.xjtu.edu.cn/cas/login",
         )) {
-            assertTrue(KtorFaceCheckInPolicy.isNavigationAllowed(url), "expected allowed: $url")
+            assertTrue(FaceCheckInPolicy.isNavigationAllowed(url), "expected allowed: $url")
         }
         for (url in listOf(
             null,
@@ -49,7 +49,7 @@ class KtorFaceCheckInPolicyTest {
             "about:blank",
             "javascript:alert(1)",
         )) {
-            assertFalse(KtorFaceCheckInPolicy.isNavigationAllowed(url), "expected denied: $url")
+            assertFalse(FaceCheckInPolicy.isNavigationAllowed(url), "expected denied: $url")
         }
     }
 
@@ -62,33 +62,33 @@ class KtorFaceCheckInPolicyTest {
             "https://bk-kq.xjtu.edu.cn/studenth5/login",
             "https://bk-kq.xjtu.edu.cn/studenth5/login?next=/studenth5/student/home",
         )) {
-            assertTrue(KtorFaceCheckInPolicy.isLoginPage(url), "expected login: $url")
-            assertFalse(KtorFaceCheckInPolicy.isStudentPage(url), "not student: $url")
+            assertTrue(FaceCheckInPolicy.isLoginPage(url), "expected login: $url")
+            assertFalse(FaceCheckInPolicy.isStudentPage(url), "not student: $url")
             assertFalse(
-                KtorFaceCheckInPolicy.canInjectFaceScript(url, foreground = true, current = true, committed = true, hasFailure = false),
+                FaceCheckInPolicy.canInjectFaceScript(url, foreground = true, current = true, committed = true, hasFailure = false),
                 "script forbidden on login: $url",
             )
             assertFalse(
-                KtorFaceCheckInPolicy.canRequestCamera(origin, url, foreground = true, current = true, committed = true, hasFailure = false),
+                FaceCheckInPolicy.canRequestCamera(origin, url, foreground = true, current = true, committed = true, hasFailure = false),
                 "camera forbidden on login: $url",
             )
         }
-        assertFalse(KtorFaceCheckInPolicy.isStudentPage("https://bk-kq.xjtu.edu.cn/student-h5?ticket=t"))
-        assertFalse(KtorFaceCheckInPolicy.canInjectFaceScript("https://bk-kq.xjtu.edu.cn/student-h5?ticket=t", true, true, true, false))
+        assertFalse(FaceCheckInPolicy.isStudentPage("https://bk-kq.xjtu.edu.cn/student-h5?ticket=t"))
+        assertFalse(FaceCheckInPolicy.canInjectFaceScript("https://bk-kq.xjtu.edu.cn/student-h5?ticket=t", true, true, true, false))
     }
 
     @Test
     fun cameraAndScriptRequireStrictOriginAndActiveState() {
-        assertTrue(KtorFaceCheckInPolicy.canInjectFaceScript(home, true, true, true, false))
-        assertTrue(KtorFaceCheckInPolicy.canInjectFaceScript(explicitPort, true, true, true, false))
-        assertFalse(KtorFaceCheckInPolicy.canInjectFaceScript(home, false, true, true, false))
-        assertFalse(KtorFaceCheckInPolicy.canInjectFaceScript(home, true, false, true, false))
-        assertFalse(KtorFaceCheckInPolicy.canInjectFaceScript(home, true, true, false, false))
-        assertFalse(KtorFaceCheckInPolicy.canInjectFaceScript(home, true, true, true, true))
+        assertTrue(FaceCheckInPolicy.canInjectFaceScript(home, true, true, true, false))
+        assertTrue(FaceCheckInPolicy.canInjectFaceScript(explicitPort, true, true, true, false))
+        assertFalse(FaceCheckInPolicy.canInjectFaceScript(home, false, true, true, false))
+        assertFalse(FaceCheckInPolicy.canInjectFaceScript(home, true, false, true, false))
+        assertFalse(FaceCheckInPolicy.canInjectFaceScript(home, true, true, false, false))
+        assertFalse(FaceCheckInPolicy.canInjectFaceScript(home, true, true, true, true))
 
         for (validOrigin in listOf(origin, "$origin/", "https://bk-kq.xjtu.edu.cn:443", "https://bk-kq.xjtu.edu.cn:443/")) {
             assertTrue(
-                KtorFaceCheckInPolicy.canRequestCamera(validOrigin, home, true, true, true, false),
+                FaceCheckInPolicy.canRequestCamera(validOrigin, home, true, true, true, false),
                 "expected camera allowed for origin=$validOrigin",
             )
         }
@@ -108,13 +108,13 @@ class KtorFaceCheckInPolicyTest {
             "https://bk-kq.xjtu.edu.cn/#frag",
         )) {
             assertFalse(
-                KtorFaceCheckInPolicy.canRequestCamera(badOrigin, home, true, true, true, false),
+                FaceCheckInPolicy.canRequestCamera(badOrigin, home, true, true, true, false),
                 "expected camera denied for origin=$badOrigin",
             )
         }
-        assertFalse(KtorFaceCheckInPolicy.canRequestCamera(origin, home, false, true, true, false))
-        assertFalse(KtorFaceCheckInPolicy.canRequestCamera(origin, home, true, false, true, false))
-        assertFalse(KtorFaceCheckInPolicy.canRequestCamera(origin, home, true, true, false, false))
-        assertFalse(KtorFaceCheckInPolicy.canRequestCamera(origin, home, true, true, true, true))
+        assertFalse(FaceCheckInPolicy.canRequestCamera(origin, home, false, true, true, false))
+        assertFalse(FaceCheckInPolicy.canRequestCamera(origin, home, true, false, true, false))
+        assertFalse(FaceCheckInPolicy.canRequestCamera(origin, home, true, true, false, false))
+        assertFalse(FaceCheckInPolicy.canRequestCamera(origin, home, true, true, true, true))
     }
 }

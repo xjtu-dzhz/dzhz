@@ -325,15 +325,12 @@ class AgentDocReaderTest {
             assertEquals(1, calls)
         }
 
-        val badJsonEngine = MockEngine {
-            respond("not-json", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        // 成功却没有一页文字，也不能当作识别成了
+        for (body in listOf("not-json", "{}", "{\"pages\":[]}", "{\"pages\":[1]}")) {
+            val engine = MockEngine { respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json")) }
+            val ocr = KtorDeepSeekOcr("sk-test", "https://ocr.example", HttpClient(engine))
+            assertEquals("bad_response", assertIs<AgentOcrClient.Result.Failed>(ocr.recognize("a.pdf", byteArrayOf(1))).reason)
         }
-        assertEquals(
-            "bad_response",
-            assertIs<AgentOcrClient.Result.Failed>(
-                KtorDeepSeekOcr("sk-test", "https://ocr.example", HttpClient(badJsonEngine)).recognize("a.pdf", byteArrayOf(1)),
-            ).reason,
-        )
 
         val retryable = listOf(
             HttpStatusCode.RequestTimeout to "timeout",

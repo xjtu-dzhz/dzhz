@@ -244,7 +244,17 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         }
     }
 
-    override fun interactiveTools(config: AgentConfig): AgentTools = cardActionTools(
+    /**
+     * 对话里给模型用的工具：公开查询、公众号、联网、天气和闹钟。排在第一的 [cardActions] 不公布定义，只接卡片按钮的动作。
+     * 课表、成绩这些个人查询不在内：它们发给模型前要先让用户确认，对话页还没有这一步。
+     */
+    override fun interactiveTools(config: AgentConfig): AgentTools {
+        if (!isCurrentAccount()) return AgentTools.None
+        val lookups = academicQueries?.let { readOnlyAcademicTools(queries = it, current = ::isCurrentAccount) }
+        return CompositeAgentTools(cardActions(), listOfNotNull(lookups) + visibleExtraTools(config) { true })
+    }
+
+    private fun cardActions(): AgentTools = cardActionTools(
         queries = { academicQueries },
         current = ::isCurrentAccount,
         publishPost = { args ->

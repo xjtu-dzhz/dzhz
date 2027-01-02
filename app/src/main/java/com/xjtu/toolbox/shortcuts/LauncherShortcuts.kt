@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shortcuts
 
+import com.xjtu.toolbox.home.LauncherShortcutRules
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
@@ -27,7 +28,6 @@ internal object LauncherShortcuts {
     /** 图标或入口 Intent 变了就加一：已有的动态/固定快捷方式下次同步时跟着换。 */
     private const val ICON_STYLE_VERSION = 2
     private const val MIUI_OP_INSTALL_SHORTCUT = 10017
-    private val defaults = listOf("payment_code", "agent", "schedule", "campus_card")
 
     /** 演示只列演示可用的入口，已选另存一份，不动真实账号的选择。 */
     private val demo get() = com.xjtu.toolbox.dev.DemoOptions.isActive()
@@ -40,23 +40,17 @@ internal object LauncherShortcuts {
             .filter { agentEnabled || it.route != AppRoute.Agent }
     }
 
-    fun limit(context: Context): Int = minOf(4, context.getSystemService(ShortcutManager::class.java).maxShortcutCountPerActivity)
+    fun limit(context: Context): Int = minOf(LauncherShortcutRules.MAX_COUNT, context.getSystemService(ShortcutManager::class.java).maxShortcutCountPerActivity)
 
-    private fun savedSelection(context: Context): List<String> =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(selectedKey, null)?.split(',') ?: defaults
+    private fun savedSelection(context: Context): List<String>? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(selectedKey, null)?.split(',')
 
-    fun selected(context: Context): List<String> {
-        val allowed = candidates().mapTo(mutableSetOf()) { it.route.id }
-        return savedSelection(context).filter { it in allowed }.distinct().take(limit(context))
-    }
+    fun selected(context: Context): List<String> = LauncherShortcutRules.visible(
+        savedSelection(context), candidates().mapTo(mutableSetOf()) { it.route.id }, limit(context),
+    )
 
     fun save(context: Context, ids: List<String>) {
-        val selection = ids.toMutableList()
-        val agentId = AppRoute.Agent.id
-        if (!SettingsStore().agentEnabled && agentId !in selection) {
-            val savedIndex = savedSelection(context).indexOf(agentId)
-            if (savedIndex >= 0) selection.add(savedIndex.coerceAtMost(selection.size), agentId)
-        }
+        val selection = LauncherShortcutRules.toSave(ids, savedSelection(context), SettingsStore().agentEnabled)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(selectedKey, selection.joinToString(",")).apply()
     }
