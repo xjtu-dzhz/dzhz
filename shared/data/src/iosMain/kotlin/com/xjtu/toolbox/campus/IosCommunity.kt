@@ -7,7 +7,6 @@ import com.xjtu.toolbox.community.GithubOAuthDeviceAuthRepository
 import com.xjtu.toolbox.community.GithubSession
 import com.xjtu.toolbox.community.SecureGithubSession
 import com.xjtu.toolbox.community.communityClient
-import com.xjtu.toolbox.qrlogin.CasQrLogin
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
@@ -72,9 +71,3 @@ object IosCommunity {
         return bodyAsChannel().readRemaining(IMAGE_LIMIT + 1).readByteArray().takeIf { it.isNotEmpty() && it.size <= IMAGE_LIMIT }
     }
 }
-
-/**
- * 用当前账号的统一身份认证去授权电脑端登录。每一步都是用户扫码、点确认触发的，失败不重发；
- * 账号换了会抛异常。
- */
-fun IosCampusSession.casQrTransport(): CasQrLogin.Transport = accounts.qrTransport(epoch, accountId)

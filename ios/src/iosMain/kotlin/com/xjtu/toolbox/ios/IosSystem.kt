@@ -67,7 +67,7 @@ internal object IosSystem {
     }
 
     private suspend fun syncLocked(workspace: IosWorkspace) {
-        if (!workspace.isCurrent()) return
+        if (!workspace.isCurrent() || !workspace.hasAccount) return
         val demo = workspace.demo != null
         // 排队期间可能又切换过：不能把已经离开的那一边写回去
         if (demo != inDemo()) return
@@ -114,16 +114,6 @@ internal object IosSystem {
     fun clearOwner() {
         IosNotify.clearAll()
         IosWidgets.clear()
-    }
-
-    /** 课表有变。没开这类提醒或没给通知权限时，在应用里提示一句。 */
-    fun notifyScheduleChange(message: String) {
-        if (inDemo()) return
-        if (IosNotify.allowed && ReminderState().isEnabled(ReminderKind.SCHEDULE)) {
-            IosNotify.add(IosNotice("now:schedule", IosStrings.current.systemScheduleChangedTitle, message, IosReminderPlan.SCHEDULE_LINK, thread = "schedule"))
-        } else {
-            showBriefMessage(message)
-        }
     }
 
     /** 每次读到新的「我的预约」就调：约上了排签到提醒，暂离了排返座提醒，签过、取消了就撤。 */

@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.attendance.AppAttendanceSource
-import com.xjtu.toolbox.attendance.AttendanceApi
 import com.xjtu.toolbox.attendance.AttendanceLogin
 import com.xjtu.toolbox.attendance.AttendanceOwner
 import com.xjtu.toolbox.attendance.AttendanceSource
@@ -17,11 +16,8 @@ import com.xjtu.toolbox.auth.alternateSchedules
 import com.xjtu.toolbox.auth.channel
 import com.xjtu.toolbox.auth.classroomChannel
 import com.xjtu.toolbox.card.AppCampusCardSource
-import com.xjtu.toolbox.card.CampusCardApi
 import com.xjtu.toolbox.card.CampusCardSource
 import com.xjtu.toolbox.card.CampusCardStore
-import com.xjtu.toolbox.card.CardInfo
-import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.coupon.CouponApi
 import com.xjtu.toolbox.coupon.CouponSource
 import com.xjtu.toolbox.degree.AppDegreeSource
@@ -43,12 +39,6 @@ import com.xjtu.toolbox.judge.JudgeSource
 import com.xjtu.toolbox.judge.QmsJudgeSource
 import com.xjtu.toolbox.judge.QmsQuestionnaire
 import com.xjtu.toolbox.jwapp.AppJwappScoreSource
-import com.xjtu.toolbox.jwapp.JwappApi
-import com.xjtu.toolbox.jwapp.TermScore
-import com.xjtu.toolbox.lms.LmsApi
-import com.xjtu.toolbox.lms.LmsNotification
-import com.xjtu.toolbox.lms.LmsTodo
-import com.xjtu.toolbox.notification.CampusWatch
 import com.xjtu.toolbox.pay.PaymentCodeApi
 import com.xjtu.toolbox.pay.PaymentCodeSource
 import com.xjtu.toolbox.profile.StudentInfoDoc
@@ -285,32 +275,3 @@ internal suspend fun KtorAccounts.loginFromProfile(user: String, password: Strin
     login(user, password, type)
 
 internal fun CampusSession.cachedOnCampusForPlugin(): Boolean? = cachedOnCampus()
-
-internal fun CampusSession.reminderTimetable(): JwxtScheduleSource =
-    JwxtScheduleApi(channel(LoginType.JWXT, interactive = false))
-
-internal suspend fun CampusSession.readReminderSchedule(
-    owner: String,
-    source: JwxtScheduleSource,
-    term: String,
-): ServedSchedule = MobileScheduleRouter.fetch(
-    source, term, alternateSchedules(allowPrompt = false),
-    userInitiated = false, isCurrent = { false }, readOnlyOwner = owner,
-)
-
-internal suspend fun CampusSession.reminderLmsTodos(): List<LmsTodo> =
-    LmsApi(channel(LoginType.LMS, interactive = false)).getTodos()
-
-internal suspend fun CampusSession.reminderLmsNotifications(offset: Int, enabled: () -> Boolean): List<LmsNotification> =
-    LmsApi(channel(LoginType.LMS, interactive = false)).getNotifications(offset, enabled = enabled)
-
-internal suspend fun CampusSession.reminderCompletedHomework(courseId: Int): Set<Int> =
-    LmsApi(channel(LoginType.LMS, interactive = false)).completedHomework(courseId)
-
-internal suspend fun CampusSession.reminderGrades(): List<TermScore> =
-    JwappApi(channel(LoginType.JWAPP, interactive = false)).getGrade()
-
-internal suspend fun CampusSession.reminderBalance(): Pair<CardInfo, List<Transaction>> {
-    val api = CampusCardApi(channel(LoginType.CAMPUS_CARD, interactive = false))
-    return api.getCardInfo() to api.getTransactions(page = 1, pageSize = CampusWatch.BALANCE_SAMPLE_SIZE).second
-}

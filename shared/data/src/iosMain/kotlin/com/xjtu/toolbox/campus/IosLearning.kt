@@ -5,7 +5,6 @@ package com.xjtu.toolbox.campus
 import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.lms.lmsUploadContentUrl
 import com.xjtu.toolbox.auth.lmsAttachment
-import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
 import com.xjtu.toolbox.jiaocai.AppJiaocaiSource
 import com.xjtu.toolbox.lms.LmsFiles
 import com.xjtu.toolbox.lms.LmsApi
@@ -16,7 +15,6 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.jiaocai.JiaocaiSource
 import com.xjtu.toolbox.jiaocai1.Jiaocai1PageDisk
-import com.xjtu.toolbox.jiaocai1.Jiaocai1Source
 import com.xjtu.toolbox.lms.LmsDownloadJob
 import com.xjtu.toolbox.lms.LmsDownloadResult
 import com.xjtu.toolbox.lms.LmsReplayTransfer
@@ -72,10 +70,6 @@ fun IosCampusSession.replayDownloads(ownsPath: (String) -> Boolean): DownloadEng
 
 /** 教材中心的检索。 */
 fun IosCampusSession.textbooks(): JiaocaiSource = AppJiaocaiSource(campus.channel(LoginType.JIAOCAI))
-
-/** 教材全文库。页图缓存在系统的 Caches 目录，空间不够时系统会清。 */
-fun IosCampusSession.textbookLibrary(): Jiaocai1Source =
-    AppJiaocai1Source(campus.channel(LoginType.JIAOCAI), textbookDisk(accountId))
 
 /** 删除账号时清掉它的全文库页图。 */
 suspend fun clearIosTextbookPages(accountId: String) = withContext(Dispatchers.IO) {

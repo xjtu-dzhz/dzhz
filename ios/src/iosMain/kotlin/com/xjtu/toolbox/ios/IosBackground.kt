@@ -276,7 +276,7 @@ internal object IosRefreshRound {
             var timetableChanged = false
             work.scheduleBatch(
                 owner, ::owns, cache = { workspace.cache },
-                holidays = { workspace.schedule.holidays.peekCached(it) },
+                holidays = { workspace.holidays.peekCached(it) },
                 scheduleChanged = { changed = true; timetableChanged = true },
                 examsChanged = { changed = true },
                 // 临考提醒按时刻提前排给系统，这里只更新依据，结束时重排

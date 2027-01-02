@@ -66,14 +66,14 @@ internal class IosAgentSchedule(
 
     suspend fun query(name: String, args: JsonObject): ScheduleAgentResult = ScheduleAgentQueries(
         cache = workspace.cache,
-        custom = { term -> workspace.schedule.customCourses.getByTerm(session.accountId, term) },
-        readHolidays = { workspace.schedule.holidays.peekCached(workspace.cache) },
+        custom = { term -> workspace.customCourses.getByTerm(session.accountId, term) },
+        readHolidays = { workspace.holidays.peekCached(workspace.cache) },
         changes = campus::scheduleChanges,
         lmsLinks = { cachedScheduleLmsLinks(workspace.cache, session.accountId, workspace::isCurrent, loadDues = LmsDueStore::load) },
         systemCalendarNote = ::calendarNote,
         nextTermNote = { day -> CalendarAgentQueries(workspace.cache, iosSchoolCalendar()).nextTermNote(day) },
         loadMissing = ::load,
-    ).query(name, args, examSource = timetable, isOnline = workspace.schedule::isOnline, isCurrent = workspace::isCurrent)
+    ).query(name, args, examSource = timetable, isOnline = workspace::isOnline, isCurrent = workspace::isCurrent)
 
     /** 系统日历里的日程，只有用户在设置里允许小岱读才给。 */
     private suspend fun calendarNote(from: LocalDate, days: Int, term: String, start: LocalDate): String {
@@ -82,7 +82,7 @@ internal class IosAgentSchedule(
         val (begin, end) = SystemCalendarRules.queryWindow(from, days)
         val events = IosCalendar.events(begin, end)
         if (events.isEmpty()) return ""
-        return systemCalendarNote(from, days, start, events, workspace.schedule.customCourses.getByTerm(session.accountId, term))
+        return systemCalendarNote(from, days, start, events, workspace.customCourses.getByTerm(session.accountId, term))
     }
 }
 
@@ -124,7 +124,7 @@ internal fun iosAgentQueries(
                     course, term, cache, session.accountId,
                     source = { schedule.timetable.takeIf { campus.loginProblem(LoginType.JWXT) == null } },
                     isCurrent = current,
-                    online = workspace.schedule.isOnline(),
+                    online = workspace.isOnline(),
                     unavailable = { campus.loginProblem(LoginType.JWXT) ?: ToolReply.failed("get_textbooks", "unavailable") },
                 ),
             )
