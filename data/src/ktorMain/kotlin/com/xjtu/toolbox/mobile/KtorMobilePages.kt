@@ -1573,7 +1573,7 @@ private fun KtorInboxPage(context: KtorPageContext) {
                 silent = false,
                 online = { workspace.platform.isOnline() != false },
                 requeryLibraryBooking = { workspace.requeryBooking() },
-                requeryHomework = { workspace.requeryHomework() },
+                requeryHomework = { workspace.requeryHomework(it) },
             )
         }
     }
