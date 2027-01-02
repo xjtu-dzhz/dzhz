@@ -160,10 +160,13 @@ internal fun MealRhythmCard(hourly: List<Int>, mealStats: Map<String, MealTimeSt
             val present = mealColors.keys.filter { mealStats[it] != null }
             if (present.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                StatTiles(present.map { name ->
-                    val (color, label) = mealColors.getValue(name)
-                    mealStats.getValue(name).let { StatItem(strings.cardRhythmSlotDays(label, it.count), "¥" + money1(it.avgAmount), color) }
-                }, plain = true)
+                // 四格挤一行写不下「早餐 · 23 天」，分成两行
+                present.chunked(if (present.size == 4) 2 else 3).forEach { row ->
+                    StatTiles(row.map { name ->
+                        val (color, label) = mealColors.getValue(name)
+                        mealStats.getValue(name).let { StatItem(strings.cardRhythmSlotDays(label, it.count), "¥" + money1(it.avgAmount), color) }
+                    }, plain = true)
+                }
             }
         }
     }

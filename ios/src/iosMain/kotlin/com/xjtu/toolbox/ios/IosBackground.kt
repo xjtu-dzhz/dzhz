@@ -65,7 +65,7 @@ internal object IosBackground {
     private const val TAG = "IosBackground"
 
     /** 与 Info.plist 的 `BGTaskSchedulerPermittedIdentifiers` 一致；不一致时系统不接受登记，后台检查不会运行。 */
-    private const val REFRESH_ID = "com.xjtu.toolbox.refresh"
+    private const val REFRESH_ID = "com.xjtu.dzhz.refresh"
 
     /** 系统大约给 30 秒：检查最多用 24 秒，之后还有 [IosRefreshRound.SETTLE_MS] 收尾，合起来不超过 27 秒。 */
     private const val BUDGET_MS = 24_000L

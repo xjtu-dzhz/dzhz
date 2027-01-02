@@ -277,7 +277,7 @@ private fun BusFilters(vm: BusViewModel, today: LocalDate, cardPin: BusCardPin?,
             )
             if (vm.categories.size > 1) AppChipTabRow(
                 listOf("") + vm.categories, vm.category.orEmpty(), { vm.category = it.ifEmpty { null } }, label = { it.removeSuffix("班车").ifEmpty { common.all } }, // l10n-ignore
-                modifier = Modifier.padding(horizontal = 16.dp),
+                containerColor = AppCardColor,
             )
             val current = BusCardFilter(vm.query.trim(), vm.category)
             // 搜不到车的筛选不给放，免得卡片一直空着

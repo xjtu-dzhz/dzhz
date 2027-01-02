@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -64,6 +65,16 @@ class NotificationViewModelTest {
         advanceTimeBy(501)
         runCurrent()
         assertEquals(selected to "培养", source.searchCalls.single())
+    }
+
+    /** 只剩一个来源时来源条不显示，点中的也要清掉，不然以后加了来源还是只看它。 */
+    @Test fun narrowingToOneSourceClearsTheFocus() = runTest(dispatcher) {
+        val vm = NotificationViewModel(FakeNotices(), preferences).also { store.put("notices", it) }
+        vm.selectSources(setOf(NotificationSource.JWC, NotificationSource.GS))
+        vm.focusSource(NotificationSource.GS)
+        vm.selectSources(setOf(NotificationSource.GS))
+        vm.selectSources(setOf(NotificationSource.GS, NotificationSource.EE))
+        assertNull(vm.focusedSource)
     }
 
     @Test fun emptySelectionDoesNotReplaceTheCurrentFeed() = runTest(dispatcher) {
@@ -175,6 +186,28 @@ class NotificationViewModelTest {
             assertNotNull(vm.savedAt)
             assertNotNull(vm.errorMessage)
             vm.refresh()
+        }
+    }
+
+    /** 学校改版后认不出来：上次存下的照常显示、不被空结果盖掉，并说明是哪个来源。 */
+    @Test fun unrecognizedPageKeepsTheSavedNotices() = runTest(dispatcher) {
+        val pages = com.xjtu.toolbox.cache.SavedPages(MemoryCache(), dispatcher = dispatcher)
+        NotificationViewModel(FakeNotices(), preferences, pages = pages).also { store.put("notices", it) }
+        runCurrent()
+        val jwc = setOf(NotificationSource.JWC)
+        val changed = object : NoticeSource {
+            override suspend fun page(source: NotificationSource, page: Int): NotificationPage = error("用不到")
+            override suspend fun merged(sources: List<NotificationSource>, page: Int) =
+                MergedNotificationPage(emptyList(), jwc, false, unrecognized = jwc)
+            override suspend fun search(sources: List<NotificationSource>, keyword: String) = MergedNotificationPage(emptyList(), emptySet(), false)
+        }
+        repeat(2) {
+            store.clear()
+            val vm = NotificationViewModel(changed, preferences, pages = pages).also { store.put("notices", it) }
+            runCurrent()
+            assertEquals(1, vm.notifications.size)
+            assertNotNull(vm.savedAt)
+            assertEquals(jwc, vm.unrecognizedSources)
         }
     }
 

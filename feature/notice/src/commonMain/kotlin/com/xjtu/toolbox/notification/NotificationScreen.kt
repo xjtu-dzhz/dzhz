@@ -12,7 +12,7 @@ import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.feedback.LoadingState
 import androidx.compose.foundation.layout.Box
 import com.xjtu.toolbox.platform.showUndo
-import io.github.dzhz.ui.glass.GlassIconMenu
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import io.github.dzhz.ui.glass.PageScaffold
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -36,8 +36,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.material.icons.outlined.Newspaper
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -49,7 +47,10 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.error.SchoolPage
 import com.xjtu.toolbox.l10n.L10nFormat
+import com.xjtu.toolbox.nav.LocalReportPageChange
+import io.github.dzhz.ui.controls.TextLink
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notice.l10n.NoticeStrings
 import com.xjtu.toolbox.notice.l10n.NoticeStringsTable
@@ -110,17 +111,13 @@ private fun NoticeListPage(
     val vm: NotificationViewModel = viewModel(key = "notifications" + (if (preferences != null) "_demo" else "") + com.xjtu.toolbox.account.AccountContext.safeSuffix()) { if (preferences == null) NotificationViewModel(source, pages = com.xjtu.toolbox.cache.savedPages(source)) else NotificationViewModel(source, preferences) }
     val notifications = vm.notifications
     val searching = vm.searching
-    var showSourceSheet by remember { mutableStateOf(false) }
-    var showRuleSheet by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<NoticeSheetState?>(null) }
+    fun openSheet(page: NoticeSheetPage) { sheet = NoticeSheetState(page, vm.selectedSources, vm.rules) }
     var showBlockWordSheet by remember { mutableStateOf(false) }
     var blockWordNotice by remember { mutableStateOf<Notification?>(null) }
     val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
-    BackHandler(enabled = pageVisible.value && (showSourceSheet || showRuleSheet || showBlockWordSheet)) {
-        when {
-            showBlockWordSheet -> showBlockWordSheet = false
-            showRuleSheet -> showRuleSheet = false
-            else -> showSourceSheet = false
-        }
+    BackHandler(enabled = pageVisible.value && (sheet != null || showBlockWordSheet)) {
+        if (showBlockWordSheet) showBlockWordSheet = false else sheet = null
     }
     val listState = rememberLazyListState()
 
@@ -199,33 +196,21 @@ private fun NoticeListPage(
             else -> strings.subtitleMoreSources(sources.take(2).joinToString(strings.listSeparator) { it.localizedName(strings) }, sources.size)
         },
         actions = {
-            // 日常筛选交给列表顶上的来源条和搜索；来源管理与通知规则收进「更多」（#544）
-            var menuOpen by remember { mutableStateOf(false) }
-            io.github.dzhz.ui.glass.GlassIconMenu(
-                expanded = menuOpen,
-                onExpandedChange = { menuOpen = it },
-                icon = { Icon(Icons.Default.MoreHoriz, contentDescription = common.more) },
-            ) {
-                option(strings.menuManageSources, icon = Icons.Outlined.Newspaper) { showSourceSheet = true }
-                option(if (vm.rulesActive) strings.menuRulesActive else strings.ruleSheetTitle, icon = Icons.Outlined.FilterList) { showRuleSheet = true }
+            // 选来源和通知规则都在这张面板里；临时只看一个来源用列表顶上的来源条
+            GlassToolbarActionButton(onClick = { openSheet(NoticeSheetPage.SOURCES) }) {
+                Icon(Icons.Outlined.Newspaper, contentDescription = strings.menuManageSources)
             }
         },
     ) { page ->
         NoticeSourceSheet(
-            show = showSourceSheet,
-            sources = vm.selectedSources,
-            onDismiss = { showSourceSheet = false },
+            state = sheet,
+            rules = vm.rules,
+            onDismiss = { sheet = null },
             onConfirm = {
                 vm.selectSources(it)
-                showSourceSheet = false
+                sheet = null
             },
-        )
-        NoticeRuleSheet(
-            show = showRuleSheet,
-            sources = vm.selectedSources,
-            rules = vm.rules,
-            onDismiss = { showRuleSheet = false },
-            onSave = vm::saveRules,
+            onSaveRules = vm::saveRules,
         )
         blockWordNotice?.let { notice ->
             NoticeBlockWordHost(vm, notice, showBlockWordSheet) { showBlockWordSheet = false }
@@ -240,7 +225,7 @@ private fun NoticeListPage(
             val bannerText = (if (searching) vm.searchNotice else vm.skippedSourceNotice)?.resolve()
             if (!listShown) {
                 NoticeSearchBar(vm, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                bannerText?.let { SkippedNoticeBanner(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
+                bannerText?.let { SkippedNoticeBanner(vm, it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
             }
 
             // ═══ 内容区 ═══
@@ -265,8 +250,7 @@ private fun NoticeListPage(
                     listState = listState,
                     scrollBehavior = scrollBehavior,
                     topPadding = page.top,
-                    onManageSources = { showSourceSheet = true },
-                    onEditRules = { showRuleSheet = true },
+                    onEditRules = { openSheet(NoticeSheetPage.RULES) },
                     onBlockWords = {
                         blockWordNotice = it
                         showBlockWordSheet = true
@@ -320,12 +304,21 @@ private fun NoticeSearchBar(vm: NotificationViewModel, modifier: Modifier) {
 
 /** 通知源静默跳过提示：让用户知道"不是没通知，是某些源被静默"。 */
 @Composable
-private fun SkippedNoticeBanner(msg: String, modifier: Modifier) {
+private fun SkippedNoticeBanner(vm: NotificationViewModel, msg: String, modifier: Modifier) {
     val desc = NoticeStrings.current.skippedBannerDesc(msg)
+    val report = LocalReportPageChange.current
+    val changed = vm.unrecognizedSources
     NoticeBar(
         msg,
         modifier.semantics(mergeDescendants = true) { contentDescription = desc },
         tone = NoticeTone.Warning,
+        trailing = if (report == null || vm.searching || changed.isEmpty()) null else {
+            {
+                TextLink(CommonStrings.current.reportPageChange, {
+                    report(SchoolPage.NOTICES, changed.joinToString("、") { it.displayName })
+                })
+            }
+        },
     )
 }
 
@@ -339,7 +332,6 @@ private fun NoticeListBody(
     listState: LazyListState,
     scrollBehavior: GlassTopBarScrollBehavior,
     topPadding: androidx.compose.ui.unit.Dp,
-    onManageSources: () -> Unit,
     onEditRules: () -> Unit,
     onBlockWords: (Notification) -> Unit,
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)?,
@@ -373,7 +365,7 @@ private fun NoticeListBody(
                 state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp),
             ) {
-                noticeHeaderItems(vm, shown, hiddenByRules, bannerText, onManageSources, onEditRules, strings, common)
+                noticeHeaderItems(vm, shown, hiddenByRules, bannerText, onEditRules, strings, common)
                 if (shown.isEmpty()) {
                     item(key = "no_match") {
                         if (searching && vm.searchLoading) {
@@ -462,36 +454,25 @@ private fun LazyListScope.noticeHeaderItems(
     shown: List<Notification>,
     hiddenByRules: Int,
     bannerText: String?,
-    onManageSources: () -> Unit,
     onEditRules: () -> Unit,
     strings: NoticeStringsTable,
     common: com.xjtu.toolbox.ui.l10n.CommonStringsTable,
 ) {
     val searching = vm.searching
     item(key = "search") { NoticeSearchBar(vm, Modifier) }
-    // 来源条：「全部」+ 已选的每个来源，点一下只看那一个；最后一颗「＋ 来源」直接管理选哪些（#544）
-    item(key = "sources") {
-        // "" = 全部来源；MANAGE_SOURCES = 管理入口，点它不改选中
-        io.github.dzhz.ui.controls.AppChipTabRow(
-            options = listOf<Any>("") + vm.selectedSources.sortedBy { it.ordinal } + MANAGE_SOURCES,
-            selected = vm.focusedSource ?: "",
-            onSelect = { picked ->
-                when (picked) {
-                    is NotificationSource -> vm.focusSource(picked)
-                    MANAGE_SOURCES -> onManageSources()
-                    else -> vm.focusSource(null)
-                }
-            },
-            label = { s ->
-                when (s) {
-                    is NotificationSource -> s.localizedName(strings)
-                    MANAGE_SOURCES -> strings.chipAddSource
-                    else -> strings.chipAllSources
-                }
-            },
-            modifier = Modifier.padding(top = 8.dp),
-            bleed = 16.dp,
-        )
+    // 来源条：「全部」+ 已选的每个来源，点一下临时只看那一个（#544）；只选了一个来源时没得切，不显示
+    if (vm.selectedSources.size > 1) {
+        item(key = "sources") {
+            // "" = 全部来源
+            io.github.dzhz.ui.controls.AppChipTabRow(
+                options = listOf<Any>("") + vm.selectedSources.sortedBy { it.ordinal },
+                selected = vm.focusedSource ?: "",
+                onSelect = { vm.focusSource(it as? NotificationSource) },
+                label = { (it as? NotificationSource)?.localizedName(strings) ?: strings.chipAllSources },
+                modifier = Modifier.padding(top = 8.dp),
+                bleed = 16.dp,
+            )
+        }
     }
     // 只有一种分类时筛了也没区别；搜索走的是站内结果，这一版不筛
     val tagOptions = noticeTagOptions(vm.settled)
@@ -509,7 +490,7 @@ private fun LazyListScope.noticeHeaderItems(
         }
     }
     if (bannerText != null) {
-        item(key = "skipped") { SkippedNoticeBanner(bannerText, Modifier.padding(top = 8.dp)) }
+        item(key = "skipped") { SkippedNoticeBanner(vm, bannerText, Modifier.padding(top = 8.dp)) }
     }
     val searchCount = searching && !vm.searchLoading && vm.searchResults != null && shown.isNotEmpty()
     if (searchCount || hiddenByRules > 0) {
@@ -534,9 +515,6 @@ private fun LazyListScope.noticeHeaderItems(
         }
     }
 }
-
-/** 来源条最后那颗「＋ 来源」的占位值。 */
-private const val MANAGE_SOURCES = "\u0000manage"
 
 /** 一条通知：点开看原文，长按或右键出菜单。 */
 @Composable

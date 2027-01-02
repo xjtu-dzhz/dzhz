@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import io.github.dzhz.ui.surface.bleed
 import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -33,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -96,7 +96,7 @@ fun LoginScreen(
                     tabs = listOf(strings.accountTypeUndergraduate, strings.accountTypePostgraduate),
                     selectedTabIndex = types.indexOf(accountType).coerceAtLeast(0),
                     onTabSelected = { if (!busy) onChange(types[it]) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.bleed(16.dp),
                 )
             }
 
@@ -115,7 +115,7 @@ fun LoginScreen(
                 singleLine = true,
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                visualTransformation = PasswordVisualTransformation(),
+                password = true,
                 modifier = Modifier.fillMaxWidth().sensitive(),
             )
 

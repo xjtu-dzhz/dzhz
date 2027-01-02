@@ -295,7 +295,7 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                             AppFilterChip(choosing, { choosing = true }, "难度：${difficulty.label}", opensMenu = true)
                             AppDropdownMenu(choosing, { choosing = false }) { GomokuDifficulty.entries.forEach { one -> option(one.label, selected = one == difficulty) { difficulty = one } } }
                         }
-                        AppFilterChip(false, { playerIsXjtu = !playerIsXjtu }, if (playerIsXjtu) "执西交，先手" else "执上交，后手")
+                        PillButton(if (playerIsXjtu) "执西交，先手" else "执上交，后手", { playerIsXjtu = !playerIsXjtu }, small = true)
                     }
                 }
             }

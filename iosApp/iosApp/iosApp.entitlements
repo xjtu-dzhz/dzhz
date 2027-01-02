@@ -4,11 +4,11 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.xjtu.toolbox</string>
+		<string>group.com.xjtu.dzhz</string>
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)com.xjtu.toolbox</string>
+		<string>$(AppIdentifierPrefix)com.xjtu.dzhz</string>
 	</array>
 </dict>
 </plist>

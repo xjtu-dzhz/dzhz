@@ -24,8 +24,6 @@ import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,8 +37,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,7 +46,6 @@ import com.xjtu.toolbox.ui.components.BuildNotice
 import com.xjtu.toolbox.ui.components.LocalBuildNotices
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.adaptive.readableWidth
-import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.PillButton
@@ -379,7 +374,6 @@ private fun ProfileInlineLoginCard(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
         )
         Spacer(Modifier.height(12.dp))
-        var passwordVisible by remember { mutableStateOf(false) }
         TextField(
             value = state.password,
             onValueChange = state.onPasswordChange,
@@ -387,16 +381,7 @@ private fun ProfileInlineLoginCard(
             singleLine = true,
             enabled = !state.isBusy,
             modifier = Modifier.fillMaxWidth().sensitive(),
-            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            trailingIcon = {
-                AppIconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
-                    Icon(
-                        if (passwordVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                        contentDescription = if (passwordVisible) strings.hidePassword else strings.showPassword,
-                    )
-                }
-            },
+            password = true,
         )
         state.error?.let { msg ->
             Spacer(Modifier.height(6.dp))

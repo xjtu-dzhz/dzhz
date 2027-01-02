@@ -97,6 +97,9 @@ internal class LibraryViewModel(
 
     var bookingResult by mutableStateOf<BookResult?>(null)
     var isBooking by mutableStateOf(false); private set
+
+    /** 正在提交的是哪个预约操作；约座、换座时为 null。 */
+    var runningAction by mutableStateOf<String?>(null); private set
     /**
      * 点了「预约」、等用户在确认框里核对的那个座位；确认后才发请求。
      * 一弹出就静默重拉一次这个区域（页面上的状态可能是几分钟前的），拉回来之前「确认」显示「正在核对」。
@@ -1091,6 +1094,7 @@ internal class LibraryViewModel(
     fun executeAction(label: String, url: String) {
         if (isBooking) return
         isBooking = true
+        runningAction = label
         viewModelScope.launch {
             try {
                 val result = source.action(url)
@@ -1124,6 +1128,7 @@ internal class LibraryViewModel(
                 bookingResult = BookResult(false, FriendlyError.of(e, label))
             }
             isBooking = false
+            runningAction = null
         }
     }
 }

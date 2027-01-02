@@ -53,7 +53,7 @@ targets:
         # App Group：把课表和余额交给小组件；钥匙串分组：没有它，存账号密码会被系统拒绝。
         # .entitlements 里不要写 XML 注释，签名后系统可能解析不了
         CODE_SIGN_ENTITLEMENTS: iosApp/iosApp.entitlements
-        PRODUCT_BUNDLE_IDENTIFIER: com.xjtu.toolbox
+        PRODUCT_BUNDLE_IDENTIFIER: com.xjtu.dzhz
         # 产品名决定可执行文件、.app 目录与 Swift 模块名，保持 ASCII；桌面上显示的「岱宗盒子」来自 Info.plist 的 CFBundleDisplayName
         PRODUCT_NAME: DaizongBox
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -88,7 +88,7 @@ targets:
         INFOPLIST_FILE: Widget/Info.plist
         CODE_SIGN_ENTITLEMENTS: Widget/Widget.entitlements
         # 扩展的包名必须以主 App 的包名开头
-        PRODUCT_BUNDLE_IDENTIFIER: com.xjtu.toolbox.widget
+        PRODUCT_BUNDLE_IDENTIFIER: com.xjtu.dzhz.widget
         PRODUCT_NAME: DaizongBoxWidgets
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO

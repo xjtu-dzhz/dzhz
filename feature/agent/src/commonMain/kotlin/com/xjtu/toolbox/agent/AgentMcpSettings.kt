@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.AppOptionGroup
 import io.github.dzhz.ui.controls.Icon
@@ -133,10 +132,10 @@ private fun McpServerEditor(
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), Arrangement.spacedBy(12.dp)) {
         val field = Modifier.fillMaxWidth()
-        TextField(value = server.name, onValueChange = { edit(server.copy(name = it.take(20))) }, label = "名称（可选）", singleLine = true, modifier = field)
+        TextField(value = server.name, onValueChange = { edit(server.copy(name = it)) }, maxCount = 20, label = "名称（可选）", singleLine = true, modifier = field)
         TextField(value = server.endpoint, onValueChange = { edit(server.copy(endpoint = it)) }, label = "服务地址（https://…/mcp）", singleLine = true, modifier = field)
         TextField(value = server.token, onValueChange = { edit(server.copy(token = it)) }, label = "Bearer 令牌（可选）",
-            visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = field)
+            password = true, singleLine = true, modifier = field)
         AppOptionGroup {
             SwitchPreference(title = "启用这个服务", checked = server.enabled, onCheckedChange = { onChange(server.copy(enabled = it), true) })
         }
