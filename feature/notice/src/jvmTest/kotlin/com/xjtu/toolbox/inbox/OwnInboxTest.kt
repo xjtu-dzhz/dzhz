@@ -55,6 +55,7 @@ class OwnInboxTest {
         val booking = MyBookingInfo("A123", "三楼北区", "待入馆", mapOf("入馆签到" to "u"))
         assertEquals("library:入馆签到", OwnInbox.library("入馆签到", booking).id)
         assertEquals("座位 A123 待入馆签到", OwnInbox.library("入馆签到", booking).title)
+        assertEquals("座位 A123 已无需入馆签到", OwnInbox.library("入馆签到", booking).doneTitle)
         assertEquals("三楼北区 · 待入馆", OwnInbox.library("入馆签到", booking).body)
         assertEquals(AppRoute.Library.id, OwnInbox.library("入馆签到", booking).route)
 

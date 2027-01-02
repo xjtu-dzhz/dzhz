@@ -73,6 +73,14 @@ val INACTIVE_BOOKING_STATUSES = setOf(
     "超时取消", "超时未入馆", "超时", "已离馆",
 )
 
+/** 「我的预约」页上四个按钮的文字 → serve 契约里的动作码。文字是学校页面上的原文，不随界面语言变。 */
+val BOOKING_ACTION_CODES: Map<String, String> = mapOf(
+    "入馆签到" to "signin", // l10n-ignore
+    "中途离开" to "leave", // l10n-ignore
+    "中途返回" to "back", // l10n-ignore
+    "取消预约" to "cancel", // l10n-ignore
+)
+
 /** 需要用户立刻动手、不做就会丢座位的操作。 */
 val URGENT_BOOKING_ACTIONS = setOf("入馆签到", "中途返回")
 

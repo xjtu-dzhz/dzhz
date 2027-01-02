@@ -5,8 +5,6 @@ import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import com.xjtu.toolbox.campus.IosAccounts
 import com.xjtu.toolbox.campus.iosAccountSuffix
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.inbox.InboxCategories
-import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.ios.l10n.IosStrings
 import com.xjtu.toolbox.library.LibraryBookingOrder
@@ -15,7 +13,6 @@ import com.xjtu.toolbox.library.LibraryCountdownKind
 import com.xjtu.toolbox.library.LibraryCountdownRules
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.library.MyBookingInfo
-import com.xjtu.toolbox.library.URGENT_BOOKING_ACTIONS
 import com.xjtu.toolbox.library.seatFact
 import com.xjtu.toolbox.mobile.KTOR_BAR_RULES
 import com.xjtu.toolbox.mobile.KTOR_OPENABLE_ROUTE_IDS
@@ -156,11 +153,7 @@ internal fun saveIosLibrary(workspace: IosWorkspace, booking: MyBookingInfo?, as
     var accepted = false
     workspace.publishIfCurrent {
         accepted = IosLibraryStatus(accountId).save(booking, askedAt)
-        if (accepted) {
-            val urgent = booking?.actionUrls?.keys?.firstOrNull { it in URGENT_BOOKING_ACTIONS }
-            val todos = listOfNotNull(urgent?.let { OwnInbox.library(it, booking) })
-            InboxStore.setTodos(InboxCategories.LIBRARY, todos, accountId)
-        }
+        if (accepted) OwnInbox.publishLibrary(booking, accountId)
     }
     return accepted
 }

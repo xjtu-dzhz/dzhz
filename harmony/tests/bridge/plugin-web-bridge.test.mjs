@@ -93,7 +93,7 @@ function setup({ readSession = () => '', configCookieSync, onRunJavaScript, getU
     webBackSteps: () => 0,
     read: () => queue.shift() ?? '',
     receive: (...reply) => {
-      if (reply[0] !== 0 || reply[1] < 50 || reply[1] > 55) replies.push(reply)
+      if (reply[0] !== 0 || reply[1] < 50 || (reply[1] > 55 && reply[1] !== 57 && reply[1] !== 59)) replies.push(reply)
     },
     subscribe(callback) {
       subscriptions.set(++subscribeCalls, callback)
@@ -132,6 +132,15 @@ function setup({ readSession = () => '', configCookieSync, onRunJavaScript, getU
     ForegroundFix: class { cancel() {} },
     OfflineSpeech: class { cancel() {} },
     publishSystemLanguage: () => {},
+    collectDeviceCapabilities: () => ({
+      apiLevel: 26,
+      deviceType: 'phone',
+      supportsNearLink: false,
+      supportsPinLauncherCard: true,
+      supportsLiveUpdates: true,
+      supportsXiaoyiIntents: true,
+      supportsDirectCalendarEdit: true,
+    }),
     RingerModeWatcher: class { start() {} stop() {} },
     TouchExplorationWatcher: class { start() {} stop() {} },
     NetworkWatcher: class { start() {} stop() {} },

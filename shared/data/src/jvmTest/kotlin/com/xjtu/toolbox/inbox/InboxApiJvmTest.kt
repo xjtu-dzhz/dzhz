@@ -153,6 +153,26 @@ class InboxApiJvmTest {
         }
     }
 
+    /** 在学堂网页上交完从待办返回：静默查一次作业，不弹登录；页面自己会更新的几类不重复查。 */
+    @Test
+    fun `点开作业待办再回来时静默重查作业`() {
+        val asked = mutableListOf<Boolean>()
+        val source = AppInboxSource(
+            sessionManager = null,
+            requeryLibraryBooking = { error("座位由图书馆页更新") },
+            requeryHomework = { interactive ->
+                asked += interactive
+                assertTrue(kotlinx.coroutines.currentCoroutineContext()[com.xjtu.toolbox.auth.SilentReAuth] != null)
+            },
+        )
+        runBlocking {
+            listOf(InboxCategories.LIBRARY, InboxCategories.COUPON, InboxCategories.JUDGE).forEach { source.recheck(it, null) }
+            assertTrue(asked.isEmpty())
+            source.recheck(InboxCategories.LMS, null)
+        }
+        assertEquals(listOf(false), asked)
+    }
+
     @Test
     fun `图书馆那步取消了登录验证，不再接着登学堂`() {
         var requeries = 0

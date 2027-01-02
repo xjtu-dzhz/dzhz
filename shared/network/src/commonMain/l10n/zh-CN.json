@@ -168,6 +168,7 @@
   "inbox_source_service_center": "事务中心",
   "inbox_status_timed_out": "已超时",
   "inbox_pending_reservations": "{name} 有 {total} 个待使用的预约",
+  "inbox_reservations_done": "{name} 已没有待使用的预约",
   "inbox_refresh": "刷新消息收纳",
   "jiaocai_search": "检索教材",
   "jiaocai_get_ssno": "取教材全文号",

@@ -31,6 +31,8 @@ data class MergeConfig(
     val supportsBinaryFiles: Boolean = true,
     val supportsSessions: Boolean = true,
     val supportsRowFamily: (String) -> Boolean = { true },
+    /** True when the stored profile baseline belongs to a different or untrusted slot. */
+    val profileSlotChanged: Boolean = false,
 )
 
 data class KeyMutation(val rawName: String, val key: String, val value: StoreValue?, val at: Long?)

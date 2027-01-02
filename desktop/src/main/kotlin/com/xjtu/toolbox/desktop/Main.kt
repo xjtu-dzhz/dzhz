@@ -35,7 +35,9 @@ import com.xjtu.toolbox.desktop.archive.DesktopArchiveHost
 import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.network.CampusDirectProxySelector
 import com.xjtu.toolbox.platform.InstanceLock
+import com.xjtu.toolbox.platform.DeviceCapabilities
 import com.xjtu.toolbox.platform.StoreWriteGate
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import io.github.dzhz.ui.glass.live.DesktopGraphics
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import io.ktor.client.HttpClient
@@ -238,7 +240,10 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
                     window.requestFocus()
                 }
             }
-            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+            CompositionLocalProvider(
+                LocalViewModelStoreOwner provides owner,
+                LocalDeviceCapabilities provides DeviceCapabilities.desktop(),
+            ) {
                 XJTUToolBoxTheme {
                     WindowsPasswordInput {
                         ToolboxDesktopApp(

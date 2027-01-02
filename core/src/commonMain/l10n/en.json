@@ -114,6 +114,7 @@
   "plugin_tag_js": "JS",
   "plugin_tag_native": "Native",
   "plugin_tag_declarative": "Declarative",
+  "plugin_tag_unknown": "Unknown",
   "plugin_search_label": "Search plugins",
   "plugin_sort_hot": "Popular",
   "plugin_sort_new": "Newest",

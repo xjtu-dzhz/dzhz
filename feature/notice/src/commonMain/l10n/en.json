@@ -150,6 +150,7 @@
   "own_library_source": "Library",
   "own_library_seat": "Seat {seat}",
   "own_library_pending_action": "Pending: {action}",
+  "own_library_action_done": "No longer needed: {action}",
   "own_lms_exam_title": "Quiz · {title}",
   "notice_title": "Notifications",
   "notice_pidai_hint": "Want me to pick out notices relevant to you?",

@@ -111,6 +111,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ExpandOrigins
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** web 插件徽章色。 */
@@ -576,6 +577,7 @@ private fun AuthorAvatar(record: PluginRecord) {
 /** 插件类型图例：放在插件设置里，每个徽章一行说明。 */
 @Composable
 private fun TypeLegend() {
+    val showDex = LocalDeviceCapabilities.current.showDexPlugins
     Column(
         Modifier.padding(
             horizontal = PreferenceSpec.rowPaddingHorizontal,
@@ -591,20 +593,22 @@ private fun TypeLegend() {
                 color = DzhzTheme.colors.muted,
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TypeBadge(isWeb = false)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = AppStrings.current.pluginsTypeDexBadge,
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
-            )
-            Text(
-                text = AppStrings.current.pluginsTypeDexWarn,
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.danger,
-            )
+        if (showDex) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TypeBadge(isWeb = false)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = AppStrings.current.pluginsTypeDexBadge,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                )
+                Text(
+                    text = AppStrings.current.pluginsTypeDexWarn,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.danger,
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -741,9 +745,11 @@ private fun MarketTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val showDex = LocalDeviceCapabilities.current.showDexPlugins
+    val availableTypes = remember(showDex) { if (showDex) setOf("dex", "web", "web-ui") else setOf("web", "web-ui") }
     var query by rememberSaveable { mutableStateOf("") }
     var sort by remember { mutableStateOf(MarketSort.Hot) }
-    var types by remember { mutableStateOf(setOf("dex", "web", "web-ui")) }
+    var types by remember(availableTypes) { mutableStateOf(availableTypes) }
     var tags by remember { mutableStateOf(emptySet<String>()) }
     var openMenu by remember { mutableStateOf<String?>(null) }
 
@@ -788,7 +794,7 @@ private fun MarketTab(
                 MarketSort.Name -> list.sortedBy { it.name }
             }
         }
-    val featured = entries.filter { it.featured }
+    val featured = entries.filter { it.featured && (showDex || it.type != "dex") }
 
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scrollBehavior)
@@ -836,7 +842,7 @@ private fun MarketTab(
                         // 插件类型多选
                         Box {
                             AppFilterChip(
-                                selected = types.size != 3,
+                                selected = types.size != availableTypes.size,
                                 onClick = { openMenu = "type" },
                                 label = AppStrings.current.pluginsTypeLabel,
                                 opensMenu = true,
@@ -846,7 +852,12 @@ private fun MarketTab(
                                 onDismissRequest = { openMenu = null },
                                 morph = MenuMorph.FromTab,
                             ) {
-                                listOf("dex" to AppStrings.current.pluginsTypeDexName, "web" to AppStrings.current.pluginsTypeWebName, "web-ui" to AppStrings.current.pluginsTypeWebuiName).forEach { (value, label) ->
+                                val typeOptions = buildList {
+                                    if (showDex) add("dex" to AppStrings.current.pluginsTypeDexName)
+                                    add("web" to AppStrings.current.pluginsTypeWebName)
+                                    add("web-ui" to AppStrings.current.pluginsTypeWebuiName)
+                                }
+                                typeOptions.forEach { (value, label) ->
                                     check(label, value in types) {
                                         types = if (value in types) types - value else types + value
                                     }
@@ -885,7 +896,7 @@ private fun MarketTab(
                 }
             }
             // 精选只在随便逛的时候出现：一搜一筛就该直接看结果
-            val browsing = query.isBlank() && tags.isEmpty() && types.size == 3
+            val browsing = query.isBlank() && tags.isEmpty() && types.size == availableTypes.size
             if (browsing && featured.isNotEmpty()) {
                 item(key = "featured") {
                     Column(Modifier.animateItem().padding(top = 18.dp)) {

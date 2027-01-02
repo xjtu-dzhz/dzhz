@@ -36,6 +36,8 @@ fun NoticeWatchPreferenceContent(
     configured: () -> Boolean,
     onApply: (Boolean) -> Unit,
     labelsUseIdentity: Boolean = true,
+    /** 这一端的后台会不会给通知打标签；不会就不画那个开关。 */
+    supportsAiTags: Boolean = true,
     permissionLauncher: @Composable ((Boolean) -> Unit) -> () -> Unit,
 ) {
     var noticeWatchEnabled by remember { mutableStateOf(state.enabled) }
@@ -75,7 +77,7 @@ fun NoticeWatchPreferenceContent(
         )
     }
     NoticeSourceSheet(
-        state = state, configured = configured, show = showNoticeSources, labelsUseIdentity = labelsUseIdentity,
+        state = state, configured = configured, show = showNoticeSources, labelsUseIdentity = labelsUseIdentity, supportsAiTags = supportsAiTags,
         onDismiss = {
             showNoticeSources = false
             noticeWatchSummary = state.sourceSummary()
@@ -96,6 +98,7 @@ private fun NoticeSourceSheet(
     configured: () -> Boolean,
     show: Boolean,
     labelsUseIdentity: Boolean,
+    supportsAiTags: Boolean,
     onDismiss: () -> Unit,
 ) {
     var selected by remember(show) { mutableStateOf(state.sources()) }
@@ -180,7 +183,7 @@ private fun NoticeSourceSheet(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
-            SettingsCard(Modifier.padding(top = 12.dp)) {
+            if (supportsAiTags) SettingsCard(Modifier.padding(top = 12.dp)) {
                 SwitchPreference(
                     title = SettingsStrings.current.settingsAiTagTitle,
                     summary = when {

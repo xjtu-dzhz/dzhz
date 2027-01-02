@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.settings.loadChangelog
 import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -65,14 +66,12 @@ import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.officialservices.OFFICIAL_SERVICE_ICON_CACHE_DIR
 import com.xjtu.toolbox.officialservices.visitOfficialServicesCache
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.platform.readBundledText
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.BulletinQuietPreference
 import com.xjtu.toolbox.settings.ChangelogEntry
-import com.xjtu.toolbox.settings.ChangelogSource
 import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.DynamicSchedulePreferenceContent
 import com.xjtu.toolbox.settings.LibraryCountdownPreference
@@ -89,6 +88,7 @@ import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SystemCalendarReadPreferences
 import com.xjtu.toolbox.settings.mobileVersionText
 import com.xjtu.toolbox.settings.visitAppCache
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.util.formatByteSize
 import com.xjtu.toolbox.widget.ScheduleCards
 import io.github.dzhz.ui.controls.AppCheckbox
@@ -126,7 +126,7 @@ internal fun KtorSettingsPage(context: KtorPageContext) {
         SettingsScreen(store = ktorSettings, host = host, onBack = context.back)
         return
     }
-    val changelog = produceState(emptyList<ChangelogEntry>()) { value = loadKtorChangelog() }
+    val changelog = produceState(emptyList<ChangelogEntry>()) { value = withContext(Dispatchers.IO) { loadChangelog() } }
     val host = remember(context) {
         KtorSettingsHost(context, changelog)
             .withDeveloperOptions(workspace.options)
@@ -166,16 +166,6 @@ internal fun KtorAccountsPage(context: KtorPageContext) {
                 modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
             )
         }
-    }
-}
-
-private suspend fun loadKtorChangelog(): List<ChangelogEntry> = withContext(Dispatchers.IO) {
-    try {
-        ChangelogSource.parse(readBundledText("changelog.json"))
-    } catch (cancel: CancellationException) {
-        throw cancel
-    } catch (_: Exception) {
-        emptyList()
     }
 }
 
@@ -286,6 +276,7 @@ private fun KtorLauncherShortcutPreference(workspace: KtorWorkspace) {
         formManagerSupported = workspace.platform.supportsFormManager()
     }
 
+    val showPinLauncherCard = LocalDeviceCapabilities.current.showPinLauncherCard
     ArrowPreference(
         title = s.ktorSettingsShortcutsTitle,
         summary = if (supported == false) s.ktorSettingsShortcutsUnsupported
@@ -294,7 +285,7 @@ private fun KtorLauncherShortcutPreference(workspace: KtorWorkspace) {
         enabled = supported != false,
         onClick = { show = true },
     )
-    if (formManagerSupported) {
+    if (formManagerSupported && showPinLauncherCard) {
         ArrowPreference(
             title = s.ktorSettingsAddCardTitle,
             summary = s.ktorSettingsAddCardSummary,
@@ -500,6 +491,7 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
         subscribed = { kind -> kind in subscriptions },
         subscribe = { kind, enabled -> noticeDelivery.subscribe(kind, enabled) },
         labelsUseIdentity = false,
+        supportsAiTags = platform.notifications.runsPidaiJobs,
         backgroundChecks = { permissionLauncher ->
             MobileBackgroundCheckPreferences(
                 checked = { kind -> enabledKinds?.contains(kind) == true },

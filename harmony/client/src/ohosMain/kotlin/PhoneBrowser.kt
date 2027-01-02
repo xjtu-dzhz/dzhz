@@ -22,7 +22,7 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.profile.publicCertificateDownloadOrigin
 import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.fitness.SportsRunWeb
-import com.xjtu.toolbox.mobile.KtorFaceCheckInPolicy
+import com.xjtu.toolbox.attendance.FaceCheckInPolicy
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import com.xjtu.toolbox.browser.BrowserDownload
@@ -75,7 +75,7 @@ internal class PhoneBrowser(
         if (faceCheckIn) {
             require(staticLink && target == null && plugin == null && runWindow == null &&
                 thenUrl.isEmpty() && accountId != null &&
-                KtorFaceCheckInPolicy.isStudentPage(startUrl))
+                FaceCheckInPolicy.isStudentPage(startUrl))
         }
     }
 
@@ -89,7 +89,7 @@ internal class PhoneBrowser(
         val allowed = if (faceCheckIn) {
             lines.filter { item ->
                 val host = browserHost(item.url).removeSuffix(".")
-                host in KtorFaceCheckInPolicy.LOGIN_HOSTS &&
+                host in FaceCheckInPolicy.LOGIN_HOSTS &&
                     item.line.startsWith("TGC=") &&
                     item.line.length > 4 &&
                     item.line.split(';').drop(1).none {
@@ -175,7 +175,7 @@ internal class PhoneBrowser(
     private val continuation = com.xjtu.toolbox.webvpn.BrowserContinuation(thenUrl, canContinue)
     private val gatewayLogin = BrowserPreferences.allowsGatewayLogin(startUrl, restricted = staticLink)
     private val cookieHosts: List<String>? = when {
-        faceCheckIn -> KtorFaceCheckInPolicy.LOGIN_HOSTS.toList()
+        faceCheckIn -> FaceCheckInPolicy.LOGIN_HOSTS.toList()
         plugin != null && handoff != null -> pluginCookieHosts
         handoff != null && !staticLink -> {
             val host = browserHost(startUrl).removeSuffix(".")
@@ -239,12 +239,12 @@ internal class PhoneBrowser(
             put("allowSubdomains", it.allowSubdomains)
         }
         if (faceCheckIn) {
-            put("origins", JsonArray(KtorFaceCheckInPolicy.navigationOrigins.map(::JsonPrimitive)))
+            put("origins", JsonArray(FaceCheckInPolicy.navigationOrigins.map(::JsonPrimitive)))
             put("allowSubdomains", false)
-            put("faceCheckInOrigin", KtorFaceCheckInPolicy.ORIGIN)
+            put("faceCheckInOrigin", FaceCheckInPolicy.ORIGIN)
             put("faceVisible", faceVisible)
             put("covered", pendingCameraToken != null)
-            put("loginHosts", JsonArray(KtorFaceCheckInPolicy.LOGIN_HOSTS.map(::JsonPrimitive)))
+            put("loginHosts", JsonArray(FaceCheckInPolicy.LOGIN_HOSTS.map(::JsonPrimitive)))
         }
         if (runWindow != null) {
             put("origins", JsonArray(listOf(JsonPrimitive(SportsRunWeb.ORIGIN))))
@@ -378,7 +378,7 @@ internal class PhoneBrowser(
         if (faceCheckIn) {
             clearPendingCameraConfirm(sendDeny = true)
             faceCommitted = false
-            if (!KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
+            if (!FaceCheckInPolicy.isNavigationAllowed(value)) {
                 stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
                 return
             }
@@ -421,7 +421,7 @@ internal class PhoneBrowser(
     }
 
     private fun onNavigationFinished(value: String) {
-        if (faceCheckIn && !KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
+        if (faceCheckIn && !FaceCheckInPolicy.isNavigationAllowed(value)) {
             stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
             return
         }
@@ -446,11 +446,11 @@ internal class PhoneBrowser(
 
     private fun onAddressChanged(value: String, historyOnly: Boolean) {
         if (faceCheckIn) {
-            if (!KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
+            if (!FaceCheckInPolicy.isNavigationAllowed(value)) {
                 stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
             } else {
                 if (historyOnly) document.history(value) else document.navigate(value)
-                if (!KtorFaceCheckInPolicy.isStudentPage(value)) {
+                if (!FaceCheckInPolicy.isStudentPage(value)) {
                     clearPendingCameraConfirm(sendDeny = true)
                     if (id != 0) Host.post("webFaceStop", id.toString())
                 }
@@ -492,7 +492,7 @@ internal class PhoneBrowser(
     private fun onFaceCameraRequest(requestId: Int, value: String) {
         if (!faceCheckIn || value.toLongOrNull()?.let { it > 0L } != true) return
         val eligible = faceVisible && faceCommitted && failure == null && !menuOpen &&
-            KtorFaceCheckInPolicy.isStudentPage(url) && !KtorFaceCheckInPolicy.isLoginPage(url)
+            FaceCheckInPolicy.isStudentPage(url) && !FaceCheckInPolicy.isLoginPage(url)
         if (eligible && pendingCameraToken == null) {
             pendingCameraToken = value
             updateArea()
@@ -570,7 +570,7 @@ internal class PhoneBrowser(
         if (id == 0) return
         val permitted = allow && current() && faceCheckIn && faceVisible && faceCommitted &&
             failure == null && !menuOpen &&
-            KtorFaceCheckInPolicy.isStudentPage(url) && !KtorFaceCheckInPolicy.isLoginPage(url)
+            FaceCheckInPolicy.isStudentPage(url) && !FaceCheckInPolicy.isLoginPage(url)
         Host.post("webFaceCameraDecision", id.toString(), "$token\n${if (permitted) "allow" else "deny"}")
     }
 
@@ -603,7 +603,7 @@ internal class PhoneBrowser(
 
     private fun canRunFaceScript(): Boolean =
         faceCheckIn && id != 0 && !menuOpen &&
-            KtorFaceCheckInPolicy.canInjectFaceScript(
+            FaceCheckInPolicy.canInjectFaceScript(
                 pageUrl = url,
                 foreground = faceVisible,
                 current = current(),

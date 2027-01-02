@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.platform.DeviceCapabilities
 import io.github.dzhz.ui.overlay.ElementAnchor
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
@@ -96,5 +97,17 @@ class ScheduleDetailSheetsTest {
         assertEquals(null, unscheduledCreditLabel(zeroCourse, mapOf("CS101" to 0.0)))
         assertEquals(null, unscheduledCreditLabel(zeroDecimal, emptyMap()))
         assertEquals("0.5 学分", unscheduledCreditLabel(leadingDot, emptyMap()))
+    }
+
+    @Test
+    fun directCalendarOpenOnlyPrunesSystemOriginWhenUnsupported() {
+        val noDirectEdit = DeviceCapabilities.harmony(deviceType = "phone", apiLevel = 23)
+        assertFalse(supportsDirectCalendarOpen(CalendarEventOrigin.SYSTEM, noDirectEdit))
+        assertTrue(supportsDirectCalendarOpen(CalendarEventOrigin.VENUE, noDirectEdit))
+        assertTrue(supportsDirectCalendarOpen(CalendarEventOrigin.BUS, noDirectEdit))
+        assertTrue(supportsDirectCalendarOpen(CalendarEventOrigin.TODO, noDirectEdit))
+
+        val withDirectEdit = DeviceCapabilities.harmony(deviceType = "phone", apiLevel = 26)
+        assertTrue(supportsDirectCalendarOpen(CalendarEventOrigin.SYSTEM, withDirectEdit))
     }
 }

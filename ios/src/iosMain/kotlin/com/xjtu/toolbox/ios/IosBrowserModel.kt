@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.attendance.FaceCheckInPolicy
 import kotlinx.coroutines.cancel
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -288,7 +289,7 @@ internal class IosBrowserModel(
         val allow = WKNavigationActionPolicy.WKNavigationActionPolicyAllow
         if (closed || !workspace.isCurrent()) return cancel
         val target = action.request.URL?.absoluteString ?: return cancel
-        if (faceCheckIn && (!faceNavigationAllowed(target) || action.targetFrame == null ||
+        if (faceCheckIn && (!FaceCheckInPolicy.isNavigationAllowed(target) || action.targetFrame == null ||
                 action.shouldPerformDownload || isBrowserOneShotDownload(target))) {
             if (action.targetFrame?.mainFrame != false) {
                 stopFaceCamera()
@@ -372,7 +373,7 @@ internal class IosBrowserModel(
     }
 
     fun canRequestFaceCamera(): Boolean = faceCheckIn && faceVisible && !closed && workspace.isCurrent() &&
-        !provisional && shown && failure == null && faceStudentPage(webView.URL?.absoluteString)
+        !provisional && shown && failure == null && FaceCheckInPolicy.isStudentPage(webView.URL?.absoluteString)
 
     fun started() {
         stopFaceCamera()
@@ -463,7 +464,7 @@ internal class IosBrowserModel(
     private fun sync() {
         if (closed || preparing) return
         // pushState / replaceState 不触发新文档回调，地址离开学生页时也必须停止已有视频轨道。
-        if (faceCameraRequested && !faceStudentPage(webView.URL?.absoluteString)) stopFaceCamera()
+        if (faceCameraRequested && !FaceCheckInPolicy.isStudentPage(webView.URL?.absoluteString)) stopFaceCamera()
         if (webView.loading) {
             progress = webView.estimatedProgress.toFloat()
         } else {

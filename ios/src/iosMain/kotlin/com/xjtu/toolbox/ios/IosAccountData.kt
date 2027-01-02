@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.ios
 
-import com.xjtu.toolbox.profile.StudentInfoCache
 import com.xjtu.toolbox.officialservices.clearOfficialServicesCache
 import com.xjtu.toolbox.campus.iosCachesDirectory
 import com.xjtu.toolbox.account.AccountCleanup
@@ -19,13 +18,11 @@ internal suspend fun deleteIosAccountData(accountId: String) {
     // 要在清日历对照表之前：它靠那张表找到日历归谁
     cleanup.step { IosSystem.deleteAccount(accountId) }
     cleanup.step { CalendarSyncIds.clearAccount(accountId) }
-    cleanup.step { AccountPreferences.clearSharedKeys(accountId) }
     cleanup.step { iosCustomCourses.deleteByAccount(accountId) }
     cleanup.step { LmsDueStore.clear(accountId) }
     cleanup.step { clearIosStudyData(accountId) }
     cleanup.step { clearIosServiceIcons(accountId) }
     cleanup.step { clearOfficialServicesCache(accountId) { iosCachesDirectory() } }
-    cleanup.step { StudentInfoCache.publicStore(accountId).erasePartition() }
     cleanup.step { wipeSecureStore(iosPaymentStore(accountId)) }
     cleanup.step { deleteIosReports(accountId) }
     for (name in listOf(IOS_SCHEDULE_CACHE_STORE, IOS_LIBRARY_STORE, IOS_OFFICIAL_SERVICES_STORE, "score_report")) {

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.library.LibraryFakeUpstream
 import io.ktor.server.cio.CIOApplicationEngine
 import io.ktor.server.engine.EmbeddedServer
@@ -91,6 +93,25 @@ class ServeLibraryActionTest {
         assertEquals(ApiErrors.ACTION_REJECTED, envelopeCode(taken))
         assertTrue(envelopeMessage(taken).orEmpty().contains("已被他人预约"), "409 文案是 :data 读出的短句")
         fake.library.seatTaken.set(false)
+    }
+
+    /** 按钮原文曾经取自界面文案：服务端跑在英文系统上时四个动作全部找不到地址。 */
+    @Test
+    fun `英文界面下签到照样找得到学校页面上的按钮`() = withFakeProxy(casEnabled = true) { _ ->
+        val token = AccessToken.newToken()
+        val session = ServeSession()
+        val (server, http) = startEndpointServer(token) {
+            sessionRoutes(session, token)
+            libraryRoutes(session)
+        }
+        started = server
+        assertEquals(200, http.postJson(SESSION_PATH + "/login", LOGIN_BODY).statusCode())
+        AppLocale.overrideForTest(ResolvedLanguage.EN)
+        try {
+            assertEquals(200, http.postJson(ACTION_PATH, """{"action":"signin"}""").statusCode())
+        } finally {
+            AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+        }
     }
 
     @Test

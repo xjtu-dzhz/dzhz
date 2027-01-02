@@ -27,10 +27,10 @@ fun appInboxLibraryBooking(context: Context, sessionManager: SessionManager?): s
         .onFailure { if (it is AuthenticationCancelled) throw it }
 }
 
-/** 待办页下拉时现查一次还没交的作业。有新作业或改了截止的，首页「思源」那张卡下一轮也重取。 */
-fun appInboxHomework(context: Context, sessionManager: SessionManager?, account: String): suspend () -> Unit = requery@{
+/** 待办页下拉、点开作业又回来时，现查一次还没交的作业。有新作业或改了截止的，首页「思源」那张卡下一轮也重取。 */
+fun appInboxHomework(context: Context, sessionManager: SessionManager?, account: String): suspend (interactive: Boolean) -> Unit = requery@{ interactive ->
     val manager = sessionManager ?: return@requery
-    if (LmsDueCollector.requeryForUser(account, manager)) {
+    if (LmsDueCollector.requeryForUser(account, manager, interactive)) {
         withContext(Dispatchers.IO) { HomeStats.store(context, account).invalidate(AppRoute.Lms()) }
     }
 }

@@ -210,8 +210,11 @@ class KtorAccounts(
             cookieStore(accountId).clear()
             if (!cookiesOnly) {
                 val savedIds = runCatching { store.list().map { it.accountId } }.getOrNull()
-                AccountPreferences.clearSavedData(accountId, savedIds)
-                deleteData(accountId)
+                // 各端自己的先清：它第一步就作废同步记录，后面哪一步没删成，都不会让下次同步把云端的也删掉
+                val cleanup = AccountCleanup()
+                cleanup.step { deleteData(accountId) }
+                cleanup.step { AccountPreferences.clearSavedData(accountId, savedIds) }
+                cleanup.finish()
             }
         }
     }
@@ -403,7 +406,7 @@ class KtorAccounts(
 
     fun schoolInbox(
         epoch: Long, accountId: String?, silent: Boolean, online: () -> Boolean,
-        requeryHomework: (suspend () -> Unit)? = null,
+        requeryHomework: (suspend (interactive: Boolean) -> Unit)? = null,
         requeryLibraryBooking: (suspend () -> Unit)? = null,
     ): InboxSource {
         fun checkOwner() {
@@ -423,8 +426,8 @@ class KtorAccounts(
             requeryLibraryBooking = requeryLibraryBooking?.takeIf { !silent && accountId != null }?.let { query ->
                 suspend { checkOwner(); query() }
             },
-            requeryHomework = requeryHomework?.takeIf { !silent && accountId != null }?.let { query ->
-                suspend { checkOwner(); query() }
+            requeryHomework = requeryHomework?.takeIf { !silent && accountId != null }?.let<_, suspend (Boolean) -> Unit> { query ->
+                { interactive -> checkOwner(); query(interactive) }
             },
             silent = silent,
             publishIfCurrent = { publish ->
