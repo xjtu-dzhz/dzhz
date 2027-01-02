@@ -867,7 +867,7 @@ private fun LibraryListPickEffect(
 }
 
 /**
- * 页面底部那张卡（见 [LibraryDock]）的数据都在这里取：我的预约、当前位置、选中的座位、主按钮。
+ * 页面底部那张卡（见 [LibraryDock]）的数据都在这里取：我的预约、当前位置、选中的座位或推荐座位、主按钮。
  * [plan] 是平面图给的上下文（座位、设施、舒适度、选中并聚焦）；列表模式为 null。
  */
 @Composable
@@ -894,7 +894,7 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
         }
     }
     val area = s.selectedArea.takeIf { it.isNotBlank() }
-    val recommendations = if (selected == null && !vm.campusSwitching && !vm.isLoading && vm.errorMessage == null) {
+    val recommendations = if (selected == null && vm.canRecommend) {
         seatRecommendations(
             areaCode = vm.selectedAreaCode,
             plan = plan,
@@ -902,6 +902,7 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
             mySeatId = s.mySeatId,
             last = s.lastSeatRecommendation.takeUnless { s.hasActiveBooking },
             campus = s.campus,
+            areaName = vm::areaName,
         )
     } else emptyList()
     LibraryDock(

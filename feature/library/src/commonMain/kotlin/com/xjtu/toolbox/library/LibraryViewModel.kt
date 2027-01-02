@@ -232,8 +232,13 @@ internal class LibraryViewModel(
         if (pendingPick === target) pendingPick = null
     }
 
+    /** 当前区域的座位列表，刷新期间是上一轮的结果。 */
     val currentListSeats: List<SeatInfo> get() =
-        seats.takeIf { !isLoading && listReadyArea == selectedAreaCode }.orEmpty()
+        seats.takeIf { lastLoadedAreaCode == selectedAreaCode }.orEmpty()
+
+    /** 刷新当前区域时照常推荐；切校区、切楼层时区域和座位还是原来的，不推荐。 */
+    val canRecommend: Boolean get() =
+        !campusSwitching && selectedFloorCode == loadedFloorCode && errorMessage == null
 
     /** 历史座位仅作只读推荐，演示模式不读取真实预约记录。 */
     suspend fun readLastSeatRecommendation(): SeatSuggestion? {
@@ -357,7 +362,7 @@ internal class LibraryViewModel(
     /** 拉楼层区域的那一轮：换校区、换楼层、刷新都开新一轮并取消旧的，旧结果不落地。 */
     private var floorJob: Job? = null
     private var floorEpoch = 0
-    private var loadedFloorCode: String? = null
+    private var loadedFloorCode by mutableStateOf<String?>(null)
 
     init { bootstrap() }
 
@@ -559,14 +564,17 @@ internal class LibraryViewModel(
         return FavoriteLocation(campus.id, floor, floorAreas[area] ?: source.areaNameOf(area))
     }
 
+    /** 学校给的区域名优先；还没取到时用 [saved]，再用内置的区域表。 */
+    fun areaName(area: String, saved: String? = null): String =
+        source.areaNameOf(area).takeIf { it != area } ?: saved ?: LibraryQrArea.byCode(area)?.areaLabel ?: area
+
     fun favoriteLocation(seat: FavoriteSeat): FavoriteLocation? {
         val area = seat.areaCode ?: return null
         val saved = savedFavorites.arrangement.locations[seat.key]
         val known = LibraryQrArea.byCode(area)
         val floor = source.floorOfArea(area) ?: saved?.floorCode ?: known?.floorCode.orEmpty()
-        val areaName = source.areaNameOf(area).takeIf { it != area } ?: saved?.areaName ?: known?.areaLabel ?: area
         val owner = saved?.campusId ?: LibraryQrArea.campusOf(area).id
-        return FavoriteLocation(owner, floor, areaName)
+        return FavoriteLocation(owner, floor, areaName(area, saved?.areaName))
     }
 
     fun canLinkLegacy(seat: FavoriteSeat): Boolean {

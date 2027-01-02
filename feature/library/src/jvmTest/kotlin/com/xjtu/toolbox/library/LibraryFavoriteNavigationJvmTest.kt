@@ -14,8 +14,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 
 class LibraryFavoriteNavigationJvmTest {
@@ -87,6 +89,57 @@ class LibraryFavoriteNavigationJvmTest {
             } finally {
                 release.complete(Unit)
             }
+        }
+    }
+
+    @Test
+    fun `刷新当前区域期间仍按上一轮座位推荐`() {
+        val requested = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var hold = false
+        val source = object : LibrarySource by demo {
+            override suspend fun seats(areaCode: String): SeatResult {
+                if (hold) {
+                    requested.complete(Unit)
+                    release.await()
+                }
+                return demo.seats(areaCode)
+            }
+        }
+        withViewModel(source) { vm ->
+            prepareSecondFloor(vm)
+            val before = vm.currentListSeats
+            assertTrue(before.isNotEmpty())
+            hold = true
+            vm.reload()
+            requested.await()
+            assertEquals(before, vm.currentListSeats)
+            assertTrue(vm.canRecommend)
+            release.complete(Unit)
+        }
+    }
+
+    @Test
+    fun `新楼层的区域取到之前不推荐`() {
+        val requested = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val source = object : LibrarySource by demo {
+            override suspend fun areas(floorCode: String): Map<String, String> {
+                if (floorCode == third) {
+                    requested.complete(Unit)
+                    release.await()
+                }
+                return demo.areas(floorCode)
+            }
+        }
+        withViewModel(source) { vm ->
+            prepareSecondFloor(vm)
+            assertTrue(vm.canRecommend)
+            vm.loadFloor(third, remember = false)
+            requested.await()
+            assertFalse(vm.canRecommend)
+            release.complete(Unit)
+            snapshotFlow { vm.canRecommend }.first { it }
         }
     }
 
