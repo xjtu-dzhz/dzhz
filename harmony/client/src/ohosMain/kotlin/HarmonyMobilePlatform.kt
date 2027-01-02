@@ -193,7 +193,6 @@ private class HarmonySportsRunController(
         set(value) { page.bgLocationBridge = value }
 
     override suspend fun show(): Boolean = page.show()
-    override suspend fun ongoing(): Boolean = page.runOngoing()
     override fun updateArea(dark: Boolean) = page.updateArea(dark)
     override fun syncPageScript() = page.syncPageScript()
     override fun guardedBack() = page.guardedBack()
@@ -212,7 +211,6 @@ private class HarmonyFaceCheckInBrowserHandle(
     override val shown: Boolean get() = page.shown
     override val progress: Float? get() = page.progress
     override val cameraConfirming: Boolean get() = page.pendingCameraToken != null
-    override val cameraOn: Boolean get() = page.faceCameraOn
     override val attempt: Int get() = page.attempt
     override var bounds: Rect
         get() = page.bounds

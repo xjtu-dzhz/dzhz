@@ -171,8 +171,8 @@ internal interface KtorFaceCheckInBrowserHandle {
     val shown: Boolean
     val progress: Float?
     val cameraConfirming: Boolean
-    /** 网页正开着相机，也就是正在核验。 */
-    val cameraOn: Boolean
+    /** 开了相机，也就是正在核验。鸿蒙不用给：网页开着时，外面来的跳转由宿主留到退出后再交过来。 */
+    val cameraOn: Boolean get() = false
     val attempt: Int
     var bounds: Rect
     fun current(): Boolean

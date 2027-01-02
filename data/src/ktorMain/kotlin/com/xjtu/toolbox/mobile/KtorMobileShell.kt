@@ -568,8 +568,6 @@ private fun KtorLaunchIntentEffect(
     DisposableEffect(workspace, router, closePidai) {
         workspace.platform.markLaunchRestored(workspace.epoch)
         val unbind = workspace.launches.bind(workspace::isCurrentAgentSession) { intent, valid ->
-            awaitOngoingPage()
-            if (!valid()) return@bind
             fun open(route: AppRoute) {
                 if (!valid()) return
                 closePidai()

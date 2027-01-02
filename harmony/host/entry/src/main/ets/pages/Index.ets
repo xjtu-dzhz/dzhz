@@ -1229,6 +1229,7 @@ struct Index {
       if (this.subscription !== subscription) return
       subscription.stopLaunch = observeLaunch(() => {
         if (this.webRequests.length === 0) notify()
+        else this.hintPendingLaunch()
       })
       subscription.token = native.subscribe(notify)
     } catch (_) {
@@ -1245,6 +1246,12 @@ struct Index {
     this.hostToken = subscription.token
     lastHostToken = subscription.token
     notify()
+    if (this.webRequests.length > 0) this.hintPendingLaunch()
+  }
+
+  // Launches wait until the Web surface closes. Say so, or the tap looks ignored.
+  private hintPendingLaunch(): void {
+    if (hasPendingLaunch()) this.getUIContext().getPromptAction().showToast({ message: '退出当前页面后自动打开' })
   }
 
   private hostToken: number = 0

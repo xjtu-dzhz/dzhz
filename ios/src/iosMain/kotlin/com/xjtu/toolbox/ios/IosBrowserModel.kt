@@ -319,7 +319,9 @@ internal class IosBrowserModel(
     }
 
     private var faceVisible = false
-    private var faceCameraRequested = false
+    /** 开过相机就算，到换页、切走为止：网页拍完会先关相机再提交，这时还不能离开。 */
+    var faceCameraRequested = false
+        private set
 
     fun faceResponseBlocked() {
         if (closed || !faceCheckIn) return
