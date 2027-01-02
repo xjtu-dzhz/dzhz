@@ -270,7 +270,10 @@ tasks.withType<AbstractProguardTask>().configureEach {
  * 登录状态留在里面，删掉这个目录就是全新安装。
  */
 tasks.withType<JavaExec>().matching { it.name == "run" || it.name.startsWith("hotRun") || it.name.startsWith("hotDev") }.configureEach {
-    systemProperty("user.home", layout.projectDirectory.dir(".dev-data").asFile.path)
+    val home = layout.projectDirectory.dir(".dev-data").asFile
+    systemProperty("user.home", home.path)
+    // 系统里设了它的话，缓存目录不跟着 user.home 走
+    environment("XDG_CACHE_HOME", File(home, ".cache").path)
 }
 
 /** `./gradlew :desktop:renderScreens` —— 离屏把 :core 的屏渲染成 PNG。 */
@@ -365,9 +368,9 @@ abstract class PrepareStartupImage : DefaultTask() {
         val list = File(temporaryDir, "startup.classlist").apply { delete() }
         fun launch(log: String, vararg args: String, options: String = "") = ProcessBuilder(listOf(launcher.path) + args).directory(image)
             .redirectErrorStream(true).redirectOutput(File(temporaryDir, log))
-            .apply { environment()["JAVA_TOOL_OPTIONS"] = "-Duser.home='$home' -Djdk.net.hosts.file='$noHosts' $options" }.start()
+            .apply { environment()["JAVA_TOOL_OPTIONS"] = "-Duser.home=\"$home\" -Djdk.net.hosts.file=\"$noHosts\" $options" }.start()
 
-        val main = launch("run.log", options = "-XX:DumpLoadedClassList='$list'")
+        val main = launch("run.log", options = "-XX:DumpLoadedClassList=\"$list\"")
         try {
             Thread.sleep(TRAIN_MS)
             check(main.isAlive) { "试运行提前退出（${main.exitValue()}），见 ${File(temporaryDir, "run.log")}" }

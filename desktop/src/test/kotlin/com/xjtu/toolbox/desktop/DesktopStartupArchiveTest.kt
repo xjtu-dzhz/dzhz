@@ -22,7 +22,8 @@ class DesktopStartupArchiveTest {
     private fun refresh() = DesktopStartupArchive(app) { dir, _, output ->
         runs++
         if (quitting) throw CancellationException()
-        if (exit == 0) File(dir, output).writeText("archive $runs")
+        // 失败时也留下半份，看会不会清掉
+        File(dir, output).writeText("archive $runs")
         exit
     }.refresh()
 
