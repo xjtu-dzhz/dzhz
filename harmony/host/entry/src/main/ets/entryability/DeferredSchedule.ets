@@ -29,9 +29,10 @@ function work(dest: Destination, task: WorkSpec): workScheduler.WorkInfo {
     workId: task.id,
     bundleName: dest.bundleName,
     abilityName: extension,
-    networkType: task.wifiOnly === true
-      ? workScheduler.NetworkType.NETWORK_TYPE_WIFI
-      : workScheduler.NetworkType.NETWORK_TYPE_ANY,
+    // defaultNetworkIsWifi() allows both Wi-Fi and Ethernet; WorkScheduler has no combined
+    // WIFI_OR_ETHERNET constraint, so register with NETWORK_TYPE_ANY and enforce the bearer check
+    // at runtime in FileSyncStorage.ohos.kt (tradeoff: adds skipped cellular wakeups).
+    networkType: workScheduler.NetworkType.NETWORK_TYPE_ANY,
     storageRequest: workScheduler.StorageRequest.STORAGE_LEVEL_OKAY,
     isPersisted: true,
     parameters: { module: dest.moduleName, ability: dest.name }

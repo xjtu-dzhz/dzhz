@@ -686,17 +686,103 @@ test('externally altered reminders or non-core fields protect events from update
   assert.match(delRes.error ?? '', /重新预览/)
   assert.ok(cal.records.some(r => r.id === 302))
 
-  // Externally altered reminder blocks writeCalendarEvent single update too.
+  // Externally altered reminder blocks writeCalendarEvent single update too (matching timetable key k1).
   await assert.rejects(writeOne({
-    key: { ...k1, source: 'self-created' },
+    key: k1,
     fields: { ...f1, title: '改' },
     previous: { eventId: 301, fields: f1, reminders: [15] },
     destination: dest,
   }), /重新预览/)
+  const event301 = cal.records.find(r => r.id === 301)
+  assert.equal(event301.title, '课1')
+  assert.deepEqual(event301.reminderTime, [5])
 
   // calendarSyncPermission('write') requires READ even when WRITE is already granted.
   state.granted = new Set([write])
   state.permissions.length = 0
   assert.equal(await permission('write'), '1')
   assert.deepEqual(state.permissions, [[read]])
+})
+
+test('alias display name without namespace suffix, duplicate reminders, raw reminder preservation, and read-back retry/unverified', async () => {
+  const { state, seed, readTerm, applyTermPlan } = setup()
+  const uid1 = '11111111-1111-4111-8111-111111111114'
+  const uid2 = '22222222-2222-4222-8222-222222222225'
+  const uid3 = '33333333-3333-4333-8333-333333333336'
+  const k1 = { source: 'timetable', accountNamespace, term, uid: uid1 }
+  const k2 = { source: 'timetable', accountNamespace, term, uid: uid2 }
+  const k3 = { source: 'timetable', accountNamespace, term, uid: uid3 }
+  const f1 = { ...sample, title: '课一' }
+  const f2 = { ...sample, title: '课二', startMs: sample.startMs + 3600000, endMs: sample.endMs + 3600000 }
+  const f3 = { ...sample, title: '课三', startMs: sample.startMs + 7200000, endMs: sample.endMs + 7200000 }
+
+  // 1) Alias display name without namespace suffix creates calendar successfully.
+  const created = await applyTermPlan({
+    destination: { displayName: '岱宗盒子课表（我的）', isAppOwned: true },
+    changes: [{ key: k1, fields: f1, reminders: [15] }],
+    removals: [],
+  })
+  assert.equal(created.created, true)
+  assert.equal(created.error, undefined)
+  assert.deepEqual(created.committedChanges, [uid1])
+  const cal = state.calendars.find(c => c.id === created.calendarId)
+  assert.equal(cal.displayName, '岱宗盒子课表（我的）')
+  const dest = { displayName: '岱宗盒子课表（我的）', calendarId: cal.id, isAppOwned: true }
+
+  // Blank alias inside parens is still rejected.
+  await assert.rejects(applyTermPlan({
+    destination: { displayName: '岱宗盒子课表（   ）', isAppOwned: true },
+    changes: [{ key: k2, fields: f2 }],
+    removals: [],
+  }), /参数无效/)
+
+  // 2) Duplicate stored reminders remain unknown (reminders omitted), blocking stale update.
+  cal.records.find(r => r.id === cal.records[0].id).reminderTime = [15, 15]
+  const dupRead = await readTerm({ accountNamespace, term, source: 'timetable', destination: dest, withReminders: true })
+  const snap1 = dupRead.entries.find(e => e.key.uid === uid1).snapshots[0]
+  assert.equal(snap1.reminders, undefined)
+
+  // Updating with no requested reminders preserves the raw duplicate reminderTime verbatim.
+  const rawPreserved = await applyTermPlan({
+    destination: dest,
+    changes: [{ key: k1, fields: { ...f1, location: '主楼B' }, previous: { eventId: snap1.eventId, fields: f1 } }],
+    removals: [],
+  })
+  assert.equal(rawPreserved.error, undefined)
+  assert.deepEqual(rawPreserved.committedChanges, [uid1])
+  assert.deepEqual(cal.records.find(r => r.id === snap1.eventId).reminderTime, [15, 15])
+
+  // 3) Transient read-back failure after addEvent retries and commits cleanly.
+  const origGetEvents = cal.getEvents.bind(cal)
+  let postAddReads = 0
+  let added = false
+  const origAdd = cal.addEvent.bind(cal)
+  cal.addEvent = async ev => { added = true; return origAdd(ev) }
+  cal.getEvents = async (filter, keys) => {
+    if (added && filter !== undefined && ++postAddReads === 1) throw new Error('transient read failure')
+    return filter === undefined ? origGetEvents() : origGetEvents(filter, keys)
+  }
+  const retried = await applyTermPlan({
+    destination: dest,
+    changes: [{ key: k2, fields: f2, reminders: [10] }],
+    removals: [],
+  })
+  assert.equal(retried.error, undefined)
+  assert.deepEqual(retried.committedChanges, [uid2])
+  assert.equal(retried.unverifiedChanges, undefined)
+
+  // 4) Persistent read-back failure after addEvent reports UID in unverifiedChanges, NOT committedChanges.
+  added = false
+  cal.getEvents = async (filter, keys) => {
+    if (added && filter !== undefined) throw new Error('persistent read failure')
+    return filter === undefined ? origGetEvents() : origGetEvents(filter, keys)
+  }
+  const unverified = await applyTermPlan({
+    destination: dest,
+    changes: [{ key: k3, fields: f3, reminders: [5] }],
+    removals: [],
+  })
+  assert.deepEqual(unverified.committedChanges, [])
+  assert.deepEqual(unverified.unverifiedChanges, [uid3])
+  assert.match(unverified.error ?? '', /无法确认/)
 })

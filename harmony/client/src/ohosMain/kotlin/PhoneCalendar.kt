@@ -49,6 +49,7 @@ internal object PhoneCalendar : CalendarReadHost {
     val changes = MutableStateFlow(0L)
     @Volatile internal var cachedReadAuthorized: Boolean = false
     @Volatile internal var cachedWriteAuthorized: Boolean = false
+    @Volatile internal var authLoaded: Boolean = false
 
     override val preferences = SystemCalendarPreferences(onChanged = { changes.value++; Host.post("updateForms", "schedule") })
 
@@ -62,10 +63,17 @@ internal object PhoneCalendar : CalendarReadHost {
     }
 
     suspend fun refreshSyncAuthorization() {
-        val read = call("calendarSyncAuthStatus", "read") == "1"
-        val write = if (read) call("calendarSyncAuthStatus", "write") == "1" else false
+        val readRaw = call("calendarSyncAuthStatus", "read") ?: return
+        val read = readRaw == "1"
+        val write = if (read) {
+            val writeRaw = call("calendarSyncAuthStatus", "write") ?: return
+            writeRaw == "1"
+        } else {
+            false
+        }
         cachedReadAuthorized = read
         cachedWriteAuthorized = write
+        authLoaded = true
     }
 
     override suspend fun hasReadPermission(): Boolean = readScope() != null
@@ -167,6 +175,11 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         if (readOnly) PhoneCalendar.cachedReadAuthorized || PhoneCalendar.cachedWriteAuthorized
         else PhoneCalendar.cachedWriteAuthorized
 
+    override suspend fun ensureAuthorizationLoaded(): Boolean {
+        if (!PhoneCalendar.authLoaded) PhoneCalendar.refreshSyncAuthorization()
+        return PhoneCalendar.authLoaded
+    }
+
     override suspend fun authorize(readOnly: Boolean): Boolean {
         val granted = call("calendarSyncPermission", if (readOnly) "read" else "write") == "1"
         if (readOnly) {
@@ -176,6 +189,7 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
             PhoneCalendar.cachedWriteAuthorized = granted
             if (granted) PhoneCalendar.cachedReadAuthorized = true
         }
+        PhoneCalendar.authLoaded = true
         return granted
     }
 
@@ -220,6 +234,10 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         destination: CalendarSyncDestination,
         withReminders: Boolean,
     ): CalendarSyncTermRead {
+        // Pending destination (calendar not yet created) has no events to read.
+        if (destination.calendarId == null) {
+            return CalendarSyncTermRead(snapshots = emptyMap(), protectedKeys = emptySet())
+        }
         val raw = call(
             "calendarSyncReadTerm",
             Json.encodeToString(CalendarReadTermRequest(accountNamespace, term, source, destination, withReminders)),
@@ -282,7 +300,7 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
                     removals = emptyList(),
                 )
                 val result = Json.decodeFromString<CalendarBatchResult>(
-                    call("calendarSyncApplyTermPlan", Json.encodeToString(payload), isCurrent),
+                    callAllowingReceipt("calendarSyncApplyTermPlan", Json.encodeToString(payload), isCurrent),
                 )
                 val calendarId = result.calendarId
                 if (result.created && calendarId > 0L) {
@@ -300,6 +318,8 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
                     invalidateAuthIfDenied(it)
                     throw HostError(it)
                 }
+                // Record verified commits for the original account before cancelling remaining chunks.
+                if (!isCurrent()) throw CancellationException("账号或学期已切换")
             }
             val removalChunks = plan.removals.chunked(BATCH_CHUNK_SIZE)
             for (chunk in removalChunks) {
@@ -309,7 +329,7 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
                     removals = chunk,
                 )
                 val result = Json.decodeFromString<CalendarBatchResult>(
-                    call("calendarSyncApplyTermPlan", Json.encodeToString(payload), isCurrent),
+                    callAllowingReceipt("calendarSyncApplyTermPlan", Json.encodeToString(payload), isCurrent),
                 )
                 val calendarId = result.calendarId
                 val committedRemovalIds = result.committedRemovals.toSet()
@@ -322,6 +342,7 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
                     invalidateAuthIfDenied(it)
                     throw HostError(it)
                 }
+                if (!isCurrent()) throw CancellationException("账号或学期已切换")
             }
         } finally {
             if (anyCommitted) {
@@ -354,9 +375,16 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
     }
 
     private suspend fun call(op: String, payload: String, validReview: () -> Boolean = { true }): String {
+        val value = callAllowingReceipt(op, payload, validReview)
+        if (!isCurrent() || !validReview()) throw CancellationException("账号或学期已切换")
+        return value
+    }
+
+    /** Returns the host reply even if the review became stale mid-call so callers can record verified receipts first. */
+    private suspend fun callAllowingReceipt(op: String, payload: String, validReview: () -> Boolean): String {
         val valid = { isCurrent() && validReview() }
         if (!valid()) throw CancellationException("账号或学期已切换")
-        val value = try {
+        return try {
             Host.call(op, payload, enqueueWith = { enqueue ->
                 mobileAccounts.withIdentityLock { if (valid()) enqueue() }
             })
@@ -364,8 +392,6 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
             invalidateAuthIfDenied(error.message)
             throw error
         }
-        if (!valid()) throw CancellationException("账号或学期已切换")
-        return value
     }
 
     private fun invalidateAuthIfDenied(message: String?) {
@@ -410,6 +436,7 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         val calendarId: Long,
         val created: Boolean = false,
         val committedChanges: List<String> = emptyList(),
+        val unverifiedChanges: List<String> = emptyList(),
         val committedRemovals: List<String> = emptyList(),
         val error: String? = null,
     )

@@ -60,8 +60,8 @@ internal fun defaultNetworkIsWifi(): Boolean? = memScoped {
     if (bearerCount !in 1..NETCONN_MAX_BEARER_TYPE_SIZE) return@memScoped null
     val bearers = (0 until bearerCount).map { capabilities.bearerTypes[it] }
     // Fail closed if cellular is present alongside Wi-Fi/Ethernet.
-    // Note: DeferredSchedule.ets maps wifiOnly to NETWORK_TYPE_WIFI because HarmonyOS
-    // WorkScheduler has no combined WIFI_OR_ETHERNET constraint.
+    // DeferredSchedule.ets registers periodic work with NETWORK_TYPE_ANY so Ethernet-only
+    // devices remain eligible; this runtime check enforces the Wi-Fi/Ethernet policy.
     if (NETCONN_BEARER_CELLULAR in bearers) return@memScoped false
     bearers.any { it == NETCONN_BEARER_WIFI || it == NETCONN_BEARER_ETHERNET }
 }

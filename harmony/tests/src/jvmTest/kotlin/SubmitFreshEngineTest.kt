@@ -61,10 +61,16 @@ class SubmitFreshEngineTest {
         val freshHits = AtomicInteger(0)
         val rollcallUrl = "${LmsLogin.BASE_URL}/api/rollcall/31/answer_number_rollcall"
 
+        val sawAckCookieOnGet = AtomicInteger(0)
+        val sawSessionOnPut = AtomicInteger(0)
+        val sawSessionOnGetAfterPut = AtomicInteger(0)
+        var putCompleted = false
+
         val baseHandler: suspend io.ktor.client.engine.mock.MockRequestHandleScope.(
             io.ktor.client.request.HttpRequestData,
         ) -> io.ktor.client.request.HttpResponseData = { request ->
             val url = request.url.toString()
+            val cookieHeader = request.headers[HttpHeaders.Cookie].orEmpty()
             when {
                 request.url == Url(CampusNetworkCheck.URL) -> respond("""{"code":0,"data":false}""")
                 url == "https://login.xjtu.edu.cn/cas/jwt/publicKey" -> respond(publicKey)
@@ -87,16 +93,29 @@ class SubmitFreshEngineTest {
                         LmsLogin.SESSION_HEADER to listOf("test-session"),
                     ),
                 )
-                url == "${LmsLogin.BASE_URL}/api/profile" -> respond(
-                    """{"id":72}""",
-                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
-                )
+                url == "${LmsLogin.BASE_URL}/api/profile" -> {
+                    assertEquals(true, "session=test-session" in cookieHeader, "expected session cookie on profile GET, got: $cookieHeader")
+                    if (putCompleted) {
+                        sawSessionOnGetAfterPut.incrementAndGet()
+                        if ("rollcall_ack=ok" in cookieHeader) sawAckCookieOnGet.incrementAndGet()
+                    }
+                    respond(
+                        """{"id":72}""",
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
                 request.method == HttpMethod.Put && url == rollcallUrl -> {
                     assertEquals("close", request.headers[HttpHeaders.Connection])
+                    assertEquals(true, "session=test-session" in cookieHeader, "expected session cookie on PUT, got: $cookieHeader")
+                    sawSessionOnPut.incrementAndGet()
+                    putCompleted = true
                     respond(
                         """{"success":true}""",
                         HttpStatusCode.OK,
-                        headersOf(HttpHeaders.ContentType, "application/json"),
+                        headersOf(
+                            HttpHeaders.ContentType to listOf("application/json"),
+                            HttpHeaders.SetCookie to listOf("rollcall_ack=ok; Path=/; Secure"),
+                        ),
                     )
                 }
                 else -> respond("""{}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
@@ -134,14 +153,17 @@ class SubmitFreshEngineTest {
         assertEquals(200, reply.code)
         assertEquals(1, freshCreated.get())
         assertEquals(1, freshHits.get())
+        assertEquals(1, sawSessionOnPut.get())
         assertEquals(true, pooledHits.get() > 0)
 
-        // Session cookies remain usable for a subsequent GET after the one-shot client closes.
+        // Session cookies AND Set-Cookie written by PUT persist for subsequent GET after the one-shot client closes.
         val readReply = lms.send(
             CasRequest("${LmsLogin.BASE_URL}/api/profile", LmsLogin.API_HEADERS),
             SiteCall.READ,
         )
         assertEquals(200, readReply.code)
         assertEquals(1, freshCreated.get())
+        assertEquals(true, sawSessionOnGetAfterPut.get() >= 1)
+        assertEquals(true, sawAckCookieOnGet.get() >= 1)
     }
 }
