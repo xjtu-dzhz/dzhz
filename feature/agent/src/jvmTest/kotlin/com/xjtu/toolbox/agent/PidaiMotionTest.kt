@@ -6,9 +6,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -138,12 +141,15 @@ class PidaiMotionTest {
         motion.release()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `脚一直踩地的角色匀速走，走到整步的位置`() {
         val motion = PidaiMotion().apply { glide = true }
-        val walk = CoroutineScope(Dispatchers.Unconfined + clock).launch { motion.stroll(steps = 5, stride = 10f) }
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (motion.stance != PidaiBeat.WALK || motion.walkX == 0f) { frames(1); check(System.nanoTime() < deadline) { "没走起来" } }
+        // 起步前那一等用虚拟时间：真等的话会在别的线程上醒来，和这里发的帧抢，偶尔漏一帧
+        val time = TestCoroutineScheduler()
+        val walk = CoroutineScope(UnconfinedTestDispatcher(time) + clock).launch { motion.stroll(steps = 5, stride = 10f) }
+        repeat(200) { if (motion.walkX == 0f) { time.advanceTimeBy(16); frames(1) } }
+        assertEquals(PidaiBeat.WALK, motion.stance)
         frames(15)
         val steps = (0 until 40).map { val before = motion.walkX; frames(1); motion.walkX - before }
         steps.forEach { assertEquals("每帧走得一样远", -10f / 300f * 16f, it, 0.02f) }
