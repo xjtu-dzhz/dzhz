@@ -10,7 +10,6 @@ import com.xjtu.toolbox.util.campusEpochMsOf
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.serialization.Serializable
-import kotlin.time.Clock
 
 /** 「我的预约」页上的一张预约卡（当前那张或历史卡）：哪天、哪个馆、哪个区域的哪个座、什么结果。 */
 @Serializable
@@ -98,7 +97,7 @@ object LibraryLog {
         seat: String?,
         status: String?,
         desk: Boolean = false,
-        now: Long = Clock.System.now().toEpochMilliseconds(),
+        now: Long = JournalClock.nowMs(),
     ) {
         val id = account.orEmpty()
         synchronizedBlock(lock) {

@@ -19,7 +19,7 @@ import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.AppSession
 import com.xjtu.toolbox.util.PhoneRest
 import com.xjtu.toolbox.util.UsageLog
-import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.util.JournalClock
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SmallTitle
@@ -41,7 +41,7 @@ internal fun YearRecordsSection(account: String, store: SettingsStore) {
     // 今年有记录的天数，和前台总分钟数；桌面不记时长
     val recorded by produceState(0 to 0L, account, cleared) {
         value = withContext(Dispatchers.Default) {
-            val today = todayOnCampus()
+            val today = JournalClock.today()
             val from = LocalDate(today.year, 1, 1)
             UsageLog.recordedDays(from, today, account) to AppSession.days(from, today, account).sumOf { it.seconds } / 60
         }

@@ -15,8 +15,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 手机时间差出一两年时证书会被当成过期，连不上，这时靠 [JournalClock] 里上次对好的那一刻。
  */
 suspend fun checkJournalClock() {
+    val engine = toolboxEngine()
     try {
-        HttpClient(toolboxEngine()) {
+        HttpClient(engine) {
             expectSuccess = false
             followRedirects = false
         }.use { client ->
@@ -26,5 +27,7 @@ suspend fun checkJournalClock() {
     } catch (e: CancellationException) {
         throw e
     } catch (_: Throwable) { // 网页端连不上时抛的是 Error
+    } finally {
+        engine.close()
     }
 }

@@ -38,6 +38,25 @@ class JournalClockTest {
     }
 
     @Test
+    fun `手机慢十分钟，一直开着也不跳回没纠正的时间`() {
+        JournalClock.checked(serverMs = at(2027, 6, 5) + 4 * 60_000, deviceMs = at(2027, 6, 5) - 6 * 60_000)
+        assertEquals(at(2027, 6, 5, 13) + 10 * 60_000, JournalClock.nowMs(at(2027, 6, 5, 13)))
+    }
+
+    @Test
+    fun `手机慢了几个月，调回来以后不再加上那个差`() {
+        JournalClock.checked(serverMs = at(2027, 6, 5), deviceMs = at(2027, 1, 5))
+        assertEquals(at(2027, 6, 7), JournalClock.nowMs(at(2027, 6, 7)))
+    }
+
+    @Test
+    fun `打开时记下的时刻早于对好的那一刻，照原样挪`() {
+        val device = Clock.System.now().toEpochMilliseconds()
+        JournalClock.checked(serverMs = device, deviceMs = device)
+        assertEquals(device - 20 * 60_000, JournalClock.alignMs(device - 20 * 60_000))
+    }
+
+    @Test
     fun `差几分钟不改`() {
         JournalClock.checked(serverMs = at(2027, 6, 5), deviceMs = at(2027, 6, 5) + 3 * 60_000)
         assertEquals(at(2027, 6, 6), JournalClock.nowMs(at(2027, 6, 6)))
