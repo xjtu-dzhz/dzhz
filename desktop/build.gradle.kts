@@ -100,6 +100,7 @@ kotlin {
 dependencies {
     implementation(project(":core"))
     implementation(project(":data"))
+    implementation(libs.jna.platform)
     implementation(project(":feature:agent-rive"))
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutines.core)
@@ -123,6 +124,8 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.xjtu.toolbox.desktop.MainKt"
+        // macOS 拖动窗口边缘时跟着重画。默认是异步画，尺寸对不上的帧会被丢掉，旧画面停在左上角，其余露出底色
+        jvmArgs("-Dskiko.rendering.macos.metalSynchronousLiveResize=true")
         buildTypes.release.proguard {
             // ProGuard 7.8.0（CMP 1.13 默认）带的 kotlin-metadata-jvm 2.2.0 读不了 Kotlin 2.4 元数据；7.10.0 带 2.4.0。
             version.set("7.10.0")
