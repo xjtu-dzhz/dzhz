@@ -358,7 +358,10 @@ internal fun festivals(year: Int): List<Pair<String, LocalDate>> {
 
 /** [until]：流水**完整覆盖**到哪天（抓取当天还没过完，不算）。 */
 @Serializable
-internal data class YearCardCache(val until: String, val txs: List<Transaction>)
+internal data class YearCardCache(val until: String, val txs: List<Transaction>) {
+    /** 从年初到 [end] 都拉齐了，最多差最后两周。没拉齐时拼起来的流水中间可能缺几个月，说不了「再没去过」「去得最多」。 */
+    fun covers(end: LocalDate): Boolean = until >= end.minus(14, DateTimeUnit.DAY).toString()
+}
 
 internal fun yearCardKey(year: Int) = "year_report_card_$year"
 
@@ -458,7 +461,7 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             rareMoments = listOfNotNull(runCatching { yearBirthday(env, account, terms, from, until, txs, libDays) }.getOrNull()) +
                 runCatching { rareMoments(txs, libDays) }.getOrDefault(emptyList()),
             note = YearNote.of(account, year),
-            meals = runCatching {
+            meals = if (yearCardCache(env, account, year)?.covers(until) != true) null else runCatching {
                 mealStory(txs.filter { tx -> dateOf(tx.time)?.let { it in from..until } == true },
                     days = (until.toEpochDays() - from.toEpochDays() + 1).toInt(), split = LocalDate(year, 7, 1))
             }.getOrNull(),

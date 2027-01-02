@@ -244,9 +244,12 @@ data class CardStats(
     val isPartial: Boolean = false,
     /** 支出一共多少笔。 */
     val swipes: Int = 0,
-    /** 吃饭的几页；流水不完整时没有，缺了开头算不准。 */
+    /** 吃饭的几页；整学期的流水齐了才有，缺一截就算不准。 */
     val eating: MealStory? = null,
-)
+) {
+    /** 最常去的食堂。有「先猜一下」那页就用它的结果；干饭账单只认带食堂名的商户，两边可能不是同一家。 */
+    val topCanteen: Pair<String, Int>? get() = eating?.canteens?.firstOrNull() ?: meal?.canteen
+}
 
 data class GameStats(
     val minutes: Long,
@@ -1017,7 +1020,8 @@ private suspend fun cardStats(
         quietStreak = quiet,
         isPartial = isPartial,
         swipes = spent.size,
-        eating = if (isPartial) null else {
+        // isPartial 只看开头缺没缺；这几页要从开学到结束都有
+        eating = if (fullTerm == null && !snapCovered) null else {
             val days = (until.toEpochDays() - start.toEpochDays() + 1).toInt()
             mealStory(txs, days, split = start.plus(days / 2, DateTimeUnit.DAY))
         },

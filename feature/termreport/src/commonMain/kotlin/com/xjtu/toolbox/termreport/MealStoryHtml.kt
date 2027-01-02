@@ -53,7 +53,14 @@ private fun SlideBuilder.streakNote(s: PlaceStreak) =
 internal fun MealStory.changedSlide(span: MealSpan, from: String, to: String, accent: String): String? {
     if (faded == null && more == null && less == null) return null
     return slide("口味换了", from, to, accent, null) {
-        lead("store", "去多了的，和不去了的")
+        lead("store", when {
+            faded == null && less == null -> "去多了的"
+            faded == null && more == null -> "去少了的"
+            faded == null -> "去多了的，和去少了的"
+            more != null -> "去多了的，和不去了的"
+            less != null -> "去少了的，和不去了的"
+            else -> "不去了的"
+        })
         faded?.let { f ->
             val months = if (f.first.monthNumber == f.last.monthNumber) "${f.first.monthNumber} 月" else "${f.first.monthNumber} 月到 ${f.last.monthNumber} 月"
             big(f.place, 30)
@@ -64,16 +71,24 @@ internal fun MealStory.changedSlide(span: MealSpan, from: String, to: String, ac
             hbar(span.first, "${share.before}%", share.before / 100f)
             hbar(span.second, "${share.after}%", share.after / 100f)
         }
-        // 年度的写在每月那页
-        if (span == MealSpan.TERM) streak?.let { streakNote(it) }
-        quote(when {
-            more != null && less != null -> "${span.first}常去${less.name}，${span.second}常去${more.name}，也说不上是哪天换的"
-            more != null -> "${more.name}是${span.second}才吃熟的"
-            less != null -> "${less.name}${span.second}去得少了，可能只是不顺路了"
-            else -> "是吃腻了，还是那个窗口换人了？"
-        })
+        // 年度的写在每月那页，没有那页才写在这儿
+        if (span == MealSpan.TERM || monthly.isEmpty()) streak?.let { streakNote(it) }
+        quote(changedLine(span, more, less) ?: "是吃腻了，还是那个窗口换人了？")
         if (more != null || less != null) foot(span.shareNote)
     }
+}
+
+/** 收尾那句得和上面的百分比对得上：两家真换了位次才说换了，前一半几乎没去过才说才吃熟。 */
+internal fun changedLine(span: MealSpan, more: CanteenShare?, less: CanteenShare?): String? = when {
+    more != null && less != null -> when {
+        less.before >= 20 && more.after >= 20 && less.before > more.before && more.after > less.after ->
+            "${span.first}常去${less.name}，${span.second}常去${more.name}，也说不上是哪天换的"
+        less.after >= more.after -> "${span.second}往${more.name}跑得勤了，${less.name}也没落下"
+        else -> "${more.name}越去越多，${less.name}越去越少"
+    }
+    more != null -> if (more.before <= 10) "${more.name}是${span.second}才吃熟的" else "${more.name}越吃越顺口，${span.second}去得更勤了"
+    less != null -> "${less.name}${span.second}去得少了，可能只是不顺路了"
+    else -> null
 }
 
 internal const val MEAL_HOURS_NOTE = "11 点前算早餐，11 点到 15 点算午餐，17 点到 22 点算晚餐。"
@@ -122,7 +137,7 @@ internal fun MealStory.receiptSlide(period: String, from: String, to: String, ac
             append("<div class=\"rc-e\">当面吃清，概不退换</div><div class=\"rc-b\" aria-hidden=\"true\"></div><span class=\"rc-seal\" aria-hidden=\"true\">已下肚</span></div>")
         })
         quote("${r.count} 笔，一笔一行打出来有 ${long}长" + if (cm >= 220) "，比门还高" else "")
-        foot("按校园卡流水计，外卖不在其内。小票一行按 ${MealReceipt.LINE_MM} 毫米算。")
+        foot("按校园卡流水计，外卖和流水里没写商户名的不在其内。小票一行按 ${MealReceipt.LINE_MM} 毫米算。")
     }
 }
 

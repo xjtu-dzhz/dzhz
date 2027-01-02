@@ -122,7 +122,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                         }
                     }
                     val mealFacts = buildList {
-                        if (guess == null) m.canteen?.let { add(Triple("最常去", "${it.first} · ${it.second} 次", "store")) }
+                        if (guess == null) c.topCanteen?.let { add(Triple("最常去", "${it.first} · ${it.second} 次", "store")) }
                         m.stall?.let { add(Triple("最爱档口", "${it.first} · ${it.second} 次", "heart")) }
                         if (m.breakfastDays > 0) add(Triple("早饭", "${m.breakfastDays} 天", "sun"))
                         if (m.lateNights > 0) add(Triple("夜宵", "${m.lateNights} 次", "moon"))

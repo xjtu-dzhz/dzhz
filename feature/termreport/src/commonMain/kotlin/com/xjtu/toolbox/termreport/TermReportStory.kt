@@ -152,7 +152,7 @@ fun TermReport.titleCandidates(): List<TermTitle> {
                 add(listOf("饮品爱好者"), "饮品 ${m.drinks} 次", m.drinks / 25.0, 1.1)
                 add(listOf("精打细算"), "平均一顿 ¥%.1f".fmt(m.avgMeal), if (m.meals >= 60 && m.avgMeal > 0) 11.0 / m.avgMeal else 0.0, 1.0)
                 add(listOf("犒劳自己"), "平均一顿 ¥%.1f".fmt(m.avgMeal), if (m.meals >= 30) m.avgMeal / 20.0 else 0.0, 1.05)
-                m.canteen?.let { (name, n) -> add(listOf("${name}老顾客"), "去了 $n 次", n / 60.0, 1.0) }
+                c.topCanteen?.let { (name, n) -> add(listOf("${name}老顾客"), "去了 $n 次", n / 60.0, 1.0) }
             }
             add(listOf("从早吃到晚"), "最长一天从 ${c.longestMealDay?.second} 吃到 ${c.longestMealDay?.third}", if (c.longestMealDay != null) 0.95 else 0.0, 1.1)
             add(listOf("日子过得丰富"), "一学期花了 ¥%.0f".fmt(c.spend), c.spend / 5000.0, 0.9)
@@ -234,7 +234,7 @@ fun TermReport.highlights(): List<String> = buildList {
         c.longestMealDay?.let { (d, first, last) -> add("${d.md()}，你从 $first 吃到了 $last") }
         c.meal?.latest?.let { add("最晚的一顿：${it.stamp()} · ${it.window()}") }
         c.meal?.earliest?.let { add("最早的一顿：${it.stamp()} · ${it.window()}") }
-        c.meal?.canteen?.let { add("最常去：${it.first}（${it.second} 次）") }
+        c.topCanteen?.let { add("最常去：${it.first}（${it.second} 次）") }
         c.priciestDay?.let { (d, v) -> add("花钱最多的一天：${d.md()}，¥%.0f".fmt(v)) }
     }
     usage?.topFeatures?.firstOrNull()?.let { add("最常打开：${it.first}（${it.second} 次）") }

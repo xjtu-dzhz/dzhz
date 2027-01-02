@@ -28,7 +28,7 @@ data class MealReport(
     val earliest: Transaction?,
     /** 一天里最晚的那一顿（凌晨的算前一天的深夜）。 */
     val latest: Transaction?,
-    /** 吃了早饭（10 点前）的天数。 */
+    /** 吃了早饭的天数，与分析页「早餐」同一口径。 */
     val breakfastDays: Int,
     /** 22 点后到凌晨 4 点的夜宵次数，与分析页「夜宵」同一口径。 */
     val lateNights: Int,
@@ -117,7 +117,7 @@ data class MealReport(
                 // 最早只认 5 点以后，免得把通宵后的那一顿算成「最早」
                 earliest = clocked.filter { it.second >= 5 * 60 }.minByOrNull { it.second }?.first,
                 latest = clocked.maxByOrNull { it.second }?.first,
-                breakfastDays = clocked.filter { it.second in 5 * 60 until 10 * 60 }.map { it.first.time.take(10) }.distinct().size,
+                breakfastDays = times["早餐"]?.count ?: 0, // l10n-ignore
                 lateNights = times["夜宵"]?.count ?: 0, // l10n-ignore
                 drinks = meals.count { foodSubCategory(it) == "饮品" }, // l10n-ignore
                 priciest = meals.minByOrNull { it.amount },

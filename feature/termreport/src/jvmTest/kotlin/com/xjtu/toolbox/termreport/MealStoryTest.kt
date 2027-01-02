@@ -91,6 +91,25 @@ class MealStoryTest {
         assertEquals(listOf(MealClock("午餐", 11 * 60 + 30, 12 * 60, 12 * 60 + 30)), mealClocks(lunch + again + dinner))
     }
 
+    @Test
+    fun `换没换口味，照百分比说`() {
+        fun line(more: CanteenShare?, less: CanteenShare?) = changedLine(MealSpan.YEAR, more, less)!!
+        assertTrue("上半年常去康桥苑，下半年常去朗园" in line(CanteenShare("朗园", 25, 67), CanteenShare("康桥苑", 75, 33)))
+        val stillFirst = line(CanteenShare("朗园", 2, 12), CanteenShare("康桥苑", 60, 45))
+        assertFalse("下半年常去朗园" in stillFirst, stillFirst)
+        val always = line(CanteenShare("康桥苑", 35, 50), CanteenShare("朗园", 30, 15))
+        assertFalse("上半年常去朗园" in always, always)
+        assertFalse("才吃熟" in line(CanteenShare("康桥苑", 35, 50), null))
+        assertTrue("才吃熟" in line(CanteenShare("康桥苑", 4, 20), null))
+    }
+
+    @Test
+    fun `整年的流水拉齐了才算数`() {
+        val end = LocalDate(2026, 12, 26)
+        assertTrue(YearCardCache("2026-12-25", emptyList()).covers(end))
+        assertFalse(YearCardCache("2026-09-01", emptyList()).covers(end), "后面几个月还没拉")
+    }
+
     private fun report(meals: MealStory?) = YearReport(2026, LocalDate(2026, 1, 1), LocalDate(2026, 12, 26),
         null, null, null, null, null, null, null, null, null, meals = meals, author = "<b>小明")
 
