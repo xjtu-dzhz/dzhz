@@ -240,7 +240,7 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                     else strings.termReportOpenedBrowser(termLabel(o.code)),
                     color = Color.White,
                 )
-                if (missing.isNotEmpty()) Text(strings.termReportMissingHint(missing.joinToString(strings.termReportListSeparator)), color = Color.White.copy(alpha = 0.7f))
+                if (missing.isNotEmpty()) Text(strings.termReportMissingHint(missing.joinToString(CommonStrings.current.listSeparator)), color = Color.White.copy(alpha = 0.7f))
                 PillButton(strings.mergeGameReopen, onClick = { open(o.term, o.code, o.html) }, primary = true)
                 PillButton(text = strings.termReportSaveHtml, onClick = {
                     val saving = DesktopFileDialogs.saveBytes(strings.termReportSaveDialogTitle, "term-report-${o.code}.html", o.html.toByteArray(Charsets.UTF_8))
