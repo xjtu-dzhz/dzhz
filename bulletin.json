@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2027-01-02T03:50:50.986Z",
+  "updatedAt": "2027-01-02T06:50:16.006Z",
   "bulletins": [
     {
       "id": "2027-01-01-957b",
@@ -70,18 +70,6 @@
       "active": true,
       "minVersion": "6.3.0",
       "publishedAt": "2026-12-21T05:40:18.241Z"
-    },
-    {
-      "id": "2026-12-14-d968",
-      "level": "critical",
-      "title": "见见新朋友，“岱宗小程序”？",
-      "body": "~~真不要因为标题党而打我口牙（）~~\n\nv6.5.0 刚刚（2026/12/14）上线，我们的插件生态也基本完善了，在此想邀请大家试一试新的插件功能！以后任何**非通用但常用**的功能，例如“番茄钟”，“计算器”，“小组约时间”这样的都会以插件形式由大家共同维护。\n\n插件就是为盒子附加的功能，可以添加额外的**界面**，**用法**，以及供 agent 调用的**小岱工具**。\n\n插件功能可以直接在「我的」->「插件」找到，`web` 插件指有限功能的内置网页；`dex` 插件会执行外部代码，功能更加丰富，请在可靠来源进行下载并自行确认；`UI` 插件会修改网页的布局模式，优化视觉效果。\n\n## 对于用户\n就像刚才所说的步骤，直接下载即可，我们的插件是开箱即用的。**但请务必确认插件来源可靠，岱宗盒子开发组对未经验证的插件造成的后果概不负责。**\n\n如果对插件有意见或建议，麻烦尽量**不要**发布到 app 本体的匿名反馈（因为你用的插件可能不是我们人员开发，我们也只能转发你的反馈），我们推荐使用 app 内**社区功能**（或直接去 [GitHub Discussion](https://github.com/xjtu-dzhz/dzhz/discussions)），在 `Plugin Release` 板块找到对应的插件在下面留言即可，这会直接反馈到插件作者本人。\n\n另外，如果想要新的插件，也可以在社区的 `Plugin Request` 下发帖请求，等待贡献者适配。\n\n***麻烦仔细阅读 `插件公告` 下的[置顶帖](https://github.com/xjtu-dzhz/dzhz/discussions/618)，了解相关内容与规范再发布！不规范的发帖可能被直接关闭。***\n\n## 对于开发者\n想让自己所想的功能接入岱宗盒子？欢迎阅读 `插件公告` 下的[置顶帖](https://github.com/xjtu-dzhz/dzhz/discussions/618)以及岱宗盒子的 [wiki](https://github.com/xjtu-dzhz/dzhz/wiki)，以供开发插件参考。欢迎各位开发者大展拳脚，让想法成真，everything is a plugin，我们来者不拒！\n\n岱宗盒子开发组\nHz6826",
-      "mustAck": false,
-      "block": false,
-      "active": true,
-      "minVersion": "6.5.0",
-      "discussionUrl": "https://github.com/xjtu-dzhz/dzhz/discussions/968",
-      "publishedAt": "2026-12-18T03:26:17.000Z"
     },
     {
       "id": "2026-11-27-d576",
