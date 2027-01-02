@@ -57,6 +57,7 @@ internal class DesktopAccountHost(private val auth: DesktopAuth) : AccountTransa
     override fun loadIdentityFromAccount(account: Account) = auth.loadAccount(account)
     override fun clearCurrentAuth() = auth.sessionManager.clearCredentials()
     override suspend fun ensureCampusDetected() = auth.detectAccessMode()
+    override suspend fun onActivated(account: Account, added: Boolean) = auth.fetchFullName()
 
     override fun updateActivePassword(accountId: String, newPassword: String) {
         // 用户亲手填的：哪怕和原来一样也解除密码熔断，让统一认证实际验一次

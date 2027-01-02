@@ -86,6 +86,10 @@ class KtorAccountsTest {
                         }
                     }
                 }
+                req.url.host == "org.xjtu.edu.cn" -> respondRedirect("https://hello.xjtu.edu.cn/yingxin-pc/?token=fixture")
+                req.url.encodedPath == "/yingxin-pc/" -> respond("landing")
+                req.url.encodedPath == "/yingxin/user/afterLogin" ->
+                    respond("""{"state":200,"data":{"studentBean":{"sno":"$firstId","name":"school name"}}}""")
                 req.url.toString() == com.xjtu.toolbox.ywtb.YwtbProfile.URL -> {
                     assertTrue(req.headers["x-id-token"] == "fixture")
                     assertEquals("PC", req.headers["x-device-info"])
@@ -223,6 +227,14 @@ class KtorAccountsTest {
         assertEquals("local nickname", accounts.state.value.active?.nickname)
         accounts.logout()
         assertNull(accounts.profileFor(epoch, firstId))
+    }
+
+    @Test fun schoolProfileNameIsSavedForTheNextLaunch() = runBlocking {
+        loginFirst()
+        val epoch = accounts.state.value.epoch
+        assertEquals("school name", accounts.helloProfile(epoch).name)
+        assertEquals("school name", store.get(firstId)?.nickname)
+        assertEquals("school name", accounts.state.value.active?.nickname)
     }
 
     @Test fun activityWritesUseOnlyExplicitFieldsAndNeverRunAfterSignOut() = runBlocking {

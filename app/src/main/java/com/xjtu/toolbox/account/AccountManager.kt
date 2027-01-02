@@ -123,8 +123,7 @@ class AccountManager(
      * 更新当前账号昵称（YWTB 拉取到全名后缓存）。
      */
     fun updateNickname(accountId: String, nickname: String?) {
-        if (nickname.isNullOrBlank()) return
-        accountStore.update(accountId) { it.copy(nickname = nickname) }
+        accountStore.rememberRealName(accountId, nickname)
     }
 
     private inner class Host : AccountTransactionHost {

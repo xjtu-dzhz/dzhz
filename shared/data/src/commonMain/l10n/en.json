@@ -88,6 +88,8 @@
   "agent.server_tool_failed": "Server-side tool call failed",
   "agent.config_corrupted": "Model configuration is corrupted",
   "agent.config_save_unconfirmed": "Model configuration save could not be verified",
+  "auth.hello_site_name": "Personal Info",
+  "auth.hello_missing_token": "Personal Info system didn't return an access token",
   "auth.session_expired": "Session has expired",
   "auth.session_expired_site": "{siteName} session has expired",
   "auth.campus_card_login_incomplete": "Campus card sign-in did not complete. Please sign in again.",

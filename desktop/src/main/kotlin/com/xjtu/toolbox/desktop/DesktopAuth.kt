@@ -38,6 +38,12 @@ import com.xjtu.toolbox.auth.SsSession
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.VenueSession
 import com.xjtu.toolbox.auth.YwtbSession
+import com.xjtu.toolbox.auth.HelloSession
+import com.xjtu.toolbox.auth.SilentReAuth
+import com.xjtu.toolbox.account.firstRealName
+import com.xjtu.toolbox.account.rememberRealName
+import com.xjtu.toolbox.hello.HelloApi
+import com.xjtu.toolbox.ywtb.YwtbApi
 import com.xjtu.toolbox.auth.AttendanceSession
 import com.xjtu.toolbox.auth.CampusProbe
 import com.xjtu.toolbox.auth.LmsSession
@@ -83,6 +89,8 @@ class DesktopAuth(
             ::JsSession,
             ::VenueSession,
             ::YwtbSession,
+            // 学工档案：姓名优先从这里取，见 [fetchFullName]
+            ::HelloSession,
             ::CouponSession,
             ::DzpzSession,
             // 考勤会话有自己的独立登录入口（`AttendanceLogin`），登录页只尽力预热。
@@ -218,6 +226,7 @@ class DesktopAuth(
             )
             transactions.login(account) {}
             prewarmSites()
+            fetchFullName()
             true
         } catch (e: CancellationException) {
             loginState = LoginUiState.Idle
@@ -292,6 +301,8 @@ class DesktopAuth(
     internal fun cancelPrewarm() {
         prewarmJob?.cancel()
         prewarmJob = null
+        nameJob?.cancel()
+        nameJob = null
         siteLogins.clear()
     }
 
@@ -299,6 +310,7 @@ class DesktopAuth(
     internal suspend fun awaitPrewarm() {
         networkJob?.join()
         prewarmJob?.join()
+        nameJob?.join()
     }
 
     /**
@@ -323,8 +335,32 @@ class DesktopAuth(
     /** 账号表。 */
     internal val accountStore = AccountStore()
 
-    /** 当前账号登记的姓名，只读本机；没取到过是空串。 */
-    internal fun savedFullName(): String = activeAccountId?.let { accountStore.get(it)?.nickname }.orEmpty().trim()
+    /** 当前账号登记的姓名；没取到过是空串，取到后界面跟着变。 */
+    internal var fullName by mutableStateOf("")
+        private set
+
+    private var nameJob: Job? = null
+
+    /**
+     * 账号上还没有姓名时在后台取一次：先学工档案，取不到再问一网通办，与安卓同一顺序。
+     * 只静默登录，不弹短信验证；没取到就等下次打开应用或切账号。
+     */
+    internal fun fetchFullName() {
+        val id = activeAccountId ?: return
+        if (fullName.isNotEmpty()) return
+        val epoch = AccountContext.switchEpoch
+        nameJob?.cancel()
+        nameJob = prewarmScope.launch(SilentReAuth()) {
+            val name = firstRealName(
+                { HelloApi(sessionManager.ensureSite(HelloSession.SITE_KEY, silent = true)).getProfile().takeIf { it.sno.isBlank() || it.sno == id }?.name },
+                { YwtbApi(sessionManager.ensureSite(YWTB_SITE_KEY, silent = true)).getUserInfo().userName },
+            ) ?: return@launch
+            // 途中换了账号，取到的可能是另一个人的
+            if (AccountContext.switchEpoch != epoch || activeAccountId != id) return@launch
+            accountStore.rememberRealName(id, name)
+            fullName = name
+        }
+    }
 
     internal val accountTransactionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val accountSwitchLock = kotlinx.coroutines.sync.Mutex()
@@ -351,6 +387,7 @@ class DesktopAuth(
         AccountContext.activeAccountType = account.accountType
         loadAccount(account)
         detectAccessMode()
+        fetchFullName()
     }
 
     /** 会话已经换到这个账号名下：填上凭据、指纹、公钥，界面转为已登录。 */
@@ -361,6 +398,7 @@ class DesktopAuth(
         // 带进来的指纹与公钥省下两次往返（且指纹换了会被学校当成新设备、多一发短信）。
         sessionManager.fpVisitorId = account.fpVisitorId
         sessionManager.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
+        fullName = account.nickname.orEmpty().trim()
         username = ""
         password = ""
         loginState = LoginUiState.Idle
@@ -372,6 +410,7 @@ class DesktopAuth(
         cancelPrewarm()
         sessionManager.reconfigureForAnonymous()
         writeActiveAccountId(null)
+        fullName = ""
         username = ""
         password = ""
         loginState = LoginUiState.Idle

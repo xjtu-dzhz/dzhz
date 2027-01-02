@@ -115,8 +115,7 @@ internal fun DesktopHomeScreen(
             .takeUnless { it.isEmpty }
     } else null
 
-    // 姓名登录后才取到，跟着登录状态和首页刷新重读
-    val fullName = remember(accountId, auth.loggedIn, statsRevision) { demo?.student?.name ?: auth.savedFullName() }
+    val fullName = demo?.student?.name ?: auth.fullName
 
     HomeScreen(
         host = DesktopHomeHost(

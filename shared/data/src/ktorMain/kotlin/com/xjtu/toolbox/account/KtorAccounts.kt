@@ -9,6 +9,7 @@ import com.xjtu.toolbox.auth.qrCall
 import com.xjtu.toolbox.agent.SecureAgentConfig
 import com.xjtu.toolbox.card.*
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.inbox.InboxSource
 import com.xjtu.toolbox.inbox.SchoolInboxSource
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -331,6 +332,16 @@ class KtorAccounts(
         transactions.removeAccount(target.accountId, deleteCache)
     }
     suspend fun logout() = change { transactions.logoutCurrent() }
+
+    /** 取学工档案，并把姓名记到账号上：档案只在内存里，下次打开靠记下的姓名。 */
+    suspend fun helloProfile(epoch: Long, interactive: Boolean = false): HelloProfile {
+        val accountId = committed.value?.account?.accountId
+        val profile = withAccount(epoch) { it.helloProfile(interactive) }
+        if (accountId != null && store.get(accountId)?.nickname != profile.name) {
+            change { if (ownsSession(epoch, accountId)) store.rememberRealName(accountId, profile.name) }
+        }
+        return profile
+    }
 
     // 档案刷新为可选操作；网络 I/O 期间绝不持有账号事务锁。
     suspend fun refreshProfile(epoch: Long) {

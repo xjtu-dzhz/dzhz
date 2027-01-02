@@ -14,8 +14,6 @@
   "main_share_image_partial_failed": "Received {count} images; the rest couldn't be read",
   "auth_account_switched": "Account switched",
   "auth_relogin_failed": "Still can't access after signing in again; please try later",
-  "auth_hello_site_name": "Personal Info",
-  "auth_hello_missing_token": "Personal Info system didn't return an access token",
   "card_save_and_share": "Save & share",
   "card_share_meal_report": "Share meal report",
   "card_save_image_failed": "Couldn't save image; please try again",

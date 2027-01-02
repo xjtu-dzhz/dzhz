@@ -279,7 +279,7 @@ internal class DesktopAppCorePorts(
                             reminders = { ShellPidaiReminderSection() },
                             showPreferences = demo == null,
                         ),
-                        readFullName = auth::savedFullName,
+                        readFullName = auth::fullName,
                     ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
                 },
                 onBack = onBack,

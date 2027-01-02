@@ -88,6 +88,8 @@
   "agent.server_tool_failed": "服务端工具调用失败",
   "agent.config_corrupted": "模型配置损坏",
   "agent.config_save_unconfirmed": "模型配置保存未确认",
+  "auth.hello_site_name": "个人信息",
+  "auth.hello_missing_token": "个人信息系统没有返回访问令牌",
   "auth.session_expired": "登录态已失效",
   "auth.session_expired_site": "{siteName}登录态已失效",
   "auth.campus_card_login_incomplete": "校园卡登录没有完成，请重新登录",
