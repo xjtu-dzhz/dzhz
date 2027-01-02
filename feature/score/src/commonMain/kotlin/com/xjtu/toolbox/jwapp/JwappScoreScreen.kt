@@ -86,6 +86,7 @@ private const val SCORE_ENTER_MAX = 12
  * @param source 传 null = 这一端没有 jwapp 会话（只读缓存）；
  * @param jwxt 传 null = 这一端没有教务会话（只出 jwapp 那一份）；
  * @param cache 传 null = 这一端不落盘。
+ * @param newGrades 传 null = 这一端不标新成绩。
  */
 @Composable
 fun JwappScoreScreen(
@@ -95,13 +96,18 @@ fun JwappScoreScreen(
     onOpenTranscript: (() -> Unit)? = null,
     jwxt: JwxtScoreSupplement? = null,
     cache: JwappScoreCache? = null,
+    newGrades: NewGradeMarks? = null,
     sampleReport: Boolean = false,
 ) {
     val strings = ScoreStrings.current
     val commonStrings = CommonStrings.current
     val lang = AppLocale.current
     val vm: JwappScoreViewModel = viewModel {
-        JwappScoreViewModel(source, jwxt, cache)
+        JwappScoreViewModel(source, jwxt, cache, newGrades)
+    }
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
+    LaunchedEffect(vm, pageVisible) {
+        snapshotFlow { pageVisible.value to vm.hasUnmarked }.collect { (visible, _) -> vm.onPageVisible(visible) }
     }
     // 本端能不能「点开一门课看分项」（见 `JwappScoreSource.canFetchScoreDetail` 的 KDoc）：
     // serve 形态没有那一条端点 ⇒ 卡片点了不展开 —— 展开的是一个拿不到数据的格子，只会画出
@@ -201,8 +207,10 @@ fun JwappScoreScreen(
             section(s.scorePidaiCoursesSection, scores, max = 40) { s.scorePidaiCourseLine(it.termCode, it.courseName, it.score, it.coursePoint.toString()) }
         }
     }
-    val groupedTerms = remember(filteredScores, termList, selectedTermIndex, filterTermLabel) {
-        val byCode = filteredScores.groupBy { it.termCode }
+    val groupedTerms = remember(filteredScores, termList, selectedTermIndex, filterTermLabel, vm.newCourses) {
+        // 新出的排在这个学期最前面
+        val rows = filteredScores.sortedByDescending { it.id in vm.newCourses }
+        val byCode = rows.groupBy { it.termCode }
         if (selectedTermIndex == 0) {
             val ordered = termList.mapNotNull { (code, name) ->
                 byCode[code]?.let { Triple(code, name, it) }
@@ -213,8 +221,8 @@ fun JwappScoreScreen(
             }
         } else {
             val (code, name) = termList.getOrNull(selectedTermIndex - 1) ?: ("" to filterTermLabel)
-            if (filteredScores.isEmpty()) emptyList()
-            else listOf(Triple(code, name, filteredScores))
+            if (rows.isEmpty()) emptyList()
+            else listOf(Triple(code, name, rows))
         }
     }
 
@@ -465,6 +473,7 @@ fun JwappScoreScreen(
                                             showCheckbox = gpaSelectMode,
                                             isSelected = isSelected,
                                             isFromReport = isFromReport,
+                                            isNew = scoreItem.id in vm.newCourses,
                                             isUnevaluated = ScoreReportFill.isHidden(scoreItem.score),
                                             expanded = isExpanded,
                                             detail = vm.courseDetails[scoreItem.id],
@@ -755,7 +764,7 @@ fun GpaModeBreakdown(
  * 对不上的课在这里也看得到；已补进上面列表的标「已补全」。
  */
 @Composable
-private fun ReportSheet(
+internal fun ReportSheet(
     show: Boolean,
     termName: String,
     grades: List<com.xjtu.toolbox.score.ReportedGrade>?,
@@ -769,7 +778,7 @@ private fun ReportSheet(
     val commonStrings = CommonStrings.current
     val summary = DzhzTheme.colors.muted
     RoundSheet(show = show, title = strings.scoreReportTitle, onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
             Text(
                 listOf(termName, strings.scoreReportSubtitle).filter { it.isNotBlank() }.joinToString(" · "),
                 style = DzhzTheme.type.note, color = summary, modifier = Modifier.padding(bottom = 10.dp),

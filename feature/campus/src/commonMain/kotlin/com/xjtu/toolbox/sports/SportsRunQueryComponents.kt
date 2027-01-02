@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.sports
 
 import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
@@ -108,7 +109,7 @@ internal fun RunOptionPicker(
             Spacer(Modifier.width(4.dp))
             Icon(Icons.Outlined.ExpandMore, null, Modifier.size(17.dp))
         }
-        AppDropdownMenu(show, { show = false }) {
+        AppDropdownMenu(show, { show = false }, morph = MenuMorph.FromTab) {
             options.forEach { (value, name) -> option(name, selected = value == selected) { if (selected != value) onSelect(value) } }
         }
     }

@@ -198,6 +198,8 @@ fun ProfileMenuRow(
     /** 代替右箭头的图标，例如跳到外面。 */
     trailingIcon: ImageVector? = null,
     route: AppRoute? = null,
+    /** 代替右箭头的标签，例如「2 条新回复」。 */
+    tag: String? = null,
 ) {
     val origin = rememberZoomOrigin(16.dp, zoom = false)
     val seamless = rememberSeamlessOpen()
@@ -209,9 +211,11 @@ fun ProfileMenuRow(
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(PreferenceSpec.iconSize))
             Spacer(Modifier.width(PreferenceSpec.iconSpacing))
         },
-        showChevron = trailingIcon == null,
-        trailing = trailingIcon?.let {
-            { Icon(it, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.55f)) }
+        showChevron = trailingIcon == null && tag == null,
+        trailing = when {
+            trailingIcon != null -> { { Icon(trailingIcon, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.55f)) } }
+            tag != null -> { { Tag(tag, color = DzhzTheme.colors.accent) } }
+            else -> null
         },
         onClick = { if (route != null) seamless(origin, route, fallback = onClick) else onClick() },
     )
@@ -283,10 +287,11 @@ fun ProfileSponsorOnce(tint: Color, onNavigate: (AppRoute) -> Unit, modifier: Mo
 }
 
 @Composable
-fun ProfileFeedbackRow(tint: Color, onNavigate: (AppRoute) -> Unit) {
+fun ProfileFeedbackRow(tint: Color, newReplies: Int, onNavigate: (AppRoute) -> Unit) {
     val strings = AccountStrings.current
     ProfileMenuRow(
         Icons.Default.Feedback, tint, strings.menuFeedbackTitle, subtitle = strings.menuFeedbackSubtitle,
         onClick = { onNavigate(AppRoute.Feedback) }, route = AppRoute.Feedback,
+        tag = if (newReplies > 0) strings.menuFeedbackNewReplies(newReplies) else null,
     )
 }

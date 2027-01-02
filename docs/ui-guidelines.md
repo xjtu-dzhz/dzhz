@@ -7,6 +7,9 @@
 - 优先使用组件库的控件，**严禁**引入 MIUIX 和 Material 的控件。图标优先用 `SoftIcons`，其次用 `androidx.compose.material.icons`。
 - 控件本身的问题在组件库修复，合入后更新子模块，不在页面中覆盖、改尺寸或特判。数据或排版的问题在盒子修复。
 - 弹层使用组件库的 `RoundDialog`、`RoundSheet`、`ElementSheet` 和 `OverlayLayer`，不直接使用系统的 `Dialog`、`Popup`。扫码、播放器等需要独立窗口的除外。
+- 弹层内容可能超过一屏时，只让正文滚动，按钮留在滚动区外面，写法见 `FeedbackPromptSheet`。
+- 确认框的说明写在 `summary`，不可恢复的操作用 `danger = true`。删除的标题写「删除 X？」，并说明无法恢复；退出账号统一为「退出当前账号？」和「退出登录」。
+- 由胶囊或小按钮打开的菜单用 `MenuMorph.FromTab`，整行的设置项用 `FromRow`。长按列表项用 `PreviewMenu`。
 - 颜色、字号和圆角不写死数值。卡片底色用 `AppCardColor`，卡片内再套一层用 `AppInsetColor`，功能入口的分组色用 `serviceColor(key)`。头像底色、书封渐变、奖牌、小游戏皮肤和海报等装饰性颜色可以写色值，但须集中定义。
 - 课表格子中的紧凑标签使用 `CompactTypography`（10sp），是字号的唯一例外。
 
