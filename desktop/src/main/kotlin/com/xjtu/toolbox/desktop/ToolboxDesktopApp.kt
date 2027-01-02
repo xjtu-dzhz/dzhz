@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -351,11 +350,8 @@ private fun rememberDesktopAuthExpiry(auth: DesktopAuth, reopen: (AppRoute) -> U
             if (decision == AutoReopenGuard.Decision.REOPEN) retryRoute = route
         }
     }
-    LaunchedEffect(retryRoute) {
-        val route = retryRoute ?: return@LaunchedEffect
+    com.xjtu.toolbox.main.ReopenAfterExit(retryRoute) { route ->
         retryRoute = null
-        withFrameNanos { }
-        withFrameNanos { }
         reopen(route)
     }
     return authExpiry

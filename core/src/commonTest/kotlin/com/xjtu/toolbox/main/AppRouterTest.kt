@@ -43,6 +43,18 @@ class AppRouterTest {
     }
 
     @Test
+    fun reopeningAfterExpiryDoesNotPullTheUserBackToABarPage() {
+        val router = router()
+        router.open(AppRoute.Settings)
+        router.reopen(AppRoute.Library)
+        assertEquals(BottomTab.HOME.name, tabs.selectedId)
+        assertEquals(AppRoute.Settings, stack.last())
+
+        router.reopen(AppRoute.Accounts)
+        assertEquals(AppRoute.Accounts, stack.last())
+    }
+
+    @Test
     fun openAsPageKeepsTheWayBackEvenWhenOnTheBar() {
         router().openAsPage(AppRoute.Library)
         assertEquals(BottomTab.HOME.name, tabs.selectedId)

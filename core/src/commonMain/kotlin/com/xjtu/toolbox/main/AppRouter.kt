@@ -81,6 +81,11 @@ class AppRouter(
     /** [open] 这一页是切到底栏那格（而不是压栈）。 */
     fun landsOnBar(route: AppRoute): Boolean = tabs.bar.any { it.route == route }
 
+    /** 登录过期退回后重新打开 [route]。底栏上的格没有退出过，不去动它：人可能已经切到别处，再切过去会把他拽回来。 */
+    fun reopen(route: AppRoute) {
+        if (!landsOnBar(route)) open(route)
+    }
+
     private val settings = SettingsStore()
 
     private fun isEnabled(route: AppRoute): Boolean = route != AppRoute.Agent || settings.agentEnabled

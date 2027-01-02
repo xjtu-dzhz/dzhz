@@ -35,13 +35,25 @@ internal fun androidNavigator(backStack: PageStack, hostView: View) = AppNavigat
  * 出栈前拿走内嵌 View（WebView 等）的焦点。它带着焦点被移除时，Android 会在 Compose 应用变更的途中
  * 同步重分配焦点，焦点搜索去组合首页 Pager 里尚未应用的页，抛 "pending composition has not been applied"。
  * 顺带设成不可聚焦，免得重分配时又落回还在退场动画里的它。
+ *
+ * 退场途中又打开同一页时，导航接着用这一页，这个 View 也还在：动画走完仍挂着就恢复，不然网页里的输入框再也点不进去。
  */
-private fun dropEmbeddedFocus(root: View) {
+internal fun dropEmbeddedFocus(root: View) {
     val focused = root.findFocus() ?: return
     if (focused === root) return
+    val inTouchMode = focused.isFocusableInTouchMode
     focused.isFocusable = false
     focused.clearFocus()
+    focused.postDelayed({
+        if (focused.isAttachedToWindow) {
+            focused.isFocusable = true
+            focused.isFocusableInTouchMode = inTouchMode
+        }
+    }, FOCUS_RESTORE_MS)
 }
+
+/** 比页面进出的动画都长。 */
+internal const val FOCUS_RESTORE_MS = 1_000L
 
 /** 学期总结用：只记功能页，带参数的（网址、帖子号）不记。 */
 internal fun recordOpenUsage(route: AppRoute) {

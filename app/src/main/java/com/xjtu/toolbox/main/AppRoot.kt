@@ -414,12 +414,9 @@ private fun SessionLaunchEffects(
     }
     // 页面登录过期已自行退回（handleAuthExpired），等退场动画走完重新打开它。独立窗口的由它自己重开。
     // 登录恢复落定前不动（独立窗口交过来时主界面可能刚被重建），和启动意图一个规矩
-    LaunchedEffect(loginState.pendingRetry, gateReady) {
-        if (demo || !gateReady) return@LaunchedEffect
-        val retry = loginState.pendingRetry?.takeIf { it.window == AppWindow.MAIN } ?: return@LaunchedEffect
+    ReopenAfterExit(loginState.pendingRetry?.takeIf { !demo && gateReady && it.window == AppWindow.MAIN }) { retry ->
         loginState.pendingRetry = null
-        delay(200)
-        if (retry.session == loginState.retrySession()) router.open(retry.route)
+        if (retry.session == loginState.retrySession()) router.reopen(retry.route)
     }
 
     if (!demo) {
