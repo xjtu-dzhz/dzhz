@@ -404,6 +404,7 @@ private fun SessionLaunchEffects(
     // ── 启动意图 ──
     LaunchedEffect(initialTab) {
         initialTab ?: return@LaunchedEffect
+        awaitOngoingPage()
         router.selectTabFromOutside(initialTab, closePidai)
         onInitialTabConsumed()
         if (!demo && initialTab == BottomTab.COURSES) prewarmJwxt(context, loginState)
@@ -461,6 +462,8 @@ private fun LaunchRouteEffect(
             }
             return@LaunchedEffect
         }
+        // 正在跑步、核验时先记着，请求还没消费，这期间来了新的就换成新的
+        awaitOngoingPage()
         val opened = openLaunchRoute(
             initialRoute, lmsRecipient, sessionAccount,
             activeAccount = { com.xjtu.toolbox.account.AccountContext.activeAccountId },
