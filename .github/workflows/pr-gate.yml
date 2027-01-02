@@ -119,6 +119,10 @@ jobs:
       - name: 全仓库规则检查
         run: ./gradlew -p guard test
 
+      - name: 平台壳 @Composable 棘轮检查
+        if: ${{ !cancelled() }}
+        run: python3 tools/check_platform_shells.py
+
       - name: 构建插件的测试
         if: ${{ !cancelled() }}
         run: ./gradlew -p build-logic test
@@ -410,4 +414,5 @@ jobs:
           check jvm  "$JVM"  "$WANT_JVM"  || fail=1
           check wasm "$WASM" "$WANT_WASM" || fail=1
           check ios  "$IOS"  "$WANT_IOS"  || fail=1
+          [ "$fail" = 0 ] || echo "::error::检查未通过。代码和测试的要求见 CONTRIBUTING.md"
           exit $fail

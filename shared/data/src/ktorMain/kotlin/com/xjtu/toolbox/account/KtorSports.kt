@@ -15,7 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal class KtorSports(private val accounts: KtorAccounts, private val epoch: Long) {
+class KtorSports(private val accounts: KtorAccounts, private val epoch: Long) {
     suspend fun runEntry(accountId: String): Result<String> = try {
         if (!accounts.ownsSession(epoch, accountId)) throw CancellationException("账号已切换")
         val entry = accounts.withAccount(epoch) { it.sportsRunEntry() }
@@ -40,7 +40,7 @@ internal class KtorSports(private val accounts: KtorAccounts, private val epoch:
     val fitness: FitnessSource = ktorFitnessSource(accounts, epoch)
 }
 
-internal fun ktorFitnessSource(accounts: KtorAccounts, epoch: Long, interactive: Boolean = true): FitnessSource =
+fun ktorFitnessSource(accounts: KtorAccounts, epoch: Long, interactive: Boolean = true): FitnessSource =
     FitnessScoreSource { path, fields, legacy ->
         accounts.withAccount(epoch) { it.fitnessScoreBody(path, fields, legacy, interactive) }
     }

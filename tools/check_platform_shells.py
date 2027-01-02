@@ -16,13 +16,13 @@ from pathlib import Path
 # Ratcheting ceilings: each platform shell may only shrink or stay flat.
 # Run with --update to lower ceilings after moving UI into shared :feature:* modules.
 BASELINE: dict[str, int] = {
-    "app/src/main/java": 242,
-    "desktop/src/main": 58,
-    "web/src/wasmJsMain": 53,
-    "ios/src/iosMain": 126,
+    "app/src/main/java": 234,
+    "desktop/src/main": 46,
+    "web/src/wasmJsMain": 48,
+    "ios/src/iosMain": 25,
     "harmony/client/src/ohosMain": 5,
     "data/src/commonMain": 25,
-    "data/src/ktorMain": 123,
+    "data/src/ktorMain": 110,
 }
 
 TARGETS: tuple[str, ...] = tuple(BASELINE.keys())

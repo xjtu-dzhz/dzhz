@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 /** 使用既有的匿名禁跳转客户端请求 RMS 回放元数据，避免学堂凭据外泄。 */
-internal suspend fun HttpClient.readLmsReplay(request: LmsReplayRequest.Rms): JsonObject? {
+suspend fun HttpClient.readLmsReplay(request: LmsReplayRequest.Rms): JsonObject? {
     require(casAtSite(request.url, LMS_REPLAY_ORIGIN.removePrefix("https://")))
     return prepareGet(request.url) {
         headers {

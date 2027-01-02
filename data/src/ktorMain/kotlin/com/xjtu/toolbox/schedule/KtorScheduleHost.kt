@@ -11,8 +11,6 @@ import com.xjtu.toolbox.account.timetable
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.data.l10n.DataStrings
-import com.xjtu.toolbox.home.HomeStat
-import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.lms.LmsDueStore
@@ -39,9 +37,10 @@ internal class KtorScheduleHost(
     private val epoch: Long,
     override val accountId: String,
     accountType: AccountType,
+    /** 没登录是 null，只记在内存里。 */
+    private val files: ScheduleStorage?,
     lms: LmsSource? = null,
     private val online: () -> Boolean,
-    private val noticesSummary: suspend (PublicHomeCards, () -> Boolean) -> HomeStat?,
     private val onShareIcs: suspend (content: String, fileName: String, enqueueWith: ((() -> Unit) -> Unit)?) -> Boolean,
     private val onScheduleChanged: () -> Unit,
     override val systemCalendarWriter: SystemCalendarWriter? = null,
@@ -64,9 +63,7 @@ internal class KtorScheduleHost(
     override val holidays: HolidaySource = HolidayCalendar { url -> publicRequest(url, null) }
 
     internal val publicFeeds by lazy {
-        publicHomeFeeds(screenCache, publicRequest) { cards ->
-            noticesSummary(cards, ::isCurrent)
-        }
+        publicHomeFeeds(screenCache, publicRequest)
     }
 
     val roomPage by lazy {
@@ -105,7 +102,6 @@ internal class KtorScheduleHost(
         return true
     }
 
-    private val files = if (accountId.isEmpty()) null else PrivateScheduleStorage(accountId, ::isCurrent)
     override val customCourses: CustomCourseStore = files?.customCourses
         ?: KeyValueCustomCourseStore(GuestKeyValueStore(), ownerAccountId = "")
     private val store = KeyValueScheduleCacheStore(files?.cacheStore() ?: GuestKeyValueStore())

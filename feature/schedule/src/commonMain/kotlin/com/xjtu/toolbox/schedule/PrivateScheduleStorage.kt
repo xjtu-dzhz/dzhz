@@ -14,11 +14,11 @@ import kotlinx.coroutines.CancellationException
 class PrivateScheduleStorage(
     accountId: String?,
     private val isCurrent: () -> Boolean,
-) {
+) : ScheduleStorage {
     private val name = namespace(accountId)
     private val file by lazy { keyValueStore(name, retainCorruptCopy = false) }
 
-    val customCourses: CustomCourseStore = KeyValueCustomCourseStore(object : CollectionRows.Store {
+    override val customCourses: CustomCourseStore = KeyValueCustomCourseStore(object : CollectionRows.Store {
         override fun supportsRows(key: String): Boolean =
             withFile { (this as? CollectionRows.Store)?.supportsRows(key) } == true
 
@@ -47,7 +47,7 @@ class PrivateScheduleStorage(
     }, ownerAccountId = accountId.orEmpty())
 
     /** Refresh the process-local view before a launcher reads a different process's edits. */
-    fun reloadExternal() = synchronizedBlock(lock) {
+    override fun reloadExternal() = synchronizedBlock(lock) {
         if (isCurrent()) file.withFreshSnapshot { Unit }
     }
 
@@ -65,7 +65,7 @@ class PrivateScheduleStorage(
     }
 
     /** Only server snapshots, never the custom courses in this same partition. */
-    internal fun visitCachedEntries(clear: Boolean): Long = synchronizedBlock(lock) {
+    override fun visitCachedEntries(clear: Boolean): Long = synchronizedBlock(lock) {
         requireCurrent()
         file.withFreshSnapshot {
             val bytes = file.keysForEviction().filter(::isEvictableKey).sumOf { key ->
@@ -114,7 +114,7 @@ class PrivateScheduleStorage(
     }
 
     /** Backing store view for `KeyValueScheduleCacheStore` bound to this account generation. */
-    internal fun cacheStore(): KeyValueStore = object : KeyValueStore {
+    override fun cacheStore(): KeyValueStore = object : KeyValueStore {
         override fun getString(key: String): String? = read(key)
         override fun putString(key: String, value: String?) = write(key, value)
         override fun putStringDurably(key: String, value: String?) = write(key, value)

@@ -21,7 +21,7 @@ internal fun directRooms(site: SiteChannel, store: EmptyRoomStore? = null): Dire
  * @param openLive 登好智慧教室平台；不可用时抛出能给人看的原因。[openJwxt] 同理。
  * @param store 实时快照、直查结果存在哪里；null 不存。
  */
-class AppEmptyRoomSource internal constructor(
+class AppEmptyRoomSource(
     private val timetable: EmptyRoomSource,
     private val store: EmptyRoomStore?,
     private val openLive: suspend () -> SiteChannel,

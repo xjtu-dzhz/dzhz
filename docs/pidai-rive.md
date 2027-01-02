@@ -11,12 +11,12 @@
 | 安卓 | `app/.../agent/PidaiSetup.kt` |
 | 桌面 | `feature/agent-rive/src/jvmMain/.../DesktopRive.kt` |
 | 网页 | `feature/agent-rive/src/wasmJsMain/.../WebRive.kt` |
-| 鸿蒙（#1562） | 鸿蒙工程的 `RiveSurface.ohos.kt` |
+| 鸿蒙 | `harmony/client/src/ohosMain/.../RiveSurface.ohos.kt` |
 | iOS | 没有登记，画经典小岱 |
 
 各端都用 `RivePidaiRigRenderer`，只需给它素材来源和静态图。写属性、停帧、页面不可见时暂停由它和组件库处理。
 
-- 素材只有 `feature/agent-rive/res/` 一份：安卓当资源目录编进去，桌面走类路径，网页拷到站点的 `pidai/`，用到才下载。
+- 素材只有 `feature/agent-rive/res/` 一份：安卓当资源目录编进去，桌面走类路径，网页拷到站点的 `pidai/`，用到才下载，鸿蒙由 `harmony/tools/package.sh` 拷到 `rawfile/rive/`。
 - 安卓只带 arm64 的 Rive `.so`，32 位系统显示静态图。
 - 升级组件库后跑 `./gradlew :feature:agent-rive:jvmTest`，会用真素材加载一遍。
 
@@ -38,7 +38,7 @@ ViewModel 名为 `Pidai`，并有默认实例。缺一个或类型不对就按�
 ## 加一只角色
 
 1. 写生成脚本。照 `tools/pidai-rive/make_cat.py` 改最快：`BONES` 是骨架，`parts()` 是图形，`beats()` 是动作。
-2. 把 `.riv` 和静态图 `.webp` 放进 `feature/agent-rive/res/`。静态图用 `preview.html?still=1` 截。
+2. `.riv` 放进 `feature/agent-rive/res/raw/`，静态图 `.webp` 放进 `res/drawable-nodpi/`。静态图用预览页截：在仓库根目录运行 `python -m http.server`，打开 `tools/pidai-rive/preview.html?still=1&file=/feature/agent-rive/res/raw/<文件名>.riv`，路径以 `/` 开头。
 3. 在 `Cast.kt` 加一个 `RigCast`，再到上表各端各登记一行。
 4. 用 `tools/pidai-rive/preview.html` 逐帧检查十二个动作和过渡；加 `edges=1` 查有没有画出画布。
 5. 素材来自别人的，在 `THIRD_PARTY_NOTICES.md` 写明来源和许可。

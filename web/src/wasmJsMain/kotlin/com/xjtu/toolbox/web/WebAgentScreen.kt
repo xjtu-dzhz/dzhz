@@ -29,17 +29,13 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentMemory
-import com.xjtu.toolbox.agent.AgentScreen
 import com.xjtu.toolbox.agent.AgentSessionPersistence
 import com.xjtu.toolbox.agent.LocalAgentPanel
-import com.xjtu.toolbox.agent.PidaiHero
-import com.xjtu.toolbox.agent.PokeWhisper
 import com.xjtu.toolbox.agent.agentToolLabel
-import com.xjtu.toolbox.agent.agentWelcomePlainHero
+import com.xjtu.toolbox.shell.ShellAgentPage
 import com.xjtu.toolbox.shell.ShellPidaiSettings
 import com.xjtu.toolbox.web.l10n.WebStrings
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.glass.LocalContainerTopInset
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -89,49 +85,20 @@ internal fun WebAgentScreen(
         return
     }
 
-    // 顶栏那三样由屏反向送上来（见文件头第 3 条）；标题 / 按钮的本体都是屏给的 composable。
-    var title by remember { mutableStateOf(strings.agentScreenTitle) }
-    var navIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
-    var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
-
-    Column(Modifier.fillMaxSize()) {
-        // 卡片只剩输入栏时不要标题行
-        if (panel?.collapsed != true) Row(
-            modifier = Modifier.fillMaxWidth().padding(top = LocalContainerTopInset.current).padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            navIcon?.invoke()
-            Text(
-                title,
-                color = DzhzTheme.colors.ink,
-                fontSize = TextSizes.Title,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f).padding(start = 8.dp),
-            )
-            actions?.invoke(this)
-        }
-        // 「这一份部署能做什么」——**按 toolAllowlist 现生成**（白名单与页面说明同源，见 agentToolNote）
-        if (panel == null) WebGapNote(agentToolNote(host.toolAllowlist))
-        Box(Modifier.weight(1f)) {
-            AgentScreen(
-                host = host,
-                session = session,
-                extraBottomPadding = bottomPadding,
-                // 跳转建议给的是 `AppRoute.id`（`:core` 的同一份表算出来的）；本端按路由转回 shell。
-                onNavigate = { route -> onNavigate(WebTarget.App(route)) },
-                onTitleChange = { title = it },
-                onActionsChange = { actions = it },
-                onNavIconChange = { navIcon = it },
-                // 卡片上已经站着一只，首屏不再画
-                hero = { t, facts, now -> if (panel != null) agentWelcomePlainHero(t, facts, now) else PidaiHero(t, facts, now) },
-                pokeWhisper = { if (panel == null) PokeWhisper(it) },
-                // 系统提示由 serve 拼，这一端改角色口吻不会生效
-                appearanceSection = if (demo) null else ({ ShellPidaiSettings(persona = false) }),
-                apiKeySection = if (demo && host.canEditKey) null else ({ WebAgentKeySection(host) }),
-                memorySection = { WebAgentMemorySection(session) },
-            )
-        }
-    }
+    ShellAgentPage(
+        host = host,
+        session = session,
+        extraBottomPadding = bottomPadding,
+        defaultTitle = strings.agentScreenTitle,
+        titleFontSize = TextSizes.Title,
+        headerHorizontalPadding = 12.dp,
+        headerVerticalPadding = 6.dp,
+        headerBanner = { WebGapNote(agentToolNote(host.toolAllowlist)) },
+        onNavigate = { route -> onNavigate(WebTarget.App(route)) },
+        appearanceSection = if (demo) null else ({ ShellPidaiSettings(persona = false) }),
+        apiKeySection = if (demo && host.canEditKey) null else ({ WebAgentKeySection(host) }),
+        memorySection = { WebAgentMemorySection(session) },
+    )
 }
 
 internal const val SAVED_KEY_MASK = "********"

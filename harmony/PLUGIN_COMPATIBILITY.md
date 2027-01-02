@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Plugins、PluginDetail | 复用原移动端列表、市场、详情和安装确认。市场与手选 ZIP 共用签名和文件校验。已支持 `web`、`web-ui`（同目标互斥）与 `webCasSites` 网页包管理（`PluginArchiveStore` 的 `setEnabled`/`setToolsEnabled`/`setToolEnabled`），升级、停用或卸载时通过 `onSitesInvalidated` 清理对应隔离会话 | 在设备上检查选择器取消、覆盖升级、重启、卸载及签名验证；DEX 执行器仍未启用（`supportedApi = 0`） |
 | PluginWeb | 打开前重新检查已安装包，沿用网页地址与 WebVPN 选择，浏览器主框架按声明的来源限制跳转。Stage 5 已接 `PluginCasSiteOrigins` / `PluginWebVpnOrigins` 与 `PluginCasSessions`（`preparePluginWebSession` 使用 `LandingCasLogin(requireHttpsCredentials = true)`，`pluginWebBrowserCookies` 经 `BrowserCookieInstall.forPluginSite` / `forIssuer` 安装并严格排除 `login.xjtu.edu.cn`、`cas.xjtu.edu.cn` 与 `TGC`），补齐访客 WebVPN 拦截、`incognitoMode: true` 与 `Index.ets` `bindSession`/`isValidSchoolCookie` | 真实校方统一认证、WebVPN 网关免登与设备验收仍待完成 |
-| Plugin、PluginTools | [移动端页面注册表](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobilePages.kt)将这两条路由标为不支持，保留限制提示 | 未开放代码插件的独立页面或动态工具。`web-ui` 的校验和脚本注入限于声明的网页目标 |
+| Plugin、PluginTools | [移动端页面注册表](../data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobilePages.kt)在鸿蒙上对这两条路由显示暂不支持的提示 | 未开放代码插件的独立页面或动态工具。`web-ui` 的校验和脚本注入限于声明的网页目标 |
 
 ZIP 只读取单磁盘 ZIP32 中未加密的存储和 Deflate 条目。读取使用 CPF 的系统 zlib。包内路径不会成为本机路径。写入新版本后再替换注册表，注册表写入失败保留旧版本。重启时只清理注册表未引用的版本包。已有注册表必须明确包含 `plugins` 数组。字段缺失、为 null 或类型错误时停止清理和安装，保留原包。设备断电、存储空间不足与真实系统回执仍待验证。
 

@@ -17,7 +17,7 @@ internal actual fun casRsaPkcs1(spki: ByteArray, message: ByteArray): ByteArray 
     }
 }
 
-internal actual fun casSha256(message: ByteArray): ByteArray =
+actual fun casSha256(message: ByteArray): ByteArray =
     java.security.MessageDigest.getInstance("SHA-256").digest(message)
 
 internal actual fun casMd5(message: ByteArray): ByteArray =
@@ -36,7 +36,7 @@ internal actual fun casAesCbc128(key: ByteArray, iv: ByteArray, input: ByteArray
  * WebVPN 使用的手动 AES-128-CFB（segment_size=128，IV 等于密钥）。
  * 用 AES/ECB/NoPadding 逐块实现以兼容所有 Android 设备（部分设备不支持 AES/CFB/NoPadding）。
  */
-internal actual fun webVpnAesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray {
+actual fun webVpnAesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray {
     require(key.size == 16)
     val ecb = Cipher.getInstance("AES/ECB/NoPadding")
     // CFB 加解密均以 ENCRYPT 模式生成密钥流。

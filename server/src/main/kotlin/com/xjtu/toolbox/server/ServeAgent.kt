@@ -619,7 +619,7 @@ class ServeAgent(
     }
 }
 
-/** SSE 那一帧要说的十类事（`docs/api-contract.md`「屁岱」）+ 一类保活注释帧。 */
+/** SSE 那一帧要说的十类事（`docs/api-contract.md`「小岱」）+ 一类保活注释帧。 */
 internal sealed interface AgentStreamEvent {
 
     /** 模型正文增量，逐段。 */

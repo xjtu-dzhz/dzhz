@@ -93,7 +93,7 @@ kotlin {
 val webTestSourceSnapshotFiles = listOf(
     rootProject.file("shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt"),
     file("src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebSupport.kt"),
-    file("src/wasmJsMain/kotlin/com/xjtu/toolbox/web/ToolboxWebApp.kt"),
+    rootProject.file("core/src/commonMain/kotlin/com/xjtu/toolbox/shell/AppCoreRouteDispatcher.kt"),
     rootProject.file("app/src/main/assets/games/merge/index.js"),
     rootProject.file("server/src/main/kotlin/com/xjtu/toolbox/server/ServeAgentTools.kt"),
 )

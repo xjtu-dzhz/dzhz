@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +53,15 @@ internal fun KtorWebPluginRoute(
     if (visible() && identity.ready && !identity.unavailable) {
         key(route, epoch, active?.accountId) {
             var page by remember { mutableStateOf<MobileEmbeddedBrowserPage?>(null) }
+            // 关掉网页之前先记下看到哪了，回来时接着看
+            val savePosition = remember { arrayOf<(() -> Unit)?>(null) }
+            DisposableEffect(page) {
+                val shown = page
+                onDispose {
+                    if (shown != null) savePosition[0]?.invoke()
+                    shown?.release()
+                }
+            }
             var failure by remember { mutableStateOf<String?>(null) }
             val strings = DataStrings.current
             var pluginName by remember { mutableStateOf(strings.ktorWebPluginTitle) }
@@ -146,13 +156,16 @@ internal fun KtorWebPluginRoute(
                         ),
                         lmsIdentity,
                     )
+                    savePosition[0] = {
+                        if (workspace.isCurrent() && session.current() && navigator.backStack.any { it === route }) {
+                            opened.actionUrl(vpn)?.let { pluginPositions.save(route, session.record, it) }
+                        }
+                    }
                     page = opened
                     try {
                         session.awaitRemoval()
                     } finally {
-                        if (workspace.isCurrent() && session.current() && navigator.backStack.any { it === route }) {
-                            opened.actionUrl(vpn)?.let { pluginPositions.save(route, session.record, it) }
-                        }
+                        savePosition[0]?.invoke()
                     }
                     page = null
                     failure = strings.ktorWebPluginStateChanged

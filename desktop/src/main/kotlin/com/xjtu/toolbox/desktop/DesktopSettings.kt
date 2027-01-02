@@ -2,10 +2,7 @@ package com.xjtu.toolbox.desktop
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxWidth
+import io.github.dzhz.ui.lists.SettingsCard
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
@@ -499,17 +496,6 @@ internal fun planOutcomeText(path: File, plan: DesktopArchivePlanOutcome): Strin
         is DesktopArchivePlanOutcome.Failed -> strings.archiveFailedLine(prefix, plan.reason)
     }
 }
-
-/** 设置页分组卡片的外壳（与共享屏的私有 `SettingsCard` 一致）。 */
-@Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    SolidCard(modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Column(content = content)
-    }
-}
-
 internal fun desktopAgentReminderSettings(): List<com.xjtu.toolbox.agent.AgentSetting.Edit> {
     val state = ReminderState()
     return com.xjtu.toolbox.agent.agentReminderSettings(

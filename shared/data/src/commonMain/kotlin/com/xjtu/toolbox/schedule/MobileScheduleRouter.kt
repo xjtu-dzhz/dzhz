@@ -13,13 +13,13 @@ import kotlinx.coroutines.*
 
 private const val TAG = "ScheduleSource"
 
-internal interface AlternateSchedules {
+interface AlternateSchedules {
     suspend fun attendance(userInitiated: Boolean): List<PortalTerm>
     suspend fun classroom(term: String, userInitiated: Boolean): List<CourseItem>
 }
 
 
-internal object MobileScheduleRouter {
+object MobileScheduleRouter {
     suspend fun fetch(
         jwxt: JwxtScheduleSource,
         termCode: String,

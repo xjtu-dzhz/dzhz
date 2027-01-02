@@ -5,7 +5,7 @@ import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** `/api/…` 的信封（`docs/api-contract.md`「通用形状」）：`{ code, data, message }`。 */
+/** `/api/…` 的信封（`docs/api-contract.md`「通用格式」）：`{ code, data, message }`。 */
 @Serializable
 data class ApiEnvelope<T>(
     val code: Int,

@@ -121,7 +121,7 @@ internal class IosReportHost(override val env: TermReportEnv) : TermReportHost {
 private const val HAPTIC_BRIDGE = "dzHaptic"
 
 /** 正在显示的手账。都在主线程上用。 */
-private class IosReportPage(paper: Boolean, events: () -> ReportWebEvents, haptic: () -> Unit) : ReportWebPage {
+internal class IosReportPage(paper: Boolean, events: () -> ReportWebEvents, haptic: () -> Unit) : ReportWebPage {
     private var shown: String? = null
 
     // WebKit 对 delegate 是弱引用，这里留着
@@ -154,6 +154,12 @@ private class IosReportPage(paper: Boolean, events: () -> ReportWebEvents, hapti
         opaque = false
         backgroundColor = if (paper) rgb(0xF6, 0xF0, 0xE4) else rgb(0x10, 0x14, 0x26)
         navigationDelegate = navigation
+    }
+
+    fun loadHtml(html: String) {
+        if (shown == html) return
+        shown = html
+        webView.loadHTMLString(html, baseURL = null)
     }
 
     fun load(content: ReportWebContent) {

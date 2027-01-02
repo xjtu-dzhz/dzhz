@@ -17,7 +17,7 @@ import kotlin.time.TimeSource
  * 学校各网站的通知，各端共用。这里管并发、限时和合并；页面怎么取在 [NoticePages]，
  * 列表、翻页、站内搜索怎么解析在 [CampusNoticeSite] 和 [OaNotices]。
  */
-class NotificationApi internal constructor(private val pages: NoticePages) {
+class NotificationApi(private val pages: NoticePages) {
     /** 限时取通知时，超时没回来的抓取留在这里自己跑完（见 [getMergedNotificationsWithSkipped] 的 deadlineMs）。 */
     private val detachedFetches = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

@@ -68,7 +68,7 @@ class ReportExport(
 enum class MusicState { OFF, LOADING, PLAYING }
 
 /** 学期手账的背景音乐：知晏、Zenn白景《当此刻听见你我》。 */
-internal const val TERM_SONG_ID = 3332739305L
+const val TERM_SONG_ID = 3332739305L
 
 /** 年度手账的背景音乐：欧阳娜娜、Wing《我们终将在音乐里相遇》（纯音乐）。 */
-internal const val YEAR_SONG_ID = 2107579370L
+const val YEAR_SONG_ID = 2107579370L

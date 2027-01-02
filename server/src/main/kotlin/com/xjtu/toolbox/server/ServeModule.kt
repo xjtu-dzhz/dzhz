@@ -17,7 +17,7 @@ import io.ktor.server.routing.routing
 /** `/api` 前缀。它出现在三个地方（闸门、兜底 404、静态托管的拒绝判据），所以是一个常量。 */
 internal const val API_PREFIX = "/api"
 
-/** 唯一免令牌的端点（`docs/api-contract.md`「安全口径」）：探活 + 有没有会话，裸对象，不含身份。 */
+/** 唯一免令牌的端点（`docs/api-contract.md`「访问控制」）：探活 + 有没有会话，裸对象，不含身份。 */
 internal const val API_STATUS_PATH = "$API_PREFIX/status"
 
 /** serve 模式的 HTTP 外壳：静态托管 `:web` 的产物 + 实现 `/api/…`。 */

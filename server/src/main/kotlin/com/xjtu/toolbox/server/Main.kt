@@ -164,7 +164,7 @@ private fun printStartupBanner(
     println("  访问令牌：    $token")
     if (AccessToken.existing() == token) {
         println("                （存在 ${File(dataRootDir(), AccessToken.STORE_NAME + ".properties")}，每次启动都打印这一份；")
-        println("                  别贴进提交 / 截图 / 聊天。更换令牌请参阅 docs/api-contract.md。）")
+        println("                  别贴进提交 / 截图 / 聊天。更换令牌请参阅 docs/web.md。）")
     } else {
         println("                （⚠️ 没能落盘，只在这次运行里有效；别贴进提交 / 截图 / 聊天。）")
     }
@@ -186,7 +186,7 @@ private fun printStartupBanner(
         if (tls == null) {
             println("⚠️ HTTP + 非 localhost = 浏览器的**非安全上下文**：navigator.clipboard / crypto.subtle /")
             println("   Service Worker 会静默失效（点「复制」没反应也不报错）。要对外就得自己上 HTTPS；")
-            println("   见 docs/api-contract.md「安全口径」。")
+            println("   见 docs/web.md「安全」。")
         } else {
             println("   这一步已经是 HTTPS（--https）：安全上下文成立，navigator.clipboard / crypto.subtle /")
             println("   Service Worker 都能用（这才是对外暴露时想要的那一种形态）。")

@@ -31,7 +31,12 @@ kotlin {
         optIn.add("kotlinx.cinterop.BetaInteropApi")
     }
 
+    applyDefaultHierarchyTemplate()
+
     sourceSets {
+        if (iosEnabled) {
+            getByName("iosMain").kotlin.srcDir(rootProject.file("data/src/ktorMain/kotlin"))
+        }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)

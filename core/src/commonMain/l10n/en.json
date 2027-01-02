@@ -331,5 +331,7 @@
   "lobby_bluetooth_permission": "Multiplayer connects over Bluetooth. Allow Bluetooth access (shown as Nearby devices on some phones).",
   "lobby_connect_failed": "Connection Failed",
   "lobby_qr_failed": "Failed to generate the QR code. Please try again later.",
-  "lobby_qr_desc": "Multiplayer match QR code"
+  "lobby_qr_desc": "Multiplayer match QR code",
+  "shell_not_ported_title": "Not available on this platform",
+  "shell_not_ported_body": "This feature is not yet available on this platform."
 }

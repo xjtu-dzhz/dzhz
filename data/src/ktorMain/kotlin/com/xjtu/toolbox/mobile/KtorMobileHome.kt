@@ -16,32 +16,28 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.account.cachedOnCampusForPlugin
-import com.xjtu.toolbox.account.checkins
-import com.xjtu.toolbox.account.coupons
-import com.xjtu.toolbox.account.judge
 import com.xjtu.toolbox.account.paymentCode
-import com.xjtu.toolbox.account.ktorFitnessSource
-import com.xjtu.toolbox.account.reminderLmsTodos
-import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
-import com.xjtu.toolbox.campus.l10n.CampusStrings
-import com.xjtu.toolbox.community.CommunityRepo
-import com.xjtu.toolbox.community.DiscussionQuery
-import com.xjtu.toolbox.community.DiscussionSort
-import com.xjtu.toolbox.community.SecureGithubSession
-import com.xjtu.toolbox.coupon.CouponFilter
+import com.xjtu.toolbox.card.MealFacts
 import com.xjtu.toolbox.data.SiteUsageStore
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
-import com.xjtu.toolbox.fitness.hasResults
-import com.xjtu.toolbox.fitness.orderedFitnessYears
-import com.xjtu.toolbox.home.ConsumeHomeRefresh
 import com.xjtu.toolbox.home.EXAM_KEY
+import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.home.AppService
+import com.xjtu.toolbox.home.AppServices
+import com.xjtu.toolbox.home.HomeStatRoutes
+import com.xjtu.toolbox.home.HomeStatStore
+import com.xjtu.toolbox.home.HomeStatsRefresher
+import com.xjtu.toolbox.home.KtorHomeLocal
+import com.xjtu.toolbox.home.KtorHomeStatsHost
+import com.xjtu.toolbox.home.collectHomeStats
+import com.xjtu.toolbox.home.fillKtorSchedule
+import com.xjtu.toolbox.home.ktorMealFacts
 import com.xjtu.toolbox.home.HomeCard
 import com.xjtu.toolbox.home.HomeCards
 import com.xjtu.toolbox.home.HomeChannelBadge
@@ -49,38 +45,27 @@ import com.xjtu.toolbox.home.HomeGlanceItem
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeHost
 import com.xjtu.toolbox.home.HomeInboxSummary
-import com.xjtu.toolbox.home.HomeLine
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeQuickRoutes
-import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeStatusLine
 import com.xjtu.toolbox.home.HomeWeatherDay
-import com.xjtu.toolbox.home.KtorHomeSources
 import com.xjtu.toolbox.home.MobileHomeCardCache
-import com.xjtu.toolbox.home.MobileHomeRefresh
-import com.xjtu.toolbox.home.MobileHomeSummaries
-import com.xjtu.toolbox.home.MobileHomeSummary
 import com.xjtu.toolbox.home.MobileHomeTab
-import com.xjtu.toolbox.home.PublicHomeCards
-import com.xjtu.toolbox.home.fitnessHomeStat
 import com.xjtu.toolbox.home.homeConnectionStatus
 import com.xjtu.toolbox.home.homeGlances
-import com.xjtu.toolbox.home.mobileQuickRoutes
-import com.xjtu.toolbox.home.withSavedSummaries
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.library.LibraryLastSeat
-import com.xjtu.toolbox.lms.loadLmsHome
-import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.main.BottomTab
 import com.xjtu.toolbox.main.HomeTabFrame
 import com.xjtu.toolbox.main.SiteLoginHost
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.nav.appRouteOf
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.plugin.homeServices
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -89,18 +74,18 @@ import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.schedule.weekCalendar
 import com.xjtu.toolbox.schedule.withoutSaved
 import com.xjtu.toolbox.ui.rememberCampusNow
-import com.xjtu.toolbox.util.todayOnCampus
 import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.minus
 import kotlin.time.Clock
 
 @Composable
@@ -118,7 +103,11 @@ internal fun KtorHomeScreen(
     val homeRefreshRevision by KtorSignals.homeRefreshRevision.collectAsState()
     val pluginRevision by KtorPluginsSignal.state.collectAsState()
     val plugins = rememberKtorPlugins(context)
-    LaunchedEffect(plugins, pluginRevision) { plugins.host.refresh() }
+    LaunchedEffect(plugins, pluginRevision) {
+        // 插件可能改了自己的置顶入口
+        state.pinnedQuick = ktorSettings.pinnedQuickRoutes
+        plugins.host.refresh()
+    }
     val pluginServices = plugins.host.homeServices()
     val demo = workspace.demo
     val loggedIn = workspace.isLoggedIn
@@ -184,20 +173,33 @@ internal fun KtorHomeScreen(
     LaunchedEffect(workspace, loggedIn, revision, calendarRevision, demo?.scheduleRevision, demoBooking, now) {
         state.show(withContext(Dispatchers.Default) { readKtorHome(workspace, now) })
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    if (demo == null) {
-        ConsumeHomeRefresh(requests = state.requests, onError = {}) { req ->
-            state.refresh(workspace, force = req.force)
+    val gameVersion = GameStore.version
+    LaunchedEffect(workspace, loggedIn, revision, demo?.scheduleRevision, demoBooking, now, state.statsRevision, gameVersion) {
+        // 一轮里会接连变好几次，合在一起读
+        if (state.stats.isNotEmpty()) delay(REREAD_DELAY_MS)
+        state.stats = when {
+            demo != null -> demo.homeStats(now.date)
+            loggedIn -> collectHomeStats(KtorHomeLocal(workspace), HomeStatStore(workspace.cache))
+            else -> emptyMap()
         }
+        state.meals = if (demo != null || !loggedIn) null
+        else withContext(Dispatchers.Default) { ktorMealFacts(workspace, now.date) }
     }
     LaunchedEffect(workspace, loggedIn, homeRefreshRevision) {
         if (demo != null || !loggedIn || homeRefreshRevision == 0) return@LaunchedEffect
-        state.requests.request(force = false)
+        state.reread()
     }
-    LaunchedEffect(workspace, loggedIn, visible, lifecycle, pluginRevision) {
+    // 从别的格、别的页回来，切回前台，都算露出来一次；该不该查由各自的间隔定
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(workspace, loggedIn, visible, lifecycle) {
         if (demo != null || !loggedIn) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            snapshotFlow { visible.value }.filter { it }.collect { state.requests.request(force = false) }
+            snapshotFlow { visible.value }.filter { it }.collect {
+                state.reread()
+                val from = state.takeOpened()
+                // 另起一路：一轮可能要半分钟，期间又离开、又回来也要接得住
+                launch { state.refresh(workspace, focus = from) }
+            }
         }
     }
 
@@ -212,7 +214,7 @@ internal fun KtorHomeScreen(
     val loginNow = rememberUpdatedState(login)
     val openProfileNow = rememberUpdatedState(openProfile)
     val openSettingsNow = rememberUpdatedState { settingsOpen.value = true }
-    val host = remember(context, state, scope, usageStore) {
+    val host = remember(context, state, scope, usageStore, plugins) {
         KtorHomeHost(
             context = context,
             state = state,
@@ -227,6 +229,7 @@ internal fun KtorHomeScreen(
             usageQuick = { usageQuickNow.value },
             login = { loginNow.value },
             onUsageRecorded = { usageRevision++ },
+            onPinsEdited = { plugins.onHomePinsEdited(it) },
             openProfile = { openProfileNow.value() },
             openHomeSettings = { openSettingsNow.value() },
         )
@@ -242,17 +245,16 @@ internal class KtorHomeData(
     val nextUp: HomeNextUp?,
     val scheduleMissing: Boolean,
     val weekNumber: Int,
-    val stats: Map<String, HomeStat>,
     val weatherDay: HomeWeatherDay? = null,
 )
 
 private suspend fun readKtorHome(workspace: KtorWorkspace, now: LocalDateTime): KtorHomeData {
     val today = now.date
     workspace.demo?.let { demo ->
-        return KtorHomeData(demo.nextUp(now), false, demo.schoolCalendar.currentTerm.currentWeek(today), demo.homeStats(today))
+        return KtorHomeData(demo.nextUp(now), false, demo.schoolCalendar.currentTerm.currentWeek(today))
     }
     if (!workspace.isLoggedIn) {
-        return KtorHomeData(null, scheduleMissing = true, weekNumber = 0, stats = emptyMap())
+        return KtorHomeData(null, scheduleMissing = true, weekNumber = 0)
     }
     val cache = workspace.cache
     val host = workspace.schedule
@@ -290,35 +292,8 @@ private suspend fun readKtorHome(workspace: KtorWorkspace, now: LocalDateTime): 
         ),
         scheduleMissing = missing,
         weekNumber = HomeHero.weekNumber(start, today),
-        stats = HomeScheduleStats.of(cache, term, today),
     )
 }
-
-private val SAVED_KTOR_STAT_ROUTES: List<AppRoute> = listOf(
-    AppRoute.CampusCard,
-    AppRoute.Library,
-    AppRoute.JwappScore,
-    AppRoute.DegreeProgress,
-    AppRoute.Fitness,
-    AppRoute.Coupon,
-    AppRoute.Attendance,
-    AppRoute.Iclassface,
-    AppRoute.Lms(),
-    AppRoute.Judge,
-    AppRoute.Notification,
-    AppRoute.EmptyRoom,
-    AppRoute.Community,
-    AppRoute.SchoolCalendar,
-)
-
-private suspend fun readSavedKtorStats(workspace: KtorWorkspace): Map<String, HomeStat> =
-    withContext(Dispatchers.Default) {
-        buildMap {
-            for (route in SAVED_KTOR_STAT_ROUTES) {
-                MobileHomeSummaries.read(workspace.cache, route.id)?.let { put(route.id, it) }
-            }
-        }
-    }
 
 @Stable
 internal class KtorHomeState(pinned: List<String>?) {
@@ -327,336 +302,100 @@ internal class KtorHomeState(pinned: List<String>?) {
     var loaded by mutableStateOf(false)
     var scheduleMissing by mutableStateOf(false)
     var weekNumber by mutableIntStateOf(0)
-    private var local by mutableStateOf<Map<String, HomeStat>>(emptyMap())
-    private var remote by mutableStateOf<Map<String, HomeStat>>(emptyMap())
-    val stats: Map<String, HomeStat> get() = remote + local
-    val requests = MobileHomeRefresh()
-    val pullRefreshing: Boolean get() = requests.refreshing
-    private var inFlight = false
-    private var lastCompletedAtMs: Long = 0L
+    var stats by mutableStateOf<Map<String, HomeStat>>(emptyMap())
+    var meals by mutableStateOf<MealFacts?>(null)
+
+    /** 有一格取到了新的就加一，首页重读一遍本机。 */
+    var statsRevision by mutableIntStateOf(0)
+        private set
+
+    /** 用户下拉的那一轮还没完。 */
+    var pullRefreshing by mutableStateOf(false)
+        private set
     var pinnedQuick by mutableStateOf(pinned)
+
+    /** 刚从首页打开的功能，回来时它那张卡提前取一次。 */
+    var opened: AppRoute? = null
+
+    fun takeOpened(): AppRoute? = opened?.takeIf(HomeStatRoutes::has).also { opened = null }
 
     fun show(data: KtorHomeData) {
         nextUp = data.nextUp
         weatherDay = data.weatherDay
         scheduleMissing = data.scheduleMissing
         weekNumber = data.weekNumber
-        local = data.stats
         loaded = true
     }
 
-    suspend fun refresh(workspace: KtorWorkspace, force: Boolean = false) {
-        if (workspace.isDemo || !workspace.isLoggedIn || inFlight || !workspace.isCurrent()) return
-        inFlight = true
-        try {
-            // 返回首页先展示详情页刚写入或清空的摘要，离线和冷却只限制联网取数。
-            val saved = try {
-                readSavedKtorStats(workspace)
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                null
-            }
-            if (!workspace.isCurrent()) return
-            if (saved != null) remote = remote.withSavedSummaries(SAVED_KTOR_STAT_ROUTES, saved)
-            val library = workspace.library
-            if (library?.needsHomeRefresh() == true) remote = remote - AppRoute.Library.id
-            if (!force && workspace.platform.isOnline() == false) return
-            val nowMs = Clock.System.now().toEpochMilliseconds()
-            val coolingDown = !force && lastCompletedAtMs > 0L && nowMs - lastCompletedAtMs in 0 until SILENT_COOLDOWN_MS
-            val latest = withContext(Dispatchers.Default) {
-                KtorHomeRefresh(workspace, remote, force, coolingDown, nowMs).load()
-            }
-            if (workspace.isCurrent()) {
-                remote = if (library?.needsHomeRefresh() == true) latest - AppRoute.Library.id else latest
-                if (!coolingDown) lastCompletedAtMs = Clock.System.now().toEpochMilliseconds()
-            }
-        } finally {
-            inFlight = false
-        }
+    /** 刚离开的那一页可能已经写了新的，重读一遍本机。 */
+    fun reread() {
+        statsRevision++
     }
 
-    private companion object {
-        const val SILENT_COOLDOWN_MS = 60_000L
+    private var scheduleFilled = false
+    private val filling = Mutex()
+
+    /** 补的途中再露出来一次就等前一次补完：两边不能同时登录。切到后台会取消，下次再补。 */
+    private suspend fun fillSchedule(workspace: KtorWorkspace) = filling.withLock {
+        if (!scheduleFilled) scheduleFilled = fillKtorSchedule(workspace)
+    }
+
+    /** 静默刷新到期的几格：不弹登录，取不到就留着原来的。 */
+    suspend fun refresh(workspace: KtorWorkspace, force: Boolean = false, focus: AppRoute? = null) {
+        if (workspace.isDemo || !workspace.isLoggedIn || force && pullRefreshing) return
+        if (force) pullRefreshing = true
+        try {
+            fillSchedule(workspace)
+            val reports = ktorTermReportEnv(workspace) ?: return
+            HomeStatsRefresher.refreshDue(KtorHomeStatsHost(workspace, reports, ::reread), force, focus)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w("KtorHome", "首页刷新失败", failure) // l10n-ignore
+        } finally {
+            if (force) pullRefreshing = false
+        }
     }
 }
 
-/** A single refresh keeps its own summary map and preserves cached entries on request failures. */
-private class KtorHomeRefresh(
-    private val workspace: KtorWorkspace,
-    previous: Map<String, HomeStat>,
-    private val force: Boolean,
-    private val coolingDown: Boolean,
-    private val nowMs: Long,
-) {
-    private val out = previous.toMutableMap()
-    private val sources = KtorHomeSources(
-        accounts = workspace.accounts,
-        epoch = workspace.epoch,
-        cache = workspace.cache,
-    )
+private const val REREAD_DELAY_MS = 300L
 
-    suspend fun load(): Map<String, HomeStat> {
-        refreshLibrary()
-        refreshCard()
-        if (coolingDown) return out
-        refreshGradesAndAttendance()
-        refreshFitness()
-        refreshLms()
-        refreshEvaluations()
-        refreshCheckIns()
-        refreshCoupons()
-        refreshPublicFeeds()
-        refreshCommunity()
-        refreshReportsAndInbox()
-        return out
-    }
+internal data class HomePinEdit(val ids: List<String>, val removedIds: Set<String>)
 
-    private fun saveStat(route: AppRoute, stat: HomeStat?) {
-        if (!workspace.isCurrent()) return
-        if (stat == null) {
-            out.remove(route.id)
-            workspace.cache.dropJson(MobileHomeSummaries.summaryKey(route.id))
-        } else {
-            out[route.id] = stat
-            MobileHomeSummaries.push(workspace.cache, route, stat)
-        }
-    }
-
-    private inline fun tryRefresh(read: () -> Unit) {
-        try {
-            read()
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            // A failed source must not prevent the other tiles from updating.
-        }
-    }
-
-    private suspend fun refreshLibrary() {
-        val library = workspace.library
-        if (library != null && (!coolingDown || library.needsHomeRefresh())) {
-            tryRefresh {
-                library.readForHome { booking ->
-                    saveStat(AppRoute.Library, sources.libraryStat(booking))
-                }
+/** 首页只提交当前可见的入口。保留暂时不可打开的插件页原有位置，移除操作只作用于可见项。 */
+internal fun mergeHomePins(
+    saved: List<String>,
+    visible: List<AppRoute>,
+    edited: List<AppRoute>,
+): HomePinEdit {
+    val visibleIds = visible.mapTo(mutableSetOf()) { it.id }
+    val kept = edited.mapTo(linkedSetOf()) { it.id }
+    val removedIds = visibleIds - kept
+    val ids = kept.toMutableList()
+    saved.forEachIndexed { index, id ->
+        if (id !in visibleIds && id !in kept) {
+            val route = appRouteOf(id)
+            if (route is AppRoute.Plugin || route is AppRoute.PluginWeb) {
+                ids.add(index.coerceAtMost(ids.size), id)
+                kept.add(id)
             }
         }
     }
+    return HomePinEdit(ids, removedIds)
+}
 
-    private suspend fun refreshCard() {
-        tryRefresh {
-            // Rebuild the account's in-memory ledger on cold start. Do not persist raw
-            // transactions in an exportable preferences partition or a reusable session.
-            val cachedCard = workspace.card.homeSnapshot(workspace.accountId)
-            val today = todayOnCampus()
-            val from = today.minus(29, DateTimeUnit.DAY)
-            val due = force || workspace.card.needsHomeLedger(workspace.accountId, from, today, nowMs)
-            // A payment can change the balance during the general home cooldown.
-            if (coolingDown && (!due || cachedCard == null)) return
-            if (due && workspace.isCurrent() &&
-                workspace.accounts.canRefreshSilently(workspace.epoch, workspace.accountId)
-            ) {
-                val source = workspace.card.homeSource()
-                if (force || cachedCard == null) {
-                    val info = source.card()
-                    if (workspace.isCurrent()) source.persistCard(info, workspace.accountId)
-                }
-                if (workspace.isCurrent()) {
-                    tryRefresh {
-                        val txs = source.allTransactions(from, today, maxPages = 10)
-                        if (workspace.isCurrent()) source.persistTransactions(txs, from, today, workspace.accountId)
-                    }
-                }
-            }
-            val cardSnapshot = workspace.card.homeSnapshot(workspace.accountId)
-            if (cardSnapshot != null && workspace.isCurrent()) {
-                saveStat(AppRoute.CampusCard, MobileHomeSummary.cardStat(cardSnapshot.cardInfo.balance, cardSnapshot.transactions))
-            }
-        }
+internal fun mobileQuickRoutes(
+    keys: List<String>,
+    audience: AccountType,
+    plugins: List<AppService>,
+    openable: Set<String>,
+    agentEnabled: Boolean,
+): List<AppRoute> {
+    val catalog = AppServices.homeFor(audience) + plugins.filter {
+        it.showOnHome && (it.audience == null || it.audience == audience)
     }
-
-    private suspend fun refreshGradesAndAttendance() {
-        tryRefresh {
-            val stat = sources.attendanceStat()
-            if (stat != null && workspace.isCurrent()) saveStat(AppRoute.Attendance, stat)
-        }
-        tryRefresh {
-            saveStat(AppRoute.JwappScore, sources.scores())
-        }
-        tryRefresh {
-            saveStat(AppRoute.DegreeProgress, sources.degree())
-        }
-    }
-
-    private suspend fun refreshFitness() {
-        tryRefresh {
-            val fitness = ktorFitnessSource(workspace.accounts, workspace.epoch, interactive = false)
-            val years = orderedFitnessYears(fitness.years())
-            for (year in years.take(3)) {
-                val score = try {
-                    fitness.score(year.yearNum)
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                    continue
-                }
-                if (score.hasResults() && workspace.isCurrent()) {
-                    saveStat(AppRoute.Fitness, fitnessHomeStat(year.name, score))
-                    break
-                }
-            }
-        }
-    }
-
-    private suspend fun refreshLms() {
-        tryRefresh {
-            val lms = workspace.lms
-            if (lms != null) {
-                val stat = loadLmsHome(
-                    courses = lms::myCourses,
-                    activities = lms::courseActivities,
-                    isCurrent = workspace::isCurrent,
-                    collectDeadlines = {
-                        if (workspace.accounts.canRefreshSilently(workspace.epoch, workspace.accountId)) {
-                            LmsDueCollector.collect(
-                                account = workspace.accountId,
-                                todos = { workspace.accounts.withAccount(workspace.epoch) { it.reminderLmsTodos() } },
-                                publish = workspace::publishIfCurrent,
-                                isCurrent = workspace::isCurrent,
-                            )
-                        }
-                    },
-                )
-                saveStat(AppRoute.Lms(), stat)
-            }
-        }
-    }
-
-    private suspend fun refreshEvaluations() {
-        tryRefresh {
-            val (unfinished, finished) = workspace.accounts.judge(workspace.epoch, interactive = false).load()
-            val all = unfinished.size + finished.size
-            if (all == 0) {
-                saveStat(AppRoute.Judge, null)
-            } else if (workspace.isCurrent()) {
-                val s = DataStrings.current
-                val stat = HomeStat(
-                    value = if (unfinished.isEmpty()) s.ktorHomeJudgeAllDone else s.ktorHomeJudgePendingCount(unfinished.size, all),
-                    detail = if (unfinished.isEmpty()) s.ktorHomeJudgeTermDone else s.ktorHomeJudgeTotalCount(all),
-                )
-                saveStat(AppRoute.Judge, stat)
-            }
-        }
-    }
-
-    private suspend fun refreshCheckIns() {
-        if (workspace.accountType == AccountType.UNDERGRADUATE) {
-            tryRefresh {
-                val records = workspace.accounts.checkins(workspace.epoch, interactive = false).fetchRecords(todayOnCampus())
-                if (workspace.isCurrent()) {
-                    val s = DataStrings.current
-                    val stat = records.firstOrNull()?.let { r ->
-                        HomeStat(r.time, r.location.ifBlank { null })
-                    } ?: HomeStat(s.ktorHomeIclassNoneToday, s.ktorHomeIclassNoRecord)
-                    saveStat(AppRoute.Iclassface, stat)
-                }
-            }
-        }
-    }
-
-    private suspend fun refreshCoupons() {
-        tryRefresh {
-            val couponSource = workspace.accounts.coupons(workspace.epoch, interactive = false)
-            val available = couponSource.queryCoupons(CouponFilter.AVAILABLE, pageSize = 20)
-            val usable = couponSource.queryCoupons(CouponFilter.USABLE, pageSize = 20)
-            if (workspace.isCurrent()) {
-                val pending = available.total
-                val usableCount = usable.total
-                val strings = CampusStrings.current
-                val parts = buildList {
-                    if (pending > 0) add(strings.couponSummaryPending(pending))
-                    if (usableCount > 0) add(strings.couponSummaryUsable(usableCount))
-                }
-                val stat = HomeStat(
-                    value = parts.firstOrNull() ?: strings.couponSummaryNone,
-                    detail = parts.drop(1).firstOrNull(),
-                    count = pending + usableCount,
-                )
-                saveStat(AppRoute.Coupon, stat)
-            }
-        }
-    }
-
-    private suspend fun refreshPublicFeeds() {
-        val feeds = workspace.ktorSchedule?.publicFeeds
-        if (feeds != null) {
-            val cards = PublicHomeCards()
-            tryRefresh {
-                val stat = feeds.notices(cards)
-                if (stat != null && workspace.isCurrent()) saveStat(AppRoute.Notification, stat)
-            }
-            tryRefresh {
-                val stat = cards.emptyRoom(feeds.rooms)
-                saveStat(AppRoute.EmptyRoom, stat)
-            }
-            tryRefresh {
-                val stat = cards.calendar(feeds.calendar)
-                saveStat(AppRoute.SchoolCalendar, stat)
-            }
-        }
-    }
-
-    private suspend fun refreshCommunity() {
-        tryRefresh {
-            val session = SecureGithubSession.available()
-            if (session?.login?.value != null) {
-                val page = session.repository.list(
-                    CommunityRepo.OWNER,
-                    CommunityRepo.NAME,
-                    null,
-                    DiscussionQuery(sort = DiscussionSort.CREATED),
-                ).getOrThrow()
-                val posts = page.items.sortedByDescending { it.createdAt }.take(PublicHomeCards.TILE_LINES)
-                val first = posts.firstOrNull()
-                if (first != null && workspace.isCurrent()) {
-                    val s = DataStrings.current
-                    val stat = HomeStat(
-                        first.title,
-                        s.ktorHomeCommunityLatest,
-                        posts.map {
-                            HomeLine(
-                                it.title,
-                                "app:${AppRoute.CommunityPost(it.number).id}",
-                                listOfNotNull(it.author, s.ktorHomeCommunityReplies(it.comments)).joinToString(" · "),
-                                badge = "${it.comments}",
-                            )
-                        },
-                    )
-                    saveStat(AppRoute.Community, stat)
-                }
-            }
-        }
-    }
-
-    private suspend fun refreshReportsAndInbox() {
-        tryRefresh {
-            workspace.reportArchives.homeStat()?.let { stat ->
-                out[AppRoute.TermReport.id] = stat
-            }
-        }
-        tryRefresh {
-            val inbox = workspace.accounts.schoolInbox(
-                workspace.epoch,
-                workspace.accountId,
-                silent = true,
-                online = { workspace.platform.isOnline() != false },
-            )
-            if (workspace.isCurrent() && (force || inbox.isDue(workspace.accountId, nowMs))) {
-                inbox.refresh(workspace.accountId)
-            }
-        }
-    }
+    return keys.mapNotNull { key -> catalog.firstOrNull { it.route.id == key }?.route }
+        .filter { it.id in openable && (agentEnabled || it != AppRoute.Agent) }
 }
 
 internal class KtorHomeHost(
@@ -673,6 +412,7 @@ internal class KtorHomeHost(
     private val usageQuick: () -> List<String>,
     private val login: () -> SiteLoginHost,
     private val onUsageRecorded: () -> Unit,
+    private val onPinsEdited: (removedIds: Set<String>) -> Unit,
     private val openProfile: () -> Unit,
     private val openHomeSettings: () -> Unit,
 ) : HomeHost {
@@ -691,11 +431,12 @@ internal class KtorHomeHost(
     override val extraServices: List<AppService> get() = pluginServices()
     override val openableRouteIds: Set<String>
         get() {
+            val base = KTOR_OPENABLE_ROUTE_IDS + workspace.platform.openableRouteIdsExtra
             val extras = pluginServices()
-            return if (extras.isEmpty()) KTOR_OPENABLE_ROUTE_IDS
-            else KTOR_OPENABLE_ROUTE_IDS + extras.map { it.route.id }
+            return if (extras.isEmpty()) base
+            else base + extras.map { it.route.id }
         }
-    override val fitCardGroups: Boolean get() = false
+    override val fitCardGroups: Boolean get() = workspace.platform.fitHomeCardGroups
 
     override val channelBadge: HomeChannelBadge?
         get() = if (ktorSettings.showChannelBanner && workspace.platform.appPreview) {
@@ -717,9 +458,10 @@ internal class KtorHomeHost(
     override val quickEditable: Boolean get() = showQuickActions
 
     override fun onQuickRoutesChange(routes: List<AppRoute>) {
-        val ids = routes.map { it.id }
-        state.pinnedQuick = ids
-        ktorSettings.pinnedQuickRoutes = ids
+        val edit = mergeHomePins(state.pinnedQuick.orEmpty(), quickRoutes, routes)
+        state.pinnedQuick = edit.ids
+        ktorSettings.pinnedQuickRoutes = edit.ids
+        onPinsEdited(edit.removedIds)
     }
 
     override val audience: AccountType get() = workspace.accountType
@@ -728,6 +470,7 @@ internal class KtorHomeHost(
     @Composable
     override fun weatherDay() = if (workspace.isLoggedIn) state.weatherDay else null
 
+    override val meals: MealFacts? get() = state.meals
     override val fullName: String get() = readFullName()
     override val dateLabel: String
         get() = today().let { "${L10nFormat.monthDay(it)} ${L10nFormat.weekdayFull(it.dayOfWeek)}" }
@@ -780,7 +523,7 @@ internal class KtorHomeHost(
     override val pullRefreshing: Boolean get() = state.pullRefreshing
 
     override fun onPullRefresh() {
-        state.requests.request(force = true)
+        scope.launch { state.refresh(workspace, force = true) }
     }
 
     override fun onRoute(route: AppRoute) {
@@ -791,6 +534,7 @@ internal class KtorHomeHost(
             if (track) usageStore.recordSiteUse(route.id)
             context.tabs.select(BottomTab.COURSES)
         } else {
+            state.opened = route
             context.open(route)
         }
         if (track) onUsageRecorded()

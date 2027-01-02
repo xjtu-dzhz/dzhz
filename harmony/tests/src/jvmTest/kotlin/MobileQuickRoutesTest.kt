@@ -1,26 +1,13 @@
-package com.xjtu.toolbox.home
+package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.home.AppService
+import com.xjtu.toolbox.home.ServiceCategory
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class KtorHomeUpdatesTest {
-    @Test
-    fun cachedPagesReplaceAndRemoveOnlyTheirOwnSummaries() {
-        val report = HomeStat("学期报告")
-        val before = mapOf(
-            AppRoute.Coupon.id to HomeStat("旧券", count = 1),
-            AppRoute.Judge.id to HomeStat("旧评教"),
-            AppRoute.TermReport.id to report,
-        )
-        val coupon = HomeStat("新券", count = 3)
-        val saved = mapOf(AppRoute.Coupon.id to coupon)
-        assertEquals(
-            saved + (AppRoute.TermReport.id to report),
-            before.withSavedSummaries(listOf(AppRoute.Coupon, AppRoute.Judge), saved),
-        )
-    }
+class MobileQuickRoutesTest {
 
     @Test
     fun quickPinsPreserveUserOrderAndFilterUnavailableServices() {
@@ -38,5 +25,14 @@ class KtorHomeUpdatesTest {
             mobileQuickRoutes(keys, AccountType.UNDERGRADUATE, services, openable, enabled)
         assertEquals(listOf(web.route, AppRoute.CampusCard), pins(plugins, false))
         assertEquals(listOf(AppRoute.CampusCard, AppRoute.Agent), pins(emptyList(), true))
+    }
+
+    @Test
+    fun editingKeepsPluginPinsThatAreNotShownNow() {
+        val page = AppRoute.Plugin("plugin.study", "overview")
+        val saved = listOf(AppRoute.CampusCard.id, page.id, AppRoute.Library.id)
+        val edit = mergeHomePins(saved, listOf(AppRoute.CampusCard, AppRoute.Library), listOf(AppRoute.Library))
+        assertEquals(listOf(AppRoute.Library.id, page.id), edit.ids)
+        assertEquals(setOf(AppRoute.CampusCard.id), edit.removedIds)
     }
 }

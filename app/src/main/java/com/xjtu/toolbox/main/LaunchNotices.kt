@@ -285,10 +285,6 @@ fun LaunchNoticesEffect(notices: LaunchNotices, accountId: String? = null) {
     }
 }
 
-@Composable
-fun rememberLaunchNotices(credentialStore: CredentialStore): LaunchNotices =
-    rememberLaunchNoticesState(credentialStore).also { LaunchNoticesEffect(it) }
-
 /** 启动弹框，同一刻只弹优先级最高的一个（WindowBottomSheet 叠两层会互相顶掉）。 */
 @Composable
 fun LaunchNoticeDialogs(notices: LaunchNotices) {

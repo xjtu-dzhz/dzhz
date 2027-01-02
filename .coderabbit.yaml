@@ -5,3 +5,6 @@ reviews:
     auto_incremental_review: false
     # 默认只审合入 main 的 PR，这里加上 dev
     base_branches: ["dev"]
+knowledge_base:
+  code_guidelines:
+    filePatterns: ["CONTRIBUTING.md", "docs/ui-guidelines.md"]
