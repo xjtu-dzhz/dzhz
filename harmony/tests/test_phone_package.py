@@ -179,8 +179,14 @@ class PhonePackageTest(unittest.TestCase):
         build_idx = workflow.index('harmony/tools/build.sh --skip-tests "$ABI"')
         self.assertLess(save_idx, build_idx)
         # PRs use ARM64 debug; publishing forces release and app_pack only runs for release.
-        self.assertIn("github.event_name == 'pull_request'", workflow)
-        self.assertIn('inputs.publish_hapstore != true', workflow)
+        mode_step = workflow.split('- name: Select ARM64 build mode\n')[1].split('\n      - name: ')[0]
+        pr_branch, release_branch = mode_step.split('\n          else\n', 1)
+        self.assertIn("github.event_name == 'pull_request'", pr_branch)
+        self.assertIn('inputs.publish_hapstore != true', pr_branch)
+        self.assertIn('echo "build_type=debug" >> "$GITHUB_OUTPUT"', pr_branch)
+        self.assertIn('echo "hvigor_mode=debug" >> "$GITHUB_OUTPUT"', pr_branch)
+        self.assertIn('echo "build_type=release" >> "$GITHUB_OUTPUT"', release_branch)
+        self.assertIn('echo "hvigor_mode=release" >> "$GITHUB_OUTPUT"', release_branch)
         self.assertIn('DZHZ_BUILD_TYPE: ${{ steps.mode.outputs.build_type }}', workflow)
         self.assertIn('DZHZ_HVIGOR_MODE: ${{ steps.mode.outputs.hvigor_mode }}', workflow)
         app_pack_step = workflow.split('- name: Build unsigned AppGallery App Pack from the verified HAP\n')[1].split('\n      - name: ')[0]
