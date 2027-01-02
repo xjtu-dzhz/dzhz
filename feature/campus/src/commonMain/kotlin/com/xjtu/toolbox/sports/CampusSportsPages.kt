@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.motion.SharedAnimatedContent
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -23,7 +24,6 @@ import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.motion.drillSeeThrough
 import io.github.dzhz.ui.page.DockedPageTabs
 import io.github.dzhz.ui.platform.BackHandler
-import androidx.compose.animation.AnimatedContent
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.motion.drillTransform
@@ -106,14 +106,15 @@ fun CampusSportsPages(
     var running by rememberSaveable(accountKey) { mutableStateOf(false) }
     val directoryStates = rememberSaveableStateHolder()
     val moduleStates = key(vm.moduleVisit) { rememberSaveableStateHolder() }
-    BackHandler(enabled = true) { if (running) running = false else vm.back(onBack) }
+    // 正在提交时不让退
+    BackHandler(enabled = running || vm.busy) { if (running) running = false }
     val target = vm.destination
     val directory = target == SportsDestination.Home
     // Capture the holder with the destination: outgoing pages retain their own visit state.
     val frame = SportsNavigationFrame(target, vm.navigationDepth + if (running) 1 else 0, if (directory) 0 else vm.moduleVisit,
         if (directory) directoryStates else moduleStates, running)
     val seeThrough = io.github.dzhz.ui.motion.drillSeeThrough()
-    AnimatedContent(frame, modifier = Modifier.fillMaxSize(), transitionSpec = {
+    SharedAnimatedContent(frame, modifier = Modifier.fillMaxSize(), transitionSpec = {
         if (initialState.liveRun || targetState.liveRun) {
             // Alpha transitions around a WebGL WebView can expose an unpainted surface.
             EnterTransition.None togetherWith ExitTransition.None
@@ -121,7 +122,9 @@ fun CampusSportsPages(
             // 进下一层 / 退回：和 App 子页面同一套标准推入
             drillTransform(initialState.depth, targetState.depth, seeThrough)
         }
-    }, contentKey = { it.key }, label = "sportsPage") { shown ->
+    }, contentKey = { it.key }, label = "sportsPage",
+        onBack = if (running || vm.busy || vm.navigationDepth <= 1) null else ({ vm.back(onBack) }),
+    ) { shown ->
         shown.savedStates.SaveableStateProvider(if (shown.liveRun) "live_run" else shown.destination.panelKey()) {
             if (shown.liveRun) {
                 key(accountKey) { liveRun?.invoke { ran -> running = false; if (ran) vm.load(refresh = true) } }
