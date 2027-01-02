@@ -79,6 +79,14 @@ class CouponViewModelTest {
     }
 
     @Test
+    fun `翻页期间多了一张券，接上来的重复那张不再列一遍`() {
+        val source = FakeCouponSource().apply { shiftedFrom = 2 }
+        val vm = CouponViewModel(source)
+        vm.loadMore()
+        assertEquals(listOf("CARD-假-0001", "CARD-假-0003", "CARD-假-2-1"), vm.records.map { it.showCardId })
+    }
+
+    @Test
     fun `翻到空页就到底，不按偏大的总数接着翻`() {
         val source = FakeCouponSource().apply { totalOverride = 99; emptyFrom = 2 }
         val vm = CouponViewModel(source)
@@ -163,6 +171,8 @@ private class FakeCouponSource : CouponSource {
     /** 服务端报的总数；null = 和这一页的条数一样。 */
     var totalOverride: Int? = null
     var emptyFrom = Int.MAX_VALUE
+    /** 从这一页起整体后移一张：第一条是上一页的最后一条。 */
+    var shiftedFrom = Int.MAX_VALUE
     /** 给了就等它放行再回结果。 */
     var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
@@ -176,8 +186,12 @@ private class FakeCouponSource : CouponSource {
         failNext?.let { throw it }
         if (page >= emptyFrom) return CouponPage(emptyList(), totalOverride ?: 0)
         val records = when (filter) {
-            CouponFilter.USABLE ->
+            CouponFilter.USABLE -> if (page > 1) {
+                val last = if (page >= shiftedFrom) record("CARD-假-0003", "毕业季加餐券（假）") else record("CARD-假-$page-0", "加餐券（假）")
+                listOf(last, record("CARD-假-$page-1", "加餐券（假）"))
+            } else {
                 listOf(record("CARD-假-0001", "劳动节加餐券（假）"), record("CARD-假-0003", "毕业季加餐券（假）"))
+            }
             CouponFilter.AVAILABLE ->
                 listOf(record("CARD-假-0002", "校庆加餐券（假）"))
             else -> emptyList()
