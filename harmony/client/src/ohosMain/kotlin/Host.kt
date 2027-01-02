@@ -281,6 +281,7 @@ private fun detachController() {
     com.xjtu.toolbox.game.board.LeaderboardApi.install("")
     GameSurface.detach()
     HarmonyVideoLane.detach()
+    retireHarmonyJsPlugins()
     detachOhosPidaiRive()
     com.xjtu.toolbox.game.OhosGameAudio.detach()
     com.xjtu.toolbox.l10n.resetSyncedPlatformLanguage()

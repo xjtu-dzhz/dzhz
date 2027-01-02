@@ -68,6 +68,14 @@ val embedQaDictionary = tasks.register<EmbedJsonTask>("embedQaDictionary") {
     outputDir.set(layout.buildDirectory.dir("generated/qaDictionary/kotlin"))
 }
 
+// 与 :shared:model 一样同步纯 Kotlin 的 PluginUi.kt（无 Android 依赖），供 PluginUiRenderer / UiNodeWireCodec / PluginJsPageScreen 使用。
+val syncPluginUi = tasks.register<Sync>("syncPluginUi") {
+    from(repo.resolve("plugin/api/src/main/java")) {
+        include("com/xjtu/toolbox/plugin/api/PluginUi.kt")
+    }
+    into(layout.buildDirectory.dir("generated/pluginUi/kotlin"))
+}
+
 // 公共代码按模块整个编译，模块和文案表都从仓库里找，新增文件、模块不用在这里登记。
 val modules = SharedModules(repo)
 val stringTables = modules.withStrings.map { module ->
@@ -195,12 +203,10 @@ kotlin {
             // Coil 没有鸿蒙版，图片由 CommunityPictures.kt、MarkdownPicturesBinding.kt 加载
             kotlin.exclude("**/ui/markdown/GithubCoil.kt")
             kotlin.exclude("**/community/CommunityCoil.kt")
+            kotlin.exclude("**/plugin/PluginImageCoil.kt")
             kotlin.exclude("**/DefaultMarkdownBackend.kt")
-            // 代码插件还没接入
-            kotlin.exclude("**/plugin/PluginUiRenderer.kt")
-            kotlin.exclude("**/plugin/UiNodeWireCodec.kt")
-            kotlin.exclude("**/plugin/PluginJsPageScreen.kt")
             kotlin.srcDir(shapeSources)
+            kotlin.srcDir(syncPluginUi)
             kotlin.srcDir(phoneVersion)
             kotlin.srcDir(embedQaDictionary.flatMap { it.outputDir })
             kotlin.srcDir(generateBasemapKey.flatMap { it.outputDir })

@@ -15,7 +15,10 @@ internal val mobileAccounts by lazy {
     KtorAccounts(
         clearBrowser = { Host.post("reset", "") },
         clearMemory = ::clearSessionStores,
-        onOwnerChanged = ::revokeLocalReminders,
+        onOwnerChanged = {
+            revokeLocalReminders()
+            retireHarmonyJsPluginsForAccountSwitch()
+        },
         vpn = CampusWebVpnCodec(::webVpnAesCfb128),
         deleteData = { account ->
             val cleanup = com.xjtu.toolbox.account.AccountCleanup()

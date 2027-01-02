@@ -534,18 +534,27 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
 
         is AppRoute.Plugin -> {
             val plugins = rememberKtorPlugins(context)
-            if (plugins.supportsJsPlugins) {
-                context.platform.HostSlot(KtorHostSlot.PluginJs(route.pluginId, route.page, context.back))
-            } else {
-                KtorUnsupportedScreen(route, context.back)
+            val jsBridge = plugins.jsBridge
+            when {
+                jsBridge != null && plugins.supportsJsPlugins -> {
+                    KtorPluginJsRoute(jsBridge, route.pluginId, route.page, context.back)
+                }
+                plugins.supportsJsPlugins -> {
+                    context.platform.HostSlot(KtorHostSlot.PluginJs(route.pluginId, route.page, context.back))
+                }
+                else -> KtorUnsupportedScreen(route, context.back)
             }
         }
         is AppRoute.PluginTools -> {
             val plugins = rememberKtorPlugins(context)
-            if (plugins.supportsJsPlugins) {
-                context.platform.HostSlot(KtorHostSlot.PluginTools(route.pluginId, context.back))
-            } else {
-                KtorUnsupportedScreen(route, context.back)
+            when {
+                plugins.jsBridge != null && plugins.supportsJsPlugins -> {
+                    KtorPluginToolsRoute(plugins.host, route.pluginId, context.back)
+                }
+                plugins.supportsJsPlugins -> {
+                    context.platform.HostSlot(KtorHostSlot.PluginTools(route.pluginId, context.back))
+                }
+                else -> KtorUnsupportedScreen(route, context.back)
             }
         }
 

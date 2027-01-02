@@ -40,6 +40,14 @@ val embedQaDictionary = tasks.register<EmbedJsonTask>("embedQaDictionary") {
     outputDir.set(layout.buildDirectory.dir("generated/qaDictionary/kotlin"))
 }
 
+// 与 :shared:model / harmony/client 一样同步纯 Kotlin 的 PluginUi.kt。
+val syncPluginUi = tasks.register<Sync>("syncPluginUi") {
+    from(repo.resolve("plugin/api/src/main/java")) {
+        include("com/xjtu/toolbox/plugin/api/PluginUi.kt")
+    }
+    into(layout.buildDirectory.dir("generated/pluginUi/kotlin"))
+}
+
 // 算法与安卓、桌面相同，只取这几个文件。同目录其余的是 OkHttp 实现，鸿蒙用 ktorMain。
 val jvmCrypto = tasks.register<Sync>("jvmCrypto") {
     from(repo.resolve("shared/data/src/jvmAndAndroidMain/kotlin")) {
@@ -71,13 +79,12 @@ kotlin {
             // 排除项与 harmony/client 相同
             kotlin.exclude("**/ui/markdown/GithubCoil.kt")
             kotlin.exclude("**/community/CommunityCoil.kt")
+            kotlin.exclude("**/plugin/PluginImageCoil.kt")
             kotlin.exclude("**/DefaultMarkdownBackend.kt")
-            kotlin.exclude("**/plugin/PluginUiRenderer.kt")
-            kotlin.exclude("**/plugin/UiNodeWireCodec.kt")
-            kotlin.exclude("**/plugin/PluginJsPageScreen.kt")
             // 客户端给 Markdown 源码打的补丁，这里用的是成品库
             kotlin.exclude("org/intellij/**")
             kotlin.srcDir(embedSearchWords.flatMap { it.outputDir })
+            kotlin.srcDir(syncPluginUi)
             kotlin.srcDir(embedQaDictionary.flatMap { it.outputDir })
             kotlin.srcDir(generateBasemapKey.flatMap { it.outputDir })
             stringTables.forEach { table -> kotlin.srcDir(table.flatMap { it.outputDir }) }

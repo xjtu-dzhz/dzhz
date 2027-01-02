@@ -435,6 +435,7 @@ internal interface KtorPluginsHandle {
     suspend fun readSportsRunUi(): VerifiedWebUiScript?
     suspend fun webRecord(pluginId: String): PluginArchiveStore.WebSession
     val supportsJsPlugins: Boolean get() = false
+    val jsBridge: KtorJsPluginBridge? get() = null
     fun onHomePinsEdited(removedIds: Set<String>) {}
 }
 

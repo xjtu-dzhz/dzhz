@@ -2,42 +2,58 @@ package com.xjtu.toolbox.harmony
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import com.xjtu.toolbox.core.net.toolboxEngine
+import com.xjtu.toolbox.mobile.KtorJsPluginBridge
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.platform.SystemZipCodec
-import io.github.dzhz.ui.platform.decodeImage
-import io.github.dzhz.ui.platform.decodeImageSize
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.openSkikoDialer
+import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.platform.shareSkikoLink
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.plugin.*
+import com.xjtu.toolbox.util.toHex
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.header
+import io.ktor.client.request.prepareRequest
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.HttpMethod
+import io.ktor.http.contentType
+import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 private fun archive(bytes: ByteArray) = PluginArchive(bytes, SystemZipCodec, supportedApi = 0)
 
-// 当前仅有网页和网页界面扩展，并没有向二者暴露 v3 的宿主能力桥。
-private val pluginEnvironment = PluginHostEnvironment(
-    platform = "harmonyos",
-    supportedRuntimes = setOf("web", "web-ui"),
-    hostVersionCode = PHONE_CODE,
-    supportedCapabilities = emptySet(),
-    jsEnabledByChannel = false,
-)
+private val pluginEnvironment = HarmonyPluginPolicy.hostEnvironment(PHONE_CODE, APPGALLERY_CHANNEL)
 
-private fun unsupportedManifest(manifest: PluginManifest): String? {
-    if (manifest.type == "dex") return "此版本需要 Android DEX 运行环境"
-    if (manifest.type !in pluginEnvironment.supportedRuntimes) return "当前平台不支持该插件类型"
-    val missing = pluginEnvironment.missingCapabilities(manifest.type, manifest.requiredCapabilities)
-    return if (missing.isEmpty()) null else "当前平台不支持插件必需的能力：${missing.joinToString("、")}"
-}
+private fun unsupportedManifest(manifest: PluginManifest): String? =
+    HarmonyPluginPolicy.unsupportedManifestReason(pluginEnvironment, manifest)
 
 private val store by lazy {
     PluginArchiveStore(PrivatePluginFiles, PHONE_CODE, { archive(it).inspected }, ::unsupportedManifest)
+}
+private val consentStore by lazy {
+    HarmonyPluginConsentStore(keyValueStore(HarmonyPluginPolicy.CONSENT_STORE_NAME))
 }
 private val market by lazy {
     KtorPluginCatalog(campusPublicClient.engine,
@@ -65,11 +81,218 @@ private fun PluginHostReminder.payload() = buildJsonObject {
     put("text", text)
 }
 
+@Volatile private var activeHarmonyPluginHost: OhosPluginHost? = null
+
+internal fun retireHarmonyJsPlugins() {
+    activeHarmonyPluginHost?.dispose()
+    activeHarmonyPluginHost = null
+}
+
+internal fun retireHarmonyJsPluginsForAccountSwitch() {
+    activeHarmonyPluginHost?.onAccountChanged()
+}
+
 internal class OhosPluginHost(
     private val navigate: (AppRoute) -> Unit,
     private val onSitesInvalidated: suspend (String) -> Unit = {},
 ) : DocumentPluginHost() {
-    override fun supportsHomeEntry(manifest: PluginManifest) = !manifest.isWebUi && unsupportedManifest(manifest) == null
+    private val lifecycle = HarmonyPluginLifecycle()
+    private val lifecycleMutation = kotlinx.coroutines.sync.Mutex()
+    private val refreshLock = kotlinx.coroutines.sync.Mutex()
+    private val avatars = mutableStateMapOf<PluginRecord, ImageBitmap>()
+    private val screenLeaseOwner = "plugin-screen-ux"
+
+    @Volatile private var disposed: Boolean = false
+    @Volatile private var isDarkThemeNow: Boolean = false
+    @Volatile private var primaryColorNow: Int = 0
+    @Volatile private var activeKeepScreenOn: Boolean = false
+    @Volatile private var activeBrightness: Boolean = false
+    @Volatile private var activeSensitive: Boolean = false
+
+    // Isolated no-cookie HTTP client shared only with plugin HTTPS requests.
+    private val pluginHttpClient: HttpClient by lazy {
+        HttpClient(toolboxEngine()) {
+            expectSuccess = false
+            followRedirects = false
+            install(HttpTimeout) {
+                connectTimeoutMillis = 10_000
+                requestTimeoutMillis = 30_000
+            }
+        }
+    }
+
+    override val jsRuntime: PluginJsRuntime = PluginJsRuntime(
+        engine = HarmonyJsvmPluginJsEngine(),
+        policy = HarmonyPluginPolicy.channelPolicy(APPGALLERY_CHANNEL),
+        hostVersionCode = PHONE_CODE,
+        platform = "harmonyos",
+        isDarkTheme = isDarkThemeNow,
+        primaryColor = primaryColorNow,
+    )
+
+    val screenUxLeases: PluginScreenUxLeases = PluginScreenUxLeases { applyScreenState() }
+
+    private fun applyScreenState() {
+        val state = screenUxLeases.currentState()
+        if (state.keepScreenOn != activeKeepScreenOn) {
+            activeKeepScreenOn = state.keepScreenOn
+            Host.post(if (state.keepScreenOn) "deviceAwakeOn" else "deviceAwakeOff", screenLeaseOwner)
+        }
+        val wantBright = state.brightness != null
+        if (wantBright != activeBrightness) {
+            activeBrightness = wantBright
+            Host.post(if (wantBright) "deviceBrightnessOn" else "deviceBrightnessOff", screenLeaseOwner)
+        }
+        if (state.sensitiveContent != activeSensitive) {
+            activeSensitive = state.sensitiveContent
+            Host.post(if (state.sensitiveContent) "devicePrivacyOn" else "devicePrivacyOff", screenLeaseOwner)
+        }
+    }
+
+    private fun releaseAllScreenLeases() {
+        if (activeKeepScreenOn) {
+            activeKeepScreenOn = false
+            Host.post("deviceAwakeOff", screenLeaseOwner)
+        }
+        if (activeBrightness) {
+            activeBrightness = false
+            Host.post("deviceBrightnessOff", screenLeaseOwner)
+        }
+        if (activeSensitive) {
+            activeSensitive = false
+            Host.post("devicePrivacyOff", screenLeaseOwner)
+        }
+    }
+
+    private val screenUxDelegate = object : PluginScreenUxDelegate {
+        override fun update(
+            pluginId: String,
+            sessionId: String,
+            keepScreenOn: Boolean?,
+            brightness: Float?,
+            sensitiveContent: Boolean?,
+        ): String {
+            val effectiveSession = sessionId.ifBlank { "default" }
+            val next = screenUxLeases.acquireOrUpdate(
+                pluginId = pluginId,
+                sessionId = effectiveSession,
+                keepScreenOn = keepScreenOn,
+                brightness = brightness,
+                sensitiveContent = sensitiveContent,
+            )
+            return buildJsonObject {
+                put("ok", true)
+                put("keepScreenOn", next.keepScreenOn)
+                next.brightness?.let { put("brightness", it) }
+                put("sensitiveContent", next.sensitiveContent)
+            }.toString()
+        }
+
+        override fun releaseSession(pluginId: String, sessionId: String) {
+            screenUxLeases.releaseSession(pluginId, sessionId.ifBlank { "default" })
+        }
+
+        override fun releasePlugin(pluginId: String) {
+            screenUxLeases.releasePlugin(pluginId)
+        }
+    }
+
+    private val feedbackDelegate = object : PluginFeedbackDelegate {
+        private val fallback = DefaultPluginFeedbackDelegate()
+        override fun toast(message: String) = fallback.toast(message)
+        override fun failure(message: String) = fallback.failure(message)
+        override fun log(level: String, tag: String, message: String) = fallback.log(level, tag, message)
+        override fun haptic(style: String): Boolean {
+            Host.post("deviceHaptic", normalizeHapticStyle(style))
+            return true
+        }
+    }
+
+    val capabilityHost: PluginSharedCapabilityHost by lazy {
+        PluginSharedCapabilityHost(
+            delegates = PluginPlatformDelegates(
+                platform = PluginPlatform.HARMONYOS,
+                hostVersion = PHONE_CODE,
+                isDarkTheme = { isDarkThemeNow },
+                primaryColor = { primaryColorNow },
+                readPackageFile = ::readPackageFile,
+                httpTransport = ::executePluginHttp,
+                feedback = feedbackDelegate,
+                screenUx = screenUxDelegate,
+                share = { title, text, _ ->
+                    val content = text.ifBlank { title }
+                    if (content.isBlank()) false
+                    else {
+                        shareSkikoLink(title, content) == com.xjtu.toolbox.platform.ShareResult.HANDED_OFF
+                    }
+                },
+                externalLink = { url ->
+                    pluginWork.launch { openExternalBrowser(url) }
+                    true
+                },
+                reminderSync = ::syncPluginReminder,
+                focusQuietSet = { pluginId, untilMs ->
+                    PluginQuietRequests.setFocusUntilMs(pluginId, untilMs)
+                    true
+                },
+                secureStoreFactory = { name -> secureKeyValueStore(name) },
+                keyValueFactory = { name -> keyValueStore(name) },
+                openRoute = { routeId ->
+                    val route = appRouteOf(routeId) ?: return@PluginPlatformDelegates false
+                    navigate(route)
+                    true
+                },
+                openPluginPage = { pluginId, page ->
+                    navigate(AppRoute.Plugin(pluginId, page))
+                    true
+                },
+                openCampusBrowser = { url ->
+                    navigate(AppRoute.Browser(url, external = true))
+                    true
+                },
+                haptic = { style ->
+                    Host.post("deviceHaptic", normalizeHapticStyle(style))
+                    true
+                },
+                networkStatus = {
+                    val online = defaultNetworkOnline() ?: true
+                    buildJsonObject {
+                        put("ok", true)
+                        put("online", online)
+                        put("transport", "unknown")
+                    }.toString()
+                },
+                dialer = { phone ->
+                    pluginWork.launch { openSkikoDialer(phone) }
+                    true
+                },
+                zipCodec = SystemZipCodec,
+                supportedCapabilitiesOverride = pluginEnvironment.supportedCapabilities,
+            ),
+        )
+    }
+
+    val jsBridge: KtorJsPluginBridge = object : KtorJsPluginBridge {
+        override val runtime: PluginJsRuntime get() = jsRuntime
+        override val screenUxLeases: PluginScreenUxLeases get() = this@OhosPluginHost.screenUxLeases
+        override val records: List<PluginRecord> get() = this@OhosPluginHost.records
+        override suspend fun refresh() = this@OhosPluginHost.refresh()
+        override suspend fun ensureLoaded(record: PluginRecord, forceReload: Boolean) =
+            this@OhosPluginHost.ensureJsLoaded(record, forceReload)
+        override fun releasePluginScreenUx(pluginId: String) {
+            this@OhosPluginHost.screenUxLeases.releasePlugin(pluginId)
+        }
+    }
+
+    init {
+        activeHarmonyPluginHost?.takeIf { it !== this }?.dispose()
+        activeHarmonyPluginHost = this
+    }
+
+    override fun supportsHomeEntry(manifest: PluginManifest) =
+        !manifest.isWebUi && unsupportedManifest(manifest) == null
+
+    override fun supportedCapabilityIds(): Set<String> = pluginEnvironment.supportedCapabilities
 
     override val work get() = pluginWork
     override val hostVersion get() = PHONE_CODE
@@ -77,8 +300,23 @@ internal class OhosPluginHost(
         private set
     override var brokenIds by mutableStateOf(emptySet<String>())
         private set
-    private val avatars = mutableStateMapOf<PluginRecord, ImageBitmap>()
-    private val refreshLock = kotlinx.coroutines.sync.Mutex()
+
+    override val supportsToolToggles: Boolean get() = true
+
+    override suspend fun setToolsEnabled(id: String, enabled: Boolean) {
+        withContext(Dispatchers.Default) { store.setToolsEnabled(id, enabled) }
+        refresh()
+    }
+
+    override suspend fun setToolEnabled(id: String, tool: String, enabled: Boolean) {
+        withContext(Dispatchers.Default) { store.setToolEnabled(id, tool, enabled) }
+        refresh()
+    }
+
+    fun updateTheme(dark: Boolean, primaryColor: Int) {
+        isDarkThemeNow = dark
+        primaryColorNow = primaryColor
+    }
 
     // An older test build may have left reminders for an adapter no longer available.
     fun reconcileInactive() {
@@ -118,7 +356,9 @@ internal class OhosPluginHost(
     // Import staging is deleted in pickArchiveBytes and downloads stay in memory.
     override fun clearTemporaryPackages() = clearAbandonedImports()
     override suspend fun pickPackage() = pickArchiveBytes(MAX_PLUGIN_DOWNLOAD_BYTES.toInt())
-    override suspend fun inspectLocal(bytes: ByteArray) = withContext(Dispatchers.Default) { store.prepare(bytes) }
+    override suspend fun inspectLocal(bytes: ByteArray) = withContext(Dispatchers.Default) {
+        overlayReview(store.prepare(bytes))
+    }
     override suspend fun inspectMarket(entry: MarketEntry): PluginInstallReview = inspectMarketForEnv(entry)
     override suspend fun inspectMarketForEnv(entry: MarketEntry): PluginInstallReview =
         inspectMarketForEnv(entry, usesPlaceholderId = false)
@@ -129,10 +369,11 @@ internal class OhosPluginHost(
                 is ArtifactSelectionResult.Incompatible -> throw IllegalArgumentException(selection.message)
                 is ArtifactSelectionResult.Selected -> selection.artifact
             }
+            val normalizedType = if (artifact.runtime == SUPPORTED_JS_RUNTIME) "js" else artifact.runtime
             val selected = entry.copy(
                 isWeb = artifact.runtime == "web",
                 isWebUi = artifact.runtime == "web-ui",
-                rawType = artifact.runtime,
+                rawType = normalizedType,
                 download = artifact.download,
                 mirrors = artifact.mirrors,
                 sha256 = artifact.sha256,
@@ -141,27 +382,66 @@ internal class OhosPluginHost(
                 requiredCapabilities = artifact.requiredCapabilities,
                 optionalCapabilities = artifact.optionalCapabilities,
             )
-            store.prepare(market.download(selected), selected, usesPlaceholderId)
+            overlayReview(store.prepare(market.download(selected), selected, usesPlaceholderId))
         }
+
+    private class OverlaidReview(
+        val raw: PluginArchiveStore.Review,
+        override val previousRecord: PluginRecord?,
+    ) : PluginInstallReview {
+        override val manifest: PluginManifest get() = raw.manifest
+    }
+
+    private fun overlayReview(review: PluginArchiveStore.Review): PluginInstallReview =
+        OverlaidReview(review, review.previousRecord?.let(::applyConsent))
+
+    private fun applyConsent(record: PluginRecord): PluginRecord =
+        HarmonyPluginPolicy.applyConsent(
+            pluginEnvironment,
+            record,
+            consentStore.readRaw(record.id, record.versionCode),
+        )
 
     override suspend fun commitWithCapabilities(
         pending: PluginInstallReview,
         granted: List<String>,
         denied: List<String>,
         updateSource: String,
-    ) {
-        require(granted.isEmpty()) { "当前平台无法授予插件宿主能力" }
-        commit(pending)
+    ) = lifecycleMutation.withLock {
+        val overlaid = pending as? OverlaidReview
+        val review = overlaid?.raw ?: pending as PluginArchiveStore.Review
+        val previous = review.previousRecord
+        val id = review.manifest.id
+        withContext(Dispatchers.Default) {
+            HarmonyPluginPolicy.commitWithConsent(
+                env = pluginEnvironment,
+                review = review,
+                installed = store.records.value,
+                granted = granted,
+                denied = denied,
+                updateSource = updateSource,
+                writeDurably = consentStore::writeDurably,
+                commitArchive = { store.commit(review) },
+            )
+        }
+        lifecycle.invalidate(id)
+        if (previous != null) {
+            jsRuntime.retirePlugin(previous.id, uninstall = false)
+            capabilityHost.revokePlugin(previous.id, uninstall = false)
+            consentStore.revokePlugin(previous.id, previous.versionCode)
+        }
+        if (review.startsEnabled) lifecycle.enable(id)
+        attemptUnlessCancelled { onSitesInvalidated(id) }
+        refresh()
     }
 
     override suspend fun commit(pending: PluginInstallReview) {
-        val review = pending as PluginArchiveStore.Review
-        withContext(Dispatchers.Default) { store.commit(review) }
-        attemptUnlessCancelled { onSitesInvalidated(review.manifest.id) }
+        commitWithCapabilities(pending, emptyList(), emptyList(), "")
     }
 
     override fun cancel(pending: PluginInstallReview) {
-        (pending as PluginArchiveStore.Review).archive.fill(0)
+        val review = (pending as? OverlaidReview)?.raw ?: pending as PluginArchiveStore.Review
+        review.archive.fill(0)
     }
 
     override suspend fun refresh() = refreshLock.withLock {
@@ -170,7 +450,7 @@ internal class OhosPluginHost(
             val images = mutableMapOf<PluginRecord, ImageBitmap>()
             val list = withContext(Dispatchers.Default) {
                 store.refresh()
-                store.records.value.also { items ->
+                store.records.value.map(::applyConsent).also { items ->
                     for (item in items) {
                         ensureActive()
                         try {
@@ -205,9 +485,28 @@ internal class OhosPluginHost(
         catch (_: Exception) { showBriefMessage("无法读取插件清单") }
     }
 
-    override suspend fun setEnabled(id: String, enabled: Boolean) {
+    override suspend fun setEnabled(id: String, enabled: Boolean) = lifecycleMutation.withLock {
+        if (enabled) {
+            withContext(Dispatchers.Default) {
+                store.refresh()
+                val raw = store.records.value.singleOrNull { it.id == id }
+                    ?: error("插件不存在")
+                val overlaid = applyConsent(raw)
+                HarmonyPluginPolicy.requireConsent(
+                    overlaid.manifest,
+                    overlaid.grantedCapabilities,
+                    overlaid.deniedCapabilities,
+                )
+            }
+        }
         withContext(Dispatchers.Default) { store.setEnabled(id, enabled) }
-        if (!enabled) {
+        if (enabled) {
+            lifecycle.enable(id)
+        } else {
+            lifecycle.invalidate(id)
+            jsRuntime.retirePlugin(id, uninstall = false)
+            capabilityHost.revokePlugin(id, uninstall = false)
+            screenUxLeases.releasePlugin(id)
             try {
                 attemptUnlessCancelled { onSitesInvalidated(id) }
             } finally {
@@ -228,10 +527,15 @@ internal class OhosPluginHost(
         refresh()
     }
 
-    override suspend fun uninstall(id: String) {
+    override suspend fun uninstall(id: String) = lifecycleMutation.withLock {
         withContext(NonCancellable) {
             val previous = store.records.value.firstOrNull { it.id == id }
             withContext(Dispatchers.Default) { store.update(id) { null } }
+            lifecycle.invalidate(id)
+            jsRuntime.retirePlugin(id, uninstall = true)
+            capabilityHost.revokePlugin(id, uninstall = true)
+            screenUxLeases.releasePlugin(id)
+            consentStore.revokePlugin(id)
             try {
                 attemptUnlessCancelled { onSitesInvalidated(id) }
             } finally {
@@ -242,6 +546,196 @@ internal class OhosPluginHost(
             }
         }
         refresh()
+    }
+
+    suspend fun ensureJsLoaded(record: PluginRecord, forceReload: Boolean = false) = withContext(Dispatchers.Default) {
+        check(!disposed) { "插件宿主已退出" }
+        HarmonyPluginPolicy.requireConsent(record.manifest, record.grantedCapabilities, record.deniedCapabilities)
+        check(record.enabled && lifecycle.activeEpoch(record.id) != null) { "插件已停用，请先启用" }
+        check(record.manifest.isJs && record.manifest.jsRuntime == SUPPORTED_JS_RUNTIME) {
+            "当前平台不支持该 JS 插件运行时"
+        }
+        check(jsRuntime.isJsAllowed()) { "当前分发渠道不支持 JS 插件" }
+        if (!forceReload && jsRuntime.activeGeneration(record.id) != null) return@withContext
+
+        jsRuntime.ensurePluginLoaded(record.id, forceReload = forceReload) {
+            val startEpoch = lifecycle.activeEpoch(record.id) ?: error("插件已停用")
+            val (scriptSource, actualSha) = verifyAndReadJsSource(record)
+            try {
+                val generation = jsRuntime.loadPlugin(record, scriptSource, actualSha) { gen ->
+                    buildAuthorizedJsBridge(record, gen, startEpoch)
+                }
+                if (lifecycle.activeEpoch(record.id) != startEpoch) {
+                    jsRuntime.retirePlugin(record.id, uninstall = false)
+                    capabilityHost.revokePlugin(record.id, uninstall = false)
+                    error("插件状态已变化")
+                }
+                withContext(Dispatchers.Main) { brokenIds = brokenIds - record.id }
+                generation
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (failure: Throwable) {
+                capabilityHost.revokePlugin(record.id, uninstall = false)
+                if (lifecycle.activeEpoch(record.id) == startEpoch) {
+                    withContext(Dispatchers.Main) { brokenIds = brokenIds + record.id }
+                }
+                throw failure
+            }
+        }
+    }
+
+    private fun verifyAndReadJsSource(record: PluginRecord): Pair<String, String> {
+        val checked = archive(store.bytes(record))
+        check(checked.inspected.runtime == record.manifest && checked.inspected.signerSha256 == record.signerSha256)
+        unsupportedManifest(checked.inspected.runtime)?.let { error(it) }
+        val entryPath = checked.inspected.runtime.jsEntry.ifBlank { "plugin.mjs" }
+        val entryFile = checked.inspected.files[entryPath]
+            ?: error("插件包缺少入口脚本：$entryPath")
+        require(entryFile.size in 1..MAX_JS_BUNDLE_BYTES) { "入口脚本大小超出限制" }
+        val buf = Buffer()
+        checked.copyVerified(entryPath) { data, n ->
+            require(buf.size + n <= MAX_JS_BUNDLE_BYTES) { "入口脚本大小超出限制" }
+            buf.write(data, 0, n)
+        }
+        val scriptBytes = buf.readByteArray()
+        val actualSha = PluginCryptoOps.sha256(scriptBytes).toHex()
+        check(actualSha == entryFile.sha256) { "入口脚本校验失败" }
+        return scriptBytes.decodeToString(throwOnInvalidSequence = true) to actualSha
+    }
+
+    private fun buildAuthorizedJsBridge(
+        record: PluginRecord,
+        gen: Long,
+        startEpoch: Long,
+    ): PluginJsHostBridge {
+        val grant = PluginCapabilityGrant(
+            pluginId = record.id,
+            versionCode = record.versionCode,
+            generation = gen,
+            requiredCapabilities = record.manifest.requiredCapabilities.toSet(),
+            optionalCapabilities = record.manifest.optionalCapabilities.toSet(),
+            grantedCapabilities = record.grantedCapabilities.toSet(),
+            deniedCapabilities = record.deniedCapabilities.toSet(),
+            httpDomains = record.manifest.httpDomains.toSet(),
+            casSiteIds = record.manifest.casSites.map { it.id }.toSet(),
+            active = true,
+        )
+        val registered = lifecycle.registerIfCurrent(record.id, startEpoch) {
+            capabilityHost.registerPlugin(grant)
+        }
+        check(registered) { "插件状态已变化" }
+        return object : PluginJsHostBridge {
+            override fun hasCapability(capId: String): Boolean =
+                capabilityHost.hasCapability(record.id, capId)
+
+            override suspend fun invoke(
+                capId: String,
+                method: String,
+                argsJson: String,
+                inUserGesture: Boolean,
+            ): String = capabilityHost.invoke(
+                call = PluginCapabilityCall(
+                    pluginId = record.id,
+                    versionCode = record.versionCode,
+                    generation = gen,
+                    inUserGesture = inUserGesture,
+                ),
+                capId = capId,
+                method = method,
+                argsJson = argsJson,
+            )
+
+            override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+        }
+    }
+
+    fun onAccountChanged() {
+        lifecycle.resetForAccountChange()
+        retireAllSandboxes()
+    }
+
+    fun dispose() {
+        if (disposed) return
+        disposed = true
+        lifecycle.dispose()
+        retireAllSandboxes()
+        if (activeHarmonyPluginHost === this) activeHarmonyPluginHost = null
+        runCatching { pluginHttpClient.close() }
+    }
+
+    private fun retireAllSandboxes() {
+        for (record in store.records.value) {
+            runCatching { jsRuntime.retirePlugin(record.id, uninstall = false) }
+            runCatching { capabilityHost.revokePlugin(record.id, uninstall = false) }
+        }
+        releaseAllScreenLeases()
+    }
+
+    private fun readPackageFile(pluginId: String, path: String): ByteArray? {
+        val record = store.records.value.firstOrNull { it.id == pluginId } ?: return null
+        if (!isSafePluginPath(path)) return null
+        return runCatching {
+            val checked = archive(store.bytes(record))
+            if (path !in checked.inspected.files) return@runCatching null
+            val buf = Buffer()
+            checked.copyVerified(path) { data, n -> buf.write(data, 0, n) }
+            buf.readByteArray()
+        }.getOrNull()
+    }
+
+    private suspend fun executePluginHttp(request: PluginHttpRequest): PluginHttpResponse =
+        pluginHttpClient.prepareRequest(request.url) {
+            method = HttpMethod.parse(request.method)
+            request.headers.forEach { (key, value) -> header(key, value) }
+            request.body?.let { setBody(it) }
+        }.execute { response ->
+            val maxBytes = request.maxResponseBytes.coerceAtLeast(1)
+            val bytes = response.bodyAsChannel().readRemaining(maxBytes.toLong() + 1L).readByteArray()
+            val responseHeaders = response.headers.entries().associate { (k, values) ->
+                k to values.joinToString(", ")
+            }
+            PluginHttpResponse(
+                status = response.status.value,
+                headers = responseHeaders,
+                bodyBytes = bytes,
+                mimeType = response.contentType()?.toString().orEmpty().substringBefore(';').trim(),
+            )
+        }
+
+    private fun syncPluginReminder(
+        pluginId: String,
+        nextJson: String?,
+        completedJson: String?,
+        dismiss: Boolean,
+    ): Boolean {
+        if (!PLUGIN_ID_PATTERN.matches(pluginId)) return false
+        val slot = (pluginId.hashCode() and 0x0fffff) or 0x500000
+        val next = nextJson?.let(::parseReminder)
+        val completed = completedJson?.let(::parseReminder)
+        Host.post("pluginReminderSync", slot.toString(), buildJsonObject {
+            if (dismiss) put("dismiss", true)
+            next?.let { put("next", it.payload()) }
+            completed?.let { put("completed", it.payload()) }
+        }.toString())
+        return true
+    }
+
+    private fun parseReminder(raw: String): PluginHostReminder? {
+        val obj = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
+        val deadline = (obj["deadlineMs"] as? JsonPrimitive)?.longOrNull
+            ?: (obj["endsAtMs"] as? JsonPrimitive)?.longOrNull
+            ?: return null
+        if (deadline <= Clock.System.now().toEpochMilliseconds()) return null
+        val title = (obj["title"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val text = (obj["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        return PluginHostReminder(deadline, title, text)
+    }
+
+    private fun normalizeHapticStyle(style: String): String = when (style.trim().lowercase()) {
+        "heavy", "strong" -> "STRONG"
+        "medium" -> "MEDIUM"
+        "success", "warning", "error" -> "LIGHT"
+        else -> "LIGHT"
     }
 }
 
