@@ -4,7 +4,7 @@ package com.xjtu.toolbox.card
 /**
  * 吃饭的口味画像：家乡口味、吃过几家档口、带「面」字的档口吃了几次。
  *
- * 校园卡页的吃饭画像（[CampusCardAnalysis.personaTags]）和学期、年度手账的星盘页共用这一份判据，
+ * 校园卡页的吃饭画像（[CampusCardAnalysis.personaTags]）和学期、年度札记的星盘页共用这一份判据，
  * 两边说的「家乡味」永远对得上。
  */
 data class TasteProfile(

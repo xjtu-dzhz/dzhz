@@ -27,7 +27,7 @@ body.paper .in-t{color:rgba(43,38,34,.7)}
 body.paper .in-dots i{background:#D9A21B;box-shadow:0 0 8px #D9A21B}
 body.paper .in-n{text-shadow:none;color:#2B2622}body.paper .in-n em{color:#D9534F}
 body.paper .in-s{color:rgba(43,38,34,.75)}body.paper .in-skip{color:rgba(43,38,34,.4)}
-/* 封面：纸质年历手账扉页卡片，衬线大年份逐字落下，12 个月刻度色标依次亮起 */
+/* 封面：纸质年历札记扉页卡片，衬线大年份逐字落下，12 个月刻度色标依次亮起 */
 .yr-book{width:100%;box-sizing:border-box;background:#FFFDF8;border:1px solid rgba(43,38,34,.13);border-radius:18px;padding:26px 22px 24px;box-shadow:inset 8px 0 0 rgba(43,38,34,.025),0 14px 36px rgba(43,38,34,.07),0 2px 0 rgba(43,38,34,.05)}
 .yr-bhead{display:flex;align-items:center;justify-content:space-between;padding-bottom:16px;border-bottom:1px solid rgba(43,38,34,.09)}
 .yr-bhead span{font-size:12px;letter-spacing:.14em;color:rgba(43,38,34,.58);font-weight:600}

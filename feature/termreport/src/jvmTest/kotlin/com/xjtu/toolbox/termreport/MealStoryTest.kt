@@ -175,18 +175,18 @@ class MealStoryTest {
     }
 
     @Test
-    fun `学期手账用学期的叫法，猜过食堂就不再列一遍最常去`() {
+    fun `学期札记用学期的叫法，猜过食堂就不再列一遍最常去`() {
         val html = demoTermReport().toHtml()
         assertTrue("这学期，<br>你在哪儿吃得最多？" in html && "前半学期常去梧桐苑，后半学期常去南洋餐厅" in html)
         assertFalse("上半年" in html || "下半年" in html)
         val meals = html.substringAfter("data-toc=\"吃饭\"").substringBefore("</section>")
         assertTrue("一般 <em>12:11</em>" in meals)
         assertFalse("最常去" in meals)
-        assertTrue(".gs-o{" in html && ".rc{" in html && ".cp-f{" in html, "这几页的样式学期手账也要有")
+        assertTrue(".gs-o{" in html && ".rc{" in html && ".cp-f{" in html, "这几页的样式学期札记也要有")
     }
 
     @Test
-    fun `学期手账的末页按开学那年写干支`() {
+    fun `学期札记的末页按开学那年写干支`() {
         val autumn = demoTermReport()
         assertTrue("二〇二五年秋　岁在乙巳" in autumn.toHtml(), "放寒假时还没过年")
         val spring = autumn.copy(term = autumn.term.copy(code = "2025-2026-2", start = "2026-03-02", end = "2026-07-12"))

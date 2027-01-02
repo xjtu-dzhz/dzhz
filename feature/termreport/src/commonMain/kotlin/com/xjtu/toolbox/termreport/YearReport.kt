@@ -83,7 +83,7 @@ object YearReportReminder {
         if (!SettingsStore().yearRecords) return null
         fun key(y: Int) = "notified:${account.orEmpty()}:$y"
         val year = dueYear(today) { store.getString(key(it)) != null } ?: return null
-        return ReportReminder("$year 年度手账写好了", "今年的早八、食堂和晚归的夜，都替你收进这几页了") {
+        return ReportReminder("$year 年度札记写好了", "今年的早八、食堂和晚归的夜，都替你收进这几页了") {
             store.putString(key(year), today.toString())
         }
     }
@@ -625,7 +625,7 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
 }
 
 /**
- * 这一顿在哪儿吃的；不是吃饭的、流水里没写在哪儿的都是 null。两份手账要写「去了哪儿」只从这里取：
+ * 这一顿在哪儿吃的；不是吃饭的、流水里没写在哪儿的都是 null。两份札记要写「去了哪儿」只从这里取：
  * 哪天去洗了澡、在哪个超市买了东西、在补卡机上刷了一笔，都不值得写。
  */
 internal fun mealPlace(tx: Transaction): String? =

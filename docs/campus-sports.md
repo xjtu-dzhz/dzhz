@@ -1,6 +1,6 @@
 # 校园体育
 
-Android 的「校园体育」：体育课程、乐跑、体质测试。沿用 `AppRoute.Fitness` 和 `fitness` 业务会话；首页体测摘要、小岱查询、学期手账和桌面 / Web 的体测成绩页仍走原来的 `FitnessSource` / `FitnessApi`，桌面 / Web 没有写入入口。
+Android 的「校园体育」：体育课程、乐跑、体质测试。沿用 `AppRoute.Fitness` 和 `fitness` 业务会话；首页体测摘要、小岱查询、学期札记和桌面 / Web 的体测成绩页仍走原来的 `FitnessSource` / `FitnessApi`，桌面 / Web 没有写入入口。
 
 ## 范围
 

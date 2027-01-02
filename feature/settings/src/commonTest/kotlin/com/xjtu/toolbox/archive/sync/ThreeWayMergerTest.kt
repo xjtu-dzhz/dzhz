@@ -200,7 +200,7 @@ class ThreeWayMergerTest {
 
     /** 旧版还在同步这几份计数：从远端拿掉，没升级的设备会当成被删，把自己那份也清掉。 */
     @Test
-    fun `旧版同步上来的手账计数原样留在远端，不写进本机`() {
+    fun `旧版同步上来的札记计数原样留在远端，不写进本机`() {
         val counts = StoreSnapshot("game_playtime", mapOf("counts" to StoreValue.S("旧")), mapOf("counts" to 100L))
         val settings = StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark")))
         val local = SyncBundle(accounts = listOf(accountA), stores = listOf(settings, counts.copy(keys = mapOf("counts" to StoreValue.S("新")))))
@@ -242,9 +242,9 @@ class ThreeWayMergerTest {
         for (store in listOf(playtime, feedback)) assertEquals(store.keys, again.stores.single { it.rawName == store.rawName }.keys)
     }
 
-    /** 手账清空只留日期、把各月清成空表：不算删键，另一台不会停下来要用户确认，它没同步的那一份里旧内容由日期挡住。 */
+    /** 札记清空只留日期、把各月清成空表：不算删键，另一台不会停下来要用户确认，它没同步的那一份里旧内容由日期挡住。 */
     @Test
-    fun `另一台清空了手账记录，这边直接合并，清空日期传过来`() {
+    fun `另一台清空了札记记录，这边直接合并，清空日期传过来`() {
         val store = "usage_log${accountA.suffix}"
         fun log(vararg keys: Pair<String, String>, at: Long) =
             SyncBundle(

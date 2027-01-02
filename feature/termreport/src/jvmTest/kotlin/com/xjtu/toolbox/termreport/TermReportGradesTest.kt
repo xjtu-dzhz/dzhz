@@ -97,7 +97,7 @@ class TermReportGradesTest {
         assertEquals(TermReportGrades.Notified.COMPLETE, TermReportGrades.decide(TermReportGrades.Notified.NONE, "26 春", true, false, 0)!!.first)
     }
 
-    /** iPhone 刚有手账提醒：升级前就结束的学期不补发「写好了」，没出齐的成绩出齐时照常告诉；之后结束的学期照常发。 */
+    /** iPhone 刚有札记提醒：升级前就结束的学期不补发「写好了」，没出齐的成绩出齐时照常告诉；之后结束的学期照常发。 */
     @Test
     fun termsEndedBeforeTheFirstCheckAreNotAnnouncedAgain() = runBlocking<Unit> {
         val account = "first-check"
@@ -113,7 +113,7 @@ class TermReportGradesTest {
         )
         assertEquals("成绩出齐了", check(term, LocalDate(2026, 7, 25))?.title)
         val fall = KnownTerm("2026-2027-1", "26 秋", "2026-09-07", "2027-01-17", 19)
-        assertEquals("学期手账写好了", check(fall, LocalDate(2027, 1, 18))?.title)
+        assertEquals("学期札记写好了", check(fall, LocalDate(2027, 1, 18))?.title)
     }
 
     /** 开始的日子在打开 App 时就记下：后台晚很多天才第一次查成绩，期间结束的学期照常提醒。 */
@@ -125,7 +125,7 @@ class TermReportGradesTest {
         val checkDay = LocalDate(2027, 1, 25)
         val since = TermReportGrades.startedOn(account, checkDay)
         val reminder = TermReportGrades.notificationFor(fall, FakeTermReportEnv().cache(account), account, { null }, checkDay, since)
-        assertEquals("学期手账写好了", reminder?.title)
+        assertEquals("学期札记写好了", reminder?.title)
     }
 
     /** 学分没查到时分不清差的是不是 1 学分的小课：先不记，免得以后查到学分，给旧学期补发「成绩出齐了」。 */

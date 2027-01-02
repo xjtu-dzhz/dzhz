@@ -71,7 +71,7 @@ class ArchiveRegistryTest {
     }
 
     @Test
-    fun `手账计数进存档但不自动同步，搬家标记哪儿都不去`() {
+    fun `札记计数进存档但不自动同步，搬家标记哪儿都不去`() {
         for (name in listOf("app_usage", "game_playtime", "zyxf_usage", "room_queries")) {
             assertFalse(ArchiveRegistry.isExcluded(name), name)
             assertEquals(ArchiveRegistry.SyncClass.DEVICE_LOCAL, ArchiveRegistry.syncClassForKey(name, "counts"), name)
@@ -80,7 +80,7 @@ class ArchiveRegistryTest {
     }
 
     @Test
-    fun `手账记录自动同步，设备编号和还没并进去的留在本机`() {
+    fun `札记记录自动同步，设备编号和还没并进去的留在本机`() {
         assertEquals(ArchiveRegistry.SyncClass.CORE_SYNC, ArchiveRegistry.syncClassForKey("usage_log", "day|1a2b3c4d|2027-01"))
         assertTrue(ArchiveRegistry.isExcluded("usage_device"))
         assertTrue(ArchiveRegistry.isExcluded("usage_recent"))

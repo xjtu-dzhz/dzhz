@@ -61,7 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import androidx.compose.runtime.snapshotFlow
 
-/** 学期手账、年度手账。页面和统计在 `:feature:termreport`，这里接上 iOS、鸿蒙共用的取数。 */
+/** 学期札记、年度札记。页面和统计在 `:feature:termreport`，这里接上 iOS、鸿蒙共用的取数。 */
 @Composable
 internal fun KtorTermReportPage(context: KtorPageContext) {
     val workspace = context.workspace
@@ -84,7 +84,7 @@ internal fun KtorTermReportPage(context: KtorPageContext) {
 internal fun ktorTermReportEnv(workspace: KtorWorkspace, installedAt: () -> LocalDate? = { null }): TermReportEnv? =
     if (workspace.isDemo || !workspace.isLoggedIn) null else KtorTermReportEnv(workspace, installedAt)
 
-/** 手账要的数据。联网的几项都静默：密码被拒过、在冷却期、要短信验证时返回 null，那一项就跳过。 */
+/** 札记要的数据。联网的几项都静默：密码被拒过、在冷却期、要短信验证时返回 null，那一项就跳过。 */
 private class KtorTermReportEnv(
     private val workspace: KtorWorkspace,
     private val installedAt: () -> LocalDate?,

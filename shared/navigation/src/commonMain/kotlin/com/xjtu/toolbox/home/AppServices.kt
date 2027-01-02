@@ -160,7 +160,7 @@ object AppServices {
                     features = listOf(s.appServiceSsActivityFeature0, s.appServiceSsActivityFeature1, s.appServiceSsActivityFeature2, s.appServiceSsActivityFeature3, s.appServiceSsActivityFeature4, s.appServiceSsActivityFeature5)),
                 AppService(AppRoute.TermReport, s.appServiceTermReportTitle, s.appServiceTermReportSubtitle, ServiceCategory.PLAY,
                     // 改名前叫「学期总结 / 年度总结」：老名字留在搜索词里，搜得到
-                    listOf("学期手账", "年度手账", "手账", "学期总结", "年度总结", "学期报告", "学期回顾", "年终总结", "年度报告", "总结", "回顾"), // l10n-ignore
+                    listOf("学期札记", "年度札记", "札记", "学期手账", "年度手账", "手账", "学期总结", "年度总结", "学期报告", "学期回顾", "年终总结", "年度报告", "总结", "回顾"), // l10n-ignore
                     features = listOf(s.appServiceTermReportFeature0, s.appServiceTermReportFeature1, s.appServiceTermReportFeature2)),
 
                 AppService(AppRoute.DownloadManager(), s.appServiceDownloadManagerTitle, s.appServiceDownloadManagerSubtitle, ServiceCategory.TOOL, listOf("下载", "已下载"), showOnHome = false), // l10n-ignore

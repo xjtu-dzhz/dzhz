@@ -80,11 +80,11 @@ private suspend fun schoolCalendar(calendar: SchoolCalendarSource): HomeStat? {
     )
 }
 
-/** 年度手账没看过就先亮它，揭晓前一个月倒数；其余时候说学期手账。刚结束的学期还没生成时写「已就绪」，进了新学期也照样提醒。 */
+/** 年度札记没看过就先亮它，揭晓前一个月倒数；其余时候说学期札记。刚结束的学期还没生成时写「已就绪」，进了新学期也照样提醒。 */
 private suspend fun termReport(env: TermReportEnv): HomeStat {
     val strings = DataStrings.current
     val year = YearReportSchedule.availableYear()
-    // 关了使用记录就看不了年度手账，只说学期手账
+    // 关了使用记录就看不了年度札记，只说学期札记
     val yearly = SettingsStore().yearRecords
     if (yearly && year >= FIRST_YEAR_REPORT && year !in YearReportStore.years(env)) return HomeStat(strings.homeAnnualReport, strings.homeYearLabel(year))
     val today = JournalClock.today()

@@ -247,7 +247,7 @@ class DesktopAccountsJvmTest {
     )
 
     @Test
-    fun `删账号带 deleteCache：小岱、待办、自建日程、手账都清掉，别的账号不动`() = runBlocking {
+    fun `删账号带 deleteCache：小岱、待办、自建日程、札记都清掉，别的账号不动`() = runBlocking {
         seed(account("2210000001"), account("2210000002"))
         val accounts = DesktopAccounts(DesktopAuth())
         accounts.switchTo("2210000002")

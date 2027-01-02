@@ -5,8 +5,8 @@ import kotlin.math.sin
 import kotlin.math.PI
 
 /**
- * 手账里的场景插画：入学、搂肩、抛帽、深夜的窗、节日的一碗面、离校、信封。
- * 年度手账用其中大部分；毕业那学期的学期手账用抛帽和搂肩（见 [Farewell]）。
+ * 札记里的场景插画：入学、搂肩、抛帽、深夜的窗、节日的一碗面、离校、信封。
+ * 年度札记用其中大部分；毕业那学期的学期札记用抛帽和搂肩（见 [Farewell]）。
  *
  * 画法守几条：
  * - 人只画背影，不画脸：谁看都能把自己放进去；
@@ -19,7 +19,7 @@ internal object ReportScene {
     private fun svg(kind: String, body: String) =
         """<svg class="yr-scene $kind" viewBox="0 0 320 180" aria-hidden="true">$body</svg>"""
 
-    /** 抛帽：三个穿学位服的背影，帽子飞上天，彩纸落下。毕业学期的「毕业」页、年度手账明年毕业的「写给明年」页用。 */
+    /** 抛帽：三个穿学位服的背影，帽子飞上天，彩纸落下。毕业学期的「毕业」页、年度札记明年毕业的「写给明年」页用。 */
     fun graduate(): String {
         fun person(x: Int, armL: Boolean, armR: Boolean) = buildString {
             if (armL) append("""<path d="M${x - 10} 142L${x - 22} 104" stroke="#2F3A5C" stroke-width="7" stroke-linecap="round"/>""")
@@ -136,7 +136,7 @@ internal object ReportScene {
             """<rect x="208" y="121" width="6" height="7" rx="1" fill="#D9534F"/></g>""")
     }
 
-    /** 两个人搂着肩坐在台阶上，远处是塔，夕阳落下去。毕业学期的「最后一次」、年度手账明年毕业的「你和这些同学」用。 */
+    /** 两个人搂着肩坐在台阶上，远处是塔，夕阳落下去。毕业学期的「最后一次」、年度札记明年毕业的「你和这些同学」用。 */
     fun friends(): String = svg("friends", """<rect width="320" height="180" fill="#F7DFC2"/>""" +
         """<circle class="sc-rise" style="--dy:-18px" cx="232" cy="94" r="30" fill="#E58B4A" opacity=".85"/>""" +
         """<path class="sc-bird" d="M86 40q5-5 9 0q4-5 9 0" fill="none" stroke="#8C6146" stroke-width="1.6" stroke-linecap="round"/>""" +

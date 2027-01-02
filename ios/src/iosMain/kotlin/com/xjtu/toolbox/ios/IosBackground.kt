@@ -123,7 +123,7 @@ private fun ReminderMessage.toNotice() = IosNotice(
     thread = tag,
 )
 
-/** 手账提醒的规则在公共层，这里只接缓存和系统通知。 */
+/** 札记提醒的规则在公共层，这里只接缓存和系统通知。 */
 internal fun IosWorkspace.reportReminders() = ReportReminders(
     accountId, { cache }, isCurrent = { demo == null && isCurrent() && !IosSystem.inDemo() },
 ) { message ->
@@ -157,7 +157,7 @@ internal object IosRefreshRound {
             if (session != null) {
                 launch { step("社区") { community(session) } } // l10n-ignore
                 launch { step("校车") { buses(session, this@coroutineScope) } } // l10n-ignore
-                launch { step("年度手账") { workspaceOf(session, this@coroutineScope).reportReminders().year() } } // l10n-ignore
+                launch { step("年度札记") { workspaceOf(session, this@coroutineScope).reportReminders().year() } } // l10n-ignore
                 step("教务与校园卡") { campus(session, this) } // l10n-ignore
             }
         }
@@ -296,7 +296,7 @@ internal object IosRefreshRound {
             val message = GradeReminder(state).check(terms, owner) { fresh = it }
             // 没发出去就记着门数，下次打开由小岱说
             if (message != null && !send(message) && fresh > 0) GradeCursorStore.addPending(fresh, owner)
-            // iPhone 原先没有手账提醒，升级前就结束了的学期不补发
+            // iPhone 原先没有札记提醒，升级前就结束了的学期不补发
             workspace.reportReminders().afterGrades(terms, skipEnded = true) { reader.timetable }
         }
 

@@ -116,12 +116,12 @@ class TermReportNavigationTest {
             }
         }
 
-        // 第一次进手账先看使用说明，同意以后才能往下点
+        // 第一次进札记先看使用说明，同意以后才能往下点
         compose.waitUntil(5_000) { compose.onAllNodesWithText("同意并继续").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("同意并继续").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("同意并继续").fetchSemanticsNodes().isEmpty() }
         // 学期查完，上面会多出一张卡和一行往期。等它们排好再滚，不然滚完到点下去之间那一行被顶走，点了个空
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("打开手账").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("打开札记").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(termLabel(term.code)).performScrollTo().performClick()
         // 缺数据的入口收在顶栏胶囊的小图标里，点开才有「去加载」
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("还没读到", substring = true).fetchSemanticsNodes().isNotEmpty() }

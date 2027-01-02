@@ -72,7 +72,7 @@ internal class KtorHomeLocal(private val workspace: KtorWorkspace) : HomeLocalDa
     override fun holidays(): Map<LocalDate, String> = workspace.schedule.holidays.peekCached(cache)
 }
 
-/** 缺哪学期（[term] 为空是本学期）的课表就补哪学期；[studentId] 给了才补教材。首页和手账共用。 */
+/** 缺哪学期（[term] 为空是本学期）的课表就补哪学期；[studentId] 给了才补教材。首页和札记共用。 */
 internal suspend fun ensureKtorSchedule(
     workspace: KtorWorkspace,
     source: JwxtScheduleSource,

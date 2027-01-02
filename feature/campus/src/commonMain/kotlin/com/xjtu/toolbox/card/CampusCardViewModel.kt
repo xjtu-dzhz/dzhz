@@ -220,7 +220,7 @@ internal class CampusCardViewModel(
             mealReport = MealReport.build(all),
             tags = CampusCardAnalysis.personaTags(
                 food, meals, days, hourly, slotRegular(all),
-                // 家乡口味：生源地从学号推（见 ProvinceCode），和手账星盘页同一份判据（HometownTaste）
+                // 家乡口味：生源地从学号推（见 ProvinceCode），和札记星盘页同一份判据（HometownTaste）
                 taste = HometownTaste.profile(
                     AccountContext.activeAccountId?.let { com.xjtu.toolbox.account.ProvinceCode.of(it) }, all,
                 ),

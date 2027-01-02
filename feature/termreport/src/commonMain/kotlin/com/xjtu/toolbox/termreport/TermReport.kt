@@ -381,7 +381,7 @@ suspend fun knownTerms(): List<KnownTerm> = withContext(Dispatchers.IO) {
 /**
  * 往年的学期：校历接口只给当前学年，过去的学年写死在这里（开学日、周数都是教务给的值），
  * 和 [YearEvents] 一样每年年底追加上一学年。所有人一样，不看个人缓存、不用联网。
- * 2025 秋季学期留着给年度手账算 1 月的课，往期列表从 [HISTORY_FLOOR] 开始。
+ * 2025 秋季学期留着给年度札记算 1 月的课，往期列表从 [HISTORY_FLOOR] 开始。
  */
 internal val BUILTIN_TERMS: List<KnownTerm> = listOf(
     builtinTerm("2025-2026-1", LocalDate(2025, 9, 8), 19),
@@ -397,7 +397,7 @@ internal const val HISTORY_FLOOR = "2025-2026-2"
 
 /**
  * 校历（当前学年，连同本机记过的）+ 内置的往年学期 + 问教务补到的（兜底：内置表还没追加的年份）。
- * 只在往期列表和年度手账里用；首页「最近结束的学期」、成绩出齐提醒仍只看校历。暑假（`-4`）不收。
+ * 只在往期列表和年度札记里用；首页「最近结束的学期」、成绩出齐提醒仍只看校历。暑假（`-4`）不收。
  */
 suspend fun knownTermsWithHistory(base: List<KnownTerm>? = null): List<KnownTerm> = withContext(Dispatchers.IO) {
     val calendar = base ?: knownTerms()
@@ -420,7 +420,7 @@ internal fun rememberResolved(t: KnownTerm) {
 
 /**
  * [history] 为真时，[TermStatus.allEnded]（往期列表）带上往年的学期：从 [HISTORY_FLOOR] 起，不列小学期
- * （只有几周、内容太薄；年度手账里照样算它的课）。[TermStatus.ended] 始终只看校历。
+ * （只有几周、内容太薄；年度札记里照样算它的课）。[TermStatus.ended] 始终只看校历。
  */
 suspend fun termStatus(today: LocalDate = JournalClock.today(), history: Boolean = false): TermStatus {
     val all = knownTerms()

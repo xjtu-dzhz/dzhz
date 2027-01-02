@@ -99,7 +99,7 @@ internal object IosSystem {
         if (!demo && allowed) postImmediate(workspace)
     }
 
-    /** 刚查到的（校车停开、年度手账）没有提前排过，在这里立即发；系统收下了才算发过，没收下的下次再发。 */
+    /** 刚查到的（校车停开、年度札记）没有提前排过，在这里立即发；系统收下了才算发过，没收下的下次再发。 */
     private suspend fun postImmediate(workspace: IosWorkspace) {
         val now = iosNowMs()
         TimedReminders.all(workspace.accountId, now).filter { it.immediate && it.at <= now }.forEach { item ->

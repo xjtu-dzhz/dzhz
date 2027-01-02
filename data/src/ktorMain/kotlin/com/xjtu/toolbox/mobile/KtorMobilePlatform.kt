@@ -288,10 +288,10 @@ internal interface KtorReportBridge {
     suspend fun loadInstallDate(): LocalDate?
     suspend fun loadLogoDataUri(): String?
 
-    /** 生成过的手账存在哪，按账号分开。不能放在系统会清的缓存目录里。 */
+    /** 生成过的札记存在哪，按账号分开。不能放在系统会清的缓存目录里。 */
     fun files(accountId: String): ReportFiles
 
-    /** 手账页的网页、背景音乐和截图。 */
+    /** 札记页的网页、背景音乐和截图。 */
     fun createHost(env: TermReportEnv, logo: () -> String?, isCurrent: () -> Boolean): TermReportHost
 }
 

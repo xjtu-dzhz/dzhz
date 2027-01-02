@@ -106,7 +106,7 @@ internal class DesktopAccountHost(private val auth: DesktopAuth) : AccountTransa
         for (name in listOf(AgentConfigStore.STORE, AgentConfigStore.STORE_SECURE, AgentMemory.STORE, "payment_code")) {
             cleanup.step { secureKeyValueStore(name + suffix).clear() }
         }
-        // 对话、附件图、手账
+        // 对话、附件图、札记
         for (dir in listOf(File(dataRootDir(), "agent_sessions$suffix"), DesktopAgentImages.dir(suffix), File(dataRootDir(), "term_reports$suffix"))) {
             cleanup.step { check(dir.deleteRecursively()) { DesktopStrings.current.cleanupDeleteFailed(dir.name) } }
         }
