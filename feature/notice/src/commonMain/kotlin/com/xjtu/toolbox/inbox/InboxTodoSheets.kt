@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.schedule.TermAgenda
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -60,17 +61,20 @@ import io.github.dzhz.ui.overlay.RoundDialog
 private const val DEFAULT_DUE_HOUR = 23
 private const val DEFAULT_DUE_MINUTE = 59
 
+/** 「开始」能选的提前量（分钟）。 */
+private val LEADS = listOf(0, 30, 60, 120, 180)
+
 /** 日期最多往后挑这么久（AppDatePickerDialog 要上下界）。 */
 private const val MAX_DAYS_AHEAD = 365
 
 /**
  * 新建一条自建待办：两个输入框 + 一组设置行（截止、时间、重要程度、颜色），各行点开就地选。
  *
- * 待办**不占时段**，只要一个截止；提醒不在这里问，由 [SelfTodoRules.reminderAt] 推算
+ * 待办只要一个截止，也可以写打算几点开始；提醒不在这里问，由 [SelfTodoRules.reminderAt] 推算
  * （截止前 48 小时，撞上 0–7 点顺延到 7 点）。
  */
 @Composable
-internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
+internal fun AddTodoSheet(agenda: TermAgenda?, onDismiss: () -> Unit) {
     val strings = NoticeStrings.current
     val today = remember { todayOnCampus() }
     var title by remember { mutableStateOf("") }
@@ -115,7 +119,7 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 AppOptionGroup {
-                    DueRows(due, termStart)
+                    DueRows(due, agenda)
                     AppDropdownPreference(
                         title = strings.menuImportance,
                         items = importanceOptions.map { it.first },
@@ -145,6 +149,7 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
                         title = title,
                         content = note,
                         dueDate = due.value,
+                        startDate = due.startValue,
                         colorArgb = colorArgb,
                         course = course,
                     )
@@ -226,18 +231,28 @@ internal fun dateText(date: LocalDate, termStart: LocalDate?, strings: NoticeStr
 }
 
 /** 截止的选择，新建和修改共用一份。[value] 是存下去的写法，null 是不设截止。 */
-private class DueChoice(val today: LocalDate, day: LocalDate, hour: Int, minute: Int, none: Boolean) {
+private class DueChoice(val today: LocalDate, day: LocalDate, hour: Int, minute: Int, none: Boolean, lead: Int = 0) {
     var day by mutableStateOf(day)
     var hour by mutableIntStateOf(hour)
     var minute by mutableIntStateOf(minute)
     var none by mutableStateOf(none)
     var picking by mutableStateOf(false)
+    /** 截止前多少分钟开始做；0 是不设开始。 */
+    var lead by mutableIntStateOf(lead)
+    val dueMinute get() = hour * 60 + minute
+    val startMinute: Int? get() = (dueMinute - lead).takeIf { !none && lead > 0 && it >= 0 }
+    val startValue get() = startMinute?.let { SelfTodoRules.dueAt(day, it / 60, it % 60) }
+    fun pick(slot: TodoSlot) {
+        hour = slot.end / 60
+        minute = slot.end % 60
+        lead = slot.end - slot.start
+    }
     val value get() = if (none) null else SelfTodoRules.dueAt(day, hour, minute)
 }
 
 /** 截止两行：日期从下拉里挑（今天、明天、本周日、选择日期、不设截止），时间点开出滚轮。 */
 @Composable
-private fun DueRows(due: DueChoice, termStart: LocalDate?) {
+private fun DueRows(due: DueChoice, agenda: TermAgenda?) {
     val strings = NoticeStrings.current
     var editingTime by remember { mutableStateOf(false) }
     val quickDays = remember(due.today, strings) {
@@ -253,7 +268,7 @@ private fun DueRows(due: DueChoice, termStart: LocalDate?) {
         listOf(strings.duePickDate, strings.dueNone)
     AppDropdownPreference(
         title = strings.dueLabel,
-        summary = if (due.none) null else dateText(due.day, termStart, strings),
+        summary = if (due.none) null else dateText(due.day, agenda?.start, strings),
         items = choices,
         selectedIndex = if (due.none) choices.lastIndex else quickDays.indexOfFirst { it.second == due.day }.takeIf { it >= 0 } ?: quickDays.size,
         onSelectedIndexChange = { index ->
@@ -281,12 +296,23 @@ private fun DueRows(due: DueChoice, termStart: LocalDate?) {
                 onClick = { editingTime = !editingTime },
             )
             AnimatedVisibility(visible = editingTime) {
+                if (agenda != null) TodoDayStrip(agenda, due.day, due.startMinute, due.dueMinute, due::pick)
+            }
+            AnimatedVisibility(visible = editingTime) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 48.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     AppWheelPicker(due.hour, { due.hour = it }, 0..23, strings.unitHour, Modifier.weight(1f))
                     Text(":", style = DzhzTheme.type.title, color = DzhzTheme.colors.muted)
                     AppWheelPicker(due.minute, { due.minute = it }, 0..59, strings.unitMinute, Modifier.weight(1f))
                 }
             }
+            val leads = (LEADS + due.lead).distinct().sorted()
+            AppDropdownPreference(
+                title = strings.todoStartLabel,
+                summary = due.startMinute?.let { strings.todoStartAt("${formatTwoDigits(it / 60)}:${formatTwoDigits(it % 60)}") },
+                items = leads.map { if (it == 0) strings.todoStartNone else if (it % 60 == 0) strings.todoStartHours(it / 60) else strings.todoStartMinutes(it) },
+                selectedIndex = leads.indexOf(due.lead),
+                onSelectedIndexChange = { due.lead = leads[it] },
+            )
         }
     }
 }
@@ -317,9 +343,10 @@ internal fun EditDueDialog(
     title: String,
     /** 现在的截止（毫秒）；null = 原来不设截止 */
     currentDue: Long?,
-    termStart: LocalDate?,
+    currentStart: Long?,
+    agenda: TermAgenda?,
     onDismiss: () -> Unit,
-    onConfirm: (String?) -> Unit,
+    onConfirm: (due: String?, start: String?) -> Unit,
 ) {
     val strings = NoticeStrings.current
     val common = CommonStrings.current
@@ -329,17 +356,18 @@ internal fun EditDueDialog(
     }
     // 原来的截止已经过了就不沿用那一天（日期选择器也不让选过去）
     val due = remember(current, today) {
-        DueChoice(today, current?.date?.takeIf { it >= today } ?: today, current?.hour ?: DEFAULT_DUE_HOUR, current?.minute ?: DEFAULT_DUE_MINUTE, none = currentDue == null)
+        DueChoice(today, current?.date?.takeIf { it >= today } ?: today, current?.hour ?: DEFAULT_DUE_HOUR, current?.minute ?: DEFAULT_DUE_MINUTE, none = currentDue == null,
+            lead = if (currentDue != null && currentStart != null) ((currentDue - currentStart) / 60_000).toInt() else 0)
     }
 
     BackHandler { onDismiss() }
     RoundDialog(show = true, title = strings.menuEditDue, summary = title, onDismissRequest = onDismiss) {
         Column {
-            AppOptionGroup { DueRows(due, termStart) }
+            AppOptionGroup { DueRows(due, agenda) }
             Spacer(Modifier.height(16.dp))
             DialogButtons(
                 common.save,
-                { onConfirm(due.value) },
+                { onConfirm(due.value, due.startValue) },
                 cancel = common.cancel,
                 onCancel = onDismiss,
             )

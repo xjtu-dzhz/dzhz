@@ -234,10 +234,12 @@ fun TodayTimeline(
             )
         }
         val fromTodos = timedTodos.map { (t, minute) ->
+            val start = SelfTodoRules.startMillis(t).takeIf { it > 0 }?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(CampusTimeZone) }
+                ?.let { if (it.date < today) 0 else it.hour * 60 + it.minute }
             TimelineEntry(
                 identity = "todo:${t.id}",
-                startMinute = minute,
-                endMinute = 0,
+                startMinute = start ?: minute,
+                endMinute = if (start != null) minute else 0,
                 title = stripDatePrefix(t.title),
                 place = "",
                 detail = ScheduleStrings.current.timelineDue(minuteOfDayText(minute)),
@@ -351,7 +353,8 @@ fun TodayTimeline(
                 itemsIndexed(timedEntries, key = { index, _ -> timedKeys[index] }) { i, e ->
                     // 已经过去的条目压暗。今天这一级的价值就是"接下来干什么"，
                     // 上午的课到了下午还跟没上过一样醒目，等于每次都要自己再筛一遍。
-                    val past = timelineEntryPast(e.startMinute, e.endMinute, nowMinute, momentary = e.event != null)
+                    // 待办过了截止也还要办，不压暗
+                    val past = e.kind != EntryKind.TODO && timelineEntryPast(e.startMinute, e.endMinute, nowMinute, momentary = e.event != null)
                     val progress = if (e.endMinute > e.startMinute && nowMinute in e.startMinute until e.endMinute)
                         (nowMinute - e.startMinute).toFloat() / (e.endMinute - e.startMinute) else null
                     val attendanceStatus = if (
@@ -429,7 +432,7 @@ private fun todayTodosOf(todos: List<SelfTodo>, today: LocalDate): Pair<List<Sel
         val local = Instant.fromEpochMilliseconds(ms).toLocalDateTime(CampusTimeZone)
         if (local.date != today) return@forEach
         val minute = local.hour * 60 + local.minute
-        if (t.isAllDay || minute >= 23 * 60 + 59) untimed += t else timed += t to minute
+        if (SelfTodoRules.isUntimed(t)) untimed += t else timed += t to minute
     }
     return untimed to timed
 }
@@ -673,7 +676,7 @@ private fun TodoRow(todo: SelfTodo, onCheck: () -> Unit, onClick: () -> Unit) {
  * 不是点卡片打开的从底边滑上来。勾掉以后卡片没了，弹层就滑下去。
  */
 @Composable
-private fun TodoDetailSheet(entry: DetailSheet<SelfTodo>, onComplete: () -> Unit, onNavigate: (AppRoute) -> Unit, onDismiss: () -> Unit) {
+internal fun TodoDetailSheet(entry: DetailSheet<SelfTodo>, onComplete: () -> Unit, onNavigate: (AppRoute) -> Unit, onDismiss: () -> Unit) {
     val todo = entry.item
     val link = remember(todo.content) { Regex("""https?://\S+""").find(todo.content)?.value }
     val note = remember(todo.content, link) { link?.let { todo.content.replace(it, "") }?.trim() ?: todo.content.trim() }
@@ -684,7 +687,8 @@ private fun TodoDetailSheet(entry: DetailSheet<SelfTodo>, onComplete: () -> Unit
         anchor = entry.anchor,
         title = stripDatePrefix(todo.title),
     ) {
-        val meta = listOfNotNull(todo.course, SelfTodoRules.dueText(todo)?.let { ScheduleStrings.current.timelineDue(it) }).joinToString(" · ")
+        val start = SelfTodoRules.startMillis(todo).takeIf { it > 0 }?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(CampusTimeZone) }
+        val meta = listOfNotNull(todo.course, start?.let { ScheduleStrings.current.todoStartsAt(minuteOfDayText(it.hour * 60 + it.minute)) }, SelfTodoRules.dueText(todo)?.let { ScheduleStrings.current.timelineDue(it) }).joinToString(" · ")
         if (meta.isNotEmpty()) {
             Text(meta, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
             Spacer(Modifier.height(8.dp))

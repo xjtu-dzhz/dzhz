@@ -1,6 +1,13 @@
 package com.xjtu.toolbox.schedule
 
 
+import io.github.dzhz.ui.glass.ReportScrollOffset
+import io.github.dzhz.ui.glass.LocalScrollReportActive
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import com.xjtu.toolbox.inbox.SelfTodoRules
+import com.xjtu.toolbox.inbox.SelfTodo
 import com.xjtu.toolbox.nav.OnPageSpot
 import io.github.dzhz.ui.lists.EntryCard
 import io.github.dzhz.ui.lists.PageList
@@ -390,6 +397,7 @@ private class ScheduleScreenState(
     val examSheets = DetailSheets<ExamItem>()
     /** 点开的系统日历日程（从日历格 / 时间轴卡片长出来；全天那一行、「接下来」里的从底边滑上来）。 */
     val calendarSheets = DetailSheets<SystemCalendarEvent>()
+    val todoSheets = DetailSheets<SelfTodo>()
     /** 详情在常驻右栏，不弹层。按课表实际宽度算（见 [io.github.dzhz.ui.adaptive.AdaptivePanes]）。 */
     var twoPane by mutableStateOf(false)
     private val wide get() = twoPane
@@ -415,7 +423,11 @@ private class ScheduleScreenState(
 
     /** 点开一场考试 / 一条系统日历日程：从刚点的元素长出来（宽屏没有登记，从底边滑上来）。 */
     fun openExam(exam: ExamItem) = examSheets.open(exam, morphTracker.tapping.takeIf { !wide })
-    fun openEvent(event: SystemCalendarEvent) = calendarSheets.open(event, morphTracker.tapping.takeIf { !wide })
+    fun openEvent(event: SystemCalendarEvent) {
+        val anchor = morphTracker.tapping.takeIf { !wide }
+        if (event.origin != CalendarEventOrigin.TODO) return calendarSheets.open(event, anchor)
+        SelfTodoStore.open().firstOrNull { it.id == event.originId }?.let { todoSheets.open(it, anchor) }
+    }
 
     /** tab 序号 → 这一页放什么：固定今日 / 周视图 / 学期三格。 */
     fun contentOf(tab: Int): String = when (tab) { 0 -> "today"; 1 -> "week"; else -> "semester" }
@@ -633,6 +645,21 @@ private fun ScheduleDialogs(
     }
 
 
+    // 周视图里的待办
+    s.todoSheets.entries.forEach { entry ->
+        key(entry) {
+            TodoDetailSheet(
+                entry,
+                onComplete = {
+                    SelfTodoStore.complete(entry.item.id)
+                    entry.show.value = false
+                    showBriefMessage(ScheduleStrings.current.todoCompletedMsg(stripDatePrefix(entry.item.title)))
+                },
+                onNavigate = onNavigate,
+                onDismiss = { s.todoSheets.remove(entry) },
+            )
+        }
+    }
     // 系统日历的日程：从日历格 / 时间轴卡片长出来（见 DetailSheets）
     s.calendarSheets.entries.forEach { entry ->
         key(entry) {
@@ -645,6 +672,7 @@ private fun ScheduleDialogs(
                             if (!host.openSystemCalendar(event)) showBriefMessage(ScheduleStrings.current.calendarOpenFailed)
                         CalendarEventOrigin.VENUE -> onNavigate(AppRoute.Venue)
                         CalendarEventOrigin.BUS -> onNavigate(AppRoute.CampusBus)
+                        CalendarEventOrigin.TODO -> Unit
                     }
                 },
                 // 存成自建日程要接着弹编辑框：弹层不演收起，当场移出（元素同时放回来）
@@ -1711,10 +1739,23 @@ private fun ScheduleTabContent(
                 io.github.dzhz.ui.input.HorizontalArrowKeys { step ->
                     (targetPage + step in 0 until pageWeeks).also { if (it) selectWeek(targetPage + step + 1) }
                 }
+                // 各周共用一个滚动位置，在翻页外面只报一份。由每页各报的话，旁边那页一回收就把顶栏的背景清掉，
+                // 正看着的这页位置没变、不会再报，顶栏就闪一下
+                val blankPages = remember(pagerState) { mutableStateMapOf<Int, Boolean>() }
+                ReportScrollOffset({
+                    when {
+                        gridTopPadding <= 0.dp -> -1f
+                        blankPages[pagerState.currentPage] == true -> 0f
+                        else -> gridScroll.value.toFloat()
+                    }
+                })
+                CompositionLocalProvider(LocalScrollReportActive provides false) {
                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                     val weekN = page + 1
                     val w = rememberWeekData(host, weekN, courses, friendCourses, startOfTerm, exams, customCourses, calendarRevision)
-                    if (w.slots.isEmpty() && w.friend.isEmpty() && w.allDay.isEmpty()) {
+                    val blank = w.slots.isEmpty() && w.friend.isEmpty() && w.allDay.isEmpty()
+                    SideEffect { if (blankPages[page] != blank) blankPages[page] = blank }
+                    if (blank) {
                         EmptyScrollNotice(ScheduleStrings.current.emptyWeekTitle, ScheduleStrings.current.emptyWeekSubtitle(weekN.toString()), gridHeader, gridTopPadding, bottomPadding)
                     } else {
                         ScheduleGrid(
@@ -1750,6 +1791,7 @@ private fun ScheduleTabContent(
                             }
                         )
                     }
+                }
                 }
             }
         } else {
@@ -1928,8 +1970,9 @@ private fun rememberWeekData(
             }
         }
     }
-    val weekCal = remember(weekEvents, weekDates, weekN, customCourses, startOfTerm) {
-        weekDates?.let { weekCalendar(it, weekN, weekEvents.withoutSaved(customCourses, startOfTerm)) }
+    val todoRevision = SelfTodoStore.revision
+    val weekCal = remember(weekEvents, weekDates, weekN, customCourses, startOfTerm, todoRevision) {
+        weekDates?.let { weekCalendar(it, weekN, weekEvents.withoutSaved(customCourses, startOfTerm) + SelfTodoStore.open().mapNotNull(SelfTodoRules::toCalendarEvent)) }
             ?: WeekCalendar(emptyList(), emptyMap())
     }
     val weekExam = remember(exams, weekDates, weekN) {

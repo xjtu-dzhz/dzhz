@@ -406,6 +406,7 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
                 head, if (from != null) line.title() else line.text(tip, now, strings),
                 modifier = Modifier.morphSource(anchor),
                 note = from, urgent = line.urgentAt(now), solo = solo, more = headline.more,
+                moreText = headline.overdue.takeIf { it > 0 }?.let(strings::headOverdueCount),
                 onClick = when (line) {
                     is HeadItem.Todo -> ({ host.openTodo(line) })
                     is HeadItem.Exam -> ({ host.onRoute(AppRoute.Schedule) })
