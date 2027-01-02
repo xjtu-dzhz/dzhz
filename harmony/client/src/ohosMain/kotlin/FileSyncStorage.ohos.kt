@@ -411,11 +411,15 @@ internal suspend fun collectWebDavSyncWork(id: Int): String {
 }
 
 /** 回到前台时同步一次。后台任务要等系统安排，选了「仅打开应用」的更是只靠这里。 */
-internal suspend fun syncWebDavOnOpen() = withContext(Dispatchers.IO) {
+internal suspend fun syncWebDavOnOpen(refreshAppearance: () -> Unit) = withContext(Dispatchers.IO) {
     if (!openSync.tryLock()) return@withContext
     try {
         val state = attemptUnlessCancelled { createHarmonyWebDavSyncStore().loadAutoSyncState() }.getOrNull()
-        if (state?.isDueOnOpen(Clock.System.now().toEpochMilliseconds()) == true) autoSyncWebDav(SyncTrigger.AUTO_APP_START)
+        if (state?.isDueOnOpen(Clock.System.now().toEpochMilliseconds()) == true) {
+            // 和手动同步用同一个引擎，不会同时跑两次
+            autoSyncWebDav(SyncTrigger.AUTO_APP_START) { sharedHarmonySyncEngine() }
+            withContext(Dispatchers.Main) { refreshAppearance() }
+        }
     } finally {
         openSync.unlock()
     }
@@ -423,7 +427,7 @@ internal suspend fun syncWebDavOnOpen() = withContext(Dispatchers.IO) {
 
 private val openSync = kotlinx.coroutines.sync.Mutex()
 
-private suspend fun autoSyncWebDav(trigger: SyncTrigger): Unit = withContext(Dispatchers.IO) {
+private suspend fun autoSyncWebDav(trigger: SyncTrigger, shared: (() -> UnifiedSyncEngine)? = null): Unit = withContext(Dispatchers.IO) {
     val accounts = AccountStore()
     val owner = accounts.activeAccountId()?.takeIf(WebDavAutoSyncWork::isEligibleAccount) ?: return@withContext
     fun current() = accounts.activeAccountId() == owner
@@ -439,7 +443,7 @@ private suspend fun autoSyncWebDav(trigger: SyncTrigger): Unit = withContext(Dis
     )
     if (!allowed || !current()) return@withContext
 
-    val engine = createHarmonySyncEngine(
+    val engine = shared?.invoke() ?: createHarmonySyncEngine(
         syncStore = syncStore,
         activeAccountProvider = { accounts.activeAccountId() },
         accountListProvider = { accounts.list() },

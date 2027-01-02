@@ -26,6 +26,7 @@ object CardAgentQuery {
         current: () -> Boolean = { true }, today: LocalDate = todayOnCampus(),
     ): ScheduleAgentResult {
         val days = requestedDays?.coerceIn(1, 180)
+        val account = AccountContext.activeAccountId
         val scope = "v1:${days ?: 0}:${days != null && detail}"
         return agentLiveQuery(
             current,
@@ -35,7 +36,7 @@ object CardAgentQuery {
                     val flow = days?.let { count ->
                         async {
                             try {
-                                Result.success(source.ledger(today.minus(count, DateTimeUnit.DAY), today, AccountContext.activeAccountId, today))
+                                Result.success(source.ledger(today.minus(count, DateTimeUnit.DAY), today, account, today, current))
                             } catch (e: Exception) {
                                 e.rethrowIfTurnEnds()
                                 Result.failure(e)

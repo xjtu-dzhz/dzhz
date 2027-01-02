@@ -165,10 +165,17 @@ suspend fun CampusCardSource.fetchLedger(start: LocalDate, end: LocalDate, accou
  * 要用 [from] 到 [to] 的流水都走这里：存着的直接用，缺的从学校补上，也存回同一份。
  * 本机没有存着的（电脑、网页、还没打开过校园卡）就只取这一段。
  */
-suspend fun CampusCardSource.ledger(from: LocalDate, to: LocalDate, accountId: String?, today: LocalDate = todayOnCampus()): List<Transaction> {
+suspend fun CampusCardSource.ledger(
+    from: LocalDate,
+    to: LocalDate,
+    accountId: String?,
+    today: LocalDate = todayOnCampus(),
+    /** 取的途中切了账号，取到的可能是别人的，不能存进 [accountId] 那份。 */
+    isCurrent: () -> Boolean,
+): List<Transaction> {
     if (snapshot(from, to, accountId)?.heldRange() == null) return allTransactions(from, to, maxPages = 400)
     val (fetched, since) = fetchLedger(from, today, accountId)
-    persistTransactions(fetched, since, today, accountId)
+    if (isCurrent()) persistTransactions(fetched, since, today, accountId)
     return fetched.within(from, to)
 }
 

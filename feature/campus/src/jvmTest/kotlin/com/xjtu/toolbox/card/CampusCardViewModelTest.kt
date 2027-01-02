@@ -279,11 +279,21 @@ class CampusCardViewModelTest {
         val today = todayOnCampus()
         fun ago(days: Int) = today.minus(days, DateTimeUnit.DAY)
         source.hold(ago(60), today)
-        assertEquals(source.between(ago(200), ago(90)), source.ledger(ago(200), ago(90), null))
+        assertEquals(source.between(ago(200), ago(90)), source.ledger(ago(200), ago(90), null) { true })
         assertEquals(source.between(ago(200), today), source.held?.transactions, "补到的存了回去")
         source.asked.clear()
-        source.ledger(ago(200), ago(90), null)
+        source.ledger(ago(200), ago(90), null) { true }
         assertTrue(source.asked.size <= 2, "第二次只看有没有新的：${source.asked}")
+    }
+
+    @Test
+    fun `取的途中切了账号，不存进原来那份`() = runBlocking {
+        val source = LedgerSource()
+        val today = todayOnCampus()
+        source.hold(today.minus(60, DateTimeUnit.DAY), today)
+        val before = source.held
+        source.ledger(today.minus(200, DateTimeUnit.DAY), today, null) { false }
+        assertEquals(before, source.held)
     }
 
     @Test

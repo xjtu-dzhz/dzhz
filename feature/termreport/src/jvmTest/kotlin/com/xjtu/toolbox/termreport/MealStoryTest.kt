@@ -138,6 +138,7 @@ class MealStoryTest {
         )
         assertEquals(listOf("朗园"), termCardTransactions(env, "a", "2026-2027-1", LocalDate(2027, 1, 1), LocalDate(2027, 3, 1))?.map { it.merchant })
         assertNull(termCardTransactions(env, "a", "2026-2027-2", LocalDate(2027, 3, 1), LocalDate(2027, 7, 4)))
+        assertFalse(yearCardComplete(env, "a", 2027, LocalDate(2027, 6, 4)), "存的那天还没过完，晚上的可能没有")
         assertEquals(2, yearCardTransactions(env, "a", 2027, LocalDate(2027, 6, 1))?.size, "去年的不算")
         assertFalse(yearCardComplete(env, "a", 2027, LocalDate(2027, 12, 26)))
     }

@@ -218,7 +218,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
             }
             CARD -> {
                 val card = env.campusCard() ?: return@withContext notLoggedIn()
-                val txs = card.ledger(term.startDate, term.endDate, account)
+                val txs = card.ledger(term.startDate, term.endDate, account) { !accountChanged() }
                 if (accountChanged()) return@withContext switchedAccount()
                 if (!cardCovered()) cache.writeAs(cardKey(term.code), txs)
                 FillState.DONE to "${txs.size} 笔"
@@ -381,7 +381,7 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
             }
             TermDataFill.CARD -> {
                 val card = env.campusCard() ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
-                val txs = card.ledger(LocalDate(year, 1, 1), until, account)
+                val txs = card.ledger(LocalDate(year, 1, 1), until, account) { !accountChanged() }
                 if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
                 // 记「完整覆盖到哪天」，不是查询截止日：当天还没过完，下午的消费下次还得补
                 val covered = minOf(until, today.minus(1, DateTimeUnit.DAY))

@@ -103,7 +103,7 @@ object CampusCardCache {
         return runCatching { AppJson.decodeFromString<CampusCardSnapshot>(raw) }.getOrNull()
     }
 
-    /** 只更新流水时，在同一把锁内取最新卡面并写回，避免覆盖其他窗口刚保存的快照。 */
+    /** 只更新流水时，在同一把锁内取最新卡面并写回，避免覆盖其他窗口刚保存的快照。返回合好的那份。 */
     @Synchronized
     fun save(
         context: Context,
@@ -114,16 +114,16 @@ object CampusCardCache {
         rangeStart: LocalDate,
         rangeEnd: LocalDate,
         accountId: String? = AccountContext.activeAccountId,
-    ) {
+    ): CampusCardSnapshot? {
         val held = load(context, accountId)
         val base = if (cardInfo != null) {
             val now = System.currentTimeMillis()
             held?.copy(cardInfo = cardInfo, savedAt = now) ?: CampusCardSnapshot(cardInfo, savedAt = now)
         } else {
             // 无卡面时仅保留已独立写入的消费统计，不能凭空创建零余额。
-            held ?: return
+            held ?: return null
         }
-        write(context, accountId, base.withTransactions(transactions, rangeStart, rangeEnd))
+        return base.withTransactions(transactions, rangeStart, rangeEnd).also { write(context, accountId, it) }
     }
 
     /** 不含今天的旧区间：能接在已存的流水前面才并进去。 */
