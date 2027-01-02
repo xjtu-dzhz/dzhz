@@ -62,8 +62,11 @@ internal class DesktopHomeStatsHost(
 
     override fun isCurrent(): Boolean = AccountContext.activeAccountId == accountId && AccountContext.switchEpoch == epoch
 
-    override fun isOnline(): Boolean =
-        runCatching { NetworkInterface.networkInterfaces().anyMatch { it.isUp && !it.isLoopback } }.getOrDefault(true)
+    override fun isOnline(): Boolean = desktopOnline()
 
     override suspend fun onChanged() = withContext(Dispatchers.Main) { changed() }
 }
+
+/** 有没有连着网：看有没有在用的网卡，不实际发请求。 */
+internal fun desktopOnline(): Boolean =
+    runCatching { NetworkInterface.networkInterfaces().anyMatch { it.isUp && !it.isLoopback } }.getOrDefault(true)

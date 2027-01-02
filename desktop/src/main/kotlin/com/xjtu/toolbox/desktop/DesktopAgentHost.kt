@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.desktop
 
+import kotlinx.coroutines.runBlocking
+import com.xjtu.toolbox.agent.publicAgentImages
+import com.xjtu.toolbox.agent.cachedWelcomeFacts
+import com.xjtu.toolbox.agent.WelcomeFacts
+import com.xjtu.toolbox.agent.CommunityPostAgentTools
+import com.xjtu.toolbox.agent.AgentImageLoader
 import com.xjtu.toolbox.agent.AgentAppSettings
 import com.xjtu.toolbox.agent.agentLocalSettingsPages
 import com.xjtu.toolbox.account.AccountContext
@@ -77,7 +83,7 @@ internal class DesktopAgentHost(
         AgentCapability.STUDY_SEAT,
     )
 
-    /** 没有缺项：工具表与手机同一份（设闹钟除外），不另说明。 */
+    /** 比手机少设闹钟、定时任务、公众号搜索和插件工具，模型没有这几件就不会提，不另说明。 */
     override val gapNote: String? = null
 
     /** 设置改完要通知外壳重读（外观、底栏）。外壳在组合里挂上。 */
@@ -115,7 +121,7 @@ internal class DesktopAgentHost(
             ),
             venue = com.xjtu.toolbox.venue.venueAgentTools(auth.sessionManager, interactive),
             web = config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, own = campus::ownIdentity) },
-        ))
+        ) + CommunityPostAgentTools(captureSession()))
     }
 
     override val appSettings: AgentAppSettings? get() = if (demo == null) AgentAppSettings(
@@ -188,6 +194,21 @@ internal class DesktopAgentHost(
 
     override suspend fun generateTitle(config: AgentConfig, userMsg: String, assistantMsg: String): String? =
         AgentTitleGen.generate(config, userMsg, assistantMsg)
+
+    /** 首屏的下节课、考试、节假日，只读本机缓存。调用方已经在 [io] 上。 */
+    override fun welcomeFacts(now: LocalDateTime): WelcomeFacts {
+        val account = accountId
+        if (demo != null || account.isEmpty()) return WelcomeFacts()
+        return runBlocking {
+            cachedWelcomeFacts(
+                now, account, desktopAccountCache(account),
+                com.xjtu.toolbox.schedule.KeyValueCustomCourseStore(secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE)),
+                com.xjtu.toolbox.schedule.DataHolidaySource(), captureSession(),
+            )
+        }
+    }
+
+    override val images: AgentImageLoader get() = publicAgentImages
 
     // ── 附件图（见 [AgentCapability.IMAGE_INPUT] 与 [DesktopAgentImages]）────────
 

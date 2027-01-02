@@ -324,13 +324,7 @@ private class PageEnv(
             onBack = back,
             onOpen = { router.open(it) },
             account = loginState.accountId.ifEmpty { null },
-            onAskPidai = if (!SettingsStore().agentEnabled) null else { item ->
-                com.xjtu.toolbox.agent.AgentPendingPrompt.set(
-                    "展开说说「${item.title}」", // l10n-ignore
-                    snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}", // l10n-ignore
-                )
-                router.open(AppRoute.Agent)
-            },
+            onAskPidai = com.xjtu.toolbox.shell.askPidaiAbout { router.open(it) },
             onForwardToAgent = router.forwardToPidai(),
             agenda = androidx.compose.runtime.produceState<com.xjtu.toolbox.schedule.TermAgenda?>(null, inboxContext, loginState.accountId) {
                 value = if (demo != null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1222,13 +1216,8 @@ private fun jiaocaiSite(loginState: AppLoginState): SiteSession? =
  * 由用户自己改一改再点发送（不替他发）。
  */
 private fun AppRouter.forwardToPidai(): ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? {
-    if (!SettingsStore().agentEnabled) return null
-    return { forward ->
-        if (canOpen(AppRoute.Agent)) {
-            AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
-            open(AppRoute.Agent)
-        }
-    }
+    val ask = com.xjtu.toolbox.shell.forwardToPidai { open(it) } ?: return null
+    return { forward -> if (canOpen(AppRoute.Agent)) ask(forward) }
 }
 
 /** 内置浏览器打开学校的网页：该带哪份登录态、走不走 WebVPN 都在这里定。 */

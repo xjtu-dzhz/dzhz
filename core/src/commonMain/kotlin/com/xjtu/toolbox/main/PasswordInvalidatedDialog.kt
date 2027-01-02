@@ -40,10 +40,10 @@ fun PasswordInvalidatedDialog(
     }
 }
 
-/** [rejectedBy] 是触发熔断的站点名，没有熔断时为 null。新亮起一次弹一次，点了「稍后」不再弹。 */
+/** [rejectedBy] 是触发熔断的站点名，没有熔断时为 null 或空串。新亮起一次弹一次，点了「稍后」不再弹。 */
 @Composable
 fun PasswordInvalidatedHost(rejectedBy: StateFlow<String?>, onUpdatePassword: () -> Unit) {
     var site by remember(rejectedBy) { mutableStateOf<String?>(null) }
-    LaunchedEffect(rejectedBy) { rejectedBy.collect { site = it } }
+    LaunchedEffect(rejectedBy) { rejectedBy.collect { site = it?.ifEmpty { null } } }
     site?.let { PasswordInvalidatedDialog(it, onDismiss = { site = null }, onUpdatePassword = onUpdatePassword) }
 }

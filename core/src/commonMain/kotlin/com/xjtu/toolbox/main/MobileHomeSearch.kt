@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.ui.l10n.CommonStrings
@@ -108,7 +107,15 @@ class MobileSearchHost(
 )
 
 @Composable
-internal fun HomeSearchResults(top: Dp, search: HomeSearch, router: AppRouter, host: MobileSearchHost, home: HomeHost) {
+internal fun HomeSearchResults(
+    top: Dp,
+    search: HomeSearch,
+    host: MobileSearchHost,
+    home: HomeHost,
+    onRoute: (AppRoute) -> Unit,
+    onAskAgent: (String) -> Unit,
+    onOpenUrl: (String) -> Unit = { onRoute(AppRoute.Browser(it)) },
+) {
     ServiceSearchContent(
         topPadding = top,
         query = search.query,
@@ -122,18 +129,15 @@ internal fun HomeSearchResults(top: Dp, search: HomeSearch, router: AppRouter, h
         // 返回时也正好回到搜索结果
         onRoute = { route ->
             search.keyboard?.hide()
-            router.open(route)
+            onRoute(route)
         },
         onAskAgent = { prompt ->
             search.expanded = false
-            if (router.canOpen(AppRoute.Agent)) {
-                AgentPendingPrompt.set(prompt)
-                router.selectTab(BottomTab.PIDAI)
-            }
+            onAskAgent(prompt)
         },
         onOpenUrl = { url ->
             search.keyboard?.hide()
-            router.open(AppRoute.Browser(url))
+            onOpenUrl(url)
         },
         onOpenWithWebVpn = host.openWithWebVpn?.let { open ->
             { url ->

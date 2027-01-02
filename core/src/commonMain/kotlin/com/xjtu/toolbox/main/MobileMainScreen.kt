@@ -47,6 +47,7 @@ import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.home.HomeHost
 import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ButtonZoom
 import com.xjtu.toolbox.nav.MobilePageHost
@@ -147,7 +148,18 @@ fun MobileMainScreen(
         MainHomeSearchBar(search.state, search.style, search.query, { search.query = it },
             search.expanded, { search.keyboard?.hide() }, search::cancel)
     }
-    val homeSearchBody: @Composable (Dp, HomeHost) -> Unit = { top, home -> HomeSearchResults(top, search, router, searchHost, home) }
+    val homeSearchBody: @Composable (Dp, HomeHost) -> Unit = { top, home ->
+        HomeSearchResults(
+            top, search, searchHost, home,
+            onRoute = { router.open(it) },
+            onAskAgent = { prompt ->
+                if (router.canOpen(AppRoute.Agent)) {
+                    AgentPendingPrompt.set(prompt)
+                    router.selectTab(BottomTab.PIDAI)
+                }
+            },
+        )
+    }
     // 只在首页自己在最上面时拦返回：搜索页留在下面时，返回归上面那一页
     BackHandler(enabled = search.expanded && LocalPageVisible.current.value) { search.cancel() }
     LaunchedEffect(bar) {

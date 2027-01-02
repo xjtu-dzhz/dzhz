@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.webvpn.WebVpnUtil
+import com.xjtu.toolbox.shell.ShellHomeScreen
+import com.xjtu.toolbox.search.campusDirectories
+import com.xjtu.toolbox.main.MobileSearchHost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -24,7 +28,6 @@ import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeQuickRoutes
-import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeStatStore
 import com.xjtu.toolbox.home.HomeStatsRefresher
@@ -118,7 +121,7 @@ internal fun DesktopHomeScreen(
     // 姓名登录后才取到，跟着登录状态和首页刷新重读
     val fullName = remember(accountId, auth.loggedIn, statsRevision) { demo?.student?.name ?: auth.savedFullName() }
 
-    HomeScreen(
+    ShellHomeScreen(
         host = DesktopHomeHost(
             bulletinHost = bulletins,
             demo = demo,
@@ -131,6 +134,12 @@ internal fun DesktopHomeScreen(
             showQuickActions = desktopSettings.showQuickActions,
             onPinQuick = { desktopSettings.pinnedQuickRoutes = it },
         ),
+        search = MobileSearchHost(
+            accountType = if (demo == null) AccountContext.activeAccountType else AccountType.UNDERGRADUATE,
+            directories = remember(cache, demo) { campusDirectories(cache.takeIf { demo == null }, null) },
+            openWithWebVpn = { url -> openInBrowser(WebVpnUtil.toVpnUrl(url)) },
+        ),
+        onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
         extraBottomPadding = bottomPadding,
     )
 }

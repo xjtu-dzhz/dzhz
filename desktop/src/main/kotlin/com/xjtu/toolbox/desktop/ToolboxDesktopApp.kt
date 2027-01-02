@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.main.PasswordInvalidatedHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -165,7 +166,7 @@ internal fun ToolboxDesktopApp(
                 )
             }
 
-            if (demo == null) DesktopSessionDialogs(auth, bulletins)
+            if (demo == null) DesktopSessionDialogs(auth, bulletins) { navigate(DesktopTarget.App(AppRoute.Accounts)) }
         }
     }
 }
@@ -175,10 +176,12 @@ private fun desktopDemoStartTarget(audience: AccountType): DesktopTarget =
         .takeIf { it !is DesktopTarget.App || it.route.isAvailableInDemo() } ?: DesktopTarget.App(AppRoute.Main)
 
 @Composable
-private fun DesktopSessionDialogs(auth: DesktopAuth, bulletins: DesktopBulletins) {
+private fun DesktopSessionDialogs(auth: DesktopAuth, bulletins: DesktopBulletins, onUpdatePassword: () -> Unit) {
     MfaDialogHost(auth.sessionManager)
     LeaderboardHost()
     bulletins.launch.Dialog()
+    // 没登录时是登录页输错，登录页自己会报
+    if (auth.loggedIn) PasswordInvalidatedHost(auth.sessionManager.passwordInvalidatedSite, onUpdatePassword)
 }
 
 @Composable
