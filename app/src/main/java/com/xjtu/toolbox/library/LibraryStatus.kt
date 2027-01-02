@@ -3,8 +3,6 @@ package com.xjtu.toolbox.library
 import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.home.HomeSignals
-import com.xjtu.toolbox.inbox.InboxCategories
-import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.notification.AutoDndScheduler
 import com.xjtu.toolbox.notification.DynamicScheduleScheduler
@@ -24,9 +22,6 @@ object LibraryStatus {
     /** 按账号分开存：别的账号扫码约的座位不能顶到当前账号头上。 */
     private fun prefs(context: Context) =
         context.getSharedPreferences("$PREFS${AccountContext.safeSuffix()}", Context.MODE_PRIVATE)
-
-    fun urgentAction(booking: MyBookingInfo?): String? =
-        booking?.actionUrls?.keys?.firstOrNull { it in URGENT_BOOKING_ACTIONS }
 
     /**
      * @param bookedAtDesk 这张预约是不是**在座位前扫码**约下来的（`LibraryScreen` 的 `bookedAtDesk`）。
@@ -67,9 +62,8 @@ object LibraryStatus {
         // 人还没进馆：后台盯着，闸机一刷就开勿扰（不依赖签到提醒开没开）
         LibraryArrivalWatch.sync(context, booking, account)
 
-        val action = urgentAction(booking)
+        val action = OwnInbox.publishLibrary(booking, account)
         if (isCurrent) HomeSignals.libraryUrgentAction = action
-        InboxStore.setTodos(InboxCategories.LIBRARY, listOfNotNull(action?.let { OwnInbox.library(it, booking) }), account)
 
         if (isCurrent) {
             val nextTimer = LibrarySeatStore.loadTimer(context)

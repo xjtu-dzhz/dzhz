@@ -117,12 +117,13 @@ internal suspend fun KtorWorkspace.requeryBooking() {
 }
 
 /** 同上，再问一次还没交的作业；有新作业或改了截止的，首页「思源」那张卡下一轮也重取。 */
-internal suspend fun KtorWorkspace.requeryHomework() {
+internal suspend fun KtorWorkspace.requeryHomework(interactive: Boolean) {
     val changed = LmsDueCollector.requeryPending(
         accountId,
-        todos = { accounts.withAccount(epoch) { it.loginSite(LoginType.LMS); it.reminderLmsTodos() } },
+        todos = { accounts.withAccount(epoch) { it.loginSite(LoginType.LMS, interactive); it.reminderLmsTodos() } },
         ttl = kotlin.time.Duration.ZERO,
         publish = ::publishIfCurrent,
+        afterSubmit = !interactive,
         isCurrent = ::isCurrent,
     )
     if (changed) HomeStatStore(cache).invalidate(AppRoute.Lms())

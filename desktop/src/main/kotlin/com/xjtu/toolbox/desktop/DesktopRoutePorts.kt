@@ -517,8 +517,8 @@ internal fun DesktopPluginNavigation(route: AppRoute, page: @Composable (AppRout
 @Composable
 private fun DesktopInboxPage(auth: DesktopAuth, back: () -> Unit, onNavigate: (DesktopTarget) -> Unit) {
     val source = remember {
-        AppInboxSource(auth.sessionManager, requeryHomework = {
-            AccountContext.activeAccountId?.let { LmsDueCollector.requeryForUser(it, auth.sessionManager) }
+        AppInboxSource(auth.sessionManager, requeryHomework = { interactive ->
+            AccountContext.activeAccountId?.let { LmsDueCollector.requeryForUser(it, auth.sessionManager, interactive) }
         })
     }
     val account = AccountContext.activeAccountId?.takeIf { it.isNotBlank() }
