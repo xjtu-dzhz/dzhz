@@ -3,7 +3,11 @@ package com.xjtu.toolbox.archive
 import com.xjtu.toolbox.platform.PREFIX
 import kotlinx.browser.localStorage
 
-/** web 侧的 store 投影（只读）。 */
+/**
+ * web 侧的 store 投影（只读）。
+ *
+ * 带逗号的不猜成集合：整份 JSON 也带逗号，当集合写进档案会去重、排序，再也拼不回来。真集合由 `StoreArchive` 按声明还原。
+ */
 actual fun archiveDataRoot(): String? = null
 
 actual fun archiveStoreBackend(): ArchiveStoreBackend = WebStoreBackend
@@ -32,7 +36,7 @@ private object WebStoreBackend : ArchiveStoreBackend {
             val name = key.substring(PREFIX.length, separator)
             val values = groups.getOrPut(name) { linkedMapOf() }
             val raw = localStorage.getItem(key) ?: continue
-            values[key.substring(separator + 1)] = inferValue(raw)
+            values[key.substring(separator + 1)] = inferStoreValue(raw)
         }
         return groups.keys.sorted().map { ArchiveCodec.normalizeWrittenAt(it, groups.getValue(it)) }
     }
@@ -47,19 +51,9 @@ private object WebStoreBackend : ArchiveStoreBackend {
             found = true
             val k = key.removePrefix(prefix)
             val value = localStorage.getItem(key) ?: continue
-            keys[k] = inferValue(value)
+            keys[k] = inferStoreValue(value)
         }
         if (!found) return null
         return ArchiveCodec.normalizeWrittenAt(rawName, keys)
     }
-}
-
-/**
- * web：本端存的全是字符串，`b`/`i` 反推，其余是 `s`。
- * 带逗号的不猜成集合：整份 JSON 也带逗号，当集合写进档案会去重、排序，再也拼不回来。真集合由 `StoreArchive` 按声明还原。
- */
-private fun inferValue(raw: String): StoreValue {
-    raw.toBooleanStrictOrNull()?.let { return StoreValue.B(it) }
-    raw.toIntOrNull()?.takeIf { it.toString() == raw }?.let { return StoreValue.I(it) }
-    return StoreValue.S(raw)
 }

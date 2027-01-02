@@ -13,6 +13,9 @@ package com.xjtu.toolbox.util
 object GameRecordKeys {
     const val STORE = "games"
 
+    /** 没打完、还没上报的一局，后接游戏名。只和这台设备有关，不同步。 */
+    const val RUN_PENDING = "run_pending_"
+
     private const val CLEARED = "cleared|"
     private val result = Regex("^[a-z0-9]+_(win|loss|draw)_.+")
 

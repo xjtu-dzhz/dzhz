@@ -29,20 +29,8 @@ internal class JvmStoreBackend(private val root: File) : ArchiveStoreBackend {
         val keys = linkedMapOf<String, StoreValue>()
         props.stringPropertyNames().forEach { key ->
             val value = props.getProperty(key) ?: return@forEach
-            keys[key] = inferValue(value)
+            keys[key] = inferNulSeparated(value)
         }
         return ArchiveCodec.normalizeWrittenAt(rawName, keys)
     }
-}
-
-/** 桌面：Properties 只有字符串，带标签值靠反推；`set` 用 `\u0000` 分隔（与 `SecureStore.jvm.kt` 一致）。 */
-private fun inferValue(raw: String): StoreValue {
-    if (raw.contains('\u0000')) {
-        return StoreValue.SetValue(raw.split('\u0000').filter { it.isNotEmpty() })
-    }
-    raw.toBooleanStrictOrNull()?.let { return StoreValue.B(it) }
-    raw.toIntOrNull()?.let { return StoreValue.I(it) }
-    raw.toLongOrNull()?.let { return StoreValue.L(it) }
-    raw.toFloatOrNull()?.let { return StoreValue.F(it) }
-    return StoreValue.S(raw)
 }
