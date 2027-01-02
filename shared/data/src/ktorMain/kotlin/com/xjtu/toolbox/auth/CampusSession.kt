@@ -77,7 +77,12 @@ class CampusSession internal constructor(
     internal val allSitesViaWebVpn: Boolean = false,
     private val networkMode: () -> String = { SettingsStore().networkMode },
 ) {
-    internal val logins = AccountLogins()
+    private val rejectedBy = MutableStateFlow<String?>(null)
+
+    /** 触发密码熔断的站点名：统一认证明确拒了密码，换密码之前不再自动登录。没有熔断时为 null。 */
+    val passwordRejectedBy = rejectedBy.asStateFlow()
+    internal val logins: AccountLogins = AccountLogins(onRejectionChanged = { publishRejection() })
+    private fun publishRejection() { rejectedBy.value = logins.passwordRejectedBy }
     /** 网关票据账号共用，见 [GatewayLogin]。 */
     internal val gatewayGate = LoginGate()
     internal val lifetime: Job get() = logins.lifetime

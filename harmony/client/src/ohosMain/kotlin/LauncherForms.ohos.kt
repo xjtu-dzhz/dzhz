@@ -10,6 +10,9 @@ import com.xjtu.toolbox.inbox.*
 import com.xjtu.toolbox.nav.*
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.schedule.colorOf
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.widget.BalanceCard
 import com.xjtu.toolbox.widget.TodoCard
@@ -37,13 +40,19 @@ private fun notices(): JsonObject {
     }
 }
 
-private fun balance(data: BalanceCard) = buildJsonObject {
+/** 「隐藏余额和成绩」开着没有。卡片跑在单独的进程里，直接读存着的开关，不经过界面那份缓存。 */
+internal fun formHidesAmounts(): Boolean {
+    val prefs = keyValueStore("privacy_veil_prefs")
+    return prefs.withFreshSnapshot { prefs.getBoolean(PrivateThings.Amounts.key, false) }
+}
+
+private fun balance(data: BalanceCard, hidden: Boolean = formHidesAmounts()) = buildJsonObject {
     put("updated", data.updated)
-    put("balance", BalanceCard.money(data.balance))
-    put("today", BalanceCard.money(data.todaySpend))
-    put("breakfast", BalanceCard.meal(data.breakfast))
-    put("lunch", BalanceCard.meal(data.lunch))
-    put("dinner", BalanceCard.meal(data.dinner))
+    put("balance", BalanceCard.money(data.balance, hidden = hidden))
+    put("today", BalanceCard.money(data.todaySpend, hidden = hidden))
+    put("breakfast", BalanceCard.meal(data.breakfast, hidden = hidden))
+    put("lunch", BalanceCard.meal(data.lunch, hidden = hidden))
+    put("dinner", BalanceCard.meal(data.dinner, hidden = hidden))
 }
 
 // Do not pass account IDs, task IDs, route parameters or links through a launcher Want.

@@ -2,6 +2,10 @@
 
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.venue.VenueAgentTools
+import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.account.venues
 import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
 import androidx.compose.runtime.getValue
@@ -182,7 +186,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         }
         // 本机待办在 [reviewedTools] 里，发给模型前要确认
         if (accountId == DEMO_ACCOUNT_ID) web?.let { add(it) }
-        else addAll(sharedAgentTools(refreshWeather = true, bus = agentBus, todos = false, web = web))
+        else addAll(sharedAgentTools(refreshWeather = true, bus = agentBus, todos = false, venue = venueTools(), web = web))
         add(alarmAgentTools(toolCurrent, ::agentSetAlarm))
         if (accountId.isNotBlank() && accountId != DEMO_ACCOUNT_ID) {
             add(ScopedPidaiTaskAgentTools(accountId, isCurrent = toolCurrent, onChanged = {
@@ -190,6 +194,13 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
             }))
         }
     }
+
+    /** 场馆余量：只用已有的登录，登录失效就如实告诉模型。 */
+    private fun venueTools() = VenueAgentTools(
+        source = { mobileAccounts.venues(epoch, interactive = false) },
+        loginFailure = { ToolReply.notLoggedIn(LoginType.VENUE.label) },
+        isLoginFailure = { it is SessionExpiredFailure },
+    )
 
     override fun transport(): AgentTransport = object : AgentTransport {
         override suspend fun stream(

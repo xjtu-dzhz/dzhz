@@ -30,9 +30,10 @@ internal fun clearSmartCard(owner: String) = smartPrefs(owner).clear()
 // The launcher never opens the credential table to resolve the attendance cache partition.
 internal fun publishAttendancePartition(owner: String, type: AccountType) {
     val prefs = smartPrefs(owner)
-    prefs.withFreshSnapshot {
-        if (prefs.getString("type") != type.name) prefs.putString("type", type.name)
+    val changed = prefs.withFreshSnapshot {
+        (prefs.getString("type") != type.name).also { if (it) prefs.putString("type", type.name) }
     }
+    if (changed) Host.post("updateForms", "SmartCard")
 }
 
 internal fun updateSeatCard(owner: String?, booking: MyBookingInfo?, expectedSeat: LibrarySeatFact? = null): LibraryRegistration? {
@@ -133,6 +134,7 @@ private fun facts(owner: String?, at: Long, calendar: FormCalendar? = null): Sma
     val studySeat = owner?.let {
         runCatching { com.xjtu.toolbox.emptyroom.StudySeatStore.current(it, now) }.getOrNull()
     }
+    val hidden = formHidesAmounts()
     return SmartFacts(
         nowMinute = now.hour * 60 + now.minute, nowMs = at, date = now.date.toString(),
         courses = today, attendance = attendance, todos = pendingForLauncher(owner, at),
@@ -147,6 +149,7 @@ private fun facts(owner: String?, at: Long, calendar: FormCalendar? = null): Sma
         card = card,
         seat = seat,
         hasNotices = NoticeWatchBinding.state.card().entries.isNotEmpty(),
+        money = { BalanceCard.money(it, hidden = hidden) },
     )
 }
 

@@ -319,7 +319,7 @@
   "ktor_settings_dyn_lib_title": "图书馆座位倒计时通知",
   "ktor_settings_dyn_lib_desc": "待签到或暂离期间，在实况窗显示静默倒计时",
   "ktor_pages_official_open_mobile_xjtu": "在浏览器打开移动交大",
-  "ktor_pages_textbook_image_failed": "无法生成当前页图片，请重试",
+  "notif_free_gap_library": "空堂 {gapMin} 分钟 · 最近图书馆 {name}，步行约 {walkMin} 分钟",
   "ktor_pages_textbook_page_label": "教材页面",
   "ktor_pages_textbook_ask_prompt": "请帮我讲解教材「{title}」{pageLabel} 的内容",
   "ktor_home_badge_settings_tip": "可在「设置 › 外观」中关闭版本角标",

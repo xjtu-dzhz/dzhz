@@ -213,11 +213,11 @@ internal fun KtorAccounts.paymentCode(epoch: Long, interactive: Boolean = true):
 internal fun KtorAccounts.coupons(epoch: Long, interactive: Boolean = true): CouponSource =
     CouponApi(siteChannel(epoch, LoginType.COUPON, interactive))
 
-internal fun KtorAccounts.venues(epoch: Long): VenueSource =
-    AppVenueSource(siteChannel(epoch, LoginType.VENUE))
+internal fun KtorAccounts.venues(epoch: Long, interactive: Boolean = true): VenueSource =
+    AppVenueSource(siteChannel(epoch, LoginType.VENUE, interactive))
 
-internal fun KtorAccounts.activitySite(epoch: Long): SsActivitySource =
-    SsActivityApi(siteChannel(epoch, LoginType.SS))
+internal fun KtorAccounts.activitySite(epoch: Long, interactive: Boolean = true): SsActivityApi =
+    SsActivityApi(siteChannel(epoch, LoginType.SS, interactive))
 
 internal fun KtorAccounts.textbooks(epoch: Long): JiaocaiSource =
     AppJiaocaiSource(siteChannel(epoch, LoginType.JIAOCAI))

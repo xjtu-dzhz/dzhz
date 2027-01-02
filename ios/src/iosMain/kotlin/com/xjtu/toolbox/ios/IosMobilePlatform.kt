@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import kotlin.io.encoding.Base64
 import com.xjtu.toolbox.archive.ArchiveZip
 import platform.UIKit.UIScreen
 import platform.Foundation.NSFileModificationDate
@@ -831,6 +832,10 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             override fun voiceAvailable(config: AgentConfig): Boolean = iosSpeechAvailable() || config.voiceKey.isNotBlank()
             override fun memory(): AgentMemory = agent.memory()
             override fun imageDataUri(path: String): String? = null
+            override suspend fun savePageSnapshot(dataUri: String): String? = withContext(Dispatchers.Default) {
+                val jpeg = runCatching { Base64.decode(dataUri.substringAfter(";base64,", "")) }.getOrNull()?.takeIf { it.isNotEmpty() }
+                jpeg?.let { agent.saveImages(listOf(it)).firstOrNull() }
+            }
             override fun receiveSharedText(text: String): Boolean = false
             override suspend fun receiveShared(text: String, images: List<ByteArray>): Boolean = false
             override suspend fun pickImages(room: Int, onPicked: (List<String>) -> Unit) {

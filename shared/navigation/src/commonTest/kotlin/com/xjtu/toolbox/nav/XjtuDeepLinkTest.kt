@@ -35,6 +35,7 @@ class XjtuDeepLinkTest {
             AppRoute.Schedule, AppRoute.EmptyRoom, AppRoute.CampusCard, AppRoute.PaymentCode,
             AppRoute.Notification, AppRoute.JwappScore, AppRoute.Library, AppRoute.Inbox,
             AppRoute.Community, AppRoute.Agent, AppRoute.Lms(), AppRoute.TermReport,
+            AppRoute.CampusBus, AppRoute.Venue,
         ).forEach { route ->
             val link = XjtuDeepLink.linkFor(route)
             assertNotNull(link, "白名单路由应当能生成深链：$route")

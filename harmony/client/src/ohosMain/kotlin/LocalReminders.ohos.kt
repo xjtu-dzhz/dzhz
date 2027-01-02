@@ -12,8 +12,14 @@ import com.xjtu.toolbox.mobile.KtorCampusLiveActivity
 import com.xjtu.toolbox.notification.TimedReminders
 import com.xjtu.toolbox.notification.notificationIds
 import com.xjtu.toolbox.notification.observeSelfTodoReminders
+import com.xjtu.toolbox.bus.BusTrips
+import com.xjtu.toolbox.platform.FileStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.schedule.HolidayCalendar
+import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
+import com.xjtu.toolbox.schedule.PrivateScheduleStorage
+import com.xjtu.toolbox.ui.PrivateThings
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +58,11 @@ internal fun installStudySeatHooks() {
         requestStudySeatReminderSync()
         KtorCampusLiveActivity.notifyChanged()
     }
+    BusTrips.holidays = { account ->
+        val files = PrivateScheduleStorage(account) { true }
+        HolidayCalendar { null }.peekCached(KeyValueScheduleCacheStore(FileStore(), timetable = files)).keys
+    }
+    PrivateThings.onHidesAmountsChanged = { Host.post("updateForms", "") }
 }
 
 internal fun clearStudySeatHooks() {
@@ -60,6 +71,7 @@ internal fun clearStudySeatHooks() {
         onChanged = null
     }
     TimedReminders.onChanged = {}
+    PrivateThings.onHidesAmountsChanged = {}
 }
 
 internal fun requestStudySeatReminderSync(account: String? = null) {
@@ -151,9 +163,19 @@ internal suspend fun bindLocalReminders(lifecycle: Lifecycle, epoch: Long, accou
             deliveredKeys = delivered,
             digest = ::digest,
         )
-        val rawResult = Host.call("localReminderSync", "", merged.payload, enqueueWith = enqueue)
+        val timed = TimedReminderPlan.append(
+            payloadJson = merged.payload,
+            account = account,
+            items = if (allowed) TimedReminders.all(account) else emptyList(),
+            deliveredKeys = store.getStringSet(TimedReminderPlan.DELIVERED_KEY).orEmpty(),
+            digest = ::digest,
+        )
+        val rawResult = Host.call("localReminderSync", "", timed.payload, enqueueWith = enqueue)
         if (!ownsAccount()) return@withLock rawResult to null
-        val stripped = StudySeatReminderPlan.stripSeatSlot(rawResult, merged.seatSlotId) {
+        val timedReply = TimedReminderPlan.strip(rawResult, timed) { keys ->
+            mobileAccounts.withIdentityLock { if (ownsAccount()) store.putStringSet(TimedReminderPlan.DELIVERED_KEY, keys) }
+        }
+        val stripped = StudySeatReminderPlan.stripSeatSlot(timedReply, merged.seatSlotId) {
             mobileAccounts.withIdentityLock {
                 if (!ownsAccount()) return@withIdentityLock
                 merged.seatKey?.let { key ->
@@ -204,8 +226,12 @@ internal suspend fun bindLocalReminders(lifecycle: Lifecycle, epoch: Long, accou
                     if (retry || !ownsAccount()) return@collectLatest
                     val now = nowOnCampus()
                     val seat = StudySeatStore.current(account, now)
-                    val wakeAt = StudySeatReminderPlan.nextWakeMs(entry, seat, now) ?: return@collectLatest
-                    val delayMs = (wakeAt - campusEpochMsOf(now)).coerceAtLeast(1_000L)
+                    val nowMs = campusEpochMsOf(now)
+                    val wakeAt = listOfNotNull(
+                        StudySeatReminderPlan.nextWakeMs(entry, seat, now),
+                        TimedReminderPlan.nextWakeMs(TimedReminders.all(account, nowMs), nowMs),
+                    ).minOrNull() ?: return@collectLatest
+                    val delayMs = (wakeAt - nowMs).coerceAtLeast(1_000L)
                     delay(delayMs)
                     if (ownsAccount()) seatSyncChanges.value++
                 }

@@ -1771,14 +1771,11 @@ private fun KtorTextbookReaderPage(context: KtorPageContext, route: AppRoute.Jia
             if (!workspace.isCurrentAgentSession()) return@ask
             val bytes = loadPage()
             if (!workspace.isCurrentAgentSession()) return@ask
+            // 页图没存成也照样能问，问题里带着书名和页码
             val snapshotPath = if (bytes != null && bytes.isNotEmpty()) {
                 val dataUri = "data:image/jpeg;base64," + Base64.Default.encode(bytes)
                 workspace.agent.savePageSnapshot(dataUri)
             } else null
-            if (bytes != null && snapshotPath == null) {
-                showFailure(DataStrings.current.ktorPagesTextbookImageFailed)
-                return@ask
-            }
             workspace.openAgentPrompt(
                 text = DataStrings.current.ktorPagesTextbookAskPrompt(bookTitle, pageLabel),
                 draftOnly = true,

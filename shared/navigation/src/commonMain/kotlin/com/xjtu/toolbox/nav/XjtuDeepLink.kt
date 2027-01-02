@@ -42,6 +42,9 @@ object XjtuDeepLink {
         "community" -> Target(AppRoute.Community)
         "plugins" -> Target(AppRoute.Plugins)
         "term_report" -> Target(AppRoute.TermReport)
+        // 到点提醒点开去的两页，路由 id 就是主机名
+        "campus_bus" -> Target(AppRoute.CampusBus)
+        "venue" -> Target(AppRoute.Venue)
         else -> null
     }
 
@@ -88,6 +91,8 @@ object XjtuDeepLink {
             AppRoute.Agent -> "agent"
             AppRoute.Plugins -> "plugins"
             AppRoute.TermReport -> "term_report"
+            AppRoute.CampusBus -> "campus_bus"
+            AppRoute.Venue -> "venue"
             is AppRoute.Lms ->
                 if (route == AppRoute.Lms()) "lms" else return null
             is AppRoute.NoticeDetail ->

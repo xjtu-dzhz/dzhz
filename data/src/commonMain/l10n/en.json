@@ -319,7 +319,7 @@
   "ktor_settings_dyn_lib_title": "Library seat countdown",
   "ktor_settings_dyn_lib_desc": "Show a silent countdown live view while awaiting check-in or away",
   "ktor_pages_official_open_mobile_xjtu": "Open Mobile XJTU in browser",
-  "ktor_pages_textbook_image_failed": "Could not prepare page image. Please try again.",
+  "notif_free_gap_library": "{gapMin} min gap · nearest library: {name} (~{walkMin} min walk)",
   "ktor_pages_textbook_page_label": "Textbook page",
   "ktor_pages_textbook_ask_prompt": "Please explain {pageLabel} of \"{title}\".",
   "ktor_home_badge_settings_tip": "You can turn off the version badge in Settings › Appearance",

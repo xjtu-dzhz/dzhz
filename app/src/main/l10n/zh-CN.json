@@ -260,7 +260,6 @@
   "notif_channel_class_desc": "上课前 15 分钟提醒，锁屏可见",
   "notif_channel_silent_name": "静默消息",
   "notif_channel_silent_desc": "Agent 主动拉新的备份通道，不响不弹",
-  "notif_free_gap_library": "空堂 {gapMin} 分钟 · 最近图书馆 {name}，步行约 {walkMin} 分钟",
   "notif_lib_verb_check_in": "签到",
   "notif_lib_verb_leave": "离座",
   "notif_lib_no_network": "无网络，稍后重试",

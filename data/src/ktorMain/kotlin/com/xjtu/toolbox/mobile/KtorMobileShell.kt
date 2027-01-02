@@ -84,6 +84,7 @@ import com.xjtu.toolbox.main.MobileMainScreen
 import com.xjtu.toolbox.main.MobileSearchHost
 import com.xjtu.toolbox.main.MobileTabPages
 import com.xjtu.toolbox.main.MobileWindowLayers
+import com.xjtu.toolbox.main.PasswordInvalidatedHost
 import com.xjtu.toolbox.main.ProvideMobileWindow
 import com.xjtu.toolbox.main.SiteLoginHost
 import com.xjtu.toolbox.main.awaitOngoingPage
@@ -356,12 +357,30 @@ internal fun KtorMainShell(
                 }
             }
         }
+        LaunchedEffect(workspace) {
+            val notifications = workspace.platform.notifications
+            runCatching { notifications.publishAttendancePartition(workspace.accountId, workspace.accountType) }
+            notifications.syncPidaiDeferredSchedule(workspace.accountId, workspace::isCurrent)
+        }
+        // 后台提醒默认开着，每次回到前台照现有开关登记一遍，不用等用户进设置页
+        LaunchedEffect(workspace, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { workspace.noticeDelivery.observeCommunity() }
+                workspace.noticeDelivery.campus.reconcile()
+            }
+        }
         NoteLateNight(workspace.accountId)
         VisiblePageEffect { CampusWeatherStore.refresh() }
         KtorMainSessionPrewarm(workspace, bar, agentEnabled)
         KtorCampusCardResumeRefresh(workspace, lifecycle, { topRoute }, { router.showPaymentCode })
         ProactiveReminderLoop(proactive, workspace.accountId)
         KtorCampusLiveActivityEffect(workspace, lifecycle)
+    }
+    if (!demo) LaunchedEffect(workspace, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            workspace.noticeDelivery.schedule(report = false)
+            workspace.platform.notifications.syncWebDavDeferredSchedule(workspace.accountId.ifEmpty { null }, workspace::isCurrent)
+        }
     }
     if (!demo && (loggedIn || workspace.isGuest)) {
         KtorLaunchIntentEffect(workspace, router, closePidai = pidai::giveWay)
@@ -495,6 +514,9 @@ private fun KtorMainTabs(
         canExit = workspace.platform.canExitApp,
         sheets = {
             if (!demo && workspace.isLoggedIn) {
+                remember(workspace) { workspace.accounts.sessionFor(workspace.epoch, workspace.accountId) }?.let { session ->
+                    PasswordInvalidatedHost(session.passwordRejectedBy) { router.open(AppRoute.Accounts) }
+                }
                 FeedbackOnReturn(
                     source = AppFeedbackSource,
                     versionCode = workspace.platform.appVersionCode,
@@ -598,6 +620,13 @@ private fun KtorLaunchIntentEffect(
             }
             if (intent.shared) {
                 if (workspace.agent.receiveShared(intent.text, intent.images)) open(AppRoute.Agent)
+                return@bind
+            }
+            // 学堂消息的通知只带一次性凭据，在这里换成那条消息的页面
+            val notifications = workspace.platform.notifications
+            notifications.consumeLmsNoticeToken(intent.text, workspace.accountId.ifEmpty { null })?.let { (route, inboxIds) ->
+                if (valid()) notifications.onLmsNoticeAcknowledged(route, workspace.accountId, inboxIds)
+                open(route)
                 return@bind
             }
             val handled = workspace.isLoggedIn && workspace.noticeDelivery.handleIntent(
