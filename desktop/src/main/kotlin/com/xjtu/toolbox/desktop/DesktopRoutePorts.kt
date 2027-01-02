@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.main.LoginGate
+import com.xjtu.toolbox.auth.siteKey
+import com.xjtu.toolbox.auth.LoginType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -134,8 +136,6 @@ import com.xjtu.toolbox.webvpn.asAsyncCodec
 import com.xjtu.toolbox.yellowpage.YellowPageApi
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.feedback.ErrorState
-import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.TextSizes
@@ -295,7 +295,7 @@ internal class DesktopAppCorePorts(
             AppRoute.Tips -> DesktopTipsPage(demo, bulletins, onBack, onNavigateTarget)
             AppRoute.Library -> if (demo != null) {
                 LibraryScreen(source = demo.library, onBack = onBack, demo = true)
-            } else DesktopSiteGate(auth, DesktopAuth.LIBRARY_SITE_KEY, strings.siteLibrary) { site ->
+            } else DesktopSiteGate(auth, LoginType.LIBRARY) { site ->
                 val hintPrefs = remember { keyValueStore("feature_hints") }
                 LibraryScreen(
                     source = remember(site) { auth.librarySource },
@@ -305,7 +305,7 @@ internal class DesktopAppCorePorts(
                     onFirstUseHintRead = { hintPrefs.putBoolean("library_hint_shown", true) },
                 )
             }
-            AppRoute.Fitness -> DesktopSiteGate(auth, DesktopAuth.FITNESS_SITE_KEY, strings.siteFitness) { site ->
+            AppRoute.Fitness -> DesktopSiteGate(auth, LoginType.FITNESS) { site ->
                 val account = AccountContext.activeAccountId.orEmpty()
                 val epoch = AccountContext.switchEpoch
                 val calendar = remember(account, epoch) {
@@ -331,13 +331,13 @@ internal class DesktopAppCorePorts(
                 val source = remember { GraduateJudgeSource(auth.sessionManager) }
                 val vm: JudgeViewModel<GraduateQuestionnaire> = viewModel(key = "judge-postgraduate") { JudgeViewModel(source) }
                 JudgeListScreen(strings.routeJudge, vm, onBack)
-            } else DesktopSiteGate(auth, DesktopAuth.QMS_SITE_KEY, strings.siteJudge) { site ->
+            } else DesktopSiteGate(auth, LoginType.QMS) { site ->
                 val source = remember { QmsJudgeSource(site) }
                 val vm: JudgeViewModel<QmsQuestionnaire> = viewModel(key = "judge-qms") { JudgeViewModel(source) }
                 JudgeListScreen(strings.routeJudge, vm, onBack)
             }
             AppRoute.CampusCard -> DesktopCampusCardPage(auth, demo, onBack)
-            AppRoute.PaymentCode -> DesktopSiteGate(auth, DesktopAuth.CAMPUS_CARD_SITE_KEY, strings.siteCampusCard) { site ->
+            AppRoute.PaymentCode -> DesktopSiteGate(auth, LoginType.CAMPUS_CARD) { site ->
                 PaymentCodeScreen(
                     source = remember(site) { PaymentCodeApi(site) },
                     selections = remember(AccountContext.safeSuffix()) {
@@ -346,7 +346,7 @@ internal class DesktopAppCorePorts(
                     onDismiss = onBack,
                 )
             }
-            AppRoute.Venue -> DesktopSiteGate(auth, DesktopAuth.VENUE_SITE_KEY, strings.siteVenue) { site ->
+            AppRoute.Venue -> DesktopSiteGate(auth, LoginType.VENUE) { site ->
                 val hintPrefs = remember { keyValueStore("feature_hints") }
                 VenueScreen(
                     source = remember(site) { AppVenueSource(site, canBook = true) },
@@ -359,7 +359,7 @@ internal class DesktopAppCorePorts(
                 )
             }
             AppRoute.Inbox -> DesktopInboxPage(auth, onBack, onNavigateTarget)
-            AppRoute.Coupon -> DesktopSiteGate(auth, DesktopAuth.COUPON_SITE_KEY, strings.siteCoupon) { site ->
+            AppRoute.Coupon -> DesktopSiteGate(auth, LoginType.COUPON) { site ->
                 val account = remember(site) { com.xjtu.toolbox.account.AccountContext.activeAccountId }
                 CouponScreen(
                     source = remember(site) { CouponApi(site) },
@@ -367,13 +367,13 @@ internal class DesktopAppCorePorts(
                     onLoaded = { filter, records -> com.xjtu.toolbox.home.CouponStatus.publish(filter, records, account) },
                 )
             }
-            AppRoute.Transcript -> DesktopSiteGate(auth, DesktopAuth.DZPZ_SITE_KEY, strings.siteTranscript) { site ->
+            AppRoute.Transcript -> DesktopSiteGate(auth, LoginType.DZPZ) { site ->
                 TranscriptScreen(source = remember(site) { TranscriptApi(site) }, onBack = onBack, saveSink = DesktopTranscriptSaver)
             }
             AppRoute.Attendance -> DesktopAttendancePage(auth, demo, onBack, onNavigateTarget)
             is AppRoute.Lms -> DesktopLmsPage(auth, demo, route, onBack)
             AppRoute.JwappScore -> DesktopJwappScorePage(auth, demo, onBack, onNavigateTarget)
-            AppRoute.Iclassface -> DesktopSiteGate(auth, DesktopAuth.ICLASSFACE_SITE_KEY, strings.siteIclassface) { site ->
+            AppRoute.Iclassface -> DesktopSiteGate(auth, LoginType.ICLASSFACE) { site ->
                 IclassfaceScreen(source = remember(site) { AppIclassfaceSource(site) }, onBack = onBack)
             }
             AppRoute.Feedback -> FeedbackScreen(
@@ -384,7 +384,7 @@ internal class DesktopAppCorePorts(
                 onOpenCommunity = if (demo == null) ({ onNavigateTarget(DesktopTarget.App(AppRoute.Community)) }) else null,
             )
             AppRoute.Jiaocai -> DesktopJiaocaiPage(auth, demo, onBack, onNavigateTarget)
-            AppRoute.Jiaocai1 -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, strings.siteJiaocai) { site ->
+            AppRoute.Jiaocai1 -> DesktopSiteGate(auth, LoginType.JIAOCAI) { site ->
                 val source = remember(site) { AppJiaocai1Source(site, desktopCacheRoot()) }
                 val shelf = remember { DesktopJiaocai1ShelfStore() }
                 val vm: Jiaocai1ViewModel = viewModel(key = "jiaocai1-library") { Jiaocai1ViewModel(source, shelf) }
@@ -396,7 +396,7 @@ internal class DesktopAppCorePorts(
                     onOpenBook = { ssno, title -> onNavigateTarget(DesktopTarget.App(AppRoute.Jiaocai1Reader(ssno, title))) },
                 )
             }
-            is AppRoute.Jiaocai1Reader -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, strings.siteJiaocai) { site ->
+            is AppRoute.Jiaocai1Reader -> DesktopSiteGate(auth, LoginType.JIAOCAI) { site ->
                 Jiaocai1ReaderScreen(
                     source = remember(site) { AppJiaocai1Source(site, desktopCacheRoot()) },
                     shelfStore = remember { DesktopJiaocai1ShelfStore() },
@@ -418,7 +418,7 @@ internal class DesktopAppCorePorts(
             is AppRoute.Browser -> DesktopBrowserScreen(url = route.url, then = route.then, codec = WebVpnUtil, onNavigate = onNavigateTarget)
             AppRoute.DegreeProgress -> if (demo != null) {
                 DegreeScreen(source = demo.degree, onBack = onBack)
-            } else DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, strings.siteJwxt) { _ ->
+            } else DesktopSiteGate(auth, LoginType.JWXT) { _ ->
                 val source = remember(auth) {
                     AppDegreeSource(auth.sessionManager) {
                         degreeCurrentCourses(auth.sessionManager, DesktopScheduleHost(auth).cache(AccountContext.activeAccountId))
@@ -427,7 +427,7 @@ internal class DesktopAppCorePorts(
                 DegreeScreen(source = source, onBack = onBack)
             }
             AppRoute.FaceCheckIn -> HostUnavailableScreen(strings.faceCheckInDesktopTitle, listOf(strings.faceCheckInDesktopBody), onNavigateTarget)
-            AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, strings.siteSs) { site ->
+            AppRoute.SsActivity -> DesktopSiteGate(auth, LoginType.SS) { site ->
                 SsActivityScreen(
                     source = remember(site) { SsActivityApi(site) },
                     onBack = onBack,
@@ -452,37 +452,11 @@ internal class DesktopAppCorePorts(
     }
 }
 
+/** 要登录的页面：等待、超时、冷却和重试都走公共的 [LoginGate]，登上了把站点会话交给页面。 */
 @Composable
-private fun DesktopSiteGate(
-    auth: DesktopAuth,
-    siteKey: String,
-    siteName: String,
-    content: @Composable (SiteSession) -> Unit,
-) {
-    val site = auth.sessionManager.getSiteOrNull(siteKey)
-    var attempt by remember(siteKey) { mutableIntStateOf(0) }
-    var failure by remember(siteKey) { mutableStateOf<String?>(null) }
-    var ready by remember(siteKey) { mutableStateOf(site?.hasLogin == true) }
-
-    val strings = DesktopStrings.current
-    LaunchedEffect(siteKey, attempt) {
-        if (ready) return@LaunchedEffect
-        failure = null
-        ready = runCatching { auth.ensureSession(siteKey) }.fold(
-            onSuccess = { true },
-            onFailure = { failure = FriendlyError.of(it, strings.actionOpenSiteSession(siteName)); false },
-        )
-    }
-
-    when {
-        ready && site != null -> content(site)
-        failure != null -> ErrorState(
-            title = strings.siteLoginFailed(siteName),
-            message = failure.orEmpty(),
-            onRetry = { attempt++ },
-            modifier = Modifier.fillMaxSize(),
-        )
-        else -> LoadingState(strings.siteLoggingIn(siteName), Modifier.fillMaxSize())
+private fun DesktopSiteGate(auth: DesktopAuth, type: LoginType, content: @Composable (SiteSession) -> Unit) {
+    LoginGate(type, title = type.label, cached = false, loginState = auth) {
+        content(auth.sessionManager.getSite(type.siteKey()))
     }
 }
 
@@ -579,7 +553,7 @@ private fun DesktopInboxPage(auth: DesktopAuth, back: () -> Unit, onNavigate: (D
 private fun DesktopSchoolCoursePage(auth: DesktopAuth, demo: DemoScheduleHost?, back: () -> Unit) =
     if (demo != null) {
         SchoolCourseScreen(source = demo.student.schoolCourses, onBack = back)
-    } else DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, DesktopStrings.current.siteJwxt) { site ->
+    } else DesktopSiteGate(auth, LoginType.JWXT) { site ->
         SchoolCourseScreen(source = remember(site) { AppSchoolCourseSource(site) }, onBack = back)
     }
 
@@ -606,7 +580,7 @@ private fun DesktopSchedulePage(
         )
     }
     if (demo != null) screen(demo)
-    else DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, DesktopStrings.current.siteJwxt) {
+    else DesktopSiteGate(auth, LoginType.JWXT) {
         screen(remember(auth) { DesktopScheduleHost(auth) })
     }
 }
@@ -615,7 +589,7 @@ private fun DesktopSchedulePage(
 private fun DesktopCampusCardPage(auth: DesktopAuth, demo: DemoScheduleHost?, back: () -> Unit) =
     if (demo != null) {
         CampusCardScreen(source = demo.student.campusCard, onBack = back)
-    } else DesktopSiteGate(auth, DesktopAuth.CAMPUS_CARD_SITE_KEY, DesktopStrings.current.siteCampusCard) { site ->
+    } else DesktopSiteGate(auth, LoginType.CAMPUS_CARD) { site ->
         CampusCardScreen(source = remember(site) { AppCampusCardSource(site) }, onBack = back, mealReportExport = DesktopMealReportExport)
     }
 
@@ -630,7 +604,7 @@ private fun DesktopLmsPage(auth: DesktopAuth, demo: DemoScheduleHost?, route: Ap
             initialMessages = route.messages,
             onBack = back,
         )
-    } else DesktopSiteGate(auth, DesktopAuth.LMS_SITE_KEY, DesktopStrings.current.siteLms) { site ->
+    } else DesktopSiteGate(auth, LoginType.LMS) { site ->
         val hintPrefs = remember { keyValueStore("feature_hints") }
         CompositionLocalProvider(LocalLmsRoute provides route) {
             LmsScreen(
@@ -654,7 +628,7 @@ private fun DesktopLmsPage(auth: DesktopAuth, demo: DemoScheduleHost?, route: Ap
 private fun DesktopAttendancePage(auth: DesktopAuth, demo: DemoScheduleHost?, back: () -> Unit, onNavigate: (DesktopTarget) -> Unit) =
     if (demo != null) {
         AttendanceScreen(source = demo.student.attendance, onBack = back, onOpenIclassface = { onNavigate(DesktopTarget.App(AppRoute.Iclassface)) })
-    } else DesktopSiteGate(auth, DesktopAuth.ATTENDANCE_SITE_KEY, DesktopStrings.current.siteAttendance) { site ->
+    } else DesktopSiteGate(auth, LoginType.ATTENDANCE) { site ->
         AttendanceScreen(
             source = remember(site) { AppAttendanceSource(site) },
             onBack = back,
@@ -674,7 +648,7 @@ private fun DesktopJwappScorePage(auth: DesktopAuth, demo: DemoScheduleHost?, ba
             jwxt = remember(demo) { DemoScoreSupplement(demo.student) },
             sampleReport = true,
         )
-    } else DesktopSiteGate(auth, DesktopAuth.JWAPP_SITE_KEY, DesktopStrings.current.siteJwapp) { _ ->
+    } else DesktopSiteGate(auth, LoginType.JWAPP) { _ ->
         val source = remember(auth) { AppJwappScoreSource(auth.sessionManager) }
         JwappScoreScreen(
             source = source,
@@ -699,7 +673,7 @@ private fun DesktopJiaocaiPage(auth: DesktopAuth, demo: DemoScheduleHost?, back:
             onOpenBook = { ssno, title -> onNavigate(DesktopTarget.App(AppRoute.Jiaocai1Reader(ssno, title))) },
             onUnavailableLibrary = { showBriefMessage(DEMO_UNAVAILABLE) },
         )
-    } else DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, DesktopStrings.current.siteJiaocai) { site ->
+    } else DesktopSiteGate(auth, LoginType.JIAOCAI) { site ->
         TextbookScreen(
             source = remember(site) { AppJiaocaiSource(site) },
             termTextbooks = remember(auth) { DesktopJiaocaiTermTextbooks(auth) },
