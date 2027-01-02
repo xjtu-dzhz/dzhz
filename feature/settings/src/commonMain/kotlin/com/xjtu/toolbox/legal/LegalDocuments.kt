@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,9 +36,6 @@ internal enum class LegalDocument(val file: String) {
     PRIVACY("privacy-policy.md"),
 }
 
-/** 账号要经过服务端登录的端（网页版）给 true：要点里「密码只存在本机」那条换一种说法。 */
-val LocalSignsInThroughServer = staticCompositionLocalOf { false }
-
 /** 按一级标题拆开，逐节显示，长文打开时不用一次排完。 */
 internal fun legalSections(markdown: String): List<String> =
     markdown.split(Regex("\n(?=# )")).map { it.trim() }.filter { it.isNotEmpty() }
@@ -56,8 +52,7 @@ fun LegalSummary(modifier: Modifier = Modifier) {
     val points = listOf(
         strings.eulaPointUnofficialTitle to strings.eulaPointUnofficialBody,
         strings.eulaPointSchoolTitle to strings.eulaPointSchoolBody,
-        if (LocalSignsInThroughServer.current) strings.eulaPointServerTitle to strings.eulaPointServerBody
-        else strings.eulaPointPasswordTitle to strings.eulaPointPasswordBody,
+        strings.eulaPointPasswordTitle to strings.eulaPointPasswordBody,
         strings.eulaPointRulesTitle to strings.eulaPointRulesBody,
         strings.eulaPointPermissionTitle to strings.eulaPointPermissionBody,
         strings.eulaPointAgentTitle to strings.eulaPointAgentBody,
