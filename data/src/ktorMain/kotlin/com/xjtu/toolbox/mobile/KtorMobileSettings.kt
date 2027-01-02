@@ -1,6 +1,12 @@
 package com.xjtu.toolbox.mobile
 
-import androidx.compose.foundation.layout.Column
+import io.github.dzhz.ui.controls.TextLink
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -79,7 +85,6 @@ import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsRow
 import com.xjtu.toolbox.settings.SettingsScreen
-import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.settings.SystemCalendarReadPreferences
 import com.xjtu.toolbox.settings.mobileVersionText
 import com.xjtu.toolbox.settings.visitAppCache
@@ -113,7 +118,9 @@ internal fun KtorSettingsPage(context: KtorPageContext) {
         val host = rememberGuestSettingsHost(
             version = mobileVersionText(platform.appVersion, platform.appVersionCode, preview = platform.appPreview),
             onAppearanceChanged = workspace.refreshAppearance,
-            dataPrivacySection = remember(platform) { { KtorDataPrivacySection(null, workspace.refreshAppearance, platform) } },
+            dataPrivacySection = remember(platform) { {
+                KtorDataPrivacySection(workspace.takeIf { platform.archive.availableToGuest }, workspace.refreshAppearance, platform)
+            } },
         ).withDeveloperOptions(workspace.options)
         SettingsScreen(store = ktorSettings, host = host, onBack = context.back)
         return
@@ -132,22 +139,33 @@ internal fun KtorAccountsPage(context: KtorPageContext) {
     val workspace = context.workspace
     val accounts = workspace.accounts
     val state by accounts.state.collectAsState()
-    AccountManagerScreen(
-        accountManager = remember(accounts, workspace.options) { workspace.options.accounts(accounts) },
-        activeAccountId = if (workspace.isDemo) DEMO_ACCOUNT_ID else workspace.accountId.ifEmpty { null },
-        canAddAccount = !workspace.isDemo,
-        canManageRealAccounts = !workspace.isDemo,
-        accountPhoto = if (workspace.isDemo || workspace.isGuest) null else remember(workspace) {
-            com.xjtu.toolbox.account.AccountPhotoSource { id ->
-                produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, workspace) {
-                    value = runCatching { workspace.platform.profile.cachedAccountAvatar(id, workspace::isCurrent) }.getOrNull()
-                }.value
-            }
-        },
-        accountsRevision = state to workspace.options.added,
-        onOpenSettings = if (!workspace.isLoggedIn) { { context.open(AppRoute.Settings) } } else null,
-        onBack = context.back,
-    )
+    Box(Modifier.fillMaxSize()) {
+        AccountManagerScreen(
+            accountManager = remember(workspace) { workspace.options.accounts(workspace.platform.accountsController) },
+            activeAccountId = if (workspace.isDemo) DEMO_ACCOUNT_ID else workspace.accountId.ifEmpty { null },
+            canAddAccount = !workspace.isDemo,
+            canManageRealAccounts = !workspace.isDemo,
+            accountPhoto = if (workspace.isDemo || workspace.isGuest) null else remember(workspace) {
+                com.xjtu.toolbox.account.AccountPhotoSource { id ->
+                    produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, workspace) {
+                        value = runCatching { workspace.platform.profile.cachedAccountAvatar(id, workspace::isCurrent) }.getOrNull()
+                    }.value
+                }
+            },
+            accountsRevision = state to workspace.options.added,
+            onOpenSettings = if (!workspace.isLoggedIn) { { context.open(AppRoute.Settings) } } else null,
+            onBack = context.back,
+        )
+        if (workspace.isGuest && workspace.platform.offersDemoToGuest) {
+            TextLink(
+                text = DataStrings.current.ktorEnterDemo,
+                onClick = {
+                    if (!workspace.options.add() || !workspace.options.select()) showFailure(DataStrings.current.ktorActionFailedRetry)
+                },
+                modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
+            )
+        }
+    }
 }
 
 private suspend fun loadKtorChangelog(): List<ChangelogEntry> = withContext(Dispatchers.IO) {
@@ -180,7 +198,8 @@ private class KtorSettingsHost(
     override val serviceIcon: (AppRoute) -> ImageVector = HomeIcons::of
 
     override val noticeSection: (@Composable () -> Unit)? = { KtorNoticeSection(workspace) }
-    override val launcherShortcutPreference: (@Composable () -> Unit)? = { KtorLauncherShortcutPreference(workspace) }
+    override val launcherShortcutPreference: (@Composable () -> Unit)? =
+        if (platform.supportsLauncherShortcuts) ({ KtorLauncherShortcutPreference(workspace) }) else null
     override val dataPrivacySection: (@Composable () -> Unit)? = {
         KtorDataPrivacySection(workspace, workspace.refreshAppearance)
     }
@@ -419,6 +438,9 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
             { scope.launch { noticeDelivery.requestPermission(onResult) } }
         },
         dynamicSchedule = {
+            if (!platform.supportsDynamicSchedule) {
+                platform.HostSlot(KtorHostSlot.NoticeExtra(workspace.isDemo) { KtorSignals.scheduleChanged() })
+            } else {
             val available = notifications.access != "unsupported"
             var libraryCountdownOn by remember { mutableStateOf(KtorCampusLiveActivity.isLibraryCountdownEnabled()) }
             DynamicSchedulePreferenceContent(
@@ -457,6 +479,7 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
                 color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp),
             )
+            }
         },
         calendar = {
             if (!workspace.isDemo) {
@@ -493,7 +516,7 @@ internal fun KtorDataPrivacySection(
 ) {
     val scope = rememberCoroutineScope()
     val platform = workspace?.platform ?: guestPlatform
-    val owner = workspace?.takeIf { !it.isDemo && !it.isGuest && it.isCurrent() }
+    val owner = workspace?.takeIf { !it.isDemo && (!it.isGuest || it.platform.archive.availableToGuest) && it.isCurrent() }
     val archive = owner?.platform?.archive
     val s = DataStrings.current
 
@@ -580,6 +603,16 @@ internal fun KtorDataPrivacySection(
                             }
                         }
                     },
+                )
+            }
+            if (platform != null) {
+                platform.HostSlot(
+                    KtorHostSlot.DataPrivacyExtra(
+                        accountId = workspace?.accountId?.ifEmpty { null },
+                        isDemo = workspace?.isDemo == true,
+                        isCurrent = workspace?.let { it::isCurrent } ?: { true },
+                        onChanged = onAppearanceChanged,
+                    ),
                 )
             }
         },
@@ -719,12 +752,14 @@ internal fun KtorDataPrivacySection(
                 dialogScope.launch {
                     try {
                         val outcome = withContext(Dispatchers.IO) {
+                            if (mode == ArchiveImportMode.MIRROR) archive.beforeReplacingLocal()
                             SharedArchiveImport.apply(chosen, isCurrentImport)
                         }
                         when (outcome) {
                             is SharedArchiveImportOutcome.Imported -> {
                                 close()
                                 showBriefMessage(ArchiveImportPrompt.resultMessage(outcome.result))
+                                archive.onImported()
                                 KtorSignals.scheduleChanged()
                                 platform?.refreshWidgets("schedule")
                                 onAppearanceChanged()
@@ -757,7 +792,7 @@ private suspend fun tryVisitKtorCache(workspace: KtorWorkspace?, platform: KtorM
 
 private suspend fun visitKtorClearableCache(workspace: KtorWorkspace?, platform: KtorMobilePlatform, clear: Boolean): Long {
     var total = 0L
-    if (workspace != null && !workspace.isDemo) {
+    if (workspace != null && !workspace.isDemo && !workspace.isGuest) {
         total += visitOfficialServicesCache(workspace.accountId, clear, platform::appCacheDirectory)
         total += workspace.privateStorage.visitCachedEntries(clear)
     }

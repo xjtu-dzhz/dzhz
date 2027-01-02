@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.mobile.mergeHomePins
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.plugin.ArtifactSelectionResult
 import com.xjtu.toolbox.plugin.IosJscPluginJsEngine
@@ -59,11 +60,11 @@ class IosPluginSimulatorTest {
         val card = AppRoute.CampusCard
         val library = AppRoute.Library
         val saved = listOf(card.id, page.id, library.id, web.id)
-        val edit = mergeIosHomePins(saved, listOf(card, library), listOf(library, card))
+        val edit = mergeHomePins(saved, listOf(card, library), listOf(library, card))
         assertEquals(listOf(library.id, page.id, card.id, web.id), edit.ids)
         assertTrue(edit.removedIds.isEmpty())
 
-        val afterRemoval = mergeIosHomePins(edit.ids, listOf(library, page, card), listOf(card))
+        val afterRemoval = mergeHomePins(edit.ids, listOf(library, page, card), listOf(card))
         assertEquals(listOf(card.id, web.id), afterRemoval.ids)
         assertEquals(setOf(library.id, page.id), afterRemoval.removedIds)
     }
@@ -72,11 +73,11 @@ class IosPluginSimulatorTest {
     fun emptyHomeEditPreservesOnlyHiddenPluginEntriesOnce() {
         val page = AppRoute.Plugin("plugin.study", "overview")
         val hidden = listOf(page.id, page.id, AppRoute.Plugins.id, "unknown")
-        val edit = mergeIosHomePins(hidden, emptyList(), emptyList())
+        val edit = mergeHomePins(hidden, emptyList(), emptyList())
         assertEquals(listOf(page.id), edit.ids)
         assertTrue(edit.removedIds.isEmpty())
-        assertEquals(listOf(page.id), mergeIosHomePins(edit.ids, emptyList(), listOf(page)).ids)
-        assertTrue(mergeIosHomePins(edit.ids, listOf(page), emptyList()).ids.isEmpty())
+        assertEquals(listOf(page.id), mergeHomePins(edit.ids, emptyList(), listOf(page)).ids)
+        assertTrue(mergeHomePins(edit.ids, listOf(page), emptyList()).ids.isEmpty())
     }
 
     @Test

@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.social
 
 import com.xjtu.toolbox.card.Transaction
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 /**
  * 从校园卡消费记录里推出「一般几点吃饭」「常去哪个食堂」。
@@ -25,6 +28,13 @@ object DiningHabit {
      * 交集永远是空的。取关键词和它前面几个字，「二食堂」「梧桐苑餐厅」都能对上。
      */
     private val CANTEEN_NAME = Regex("""[一-龥A-Za-z0-9]{0,4}(?:食堂|餐厅|美食城|餐饮中心)""")
+
+    /** 最近三个月的。本机存着几年的流水，全算进来几乎每个钟点都去过，看不出现在的习惯。 */
+    fun recent(transactions: List<Transaction>): List<Transaction> {
+        val newest = transactions.maxOfOrNull { it.time.take(10) }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return transactions
+        val since = newest.minus(3, DateTimeUnit.MONTH).toString()
+        return transactions.filter { it.time.take(10) >= since }
+    }
 
     /** 小时 → 这个小时里的食堂消费笔数。 */
     fun hourCounts(transactions: List<Transaction>): Map<Int, Int> {

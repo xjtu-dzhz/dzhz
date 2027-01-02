@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
  * @param openJwxt 教务只是补充，用到时静默登，不为它弹验证码。
  * @param studentId 报表要的学号。
  */
-class AppJwappScoreSource internal constructor(
+class AppJwappScoreSource(
     private val jwapp: () -> SiteChannel,
     private val openJwxt: suspend () -> SiteChannel,
     private val studentId: () -> String?,

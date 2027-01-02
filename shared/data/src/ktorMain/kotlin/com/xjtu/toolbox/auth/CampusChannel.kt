@@ -21,16 +21,16 @@ import kotlinx.io.IOException
  *
  * [interactive] 为假时不弹验证码、不发短信，也不许改数据。
  */
-internal fun CampusSession.channel(type: LoginType, interactive: Boolean = true): SiteChannel = when (type) {
+fun CampusSession.channel(type: LoginType, interactive: Boolean = true): SiteChannel = when (type) {
     LoginType.JIAOCAI -> TextbookChannel(this)
     LoginType.LMS -> KtorLmsChannel(CampusChannel(this, type, interactive), lmsIdentity)
     else -> CampusChannel(this, type, interactive)
 }
 
-internal fun CampusSession.classroomChannel(interactive: Boolean): SiteChannel = ClassroomChannel(this, interactive)
+fun CampusSession.classroomChannel(interactive: Boolean): SiteChannel = ClassroomChannel(this, interactive)
 
 /** 考勤门户与智慧教室平台的课表。用户在等时可以弹验证码。 */
-internal fun CampusSession.alternateSchedules(allowPrompt: Boolean = true) = SiteSchedules { key, userInitiated ->
+fun CampusSession.alternateSchedules(allowPrompt: Boolean = true) = SiteSchedules { key, userInitiated ->
     val interactive = userInitiated && allowPrompt
     if (key == CLASSROOM_SITE) classroomChannel(interactive)
     else channel(LoginType.ATTENDANCE, interactive).also { it.ensureLogin() }

@@ -7,7 +7,6 @@ import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
@@ -72,15 +71,11 @@ class MobileLibraryTest {
         assertFailsWith<CancellationException> { cancelled.fetchMyBooking() }
     }
 
-    @Test fun earlierHomeReadCannotClearPendingLibraryRefresh() {
+    @Test fun localActionHidesSeatUntilANewerReadArrives() {
         val order = KtorBookingHistoryOrder()
-        val before = order.lastAction
         order.acted()
-        order.publishHome(before) { fail("stale tile") }
         assertTrue(order.needsHomeRefresh)
-        var updated = false
-        order.publishHome(order.lastAction) { updated = true }
-        assertTrue(updated)
+        order.refreshed()
         assertFalse(order.needsHomeRefresh)
     }
 

@@ -99,13 +99,33 @@ class CampusCardSnapshotMergeTest {
     }
 
     @Test
-    fun disconnectedDevicesKeepTheOlderHistory() {
+    fun correctionSurvivesSyncWithTheCopyFromBefore() {
+        val cloud = held.copy(transactionsAt = 1_000L)
+        val corrected = tx(day(20), amount = -5.0)
+        val mine = cloud.withTransactions(listOf(corrected), day(18), day(21), at = 2_000L)
+        // 余额是另一台后刷的，流水还是更正前的
+        val merged = mine.mergedWith(cloud.copy(savedAt = 9_000L))
+        assertEquals(listOf(corrected, tx(day(10))), merged.transactions, "更正前的那笔不能又回来")
+        assertEquals(merged, cloud.copy(savedAt = 9_000L).mergedWith(mine))
+        assertEquals(merged, merged.mergedWith(cloud))
+    }
+
+    @Test
+    fun sameSavedAtPicksTheSameCardOnBothDevices() {
+        val a = held.copy(cardInfo = CardInfo(balance = 1.0))
+        val b = held.copy(cardInfo = CardInfo(balance = 2.0))
+        assertEquals(a.mergedWith(b), b.mergedWith(a))
+    }
+
+    @Test
+    fun disconnectedDevicesKeepBothAndOnlyClaimTheOlderRange() {
         val phone = snapshot(day(1, 1), day(1, 6), 1_000L, day(5, 3))
         val tablet = snapshot(day(1), day(25), 2_000L, day(25))
         val merged = phone.mergedWith(tablet)
         assertEquals(merged, tablet.mergedWith(phone))
         assertEquals("2026-01-01", merged.rangeStart)
         assertEquals("2026-06-01", merged.rangeEnd, "不把中间缺的标成已有")
+        assertEquals(listOf(tx(day(25)), tx(day(5, 3))), merged.transactions, "平板那段也留着")
         assertEquals(2_000.0, merged.cardInfo.balance)
     }
 

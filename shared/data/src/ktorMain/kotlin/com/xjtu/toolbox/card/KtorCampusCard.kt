@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.LoginType
@@ -7,6 +8,8 @@ import com.xjtu.toolbox.auth.SiteCall
 import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.SiteReply
 import com.xjtu.toolbox.auth.channel
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.widget.BalanceCardStore
 import kotlin.time.Clock
@@ -18,7 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.datetime.LocalDate
 
-internal class KtorCampusCard private constructor(
+class KtorCampusCard private constructor(
     private val accounts: KtorAccounts,
     private val epoch: Long,
     private val store: KtorCardMemory,
@@ -65,7 +68,9 @@ private class KtorCardMemory(
     private val summarizeToday: (List<Transaction>, LocalDate) -> TodaySpendSummary?,
     private val onWidgetUpdated: () -> Unit,
 ) : CampusCardStore {
-    // Session IDs are transient. Never persist a user's transactions under a reusable file name.
+    /** 和安卓存在同名的一份里：随同步和存档走，删账号时一起清掉。 */
+    private val disk = owner?.let { keyValueStore("campus_card_data_cache" + AccountContext.suffixFor(it)) }
+    private var onDisk: String? = null
     private val cached = MutableStateFlow<CampusCardSnapshot?>(null)
     // Unscoped callers pass the exact same card back when their transactions arrive.
     private val pending = mutableListOf<Pair<CardInfo, Long>>()
@@ -80,11 +85,29 @@ private class KtorCardMemory(
     val snapshots: StateFlow<CampusCardSnapshot?> = cached.asStateFlow()
 
     fun current(accountId: String?): CampusCardSnapshot? = accounts.withIdentityLock {
-        cached.value?.takeIf { validOwner(accountId) }
+        if (!validOwner(accountId)) return@withIdentityLock null
+        reread()
+        cached.value
+    }
+
+    /** 首次读出存着的；同步或导入存档换掉了那份时也重读，不然下一次写会把合进来的盖掉。 */
+    private fun reread() {
+        val saved = runCatching { disk?.getString(KEY) }.getOrNull() ?: return
+        if (saved == onDisk) return
+        onDisk = saved
+        runCatching { AppJson.decodeFromString<CampusCardSnapshot>(saved) }.getOrNull()?.let { cached.value = it }
+    }
+
+    /** 存不进去时这次打开期间照样能看。 */
+    private fun hold(snapshot: CampusCardSnapshot) {
+        cached.value = snapshot
+        val text = AppJson.encodeToString(snapshot)
+        runCatching { disk?.putString(KEY, text) }.onSuccess { onDisk = text }
     }
 
     fun needsHomeLedger(accountId: String, from: LocalDate, to: LocalDate, nowMs: Long) = accounts.withIdentityLock {
         if (!validOwner(accountId)) return@withIdentityLock false
+        reread()
         val snapshot = cached.value ?: return@withIdentityLock true
         val at = ledgerAt ?: return@withIdentityLock true
         !snapshot.transactionsComplete || snapshot.rangeStart > from.toString() || snapshot.rangeEnd < to.toString() ||
@@ -97,14 +120,13 @@ private class KtorCardMemory(
     private fun updateBalance(card: CardInfo, at: Long) {
         val previous = cached.value
         if (previous == null || !sameBalance(previous.cardInfo, card)) ledgerAt = null
-        cached.value = previous?.copy(cardInfo = card, savedAt = at)
-            ?: CampusCardSnapshot(cardInfo = card, savedAt = at)
+        hold(previous?.copy(cardInfo = card, savedAt = at) ?: CampusCardSnapshot(cardInfo = card, savedAt = at))
         updateWidget(card, at, null)
     }
 
     /** 旧区间只把已存的流水往前接长，不改余额、版本和新鲜度。 */
     private fun extendBack(transactions: List<Transaction>, from: LocalDate, to: LocalDate) {
-        cached.value?.extendedBack(transactions.toList(), from, to)?.let { cached.value = it }
+        cached.value?.extendedBack(transactions.toList(), from, to)?.let(::hold)
     }
 
     private fun validOwner(accountId: String?) = owner != null && owner == accountId &&
@@ -118,6 +140,7 @@ private class KtorCardMemory(
             caller.ensureActive()
             // Equality allows the same request to complete after its own balance write.
             if (!validOwner(accountId) || request != null && request < writeRevision) return@withIdentityLock
+            reread()
             write()
         }
     }
@@ -229,7 +252,7 @@ private class KtorCardMemory(
             // An unavailable balance must not acquire a new timestamp from a successful ledger request.
             ledgerRevision = home ?: ++sequence
             ledgerAt = Clock.System.now().toEpochMilliseconds()
-            cached.value = previous.withTransactions(transactions.toList(), from, to)
+            hold(previous.withTransactions(transactions.toList(), from, to, at = Clock.System.now().toEpochMilliseconds()))
             updateSpending(transactions, from, to)
         }
     }
@@ -258,7 +281,7 @@ private class KtorCardMemory(
                 ) {
                     ledgerRevision = started
                     ledgerAt = at.takeIf { sameBalance(newer.cardInfo, card) }
-                    cached.value = newer.withTransactions(transactions.toList(), from, to)
+                    hold(newer.withTransactions(transactions.toList(), from, to, at))
                     updateSpending(transactions, from, to)
                 } else if (newer.cardInfo.account == card.account && !coversCurrentCardPeriod(to, today)) {
                     extendBack(transactions, from, to)
@@ -274,9 +297,15 @@ private class KtorCardMemory(
             }
             ledgerRevision = balanceRevision
             ledgerAt = at
-            cached.value = (cached.value?.copy(cardInfo = card, savedAt = at) ?: CampusCardSnapshot(cardInfo = card, savedAt = at))
-                .withTransactions(transactions.toList(), from, to)
+            hold(
+                (cached.value?.copy(cardInfo = card, savedAt = at) ?: CampusCardSnapshot(cardInfo = card, savedAt = at))
+                    .withTransactions(transactions.toList(), from, to, at),
+            )
             updateWidget(card, at, transactions.takeIf { today in from..to })
         }
+    }
+
+    private companion object {
+        const val KEY = "snapshot"
     }
 }

@@ -2,30 +2,15 @@ package com.xjtu.toolbox.termreport
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import com.xjtu.toolbox.attendance.AttendanceSource
-import com.xjtu.toolbox.attendance.TermCodeMapper
-import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.calendar.SchoolTerm
-import com.xjtu.toolbox.card.CampusCardSnapshot
-import com.xjtu.toolbox.card.CampusCardSource
-import com.xjtu.toolbox.data.l10n.DataStrings
-import com.xjtu.toolbox.fitness.FitnessSource
+import com.xjtu.toolbox.account.KtorAccounts
+import com.xjtu.toolbox.profile.StudentInfoCache
+import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.hello.HelloProfile
-import com.xjtu.toolbox.home.CachedHomeStat
-import com.xjtu.toolbox.home.HomeStat
-import com.xjtu.toolbox.jwapp.TermScore
-import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.hello.StudentEnrollment
 import com.xjtu.toolbox.profile.StudentFieldLevel
 import com.xjtu.toolbox.profile.StudentInfoDoc
-import com.xjtu.toolbox.schedule.JwxtScheduleSource
-import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import com.xjtu.toolbox.util.AppJson
-import com.xjtu.toolbox.util.campusDateTimeOf
-import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -35,16 +20,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withTimeoutOrNull
-import com.xjtu.toolbox.schedule.TermWeeks
-import com.xjtu.toolbox.settings.SettingsStore
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
 
-/*
- * 鸿蒙/Ktor 宿主与 `:feature:termreport` 之间的薄适配契约。
- * 数据模型（KnownTerm、TermStatus、StudentYears、TermMajorRecord、ProjectStory、TermReportMeta、
- * YearReportSchedule、MusicState、TERM_SONG_ID、YEAR_SONG_ID）全部直接复用 `:feature:termreport`。
- */
+/* 手账在 iOS、鸿蒙上的截图、分享和播放。数据和页面在 `:feature:termreport`。 */
 
 data class ReportImageExport(
     val savedCount: Int,
@@ -226,54 +203,6 @@ internal suspend fun playReportMusic(
     }
 }
 
-interface ReportDocuments {
-    fun read(name: String): String?
-    fun write(name: String, content: String)
-    fun remove(name: String)
-    fun names(): Set<String>
-}
-
-class ReportArchive(private val documents: ReportDocuments) {
-    fun saveTerm(code: String, html: String, meta: TermReportMeta?) {
-        documents.write("$code.html", html)
-        documents.remove("$code.txt")
-        if (meta != null) saveTermMeta(code, meta)
-    }
-
-    fun saveTermMeta(code: String, meta: TermReportMeta) {
-        runCatching { documents.write("$code.meta.json", AppJson.encodeToString(meta)) }
-    }
-
-    fun termMeta(code: String): TermReportMeta? = runCatching {
-        documents.read("$code.meta.json")?.let { AppJson.decodeFromString<TermReportMeta>(it) }
-    }.getOrNull()
-
-    fun readDocument(name: String): String? = documents.read(name)
-
-    fun writeDocument(name: String, content: String) {
-        if (name.isBlank()) return
-        documents.write(name, content)
-    }
-
-    fun removeDocument(name: String) {
-        if (name.isBlank()) return
-        documents.remove(name)
-    }
-
-    fun loadTerm(code: String): String? = documents.read("$code.html")
-
-    fun termCodes(): List<String> = documents.names().mapNotNull(::htmlName).sortedDescending()
-
-    fun saveYear(year: Int, html: String) = documents.write("$year.html", html)
-
-    fun loadYear(year: Int): String? = documents.read("$year.html")
-
-    fun years(): List<Int> = documents.names().mapNotNull { htmlName(it)?.toIntOrNull() }.sortedDescending()
-
-    private fun htmlName(name: String): String? =
-        name.takeIf { it.endsWith(".html") && it.length > ".html".length }?.removeSuffix(".html")
-}
-
 fun cachedStudentYears(
     profile: HelloProfile?,
     isCurrent: () -> Boolean = { true },
@@ -294,200 +223,11 @@ fun cachedStudentYears(
     return years.takeIf { isCurrent() }
 }
 
-interface ReportAnalysisEnv {
-    val reportAccountId: String?
-    val reportAccountType: AccountType
-    val reportDispatcher: CoroutineDispatcher get() = Dispatchers.Default
-
-    fun cache(account: String?): ScheduleCacheStore
-    suspend fun customCourseCount(account: String?, termCode: String): Int
-    fun fitness(account: String?): HomeStat?
-    fun installDate(): LocalDate?
-    fun majorHistory(account: String?): List<TermMajorRecord>
-    suspend fun cardSnapshot(account: String?): CampusCardSnapshot?
-    fun studentYears(account: String?): StudentYears? = null
-    fun birthday(account: String?): LocalDate? = null
-    suspend fun refreshStudentYears(account: String?): StudentYears? = null
-    fun rememberedReportTerms(): List<KnownTerm>
-    suspend fun reportTerms(history: Boolean): List<KnownTerm>
-    suspend fun projectStory(refresh: Boolean): ProjectStory?
-    fun termMeta(account: String?, code: String): TermReportMeta?
-}
-
-interface ReportFillEnv : ReportAnalysisEnv {
-    val postgraduateAttendance: Boolean get() = reportAccountType == AccountType.POSTGRADUATE
-
-    suspend fun attendanceForReport(): AttendanceSource?
-    suspend fun campusCardForReport(): CampusCardSource?
-    suspend fun fitnessForReport(): FitnessSource?
-    suspend fun scheduleForReport(): JwxtScheduleSource?
-    suspend fun gradesForReport(): List<TermScore>?
-    suspend fun fillReportSchedule(cache: ScheduleCacheStore, code: String, isCurrent: () -> Boolean): Boolean
-    fun rememberReportTerm(term: KnownTerm)
-    fun saveFitness(stat: HomeStat, account: String?)
-}
-
-interface ReportPageEnv : ReportFillEnv {
-    val calendar: TermReportCalendar
-    fun termArchive(account: String? = reportAccountId): ReportArchive
-    fun yearArchive(account: String? = reportAccountId): ReportArchive
-}
-
-private val reportTeachingTerm = Regex("""^\d{4}-\d{4}-[123]$""")
-
-class TermReportCalendar(
-    private val store: KeyValueStore,
-    private val fetchTerms: suspend () -> List<SchoolTerm>,
-) {
-    private fun read(key: String): List<KnownTerm> = runCatching {
-        AppJson.decodeFromString<List<KnownTerm>>(store.getString(key) ?: "[]")
-    }.getOrDefault(emptyList())
-
-    fun rememberedTerms(): List<KnownTerm> = read("terms")
-
-    fun cachedReportTerm(code: String): KnownTerm? =
-        rememberedTerms().firstOrNull { it.code == code }
-            ?: BUILTIN_TERMS.firstOrNull { it.code == code }
-            ?: read("resolved").firstOrNull { it.code == code }
-
-    suspend fun knownTerms(): List<KnownTerm> {
-        val remembered = rememberedTerms()
-        val source = try {
-            fetchTerms()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            emptyList()
-        }
-        val fetched = source.mapNotNull { t ->
-            val code = TermCodeMapper.termCodeOf(t.yearName, t.termName).ifBlank { return@mapNotNull null }
-            val weeksEnd = TermWeeks.dateOf(t.startDate, t.totalWeeks, 7)
-            KnownTerm(code, t.termName, t.startDate.toString(), maxOf(t.endDate, weeksEnd).toString(), t.totalWeeks)
-        }
-        val all = (remembered.filter { r -> fetched.none { it.code == r.code } } + fetched).sortedBy { it.start }.takeLast(16)
-        if (fetched.isNotEmpty()) store.putString("terms", AppJson.encodeToString(all))
-        return all
+/** 年级和学制：先看长期存着的，再看个人资料，没有再看智慧社区档案里的公开字段。 */
+internal fun KtorAccounts.studentYearsFor(epoch: Long, account: String): StudentYears? {
+    if (account.isBlank() || !ownsSession(epoch, account)) return null
+    StudentEnrollment.held(account)?.let { return StudentYears(it.year, it.schoolingYears) }
+    return cachedStudentYears(profileFor(epoch, account)?.value, { ownsSession(epoch, account) }) {
+        StudentInfoCache.cachedPublic(KeyValueScheduleCacheStore(StudentInfoCache.publicStore(account)))
     }
-
-    suspend fun knownTermsWithHistory(base: List<KnownTerm>? = null): List<KnownTerm> {
-        val calendar = base ?: knownTerms()
-        val extra = (BUILTIN_TERMS + read("resolved"))
-            .filter { e -> calendar.none { it.code == e.code } }.distinctBy { it.code }
-        return (calendar + extra).filter { reportTeachingTerm.matches(it.code) }.sortedBy { it.start }
-    }
-
-    fun rememberResolved(t: KnownTerm) {
-        if (!reportTeachingTerm.matches(t.code)) return
-        val all = (read("resolved").filter { it.code != t.code } + t).sortedBy { it.start }.takeLast(16)
-        runCatching { store.putString("resolved", AppJson.encodeToString(all)) }
-    }
-
-    suspend fun status(today: LocalDate, history: Boolean): TermStatus {
-        val all = knownTerms()
-        val candidates = if (history) {
-            knownTermsWithHistory(all).filter { it.code >= HISTORY_FLOOR && !it.code.endsWith("-3") }
-        } else all
-        return reportStatusFor(today, all, candidates)
-    }
-}
-
-private fun reportStatusFor(
-    today: LocalDate,
-    terms: List<KnownTerm>,
-    candidates: List<KnownTerm> = terms,
-): TermStatus {
-    val current = terms.firstOrNull { today >= it.startDate && today <= it.endDate }
-    return TermStatus(
-        ended = terms.filter { it.endDate < today }.maxByOrNull { it.start },
-        current = current?.let { it to ((today.toEpochDays() - it.startDate.toEpochDays()) / 7 + 1).toInt() },
-        allEnded = candidates.filter { it.endDate < today }.sortedByDescending { it.start },
-    )
-}
-
-private const val REPORT_STORY_URL = "https://dl.dzhz.top/project_story.json"
-
-internal fun parseProjectStory(text: String?): ProjectStory? {
-    if (text == null) return null
-    return try {
-        AppJson.decodeFromString<ProjectStory>(text).also { story ->
-            LocalDate.parse(story.date)
-            LocalDate.parse(story.born.take(10))
-            if (story.born.length > 10) LocalDateTime.parse(story.born)
-            story.releases.forEach { LocalDate.parse(it.d) }
-            story.stars.forEach { LocalDate.parse(it) }
-            story.firstIssue?.let { LocalDate.parse(it.date) }
-            story.hottestIssue?.date?.takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) }
-        }
-    } catch (_: IllegalArgumentException) {
-        null
-    }
-}
-
-internal suspend fun resolveProjectStory(
-    store: KeyValueStore,
-    refresh: Boolean,
-    fetch: suspend (String) -> String?,
-): ProjectStory? {
-    val online = if (refresh) try {
-        fetch(REPORT_STORY_URL)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        null
-    } else null
-    val current = parseProjectStory(online)
-    val cached = parseProjectStory(store.getString("json"))
-    val bundled = bundledProjectStory()
-    val latest = listOfNotNull(current, cached, bundled).maxByOrNull { LocalDate.parse(it.date) }
-    if (current != null && latest === current) store.putString("json", online)
-    return latest
-}
-
-suspend fun termReportHomeStat(
-    status: suspend (LocalDate) -> TermStatus,
-    hasYear: (Int) -> Boolean,
-    hasTerm: (String) -> Boolean,
-    today: LocalDate = todayOnCampus(),
-): HomeStat = annualHomeStat(today, hasYear) ?: semesterHomeStat(status(today), hasTerm)
-
-suspend fun cachedTermReportHomeStat(
-    calendar: TermReportCalendar,
-    hasYear: (Int) -> Boolean,
-    hasTerm: (String) -> Boolean,
-    now: Long,
-): CachedHomeStat? {
-    currentCoroutineContext().ensureActive()
-    val today = campusDateTimeOf(now).date
-    val stat = annualHomeStat(today, hasYear) ?: run {
-        val terms = calendar.rememberedTerms()
-        if (terms.isEmpty()) return null
-        val status = reportStatusFor(today, terms)
-        if (status.current == null && status.ended == null) return null
-        semesterHomeStat(status, hasTerm)
-    }
-    currentCoroutineContext().ensureActive()
-    return CachedHomeStat.throughCampusDay(stat, now)
-}
-
-private fun annualHomeStat(today: LocalDate, hasYear: (Int) -> Boolean): HomeStat? {
-    if (!SettingsStore().yearRecords) return null
-    val s = DataStrings.current
-    val year = YearReportSchedule.availableYear(today)
-    if (year >= 2026 && !hasYear(year)) return HomeStat(s.ktorReportAnnualTitle, s.ktorReportYearLabel(year))
-    val left = (YearReportSchedule.unlockDate(today.year).toEpochDays() - today.toEpochDays()).toInt()
-    if (today.year >= 2026 && left in 1..30) {
-        return HomeStat(
-            if (left == 1) s.ktorReportUnlockTomorrow else s.ktorReportUnlockDays(left),
-            s.ktorReportAnnualYearTitle(today.year),
-        )
-    }
-    return null
-}
-
-private fun semesterHomeStat(term: TermStatus, hasTerm: (String) -> Boolean): HomeStat {
-    val s = DataStrings.current
-    val ended = term.ended ?: return term.current?.let { (current, week) ->
-        HomeStat(s.ktorReportWeekProgress(week, current.weeks), s.ktorReportUnlockAfterTerm)
-    } ?: HomeStat(s.ktorReportNotReady, s.ktorReportGeneratedAfterTerm)
-    return HomeStat(if (hasTerm(ended.code)) s.ktorReportReviewable else s.ktorReportReady, ended.name)
 }

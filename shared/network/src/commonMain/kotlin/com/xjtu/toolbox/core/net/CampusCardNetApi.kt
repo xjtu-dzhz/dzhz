@@ -112,7 +112,7 @@ class CampusCardNetApi(
         val held = session?.takeIf { sessionOwner == accountId }
         sessionOwner = accountId
         session = (held?.copy(cardInfo = card, savedAt = now) ?: CampusCardSnapshot(cardInfo = card, savedAt = now))
-            .withTransactions(transactions, from, to)
+            .withTransactions(transactions, from, to, at = now)
     }
 
     /** 本次会话里最后落盘的那一份；刷新页面即失效。 */

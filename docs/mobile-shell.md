@@ -43,11 +43,11 @@
 | 公共 | `shared/navigation/.../nav/AppRoute.kt` | 声明路由；不带参数的加进 `simpleRoutes`，带参数的在 `appRouteOf` 里解析 |
 | 公共 | `shared/navigation/.../home/AppServices.kt`、`feature/home/.../HomeIcons.kt` | 要在首页和搜索里出现的，写名称、分类和图标 |
 | 安卓 | `app/.../nav/AppNavHost.kt` 的 `appPageEntries` | `page<路由>`，接数据 |
-| iOS | `ios/.../IosPages.kt`、`IosShell.kt` | `page<路由>()`，在 `IosPage` 加分支，并加进 `IOS_OPENABLE_ROUTE_IDS`；暂时做不了的写 `unsupported<路由>()` |
-| 桌面 | `desktop/.../ToolboxDesktopApp.kt` | 在 `DesktopPage` 那几组 `when` 里加分支，并加进 `DESKTOP_SUPPORTED_ROUTES`；暂时做不了的写 `NotPortedScreen` |
-| 网页 | `web/.../ToolboxWebApp.kt`、`WebSupport.kt` | 在 `AppPage` 那几组 `when` 里加分支，并加进 `openableRouteTypes`；暂时做不了的在 `WebSupport` 文件头写明原因 |
+| iOS、鸿蒙 | `data/src/ktorMain/.../mobile/KtorMobilePages.kt`、`KtorMobileShell.kt` | `page<路由>()`，在 `KtorPage` 加分支，并加进 `KTOR_OPENABLE_ROUTE_IDS`；要用系统能力的经 `KtorMobilePlatform` 由两端各自实现 |
+| 桌面 | `core/.../shell/AppCoreRouteDispatcher.kt`、`desktop/.../DesktopRoutePorts.kt` | 在分发器加分支，由 `DesktopRoutePorts` 接数据，并加进 `DESKTOP_SUPPORTED_ROUTES`；暂时做不了的写 `NotPortedScreen` |
+| 网页 | 同一个分发器、`web/.../WebRoutePorts.kt`、`WebSupport.kt` | 由 `WebRoutePorts` 接数据，并加进 `openableRouteTypes`；暂时做不了的在 `WebSupport` 文件头写明原因 |
 
-iOS 的插件运行页和 Web 页使用已安装插件的 ID，由 `PluginHomeServices.kt` 提供入口，`IosHome.kt` 将这些路由加入首页可打开的名单。插件详情和工具从其他页面带参数进入，在 `RouteRegistrationGuardTest.iosOpenedFromPages` 登记。
+iOS 的插件运行页和 Web 页使用已安装插件的 ID，由 `PluginHomeServices.kt` 提供入口，`KtorMobileHome.kt` 将这些路由加入首页可打开的名单。插件详情和工具从其他页面带参数进入，在 `RouteRegistrationGuardTest.iosOpenedFromPages` 登记。
 
 漏登记由测试拦下：安卓、iOS 是 `RouteRegistrationGuardTest`，桌面是 `DesktopRouteCoverageJvmTest`，网页是 `WebRouteCoverageTest`。`AppServices`、图标和桌面的 `DESKTOP_SUPPORTED_ROUTES` 没有测试，要自己看；最后一项漏了，桌面首页不显示入口。
 

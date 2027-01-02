@@ -33,7 +33,6 @@ import com.xjtu.toolbox.auth.CampusCardLogin
 import com.xjtu.toolbox.jwxt.JwxtFakeUpstream
 import com.xjtu.toolbox.auth.VenueLogin
 import com.xjtu.toolbox.auth.ensureSite
-import com.xjtu.toolbox.desktop.venue.DesktopSlideCaptchaHost
 import com.xjtu.toolbox.desktop.venue.encodeDesktopSlideResult
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.venue.CaptchaData

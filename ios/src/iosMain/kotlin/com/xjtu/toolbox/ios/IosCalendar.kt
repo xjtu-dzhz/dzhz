@@ -69,6 +69,9 @@ internal object IosCalendar : SystemCalendarAccess {
         override fun openSettings() = openIosSettings()
     }
 
+    /** 答复过而且没给，系统不再弹窗。 */
+    fun isBlocked(): Boolean = !hasPermission() && !canAsk()
+
     private fun canAsk() = status().let { it == EKAuthorizationStatusNotDetermined || it == EKAuthorizationStatusWriteOnly }
 
     private fun status(): Long = EKEventStore.authorizationStatusForEntityType(EKEntityType.EKEntityTypeEvent)

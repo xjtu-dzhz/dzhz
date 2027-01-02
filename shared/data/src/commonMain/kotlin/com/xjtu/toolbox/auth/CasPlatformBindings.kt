@@ -41,7 +41,7 @@ internal expect fun casUrlEncoded(value: String): String
 internal expect fun casService(url: String): String
 
 /** 安全解析 URL 字符串，格式非法时返回 null。 */
-internal expect fun casUrlOrNull(url: String): CasUrl?
+expect fun casUrlOrNull(url: String): CasUrl?
 
 /** 经 WebVPN 代理时还原原始 URL，直连时原样返回。 */
 internal expect fun casPlainUrl(url: CasUrl): CasUrl
@@ -77,7 +77,7 @@ internal expect val CasResponse.casUrl: CasUrl
 internal expect fun CasResponse.casResponseUrl(): CasUrl
 
 /** 读取响应体文本。 */
-internal expect fun CasResponse.casText(): String
+expect fun CasResponse.casText(): String
 
 /** 读取指定响应头的首个值。 */
 internal expect fun CasResponse.casHeader(name: String): String?

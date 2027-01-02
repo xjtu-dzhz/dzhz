@@ -234,6 +234,39 @@ class CampusCardViewModelTest {
     }
 
     @Test
+    fun `更正的一笔正好是取到的最后一笔，也不留成两笔`() {
+        val source = LedgerSource()
+        val vm = CampusCardViewModel(source, SavedStateHandle())
+        vm.awaitIdle()
+        vm.selectRange(TimeRange.ONE_YEAR)
+        vm.awaitIdle()
+        // 一页五十条，头一页就接上了，再多拉一页：第一百条正好是最后取到的
+        source.upstream[99] = source.upstream[99].copy(amount = -5.0)
+        vm.load()
+        vm.awaitIdle()
+        assertEquals(source.between(vm.range.first, vm.range.second), vm.transactions)
+    }
+
+    @Test
+    fun `两台设备的接不上：后一段不当成已经接上，中间的补回来`() {
+        val source = LedgerSource()
+        val today = todayOnCampus()
+        fun ago(days: Int) = today.minus(days, DateTimeUnit.DAY)
+        source.holdApart(ago(300) to ago(200), ago(60) to ago(1))
+        val vm = CampusCardViewModel(source, SavedStateHandle())
+        vm.awaitIdle()
+        vm.selectRange(TimeRange.ONE_YEAR)
+        vm.awaitIdle()
+        assertEquals(source.between(vm.range.first, vm.range.second), vm.transactions, "中间缺的也要有")
+    }
+
+    @Test
+    fun `八月报到的新生，休学过的，流水都从更早存起`() {
+        assertTrue(StudentEnrollment(2024, 4).keepCardSince <= LocalDate(2024, 8, 1))
+        assertTrue(StudentEnrollment(2024, 4).keepCardSince <= LocalDate(2023, 8, 15), "休学一年，年级记成了下一届")
+    }
+
+    @Test
     fun `学校清掉的旧流水，本机存着的还在`() {
         val source = LedgerSource()
         val vm = CampusCardViewModel(source, SavedStateHandle())
@@ -252,7 +285,7 @@ class CampusCardViewModelTest {
     fun `打开一次就把入学以来的流水都存下，页面仍只显示选的那段`() {
         val source = LedgerSource()
         val enrolledOn = todayOnCampus().minus(380, DateTimeUnit.DAY)
-        val vm = CampusCardViewModel(source, SavedStateHandle(), enrolledOn = enrolledOn)
+        val vm = CampusCardViewModel(source, SavedStateHandle(), keepSince = enrolledOn)
         vm.awaitIdle()
         runBlocking { withTimeout(5_000) { while (source.held?.rangeStart != enrolledOn.toString()) kotlinx.coroutines.delay(10) } }
         assertEquals(source.between(enrolledOn, todayOnCampus()), source.held?.transactions, "不缺不重")
@@ -307,6 +340,13 @@ class CampusCardViewModelTest {
 
         fun hold(from: LocalDate, to: LocalDate) {
             held = CampusCardSnapshot(CardInfo()).withTransactions(between(from, to), from, to)
+        }
+
+        /** 两台设备各存一段，中间没人取过。 */
+        fun holdApart(early: Pair<LocalDate, LocalDate>, late: Pair<LocalDate, LocalDate>) {
+            fun part(range: Pair<LocalDate, LocalDate>) =
+                CampusCardSnapshot(CardInfo()).withTransactions(between(range.first, range.second), range.first, range.second)
+            held = part(early).mergedWith(part(late))
         }
 
         fun between(from: LocalDate, to: LocalDate) =

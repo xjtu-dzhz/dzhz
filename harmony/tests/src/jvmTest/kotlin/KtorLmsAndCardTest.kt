@@ -14,6 +14,8 @@ import com.xjtu.toolbox.card.KtorCampusCard
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.card.TodaySpendSummary
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.widget.BalanceCardStore
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -48,6 +50,7 @@ class KtorLmsAndCardTest {
     private val store = AccountStore { vault }
     private val accountId = "lms-card-fixture-1"
     private val widgetDay = todayOnCampus()
+    private val ledgerStore get() = keyValueStore("campus_card_data_cache" + AccountContext.suffixFor(accountId))
 
     private val cookieVaults = mutableMapOf<String, SyntheticAccountVault>()
     private val accounts = KtorAccounts(
@@ -86,10 +89,12 @@ class KtorLmsAndCardTest {
     @BeforeTest fun setup() {
         AccountContext.activeAccountId = null
         BalanceCardStore(accountId).clear()
+        ledgerStore.clear()
     }
 
     @AfterTest fun cleanup() {
         BalanceCardStore(accountId).clear()
+        ledgerStore.clear()
         AccountContext.activeAccountId = originalAccount
         AccountContext.activeAccountType = originalType
         AccountContext.switchEpoch = originalEpoch
@@ -301,6 +306,26 @@ class KtorLmsAndCardTest {
         home.persistTransactions(emptyList(), widgetDay, widgetDay, accountId)
         assertEquals(listOf(first), card.homeSnapshot(accountId)?.transactions)
         assertEquals(25.0, card.homeSnapshot(accountId)?.cardInfo?.balance)
+    }
+
+    @Test fun transactionsSurviveRestartAndKeepWhatSyncMerged() = runBlocking {
+        val epoch = login()
+        val item = Transaction(time = "$widgetDay 12:00:00", amount = -7.0)
+        KtorCampusCard(accounts, epoch, accountId, { _, _ -> null })
+            .persist(CardInfo(balance = 28.0), listOf(item), widgetDay, widgetDay, accountId)
+
+        val reopened = KtorCampusCard(accounts, epoch, accountId, { _, _ -> null })
+        assertEquals(listOf(item), reopened.homeSnapshot(accountId)?.transactions)
+
+        // 同步把另一台的旧流水合了进来，之后再刷余额不能把它盖掉
+        val older = Transaction(time = "${widgetDay.minus(40, DateTimeUnit.DAY)} 12:00:00", amount = -3.0)
+        val merged = assertNotNull(reopened.homeSnapshot(accountId)).copy(
+            transactions = listOf(item, older), rangeStart = widgetDay.minus(40, DateTimeUnit.DAY).toString(),
+        )
+        ledgerStore.putString("snapshot", AppJson.encodeToString(merged))
+        reopened.persistCard(CardInfo(balance = 20.0), accountId)
+        assertEquals(listOf(item, older), reopened.homeSnapshot(accountId)?.transactions)
+        assertEquals(20.0, reopened.homeSnapshot(accountId)?.cardInfo?.balance)
     }
 
     @Test fun lateDetailResultsCannotRestoreAnOlderBalanceOrLedger() = runBlocking {

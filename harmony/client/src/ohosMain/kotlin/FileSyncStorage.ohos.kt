@@ -348,6 +348,8 @@ internal fun createHarmonyRemoteBackupHost(
         override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult =
             withContext(Dispatchers.IO) {
                 val target = synchronized(previewLock) { previews.take(plan, AccountContext.switchEpoch) }
+                // 替换只针对这台手机，留着同步基线会让下次同步把备份里没有的从云端也删掉
+                if (plan.mode == ArchiveImportMode.MIRROR) forgetHarmonySyncHistory()
                 StoreArchive.apply(plan, target)
             }
 

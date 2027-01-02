@@ -145,7 +145,7 @@ fun CampusCardScreen(
         CampusCardViewModel(
             source, savedState(), onBalanceChanged, owner = owner,
             rangeYears = enrollment?.cardRangeYears(todayOnCampus()) ?: 1,
-            enrolledOn = enrollment?.enrolledOn,
+            keepSince = enrollment?.keepCardSince,
         )
     }
     if (!owner.isCurrent()) return

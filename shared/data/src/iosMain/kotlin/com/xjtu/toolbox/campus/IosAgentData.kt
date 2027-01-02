@@ -170,7 +170,7 @@ class IosAgentCampus(private val session: IosCampusSession) {
     val venues: VenueSource = AppVenueSource(site(LoginType.VENUE), canBook = false)
 
     /** 学堂的只读一面：课程、待办、活动详情，加上按需读附件。 */
-    val lms: LmsSource = session.silentLms()
+    val lms: LmsSource = session.lms()
 
     /** 图书馆只读：不切校区、不碰预约。 */
     fun libraryReader(): LibraryService = library.silentReader()

@@ -7,7 +7,7 @@ import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import io.ktor.http.appendPathSegments
 
-internal object FacultyUrls {
+object FacultyUrls {
     private const val SEARCH_DOMAIN = "faculty.xjtu.edu.cn"
     private const val HOMEPAGE_DOMAIN = "gr.xjtu.edu.cn"
     const val FACULTY_HOST = "https://$SEARCH_DOMAIN"

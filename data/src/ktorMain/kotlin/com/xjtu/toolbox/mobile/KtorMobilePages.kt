@@ -1,13 +1,18 @@
 package com.xjtu.toolbox.mobile
 
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.ViewModelStore
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.feedback.EmptyState
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.ViewModel
+import com.xjtu.toolbox.schedule.CustomCourseDraft
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -81,7 +86,6 @@ import com.xjtu.toolbox.account.ProfileScreen
 import com.xjtu.toolbox.account.rememberProfileAvatar
 import com.xjtu.toolbox.account.coupons
 import com.xjtu.toolbox.account.degree
-import com.xjtu.toolbox.account.ktorFitnessSource
 import com.xjtu.toolbox.account.textbookLibrary
 import com.xjtu.toolbox.account.textbooks
 import com.xjtu.toolbox.agent.AgentForward
@@ -130,10 +134,8 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.faculty.FacultyDirectSource
 import com.xjtu.toolbox.faculty.FacultyKtor
 import com.xjtu.toolbox.faculty.FacultyScreen
-import com.xjtu.toolbox.feedback.AppFeedbackSource
 import com.xjtu.toolbox.feedback.FeedbackScreen
 import com.xjtu.toolbox.feedback.FeedbackStore
-import com.xjtu.toolbox.fitness.FitnessScreen
 import com.xjtu.toolbox.game.GamesScreen
 import com.xjtu.toolbox.game.MergeDisplay
 import com.xjtu.toolbox.game.blocks.BlocksScreen
@@ -146,8 +148,10 @@ import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
 import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
-import com.xjtu.toolbox.home.MobileHomeSummaries
-import com.xjtu.toolbox.home.mobileCouponSummary
+import com.xjtu.toolbox.home.HomeStat
+import com.xjtu.toolbox.home.HomeStatStore
+import com.xjtu.toolbox.home.couponEntry
+import com.xjtu.toolbox.home.publishCoupons
 import com.xjtu.toolbox.iclassface.IclassfaceScreen
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxScreen
@@ -237,22 +241,17 @@ import com.xjtu.toolbox.ui.components.ReportToPidai
 import com.xjtu.toolbox.ui.components.pidaiSnapshot
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.glass.LocalGlassStyle
-import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.nav.PageEntries
 import io.github.dzhz.ui.nav.PageTransition
 import io.github.dzhz.ui.page.LocalPageVisible
 import com.xjtu.toolbox.account.l10n.AccountStrings
 import com.xjtu.toolbox.campus.l10n.CampusStrings
-import io.github.dzhz.ui.background.ImageCropContent
 import io.github.dzhz.ui.background.LocalWallpaperBackdrop
 import io.github.dzhz.ui.background.pageBackgroundColor
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.live.glassBackdrop
 import io.github.dzhz.ui.glass.live.rememberGlassBackdrop
@@ -347,8 +346,8 @@ internal fun PageEntries.ktorPageEntries(
     page<AppRoute.Plugins>()
     page<AppRoute.PluginDetail>()
 
-    unsupported<AppRoute.Plugin>()
-    unsupported<AppRoute.PluginTools>()
+    page<AppRoute.Plugin>()
+    page<AppRoute.PluginTools>()
 }
 
 private class KtorEntries(
@@ -433,7 +432,40 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
         is AppRoute.Jiaocai1Reader -> KtorTextbookReaderPage(context, route)
         is AppRoute.DownloadManager -> KtorDownloadsPage(context, route)
 
-        is AppRoute.Browser -> KtorBrowserPage(context, route)
+        is AppRoute.Browser -> {
+            val workspace = context.workspace
+            if (workspace.isDemo) KtorNoDemoPage(browserHost(route.url), context)
+            else {
+                val handoff = remember(workspace, route) {
+                    if (route.external || workspace.isGuest || !workspace.isCurrent()) null
+                    else KtorBrowserHandoffBus.consume(workspace.epoch, route.url)
+                }
+                val open = {
+                    workspace.platform.browser.openPage(
+                        KtorBrowserOpenSpec(
+                            startUrl = route.url,
+                            thenUrl = route.then,
+                            staticLink = route.external,
+                            epoch = workspace.epoch,
+                            accountId = workspace.accountId.takeUnless { workspace.isGuest },
+                            handoff = handoff,
+                        ),
+                        workspace.lmsIdentity,
+                    )
+                }
+                val page = if (workspace.platform.browser.keepsPages) {
+                    viewModel(key = route.id) { KeptBrowserPage(open()) }.page
+                } else remember(workspace, route) { open() }
+                KtorEmbeddedBrowserView(
+                    page = page,
+                    workspace = workspace,
+                    onBack = context.back,
+                    onAskAgent = if (!ktorSettings.agentEnabled) null else { forward ->
+                        context.forwardToAgent(forward)
+                    },
+                )
+            }
+        }
         is AppRoute.OfficialServices -> KtorOfficialServicesPage(context, route.find)
         AppRoute.WebVpnConverter -> WebVpnConverterScreen(
             codec = context.workspace.vpn,
@@ -498,6 +530,23 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
                     )
                 },
             )
+        }
+
+        is AppRoute.Plugin -> {
+            val plugins = rememberKtorPlugins(context)
+            if (plugins.supportsJsPlugins) {
+                context.platform.HostSlot(KtorHostSlot.PluginJs(route.pluginId, route.page, context.back))
+            } else {
+                KtorUnsupportedScreen(route, context.back)
+            }
+        }
+        is AppRoute.PluginTools -> {
+            val plugins = rememberKtorPlugins(context)
+            if (plugins.supportsJsPlugins) {
+                context.platform.HostSlot(KtorHostSlot.PluginTools(route.pluginId, context.back))
+            } else {
+                KtorUnsupportedScreen(route, context.back)
+            }
         }
 
         else -> KtorUnsupportedScreen(route, context.back)
@@ -627,6 +676,8 @@ internal fun KtorAgentContent(
     header: AgentPageHeader,
 ) {
     val handle = workspace.agent
+    val pluginRequests by KtorPluginsSignal.state.collectAsState()
+    LaunchedEffect(workspace, pluginRequests) { workspace.platform.consumePluginHandoff() }
     val inPanel = LocalAgentPanel.current != null
     val scope = rememberCoroutineScope()
     val voice = rememberKtorMobileAgentVoice(workspace)
@@ -664,6 +715,11 @@ internal fun KtorAgentContent(
 @Composable
 internal fun KtorScheduleContent(context: KtorPageContext, frame: PageFrame, header: SchedulePageHeader) {
     val workspace = context.workspace
+    val pluginRequests by KtorPluginsSignal.state.collectAsState()
+    var pendingDraft by remember(workspace) { mutableStateOf<CustomCourseDraft?>(null) }
+    LaunchedEffect(workspace, pluginRequests) {
+        workspace.platform.consumePluginScheduleDraft()?.let { pendingDraft = it }
+    }
     val windowSize = LocalWindowInfo.current.containerSize
     val screen = remember(windowSize) {
         if (windowSize.width > 0 && windowSize.height > 0) windowSize else IntSize(1080, 2400)
@@ -678,6 +734,8 @@ internal fun KtorScheduleContent(context: KtorPageContext, frame: PageFrame, hea
             contentTopPadding = frame.topPadding,
             topAppBarScrollBehavior = frame.scrollBehavior,
             onNavigate = context.open,
+            pendingCustomDraft = pendingDraft,
+            onConsumeCustomDraft = { pendingDraft = null },
             wallpaperEditor = if (workspace.isDemo) null else { courses, week, onDismiss ->
                 ScheduleWallpaperEditor(
                     courses = courses,
@@ -928,6 +986,11 @@ private fun rememberKtorInlineLogin(workspace: KtorWorkspace, loggedIn: Boolean)
     )
 }
 
+/** 跟着页面栈走的网页：这一页真正离开时才关。 */
+private class KeptBrowserPage(val page: MobileEmbeddedBrowserPage) : ViewModel() {
+    override fun onCleared() = page.release()
+}
+
 private class KtorProfileIdentity(val profile: HelloProfile?, val avatar: ProfileAvatarState?)
 
 @Composable
@@ -1110,6 +1173,13 @@ private fun KtorSchoolCoursePage(context: KtorPageContext) {
 private fun KtorJudgePage(context: KtorPageContext) {
     val s = DataStrings.current
     if (context.isDemo) return KtorNoDemoPage(s.ktorPageJudge, context)
+    if (context.workspace.accountType == AccountType.POSTGRADUATE) {
+        // 研究生评教是另一个系统，只有安卓接了
+        PageScaffold(title = s.ktorPageJudge, onBack = context.back) { page ->
+            EmptyState(title = s.ktorJudgePgUnsupported, subtitle = s.ktorJudgePgUnsupportedHint, modifier = Modifier.fillMaxSize().padding(top = page.top))
+        }
+        return
+    }
     KtorSiteGate(context, LoginType.QMS) { workspace ->
         val vm: JudgeViewModel<QmsQuestionnaire> = viewModel(key = "judge-qms-${workspace.epoch}") {
             JudgeViewModel(workspace.accounts.judge(workspace.epoch)) { unfinished, finished ->
@@ -1123,9 +1193,9 @@ private fun KtorJudgePage(context: KtorPageContext) {
                     if (total > 0) {
                         val value = if (unfinished == 0) strings.ktorPagesJudgeAllDone else strings.ktorPagesJudgePendingCount(unfinished, total)
                         val detail = if (unfinished == 0) strings.ktorPagesJudgeTermDone else strings.ktorPagesJudgeTotalCount(total)
-                        MobileHomeSummaries.push(workspace.cache, AppRoute.Judge, value, detail)
+                        HomeStatStore(workspace.cache).push(AppRoute.Judge, HomeStat(value, detail))
                     } else {
-                        workspace.cache.dropJson(MobileHomeSummaries.summaryKey(AppRoute.Judge.id))
+                        HomeStatStore(workspace.cache).push(AppRoute.Judge, null)
                     }
                     KtorSignals.requestHomeRefresh()
                 }
@@ -1212,9 +1282,7 @@ private fun KtorCampusCardPage(context: KtorPageContext) {
             glass = LocalGlassStyle.current,
             onOpenCoupon = { context.open(AppRoute.Coupon) },
             couponStat = {
-                MobileHomeSummaries.read(context.workspace.cache, AppRoute.Coupon.id)?.let {
-                    com.xjtu.toolbox.card.CouponEntryStat(it.value, it.detail, it.count ?: 0)
-                } ?: com.xjtu.toolbox.card.CouponEntryStat()
+                HomeStatStore(context.workspace.cache).couponEntry() ?: com.xjtu.toolbox.card.CouponEntryStat()
             },
             mealReportExport = context.platform.media.mealReportExport(context.workspace::isCurrent),
         )
@@ -1236,9 +1304,7 @@ private fun KtorCampusCardPage(context: KtorPageContext) {
             onCacheUpdated = { KtorSignals.requestHomeRefresh() },
             onBalanceChanged = { workspace.platform.refreshWidgets("card") },
             couponStat = {
-                MobileHomeSummaries.read(workspace.cache, AppRoute.Coupon.id)?.let {
-                    com.xjtu.toolbox.card.CouponEntryStat(it.value, it.detail, it.count ?: 0)
-                }
+                HomeStatStore(workspace.cache).couponEntry()
             },
             mealReportExport = workspace.platform.media.mealReportExport(workspace::isCurrent),
         )
@@ -1259,9 +1325,9 @@ internal fun KtorPaymentCodeOverlay(router: AppRouter, context: KtorPageContext,
             onBack = close,
             asCard = true,
         ) {
-            DisposableEffect(workspace) {
+            LifecycleResumeEffect(workspace) {
                 val release = workspace.platform.acquireWindowBrightness()
-                onDispose(release)
+                onPauseOrDispose { release() }
             }
             Box(Modifier.sensitive()) {
                 PaymentCodeScreen(
@@ -1284,11 +1350,8 @@ private fun KtorCouponPage(context: KtorPageContext) {
             source = remember(workspace) { workspace.accounts.coupons(workspace.epoch, interactive = true) },
             onBack = context.back,
             onSummary = { value, detail, count ->
-                val summary = mobileCouponSummary(value, detail, count) {
-                    MobileHomeSummaries.read(workspace.cache, AppRoute.Coupon.id)?.count
-                }
                 workspace.publishIfCurrent {
-                    MobileHomeSummaries.push(workspace.cache, AppRoute.Coupon, summary)
+                    HomeStatStore(workspace.cache).publishCoupons(value, detail, count)
                     KtorSignals.requestHomeRefresh()
                 }
             },
@@ -1486,7 +1549,14 @@ private fun KtorNotificationPage(context: KtorPageContext) {
             val paneContext = remember(context, close) {
                 KtorPageContext(context.workspace, close, context.open, context.navigator, context.tabs, context.tabId)
             }
-            KtorBrowserPage(paneContext, AppRoute.Browser(link))
+            // 每篇文章的网页各归各的，换一篇就关掉上一篇
+            key(link) {
+                val owner = remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
+                DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+                CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                    KtorPage(paneContext, AppRoute.Browser(link))
+                }
+            }
         },
     )
 }
@@ -1593,10 +1663,12 @@ private fun KtorLmsPage(context: KtorPageContext, route: AppRoute.Lms) {
                                     staticLink = false,
                                     epoch = workspace.epoch,
                                     accountId = workspace.accountId,
+                                    pageFilter = com.xjtu.toolbox.lms.LmsClassroomTask.Companion::allowsPage,
                                 ),
                                 workspace.lmsIdentity,
                             )
                         }
+                        DisposableEffect(page) { onDispose { page.release() } }
                         KtorEmbeddedBrowserView(page, workspace, onClose, classroom = true)
                     } else {
                         LaunchedEffect(task.url) {
@@ -1788,7 +1860,7 @@ private fun KtorDownloadsPage(context: KtorPageContext, route: AppRoute.Download
         KtorPageBox { ErrorState(DataStrings.current.ktorSessionExpired, onRetry = null, modifier = Modifier.fillMaxSize()) }
         return
     }
-    val files = workspace.exportedFiles
+    val files = remember(workspace) { workspace.platform.media.downloadedFiles(workspace.epoch, workspace.accountId) }
     var playing by remember(replays) { mutableStateOf<VideoPlayRequest?>(null) }
     val player = remember(replays) {
         workspace.platform.media.createVideoPlayer(allowLocalReplay = replays::canPlayLocal, ownsAccount = workspace::isCurrent)
@@ -1816,37 +1888,6 @@ private fun KtorWorkspace.openPublicLink(target: String?) {
         return
     }
     scope.launch { if (isCurrent()) platform.openExternalBrowser(target) }
-}
-
-@Composable
-private fun KtorBrowserPage(context: KtorPageContext, route: AppRoute.Browser) {
-    val workspace = context.workspace
-    if (workspace.isDemo) return KtorNoDemoPage(browserHost(route.url), context)
-    val handoff = remember(workspace, route) {
-        if (route.external || workspace.isGuest || !workspace.isCurrent()) null
-        else KtorBrowserHandoffBus.consume(workspace.epoch, route.url)
-    }
-    val page = remember(workspace, route) {
-        workspace.platform.browser.openPage(
-            KtorBrowserOpenSpec(
-                startUrl = route.url,
-                thenUrl = route.then,
-                staticLink = route.external,
-                epoch = workspace.epoch,
-                accountId = workspace.accountId.takeUnless { workspace.isGuest },
-                handoff = handoff,
-            ),
-            workspace.lmsIdentity,
-        )
-    }
-    KtorEmbeddedBrowserView(
-        page = page,
-        workspace = workspace,
-        onBack = context.back,
-        onAskAgent = if (!ktorSettings.agentEnabled) null else { forward ->
-            context.forwardToAgent(forward)
-        },
-    )
 }
 
 internal fun buildBrowserAgentForward(
@@ -1909,7 +1950,8 @@ internal fun KtorEmbeddedBrowserView(
         }
     }
     LaunchedEffect(page, dark, page.bounds, ready) { if (ready) page.updateArea(dark) }
-    BackHandler(enabled = visible.value, onBack = onBack)
+    DisposableEffect(page) { onDispose { page.hidden() } }
+    BackHandler(enabled = visible.value) { if (!page.back()) close() }
     Column(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) {
         if (!classroom) {
             MobileBrowserToolbar(
@@ -1940,11 +1982,15 @@ internal fun KtorEmbeddedBrowserView(
                 page.bounds = coords.boundsInWindow()
             },
         ) {
+            workspace.platform.HostSlot(KtorHostSlot.Browser(page, Modifier.fillMaxSize()))
             page.failure?.let { msg ->
+                val original = page.failureUrl(workspace.vpn)
+                val viaVpn = page.failureVpnUrl
                 MobileBrowserError(
                     message = msg,
-                    retry = page::retry,
-                    openOriginal = openOriginal,
+                    retry = if (page.canRetry) page::retry else null,
+                    openOriginal = original?.let { link -> { workspace.openPublicLink(link) } },
+                    openInWebVpn = viaVpn?.let { link -> { page.load(link) } },
                 )
             }
         }
@@ -2168,6 +2214,7 @@ private fun KtorMergeGamePage(context: KtorPageContext) {
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .onGloballyPositioned { bounds = it.boundsInWindow() }
         ) {
+            context.platform.HostSlot(KtorHostSlot.GameSurface(surface, Modifier.fillMaxSize()))
             if (visible && !surface.ready) {
                 LoadingState(message = null, modifier = Modifier.fillMaxSize())
             }

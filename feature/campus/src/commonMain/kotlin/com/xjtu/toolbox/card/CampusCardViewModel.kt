@@ -73,6 +73,12 @@ internal fun StudentEnrollment.cardRangeYears(today: LocalDate): Int =
 internal val StudentEnrollment.enrolledOn: LocalDate get() = LocalDate(year, 9, 1)
 
 /**
+ * 流水从哪天存起。新生八月就报到、用上了卡；休学或留级后年级会往后改，所以再往前放一年。
+ * 多查一段没有流水的日子不碍事，漏掉的等学校清了就再也取不到。
+ */
+internal val StudentEnrollment.keepCardSince: LocalDate get() = LocalDate(year - 1, 8, 1)
+
+/**
  * 「自定义」子菜单里的常用区间。学期按学年对半分（9–2 月秋季、3–8 月春季）：
  * 假期不刷卡，多算进来的几周不影响统计。
  */
@@ -151,8 +157,8 @@ internal class CampusCardViewModel(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val owner: CardPageOwner = CardPageOwner(),
     rangeYears: Int = 1,
-    /** 入学那天；有了才在后台把更早的流水存下来，见 [keepEarlier]。 */
-    private val enrolledOn: LocalDate? = null,
+    /** 有了才在后台把这天以来的流水存下来，见 [keepEarlier]。 */
+    private val keepSince: LocalDate? = null,
 ) : ViewModel() {
     private var keepingEarlier = false
 
@@ -293,9 +299,9 @@ internal class CampusCardViewModel(
                     val card = info.getOrNull()
                     if (card == null) request.persistTransactions(list, from, end, accountId)
                     else request.persist(card, list, from, end, accountId)
-                    if (enrolledOn != null && !keepingEarlier) {
+                    if (keepSince != null && !keepingEarlier) {
                         keepingEarlier = true
-                        viewModelScope.launch { keepEarlier(enrolledOn) }
+                        viewModelScope.launch { keepEarlier(keepSince) }
                     }
                 }
                 if (!isCurrent || switched()) return@restart
@@ -351,16 +357,17 @@ internal class CampusCardViewModel(
         val heldStart = held.start
         val from = maxOf(start, heldStart)
         val kept = cached.transactions
-        val known = kept.mapTo(HashSet()) { it.uniqueKey() }
+        // 两台设备的接不上时，存着的那段之后还有另一段，中间缺着：碰到它不能停，要一直拉到存着的那段
+        val known = kept.filter { it.time.take(10) <= held.endInclusive.toString() }.mapTo(HashSet()) { it.uniqueKey() }
         var total = 0
         val fresh = transactionsUntilKnown(from, end, maxPages = 400, pageSize = PAGE_SIZE, onTotal = { total = it }) { it.uniqueKey() in known }
         val freshKeys = fresh.mapTo(HashSet()) { it.uniqueKey() }
-        // 取到的最后一页可能只含同一秒里的一部分，那一秒的按内容认
         val oldest = fresh.minOfOrNull { it.time }
-        var recent = fresh.distinctBy { it.uniqueKey() } +
-            kept.filter { oldest == null || it.time < oldest || it.time == oldest && it.uniqueKey() !in freshKeys }
-        // 服务端的条数比手里的多：离线终端晚传的一笔排在很后面，没拉到，整段重对一遍
-        if (recent.size < total) {
+        var recent = fresh.distinctBy { it.uniqueKey() } + kept.filter { oldest == null || it.time < oldest }
+        // 取到的最后一秒和存着的对不上：可能学校更正了，也可能这一秒有几笔、只取到一部分
+        val unsure = kept.any { it.time == oldest && it.uniqueKey() !in freshKeys }
+        // 服务端的条数比手里的多：离线终端晚传的一笔排在很后面，没拉到。两种都整段重对一遍
+        if (unsure || recent.count { tx -> tx.date()?.let { it in from..end } == true } < total) {
             val all = allTransactions(from, end, maxPages = 400)
             recent = all + kept.notCoveredBy(all, end)
         }

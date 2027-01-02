@@ -338,7 +338,7 @@ internal class LmsReplayTransfer(
 }
 
 /** 任务存储不包含媒体地址、查询串或原始文件键。 */
-internal fun lmsReplayTaskKey(activityId: Int, video: LmsReplayVideo): String? {
+fun lmsReplayTaskKey(activityId: Int, video: LmsReplayVideo): String? {
     val url = video.fileDownloadUrl ?: return null
     if (activityId <= 0) return null
     val videoKey = when {

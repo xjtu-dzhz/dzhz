@@ -331,5 +331,7 @@
   "lobby_bluetooth_permission": "联机通过蓝牙连接，请允许岱宗盒子使用蓝牙（部分手机上叫「附近设备」）。",
   "lobby_connect_failed": "连接失败",
   "lobby_qr_failed": "二维码生成失败，请稍后重试。",
-  "lobby_qr_desc": "联机对局二维码"
+  "lobby_qr_desc": "联机对局二维码",
+  "shell_not_ported_title": "这一端还没有这一屏",
+  "shell_not_ported_body": "当前平台暂未接入这个功能。"
 }

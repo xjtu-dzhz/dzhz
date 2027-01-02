@@ -207,7 +207,7 @@ internal object QrGridSampler {
 }
 
 /** 「这一帧里没有码」（zxing 的 `NotFoundException`）。 */
-internal class QrNotFoundException : Exception()
+class QrNotFoundException : Exception()
 
 /** 「找到了码，但版本/格式信息读不通」（zxing 的 `FormatException`）。 */
 internal class QrFormatException : Exception()

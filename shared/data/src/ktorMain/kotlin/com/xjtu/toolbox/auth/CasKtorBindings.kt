@@ -83,7 +83,7 @@ internal actual fun CasUrl.casParameter(key: String): String? = parameters[key]
 internal actual fun CasUrl.casLastParameter(key: String): String? = parameters.getAll(key)?.lastOrNull()
 internal actual fun casService(url: String): String = Url(url).parameters["service"].orEmpty()
 internal actual fun casUrlEncoded(value: String): String = value.encodeURLParameter(spaceToPlus = true)
-internal actual fun casUrlOrNull(url: String): CasUrl? = runCatching { Url(url) }.getOrNull()
+actual fun casUrlOrNull(url: String): CasUrl? = runCatching { Url(url) }.getOrNull()
 internal actual fun casPlainUrl(url: CasUrl): CasUrl = url
 internal actual fun casAtSite(url: String, host: String): Boolean =
     casUrlOrNull(url)?.let { it.isCasOrigin() && it.host.equals(host, ignoreCase = true) } == true
@@ -138,7 +138,7 @@ actual class CasResponse internal constructor(
 
 internal actual val CasResponse.casUrl: CasUrl get() = finalUrl
 internal actual fun CasResponse.casResponseUrl(): CasUrl = finalUrl
-internal actual fun CasResponse.casText(): String = text
+actual fun CasResponse.casText(): String = text
 internal actual fun CasResponse.casHeader(name: String): String? = headers[name]
 internal actual fun CasResponse.casHeaders(name: String): List<String> {
     val values = headers.getAll(name).orEmpty()
@@ -338,7 +338,7 @@ internal fun isSchoolCookieHost(raw: String): Boolean {
     return host.length <= 253 && host.all { it.code < 128 } && universityHost.matches(host)
 }
 
-internal fun isSchoolCookieSubdomain(raw: String): Boolean {
+fun isSchoolCookieSubdomain(raw: String): Boolean {
     val host = raw.trim().lowercase().removeSuffix(".")
     return host.endsWith(".xjtu.edu.cn") && isSchoolCookieHost(host)
 }

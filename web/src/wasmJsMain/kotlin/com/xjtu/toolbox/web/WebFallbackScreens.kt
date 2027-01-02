@@ -31,6 +31,8 @@ import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.ServiceCategory
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.shell.ShellGapNote
+import com.xjtu.toolbox.shell.ShellUnavailableScreen
 import com.xjtu.toolbox.web.l10n.WebStrings
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
@@ -74,26 +76,13 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSet
     }
 }
 
-/** 网页版打不开的那一屏：标题 + 一句说明 + 可选的动作。 */
+/** 网页版打不开的那一屏：复用 `:core` 的 [ShellUnavailableScreen]。 */
 @Composable
 internal fun WebUnavailableScreen(
     title: String,
     why: String,
     actions: @Composable ColumnScope.() -> Unit = {},
-) {
-    val cs = DzhzTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(title, color = cs.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
-        Text(why, color = cs.muted, fontSize = TextSizes.Note)
-        actions()
-    }
-}
+) = ShellUnavailableScreen(title = title, lines = listOf(why), actions = actions)
 
 /**
  * 支持清单（`WebSupport.openableRouteIds`）上有这一条、`AppPage` 却没有它的分支：清单与 `when` 分支
@@ -178,14 +167,9 @@ private fun ServiceEntryRow(service: AppService, onNavigate: (WebTarget) -> Unit
     }
 }
 
-/** 一屏顶部的缺口说明。 */
+/** 一屏顶部的缺口说明：复用 `:core` 的 [ShellGapNote]。 */
 @Composable
-internal fun WebGapNote(text: String) {
-    val cs = DzhzTheme.colors
-    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), padding = PaddingValues(10.dp)) {
-        Text(text, color = cs.muted, fontSize = TextSizes.Note)
-    }
-}
+internal fun WebGapNote(text: String) = ShellGapNote(text)
 
 /**
  * 这一屏只认 serve 契约的端点（docs/api-contract.md）；当前后端是 campus-api 形态（凭据托管在

@@ -1,5 +1,16 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.media.DownloadedFilesHost
+import com.xjtu.toolbox.account.AccountsController
+import com.xjtu.toolbox.schedule.ScheduleStorage
+import com.xjtu.toolbox.schedule.PrivateScheduleStorage
+import com.xjtu.toolbox.termreport.TermReportHost
+import com.xjtu.toolbox.termreport.TermReportEnv
+import com.xjtu.toolbox.termreport.ReportFiles
+import com.xjtu.toolbox.schedule.CustomCourseDraft
+import com.xjtu.toolbox.error.SessionExpiredFailure
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.Lifecycle
@@ -24,7 +35,6 @@ import com.xjtu.toolbox.bulletin.MobileUpdates
 import com.xjtu.toolbox.calendar.CalendarImageSaveResult
 import com.xjtu.toolbox.calendar.CalendarImageSource
 import com.xjtu.toolbox.calendar.SchoolCalendarImage
-import com.xjtu.toolbox.card.KtorCampusCard
 import com.xjtu.toolbox.card.MealReportExport
 import com.xjtu.toolbox.community.CommunityActivityKind
 import com.xjtu.toolbox.data.l10n.DataStrings
@@ -35,9 +45,6 @@ import com.xjtu.toolbox.feedback.FeedbackSource
 import com.xjtu.toolbox.game.MergeDisplay
 import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.home.AppService
-import com.xjtu.toolbox.home.CachedHomeStat
-import com.xjtu.toolbox.home.HomeStat
-import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.jiaocai1.Jiaocai1PageDisk
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfRecord
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfStore
@@ -72,7 +79,6 @@ import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamItem
-import com.xjtu.toolbox.schedule.KtorScheduleHost
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
 import com.xjtu.toolbox.schedule.SystemCalendarWriter
@@ -81,11 +87,6 @@ import com.xjtu.toolbox.settings.DynamicScheduleControls
 import com.xjtu.toolbox.settings.IcsPicker
 import com.xjtu.toolbox.sports.MobileSportsRunController
 import com.xjtu.toolbox.sports.SportsRunThemeColors
-import com.xjtu.toolbox.termreport.MusicOutput
-import com.xjtu.toolbox.termreport.ProjectStory
-import com.xjtu.toolbox.termreport.ReportPageEnv
-import com.xjtu.toolbox.termreport.ReportViewerSurface
-import com.xjtu.toolbox.termreport.TermReportCalendar
 import com.xjtu.toolbox.zyxf.ZyxfBrowseHost
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -160,6 +161,8 @@ internal data class KtorBrowserOpenSpec(
     val pluginCookieHosts: List<String>? = null,
     val faceCheckIn: Boolean = false,
     val canContinue: (String) -> Boolean = { true },
+    /** 只许打开这些地址，课堂互动用；null 不限制。 */
+    val pageFilter: ((String) -> Boolean)? = null,
 )
 
 internal interface KtorFaceCheckInBrowserHandle {
@@ -181,6 +184,8 @@ internal interface KtorFaceCheckInBrowserHandle {
 }
 
 internal interface KtorBrowserBridge {
+    /** 从网页打开别的页再回来，网页还是原来的样子。为 false 时离开就关。 */
+    val keepsPages: Boolean get() = false
     fun openPage(spec: KtorBrowserOpenSpec, lmsIdentity: KtorLmsIdentity): MobileEmbeddedBrowserPage
     fun createSportsRunController(
         entry: String,
@@ -202,6 +207,9 @@ internal interface KtorVoiceBridge {
     val systemSpeechCapture: SpeechCapture
     suspend fun transcribeSpeech(apiKey: String, wav: ByteArray): Result<String>
     suspend fun transcribeOffline(wav: ByteArray): Result<String>
+
+    /** 系统自带的语音识别能用，不用开关就优先用它。 */
+    val prefersSystemRecognition: Boolean get() = false
 }
 
 internal interface KtorShortcutsBridge {
@@ -229,7 +237,7 @@ internal interface KtorGameSurfaceHandle {
 internal interface KtorGameBridge {
     fun setAudioForeground(active: Boolean)
     fun createBleGatt(): KtorBleTransportHandle
-    fun createNearLink(): KtorBleTransportHandle
+    fun createNearLink(): KtorBleTransportHandle? = null
     suspend fun hopLandmarks(): List<ImageBitmap>
     fun createSurface(session: MergeGameSession, onLost: () -> Unit): KtorGameSurfaceHandle
     fun onMergeRendererLost(onBack: () -> Unit)
@@ -251,6 +259,9 @@ internal interface KtorReplayDownloadsHandle {
 
 internal interface KtorMediaBridge {
     fun exportedFileHistory(accountId: String): ExportedFileHistory
+
+    /** 下载管理里列的文件。能真的删掉文件的端自己给；默认只管记录。 */
+    fun downloadedFiles(epoch: Long, accountId: String): DownloadedFilesHost = exportedFileHistory(accountId)
     fun createVideoPlayer(
         allowLocalReplay: (String) -> Boolean = { false },
         ownsAccount: () -> Boolean,
@@ -273,33 +284,15 @@ internal interface KtorMediaBridge {
     ): TranscriptSaveSink
 }
 
-internal interface KtorReportArchivesHandle {
-    val calendar: TermReportCalendar
-    suspend fun cachedHomeStat(now: Long): CachedHomeStat?
-    suspend fun homeStat(): HomeStat?
-}
-
 internal interface KtorReportBridge {
     suspend fun loadInstallDate(): LocalDate?
     suspend fun loadLogoDataUri(): String?
-    suspend fun loadProjectStory(refresh: Boolean): ProjectStory?
-    suspend fun publicRedirect(url: String): Pair<Int, String?>
-    fun createArchives(
-        accountId: String?,
-        calendarSource: com.xjtu.toolbox.calendar.SchoolCalendarSource,
-        isCurrent: () -> Boolean,
-    ): KtorReportArchivesHandle
-    fun createEnvironment(
-        accountId: String?,
-        accountType: AccountType,
-        schedule: KtorScheduleHost,
-        card: KtorCampusCard,
-        epoch: Long,
-        archives: KtorReportArchivesHandle,
-        installedAt: () -> LocalDate?,
-    ): ReportPageEnv
-    fun createViewer(scope: CoroutineScope, isCurrent: () -> Boolean): ReportViewerSurface
-    fun createMusicOutput(isCurrent: () -> Boolean): MusicOutput
+
+    /** 生成过的手账存在哪，按账号分开。不能放在系统会清的缓存目录里。 */
+    fun files(accountId: String): ReportFiles
+
+    /** 手账页的网页、背景音乐和截图。 */
+    fun createHost(env: TermReportEnv, logo: () -> String?, isCurrent: () -> Boolean): TermReportHost
 }
 
 internal interface KtorTextbooksBridge {
@@ -368,11 +361,8 @@ internal interface KtorNoticeDeliveryHandle {
     suspend fun requestPermission(result: (Boolean) -> Unit)
     fun subscribe(kind: CommunityActivityKind, enabled: Boolean)
     fun handleIntent(text: String, open: (AppRoute) -> Unit, forwardToAgent: (AgentForward) -> Unit): Boolean
-    suspend fun refreshHomeNotices(
-        owner: String?,
-        cards: PublicHomeCards,
-        isCurrent: () -> Boolean,
-    ): HomeStat?
+    /** 按关注的来源查一次新通知。结果写进 [watchState]，首页从那里读。 */
+    suspend fun refreshHomeNotices(owner: String, isCurrent: () -> Boolean)
 }
 
 internal interface KtorNotificationsBridge {
@@ -394,7 +384,9 @@ internal interface KtorNotificationsBridge {
     fun confirmQuietSeatAtDesk(owner: String?, booking: MyBookingInfo, confirmedAtMs: Long)
     fun loadLibraryTimer(owner: String?): LibraryBookingTimer?
     fun saveLibraryTimer(owner: String?, timer: LibraryBookingTimer?)
-    fun readSmartSeatFact(owner: String): String?
+
+    /** 最近一次查到的座位。 */
+    fun librarySeat(owner: String): LibrarySeatFact?
     fun publishAttendancePartition(accountId: String, accountType: AccountType)
     suspend fun syncWebDavDeferredSchedule(accountId: String?, isCurrent: () -> Boolean)
     suspend fun syncPidaiDeferredSchedule(accountId: String, isCurrent: () -> Boolean)
@@ -430,6 +422,24 @@ internal interface KtorPluginsHandle {
     suspend fun reconcileInactive()
     suspend fun readSportsRunUi(): VerifiedWebUiScript?
     suspend fun webRecord(pluginId: String): PluginArchiveStore.WebSession
+    val supportsJsPlugins: Boolean get() = false
+    fun onHomePinsEdited(removedIds: Set<String>) {}
+}
+
+/** 宿主平台内嵌原生视图或可选设置扩展槽位（默认空实现以保持 HarmonyOS 零 `@Composable` 变更）。 */
+internal sealed interface KtorHostSlot {
+    class Browser(val page: MobileEmbeddedBrowserPage, val modifier: Modifier) : KtorHostSlot
+    class FaceCheckIn(val handle: KtorFaceCheckInBrowserHandle, val modifier: Modifier) : KtorHostSlot
+    class GameSurface(val handle: KtorGameSurfaceHandle, val modifier: Modifier) : KtorHostSlot
+    class PluginJs(val pluginId: String, val pageId: String, val onBack: () -> Unit) : KtorHostSlot
+    class PluginTools(val pluginId: String, val onBack: () -> Unit) : KtorHostSlot
+    class NoticeExtra(val isDemo: Boolean, val onChanged: () -> Unit) : KtorHostSlot
+    class DataPrivacyExtra(
+        val accountId: String?,
+        val isDemo: Boolean,
+        val isCurrent: () -> Boolean,
+        val onChanged: () -> Unit,
+    ) : KtorHostSlot
 }
 
 internal interface KtorProfileAvatarHandle {
@@ -441,7 +451,8 @@ internal interface KtorProfileAvatarHandle {
 }
 
 internal interface KtorProfileBridge {
-    fun createAvatarStorage(epoch: Long, accountId: String): KtorProfileAvatarHandle
+    /** 自选头像和学校证件照；这一端没有就是 null，头像点不开。 */
+    fun createAvatarStorage(epoch: Long, accountId: String): KtorProfileAvatarHandle?
     suspend fun cachedAccountAvatar(accountId: String, allowed: () -> Boolean): ImageBitmap?
     val profileAvatarDecodeEdge: Int
     val deviceDiagnosticsLabel: String
@@ -450,10 +461,18 @@ internal interface KtorProfileBridge {
 }
 
 internal interface KtorArchiveBridge {
+    /** 登录之前也能恢复存档、连云端备份。 */
+    val availableToGuest: Boolean get() = false
     fun buildSettingsArchiveZip(): ByteArray?
     suspend fun pickArchiveEntries(): Map<String, String>?
     fun importLedger(): ArchiveImportLedger
     fun importTarget(manifest: ArchiveManifest, isCurrent: () -> Boolean): ArchiveImportTarget
+
+    /** 要把本机替换成存档里的样子了。同步基线得先作废，不然下次同步会把存档里没有的从云端和其他设备上也删掉。 */
+    fun beforeReplacingLocal() {}
+
+    /** 存档已经写进来，让打开着的页面重读。 */
+    fun onImported() {}
     fun createRemoteBackupHost(
         allowCredentials: Boolean,
         onScheduleChanged: () -> Unit = {},
@@ -483,7 +502,7 @@ internal interface KtorMobilePlatform {
     fun isOnline(): Boolean?
     fun notify(message: String)
     fun errorMessage(error: Throwable, fallback: String = DataStrings.current.ktorActionFailed): String
-    fun isExpiredError(error: Throwable): Boolean
+    fun isExpiredError(error: Throwable): Boolean = error is SessionExpiredFailure
     fun refreshWidgets(target: String = "")
     fun setNetworkChangeListener(listener: (() -> Unit)?): () -> Unit
     suspend fun openExternalBrowser(url: String): Boolean
@@ -505,8 +524,20 @@ internal interface KtorMobilePlatform {
     fun lastModifiedMillis(path: String): Long
     fun enrollYearOf(epoch: Long, accountId: String): Int?
     fun createAgent(epoch: Long, accountId: String): KtorMobileAgentHandle
+
+    /** 课表缓存和自建日程存在哪。小组件、后台提醒读的要是同一份。 */
+    fun scheduleStorage(accountId: String, isCurrent: () -> Boolean): ScheduleStorage = PrivateScheduleStorage(accountId, isCurrent)
+
+    /** 账号管理页用的那一份。 */
+    val accountsController: AccountsController get() = accounts
     suspend fun capturePageSnapshot(privacyBlocked: Boolean): String?
     fun createPlugins(navigate: (AppRoute) -> Unit, onSitesInvalidated: suspend (String) -> Unit): KtorPluginsHandle
+
+    /** 插件转给小岱的内容，取出来放进输入框；没有返回 false。插件一提请求 [KtorPluginsSignal] 就变。 */
+    fun consumePluginHandoff(): Boolean = false
+
+    /** 插件想加进日程的一条草稿，由用户在日程页确认。 */
+    fun consumePluginScheduleDraft(): CustomCourseDraft? = null
     fun createUpdates(current: () -> Boolean): MobileUpdates
     fun sportsBgLocationBridgeEnabled(): Boolean
     fun setSportsBgLocationBridgeEnabled(enabled: Boolean)
@@ -518,6 +549,25 @@ internal interface KtorMobilePlatform {
     suspend fun setExternalStudySceneEnabled(enabled: Boolean): Boolean = false
     suspend fun supportsFormManager(): Boolean = false
     suspend fun openFormManager(): Boolean = false
+    val canExitApp: Boolean get() = true
+    fun onBeforeNavigateBack() {}
+    val supportsLauncherShortcuts: Boolean get() = true
+    val supportsLiveSportsRun: Boolean get() = true
+    val supportsDynamicSchedule: Boolean get() = true
+    val fitHomeCardGroups: Boolean get() = false
+
+    /** 没登录时在账号页给出「进入演示账号」。 */
+    val offersDemoToGuest: Boolean get() = false
+    val openableRouteIdsExtra: Set<String> get() = emptySet()
+    fun onAppearanceApplied(darkMode: String) {}
+    fun onDemoModeChanged(demo: Boolean) {}
+    fun onWorkspaceCreated(epoch: Long, accountId: String, isDemo: Boolean, refreshAppearance: () -> Unit) {}
+    suspend fun onWorkspaceSync(epoch: Long, accountId: String, isDemo: Boolean) {}
+    suspend fun onWorkspaceResumed(epoch: Long, accountId: String, isDemo: Boolean) {}
+    val externalPendingLinks: StateFlow<String?>? get() = null
+    fun consumeExternalLink(url: String) {}
+    @Composable
+    fun HostSlot(slot: KtorHostSlot) {}
 }
 
 internal fun CoroutineScope.platformAction(
