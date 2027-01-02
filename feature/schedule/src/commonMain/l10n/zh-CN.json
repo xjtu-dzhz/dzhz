@@ -478,6 +478,7 @@
   "textbook_publisher": "出版社",
   "textbook_unnamed": "未命名教材",
   "timeline_due": "{time} 截止",
+  "todo_starts_at": "{time} 开始",
   "timeline_seat": "座位 {seat}",
   "timeline_tbd": "待定",
   "today_empty_title": "今天一节课都没有",

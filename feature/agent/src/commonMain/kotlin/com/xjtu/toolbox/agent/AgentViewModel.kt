@@ -302,7 +302,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         pendingInputs.clear()
         val store = store ?: return
         // 点的就是眼前这段：正在生成也不打断它
-        if (id == currentSessionId && messages.isNotEmpty()) return
+        if (id == currentSessionId && messages.isNotEmpty() && !continuedElsewhere(id, store)) return
         leaveTurn()   // 切换前停掉旧生成，避免两个会话内容串台
         // 还排在写盘队列里没落地的那份比盘上的新
         val convo = unwritten[id] ?: store.load(id) ?: return
@@ -335,6 +335,13 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         contextExhaustedJustTriggered = false
         // 落盘的 system prompt 原样沿用，缺了才在下一轮生成（见 sendMessage）
         tools = null; errorMessage = null
+    }
+
+    /** 眼前这段在另一个窗口里又聊过：盘上的比手里的新，要重读，不然下次写盘会把那几句盖掉。 */
+    private fun continuedElsewhere(id: String, store: AgentSessionPersistence): Boolean {
+        if (isLoading || unwritten[id] != null) return false
+        val saved = store.load(id)?.messages?.lastOrNull()?.timestamp ?: return false
+        return saved > messages.last().timestamp
     }
 
     /**

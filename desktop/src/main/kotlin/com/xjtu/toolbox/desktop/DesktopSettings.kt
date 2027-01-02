@@ -101,7 +101,7 @@ internal class DesktopSettingsHost(
     /** 触感与内置浏览器深色这两类桌面没有载体，设置页里没有对应的行。 */
     override val gapNote: String get() = DesktopStrings.current.settingsGapNote
 
-    /** 数据源是 `:app` 的 AppChangelog.kt，随包带上后按同一格式解析（见 `ChangelogSource`）。 */
+    /** 随包的 `content/changelog.json`，见 `ChangelogSource`。 */
     override val changelog: List<ChangelogEntry> = bundledChangelog()
 
     override val scheduleSourceOptions: List<ScheduleSourceOption> =

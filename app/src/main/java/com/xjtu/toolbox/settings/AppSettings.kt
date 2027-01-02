@@ -138,8 +138,8 @@ private class AppSettingsHost(
         if (appChannel == null) SettingsRow.entries.toSet() - SettingsRow.CHANNEL_BANNER
         else SettingsRow.entries.toSet()
 
-    override val changelog: List<ChangelogEntry> = AppChangelog.ENTRIES.map { (version, log) ->
-        ChangelogSource.entry(version, log.items, log.issues)
+    override val changelog: List<ChangelogEntry> = AppChangelog.ENTRIES.map {
+        ChangelogSource.entry(it.version, it.items, it.issues, it.groups)
     }
 
     override val scheduleSourceOptions: List<ScheduleSourceOption> =

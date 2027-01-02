@@ -26,13 +26,11 @@ import com.xjtu.toolbox.venue.VenueOrderCache
 import com.xjtu.toolbox.venue.bookings
 import com.xjtu.toolbox.venue.toCalendarEvent
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -47,9 +45,6 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.plus
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.nowOnCampus
 
@@ -95,13 +90,24 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         onLoaded = { systemCalendarEvents = it; calendarRevision++ },
         onError = { Log.w(TAG, "system calendar read failed: ${it.message}") },
     )
-    var textbooks by mutableStateOf<List<TextbookItem>>(emptyList()); private set
-    var textbooksLoading by mutableStateOf(false); private set
-    var textbooksError by mutableStateOf<String?>(null); private set
-    var textbooksLoaded by mutableStateOf(false); private set
-    var textbooksRefreshing by mutableStateOf(false); private set
-    /** 后台加载（课程详情顺带取教材）的失败原因，和教材页自己的 [textbooksError] 分开。 */
-    var textbooksBackgroundError by mutableStateOf<String?>(null); private set
+    /** 拆出去的几块从这里读学期、账号和会话。 */
+    private val shared = object : ScheduleScope {
+        override val host get() = this@ScheduleViewModel.host
+        override val jobs get() = viewModelScope
+        override val cache get() = this@ScheduleViewModel.cache
+        override val accountId get() = this@ScheduleViewModel.accountId
+        override val studentId get() = this@ScheduleViewModel.studentId
+        override val source get() = activeSource
+        override val term get() = selectedTermCode
+        override val courses get() = this@ScheduleViewModel.courses
+        override val startOfTerm get() = this@ScheduleViewModel.startOfTerm
+        override fun editableWeeks() = this@ScheduleViewModel.editableWeeks()
+        override fun captureSession() = captureScheduleSession()
+        override suspend fun send(event: ScheduleEvent) = eventChannel.send(event)
+    }
+    val books = ScheduleTextbooks(shared)
+    val own = OwnSchedule(shared)
+    val extras = TermCourseExtras(shared, own)
     private var examsRefreshing = false
     var isLoading by mutableStateOf(true); private set
     /** 所选学期的课表已经上过屏，空课表也算。只看 [courses] 空不空的话，没课的学期每次重新加载都会闪一下骨架屏。 */
@@ -140,170 +146,6 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     /** 仅在教务课表/节假日/开学日期/学期切换落稳时递增；绝不因系统日历变动递增，避免监听回环。 */
     var teachingSyncRevision by mutableIntStateOf(0); private set
 
-    var customCourses by mutableStateOf<List<CustomCourse>>(emptyList()); private set
-    var addScheduleDraft by mutableStateOf(CustomCourseDraft())
-
-    // 选上了但没排时间地点的课（#360）
-    private var unscheduledAll by mutableStateOf<List<UnscheduledCourse>>(emptyList())
-    private var unscheduledDismissed by mutableStateOf<Set<String>>(emptySet())
-    private var unscheduledJob: Job? = null
-
-    /** 还要用户处理的未排课：没点忽略，也没照课名填过自定义日程。 */
-    val pendingUnscheduled: List<UnscheduledCourse> get() = unfilledUnscheduled.filter { it.id !in unscheduledDismissed }
-
-    /** 点过忽略的，学期页可以恢复。 */
-    val ignoredUnscheduled: List<UnscheduledCourse> get() = unfilledUnscheduled.filter { it.id in unscheduledDismissed }
-
-    private val unfilledUnscheduled: List<UnscheduledCourse>
-        get() = unscheduledAll.filter { u -> customCourses.none { it.termCode == selectedTermCode && it.courseName.trim() == u.name } }
-
-    /** 本学期课程号 → 学分（课表接口不给，按课程号去全校课程查；学分不变，查到的长期缓存）。 */
-    var credits by mutableStateOf<Map<String, Double>>(emptyMap()); private set
-    private var creditsJob: Job? = null
-    private var creditsJobScopeKey = ""
-    private var creditsJobValid: (() -> Boolean)? = null
-    private var creditsInFlight: Set<String> = emptySet()
-    /** 本次进程里确认全校课程里查不到的课程号：不在每次刷新时重复去问（请求失败的不记，下次再查）。 */
-    private val creditsTried = HashSet<String>()
-
-    private fun missingCreditCodes(term: String, existing: Map<String, Double>): List<String> =
-        (courses.asSequence().filter { !it.isUserCreated }.map { it.courseCode } +
-            unscheduledAll.asSequence().map { it.courseCode })
-            .filter { it.isNotBlank() }
-            .distinct()
-            .filter { it !in existing && "$term/$it" !in creditsTried }
-            .toList()
-
-    private suspend fun fetchCreditsForTerm(
-        source: JwxtScheduleSource,
-        sessionCache: ScheduleCacheStore,
-        term: String,
-        wanted: List<String>,
-        current: () -> Boolean,
-    ) {
-        if (!current()) return
-        val cached = ScheduleCache.readCredits(sessionCache, term)
-        val stillWanted = wanted.filter { it !in cached && "$term/$it" !in creditsTried }
-        if (stillWanted.isEmpty()) return
-        val fresh = try {
-            withContext(host.io) { withSessionGuard(current) { source.courseCredits(term, stillWanted) } }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "course credits failed: ${e.message}")
-            return
-        }
-        // 换了账号的结果不要；同一账号换了学期的照样写进原学期的缓存，只是不刷新界面
-        if (!current()) return
-        fresh.notFound.forEach { creditsTried += "$term/$it" }
-        if (fresh.credits.isEmpty()) return
-        val merged = ScheduleCache.readCredits(sessionCache, term) + fresh.credits
-        ScheduleCache.writeCredits(sessionCache, term, merged)
-        if (term == selectedTermCode) credits = merged
-    }
-
-    /** 先上缓存，缺的再按课程号查一次（同时覆盖已排课与未排课）。 */
-    fun loadCredits() {
-        val term = selectedTermCode.takeIf { it.isNotEmpty() } ?: return
-        val sessionCache = cache
-        credits = ScheduleCache.readCredits(sessionCache, term)
-        val wanted = missingCreditCodes(term, credits)
-        if (wanted.isEmpty()) return
-        val source = activeSource ?: return
-        val scopeKey = "$accountId/$term"
-        val previous = creditsJob?.takeIf { it.isActive }
-        val sameScope = creditsJobScopeKey == scopeKey && previous != null && creditsJobValid?.invoke() == true
-        if (sameScope && wanted.all { it in creditsInFlight }) return
-        if (!sameScope) {
-            previous?.cancel()
-            creditsInFlight = emptySet()
-        }
-        val current = captureScheduleSession()
-        creditsJobScopeKey = scopeKey
-        creditsJobValid = current
-        creditsInFlight = creditsInFlight + wanted
-        val chainedJob = if (sameScope) previous else null
-        val launchedJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
-            val self = coroutineContext[Job]
-            try {
-                if (chainedJob != null) {
-                    try {
-                        chainedJob.join()
-                    } catch (e: CancellationException) {
-                        chainedJob.cancel()
-                        throw e
-                    }
-                }
-                fetchCreditsForTerm(source, sessionCache, term, wanted, current)
-            } finally {
-                if (creditsJob === self) {
-                    creditsJob = null
-                    creditsJobValid = null
-                    creditsInFlight = emptySet()
-                }
-            }
-        }
-        creditsJob = launchedJob
-        launchedJob.start()
-    }
-
-    /** 先上缓存，再从教务拉一次；拉不到保留缓存。 */
-    fun loadUnscheduled() {
-        val term = selectedTermCode.takeIf { it.isNotEmpty() } ?: return
-        val sessionCache = cache
-        unscheduledAll = ScheduleCache.readUnscheduled(sessionCache, term)
-        unscheduledDismissed = unscheduledStore().getStringSet(dismissedKey(term)).orEmpty()
-        if (unscheduledAll.any { it.courseCode.isNotBlank() }) loadCredits()
-        val source = activeSource ?: return
-        unscheduledJob?.cancel()
-        val current = captureScheduleSession()
-        unscheduledJob = viewModelScope.launch {
-            val fresh = try {
-                withContext(host.io) { withSessionGuard(current) { source.unscheduled(term) } }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "unscheduled courses failed: ${e.message}")
-                return@launch
-            }
-            if (!current() || term != selectedTermCode) return@launch
-            unscheduledAll = fresh
-            ScheduleCache.writeUnscheduled(sessionCache, term, fresh)
-            if (fresh.any { it.courseCode.isNotBlank() }) loadCredits()
-        }
-    }
-
-    fun ignoreUnscheduled(id: String) = saveIgnored(unscheduledDismissed + id)
-
-    fun restoreUnscheduled(id: String) = saveIgnored(unscheduledDismissed - id)
-
-    private fun saveIgnored(ids: Set<String>) {
-        val term = selectedTermCode.takeIf { it.isNotEmpty() } ?: return
-        unscheduledDismissed = ids
-        unscheduledStore().putStringSet(dismissedKey(term), unscheduledDismissed)
-    }
-
-    // 忽略记录是用户的选择，不放 DataCache：那份缓存每次升级都会清空（#844）
-    private fun unscheduledStore() = com.xjtu.toolbox.platform.keyValueStore("schedule_unscheduled" + AccountContext.safeSuffix())
-    private fun dismissedKey(term: String) = "dismissed_$term"
-
-    /** 「填时间地点」：课名、教师、周次先填进新建日程的草稿。 */
-    fun draftFromUnscheduled(u: UnscheduledCourse) {
-        addScheduleDraft = CustomCourseDraft(
-            courseName = u.name,
-            note = u.teacher.takeIf { it.isNotEmpty() }?.let { ScheduleStrings.current.unscheduledTeacherNote(it) }.orEmpty(),
-            selectedWeeks = parseWeeksText(u.weeksText).toSet(),
-        )
-    }
-    /** 待确认的冲突：(要保存的, 与之冲突的)。 */
-    internal data class PendingCustomCourseSave(
-        val courses: List<CustomCourse>,
-        val savedConflicts: List<CustomCourse>,
-        val batchOverlaps: List<CustomCourseConflicts.BatchOverlap>,
-    )
-
-    internal var pendingSave by mutableStateOf<PendingCustomCourseSave?>(null)
-
     /** 教务给的当前所选学期总周数（含考试周），随开学日期一起查到；0 为不知道。 */
     private var termWeeks by mutableIntStateOf(0)
 
@@ -323,17 +165,11 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     private var attemptingAutoLogin = false
 
     init {
-        // 自定义日程订阅：学期或账号一变就换一条订阅
-        viewModelScope.launch {
-            snapshotFlow { selectedTermCode to accountId }.distinctUntilChanged().collectLatest { (term, accountId) ->
-                if (term.isEmpty()) return@collectLatest
-                host.customCourses.observeByTerm(accountId, term).collect { customCourses = it }
-            }
-        }
+        own.observe()
         // 日程里出现过的课名交给 ScheduleColorSeen：收纳里给自建待办挑色时，列的就是这些课的颜色
         // （自选色 + 按课名哈希的默认色）。教务课由课表缓存的读取顺手记，这里补上「自建日程」那部分。
         if (host.rememberCourseNames) viewModelScope.launch {
-            snapshotFlow { courses.map { it.courseName } + customCourses.map { it.courseName } }
+            snapshotFlow { courses.map { it.courseName } + own.customCourses.map { it.courseName } }
                 .distinctUntilChanged()
                 .collect { names -> withContext(host.io) { ScheduleColorSeen.note(names) } }
         }
@@ -348,7 +184,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
     /** 添加 / 编辑日程弹窗用的周数：教务课表为空时退到自定义日程里最长的，再退到默认周数。 */
     fun editableWeeks(): Int = totalWeeks.takeIf { it > 0 }
-        ?: customCourses.maxOfOrNull { it.weekBits.length }?.takeIf { it > 0 }
+        ?: own.customCourses.maxOfOrNull { it.weekBits.length }?.takeIf { it > 0 }
         ?: TermWeeks.DEFAULT_TOTAL_WEEKS
 
     fun termLabel(code: String): String = ScheduleTermStore.display(code, cache, activeSource)
@@ -447,26 +283,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         scheduleShown = false
         courses = emptyList()
         exams = emptyList()
-        customCourses = emptyList()
-        unscheduledJob?.cancel()
-        unscheduledJob = null
-        unscheduledAll = emptyList()
-        unscheduledDismissed = emptySet()
-        creditsJob?.cancel()
-        creditsJob = null
-        creditsJobScopeKey = ""
-        creditsJobValid = null
-        creditsInFlight = emptySet()
-        credits = emptyMap()
+        own.reset()
+        extras.reset()
         homeworkDue = emptyList()
-        addScheduleDraft = CustomCourseDraft()
-        pendingSave = null
-        textbooks = emptyList()
-        textbooksLoaded = false
-        textbooksLoading = false
-        textbooksRefreshing = false
-        textbooksError = null
-        textbooksBackgroundError = null
+        books.reset()
         termList = emptyList()
         selectedTermCode = ""
         termWeeks = 0
@@ -552,89 +372,6 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
     /** 把要坐的校车移出日程，提醒一起撤掉；每周重复的只去掉这一天。 */
     fun leaveBus(event: SystemCalendarEvent) = BusTrips.cancel(accountId, event.originId, event.begin.toLocalDateTime(CampusTimeZone).date)
-
-    /** 把系统日历的一条填进新建日程的草稿；全天的、不在本学期的填不了，返回 false。 */
-    fun draftFromCalendar(event: SystemCalendarEvent): Boolean {
-        val start = startOfTerm ?: return false
-        val course = event.toCustomCourse("", selectedTermCode, start, editableWeeks()) ?: return false
-        addScheduleDraft = CustomCourseDraft(
-            courseName = course.courseName,
-            location = course.location,
-            dayOfWeek = course.dayOfWeek,
-            startHour = course.startMinuteOfDay / 60,
-            startMinute = course.startMinuteOfDay % 60,
-            endHour = course.endMinuteOfDay / 60,
-            endMinute = course.endMinuteOfDay % 60,
-            selectedWeeks = course.toCourseItem().getWeeks().toSet(),
-        )
-        return true
-    }
-
-    /** 待确认导入的 ICS：可导入的自建日程，以及跳过的条数（全天、跨天、学期外、已有）。 */
-    class IcsPreview(val courses: List<CustomCourse>, val skipped: Int)
-
-    var icsPreview by mutableStateOf<IcsPreview?>(null)
-
-    fun previewIcs(text: String) {
-        viewModelScope.launch {
-            val start = startOfTerm
-            val term = selectedTermCode
-            if (start == null || term.isEmpty()) {
-                eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.icsNeedTermInfo))
-                return@launch
-            }
-            val weeks = editableWeeks()
-            val account = accountId
-            val events = withContext(Dispatchers.Default) {
-                IcsImport.parse(text, TermWeeks.dateOf(start, 1, 1), TermWeeks.dateOf(start, weeks, 7))
-            }
-            if (events == null) {
-                eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.icsInvalidFile))
-                return@launch
-            }
-            // 同一份文件再导一次不重复加
-            val fresh = events.withoutSaved(host.customCourses.getByTerm(account, term), start)
-            val usable = fresh.filter { it.toCustomCourse(account, term, start, weeks) != null }
-            if (usable.isEmpty()) {
-                eventChannel.send(ScheduleEvent.Message(
-                    if (events.isEmpty()) ScheduleStrings.current.icsNoEventsInTerm else ScheduleStrings.current.icsNoneImportable, long = true,
-                ))
-                return@launch
-            }
-            icsPreview = IcsPreview(usable.toCustomCourses(account, term, start, weeks), events.size - usable.size)
-        }
-    }
-
-    /**
-     * 整批在一次写入里落地：中途失败或离页，一条也不留；失败后预览放回去，可以直接再点导入。
-     * 写入保护内再核一遍「已有」：预览之后同一份文件已导过的条目不重复加。
-     */
-    fun importIcs() {
-        val preview = icsPreview ?: return
-        icsPreview = null
-        viewModelScope.launch {
-            var pending = preview.courses
-            val saved = try {
-                while (pending.isNotEmpty()) {
-                    val existing = host.customCourses.saveTogether(pending, replacing = emptyList()) { current ->
-                        val keys = current.mapTo(HashSet(), CustomCourse::entryKey)
-                        pending.filter { it.entryKey() in keys }.takeIf { it.isNotEmpty() }
-                    } ?: break
-                    pending = pending - existing.toSet()
-                }
-                pending.size
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                icsPreview = preview
-                eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.icsImportFailed(FriendlyError.of(e, ScheduleStrings.current.icsActionImport)), long = true))
-                return@launch
-            }
-            customCourses = host.customCourses.getByTerm(accountId, selectedTermCode)
-            host.onScheduleSynced()
-            eventChannel.send(ScheduleEvent.Message(if (saved == 0) ScheduleStrings.current.icsAlreadyImported else ScheduleStrings.current.icsImportedCount(saved)))
-        }
-    }
 
     /** 错误页的重试：没会话先登录，有会话强制重新认证一次。 */
     fun retry() {
@@ -722,10 +459,9 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         selectedTermCode = newTermCode
         scheduleShown = false
         courses = emptyList()
-        customCourses = emptyList()
+        own.clearTerm()
         exams = emptyList()
-        textbooksLoaded = false
-        textbooks = emptyList()
+        books.clearTerm()
         startOfTerm = null
         termWeeks = 0
         currentWeek = 1
@@ -1185,94 +921,6 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         }
     }
 
-    // ── 教材 ──
-
-    /**
-     * 学期栏需要教材、还没加载过时拉一次。[requireApi] 为 true 时等教务会话就绪再拉（会话晚到会随 [source] 变化补上）；
-     * 用户点进学期栏时传 false，没登录就直接给出「尚未登录」的提示。
-     */
-    fun ensureTextbooks(requireApi: Boolean = true) {
-        if (requireApi && activeSource == null) return
-        if (textbooksLoaded || textbooksLoading || selectedTermCode.isEmpty()) return
-        textbooksError = null
-        loadTextbooks(selectedTermCode)
-    }
-
-    /** 课程详情面板顺带取教材：没人在等，失败不抢导航。 */
-    fun requestTextbooksInBackground() {
-        if (!textbooksLoaded && selectedTermCode.isNotEmpty()) loadTextbooks(selectedTermCode, background = true)
-    }
-
-    fun reloadTextbooks() {
-        if (selectedTermCode.isNotEmpty()) loadTextbooks(selectedTermCode)
-    }
-
-    /**
-     * [background] 说的是有没有人在等结果：true 时不占页面加载态、不写教材页的提示条，
-     * 登录过期也不弹回登录——用户只是点开了一门课。两条路径都先上缓存。
-     */
-    private fun loadTextbooks(termCode: String, background: Boolean = false) {
-        val jw = activeSource
-        val blocked = when {
-            jw == null -> ScheduleStrings.current.errNotLoggedInJwxt
-            // 学号是空白就不取数 —— 除非这一端的教材接口本来就不要学号（serve 契约的
-            // `/api/jwxt/textbooks` 由服务端从会话里取，见 `JwxtScheduleSource.textbooksWithoutStudentId`）
-            studentId.isBlank() && !jw.textbooksWithoutStudentId -> ScheduleStrings.current.errNoStudentId
-            else -> null
-        }
-        if (jw == null || blocked != null) {
-            if (background) textbooksBackgroundError = blocked else textbooksError = blocked
-            return
-        }
-        if (background) {
-            // 面板反复开合会一直打这个请求，后台这条防重入
-            if (textbooksRefreshing) return
-            textbooksRefreshing = true
-            textbooksBackgroundError = null
-        } else {
-            if (textbooksLoaded) textbooksRefreshing = true else textbooksLoading = true
-            textbooksError = null
-        }
-        val cache = this.cache
-        val requestedStudent = studentId
-        val current = captureScheduleSession()
-        viewModelScope.launch {
-            try {
-                withContext(host.io) {
-                    withSessionGuard(current) {
-                        ScheduleCache.readTextbooks(cache, termCode, Long.MAX_VALUE)?.let { cached ->
-                            textbooks = cached.sortedBy { if (it.hasSubstantiveTextbook) 0 else 1 }
-                            textbooksLoaded = true
-                        }
-                        // 有教材的在前
-                        val fresh = jw.textbooks(requestedStudent, termCode).sortedBy { if (it.hasSubstantiveTextbook) 0 else 1 }
-                        // 请求期间换了账号：结果属于上一个人，不上屏也不写缓存
-                        checkSessionGuard()
-                        textbooks = fresh
-                        ScheduleCache.writeTextbooks(cache, termCode, fresh)
-                    }
-                }
-                if (!current()) return@launch
-                textbooksLoaded = true
-                if (background) textbooksBackgroundError = null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (e is SessionExpiredFailure) {
-                    if (background) textbooksBackgroundError = ScheduleStrings.current.errTextbookAuthExpired
-                    else eventChannel.send(ScheduleEvent.AuthExpired)
-                } else {
-                    Log.e(TAG, "loadTextbooks failed background=$background", e)
-                    val msg = FriendlyError.of(e, ScheduleStrings.current.actionQueryTextbooks)
-                    if (background) textbooksBackgroundError = msg else textbooksError = msg
-                }
-            } finally {
-                textbooksLoading = false
-                textbooksRefreshing = false
-            }
-        }
-    }
-
     // ── 学期 ──
 
     /** 添加日程前要有学期：还没拿到时按当前学期 / 学期表 / 日期推一个，推不出返回 false。 */
@@ -1408,126 +1056,6 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         }
     }
 
-    // ── 自定义日程 ──
-    //
-    // 冲突只在周次、星期、时间都重叠时才算，交给用户选：替换 / 都保留 / 取消
-
-    fun saveCustomCourses(entities: List<CustomCourse>) {
-        if (entities.isEmpty()) return
-        viewModelScope.launch {
-            val account = accountId
-            val courses = entities.map { if (it.accountId.isBlank()) it.copy(accountId = account) else it }
-            val batchOverlaps = CustomCourseConflicts.withinBatch(courses)
-            if (batchOverlaps.isEmpty()) {
-                commitCustomCourses(PendingCustomCourseSave(courses, emptyList(), batchOverlaps), replaceExisting = false)
-            } else {
-                val saved = host.customCourses.getByTerm(account, courses.first().termCode)
-                pendingSave = PendingCustomCourseSave(courses, savedConflicts(courses, saved), batchOverlaps)
-            }
-        }
-    }
-
-    private fun savedConflicts(courses: List<CustomCourse>, saved: List<CustomCourse>): List<CustomCourse> =
-        saved.filter { other ->
-            courses.any { course ->
-                course.id != other.id && CustomCourseConflicts.conflicts(
-                    course.toCourseItem(), other.toCourseItem(), sameTerm = course.termCode == other.termCode,
-                )
-            }
-        }
-
-    internal fun commitCustomCourses(submission: PendingCustomCourseSave, replaceExisting: Boolean) {
-        pendingSave = null
-        viewModelScope.launch {
-            val (courses, confirmed) = submission
-            val first = courses.first()
-            val replacing = if (replaceExisting) confirmed else emptyList()
-            val updatedConflicts = try {
-                host.customCourses.saveTogether(courses, replacing) { current ->
-                    val conflicts = savedConflicts(courses, current)
-                    conflicts.takeUnless { confirmed.toSet() == it.toSet() }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                eventChannel.send(ScheduleEvent.Message(FriendlyError.of(e, ScheduleStrings.current.actionSaveCustom)))
-                return@launch
-            }
-            if (updatedConflicts != null) {
-                // 和已存日程的冲突这期间没了：直接存。本批内部的重叠（overlaps）走到这里时用户已经确认过，不再弹一次
-                if (updatedConflicts.isEmpty()) {
-                    commitCustomCourses(submission.copy(savedConflicts = emptyList()), replaceExisting = false)
-                } else {
-                    pendingSave = submission.copy(savedConflicts = updatedConflicts)
-                }
-                return@launch
-            }
-            if (first.id == 0L) addScheduleDraft = CustomCourseDraft()
-            customCourses = host.customCourses.getByTerm(accountId, selectedTermCode)
-            host.onScheduleSynced()
-            val strings = ScheduleStrings.current
-            val verb = when {
-                courses.size > 1 -> strings.msgAddedMultiSlots(courses.size.toString())
-                first.id == 0L -> strings.msgAddedCustom
-                else -> strings.msgUpdatedCustom
-            }
-            eventChannel.send(ScheduleEvent.Message(
-                if (replacing.isEmpty()) verb else strings.msgReplacedSuffix(verb, replacing.joinToString(strings.weeksListSep) { it.courseName })
-            ))
-        }
-    }
-
-    /**
-     * 屁岱排日程卡里的安排落进日程：和手动「添加日程」同一张表、同一套节次换算，只占 [date] 那一周。
-     * 课和考试本来就在课表里，不经这里。
-     */
-    fun addPlanItems(date: LocalDate, items: List<PlanItem>) {
-        if (items.isEmpty()) return
-        viewModelScope.launch {
-            val start = startOfTerm
-            val term = selectedTermCode
-            val weeks = editableWeeks()
-            val week = start?.let { TermWeeks.weekOf(it, date) }
-            if (start == null || term.isEmpty() || week == null || week !in 1..weeks) {
-                eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.msgDayNotInTerm))
-                return@launch
-            }
-            val account = accountId
-            val summer = XjtuTime.isSummerTime(date.monthNumber)
-            items.forEach { item ->
-                val startSection = kotlin.math.floor(XjtuTime.sectionScaleOf(item.startMinute, summer)).toInt().coerceIn(1, MAX_SECTIONS)
-                val endSection = (kotlin.math.ceil(XjtuTime.sectionScaleOf(item.endMinute, summer)).toInt() - 1).coerceIn(startSection, MAX_SECTIONS)
-                host.customCourses.insert(CustomCourse(
-                    accountId = account,
-                    courseName = item.title,
-                    location = item.place,
-                    weekBits = (1..weeks).joinToString("") { if (it == week) "1" else "0" },
-                    dayOfWeek = date.dayOfWeek.ordinal + 1,
-                    startSection = startSection,
-                    endSection = endSection,
-                    startMinuteOfDay = item.startMinute,
-                    endMinuteOfDay = item.endMinute,
-                    termCode = term,
-                    note = encodeAgendaNote(item.note),
-                ))
-            }
-            customCourses = host.customCourses.getByTerm(account, term)
-            host.onScheduleSynced()
-            eventChannel.send(ScheduleEvent.Message(
-                if (items.size == 1) ScheduleStrings.current.msgAddedPlanSingle(items[0].title) else ScheduleStrings.current.msgAddedPlanMulti(items.size.toString())
-            ))
-        }
-    }
-
-    fun deleteCustomCourse(entity: CustomCourse) {
-        viewModelScope.launch {
-            host.customCourses.delete(entity)
-            customCourses = host.customCourses.getByTerm(accountId, selectedTermCode)
-            host.onScheduleSynced()
-            eventChannel.send(ScheduleEvent.Message(ScheduleStrings.current.msgDeletedCustom(entity.courseName)))
-        }
-    }
-
     private companion object {
         const val TAG = "ScheduleViewModel"
         const val STALE_MS = 30 * 60_000L
@@ -1551,6 +1079,3 @@ internal suspend fun ScheduleHost.outsideEvents(from: Instant, to: Instant): Lis
     val own = (venues + buses.mapNotNull { it.toCalendarEvent() }).filter { it.end > from && it.begin < to }
     return if (own.isEmpty()) systemCalendarEvents(from, to) else (systemCalendarEvents(from, to) + own).sortedBy { it.begin }
 }
-
-/** 判断「同一条日程」：不看主键和创建时刻。 */
-private fun CustomCourse.entryKey(): CustomCourse = copy(id = 0, createdAt = 0)

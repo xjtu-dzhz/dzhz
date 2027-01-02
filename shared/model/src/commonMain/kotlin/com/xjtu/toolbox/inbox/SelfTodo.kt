@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.schedule.SystemCalendarEvent
+import com.xjtu.toolbox.schedule.CalendarEventOrigin
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.AccountContext
@@ -31,7 +33,7 @@ import kotlin.time.Instant
  *
  * ### 和「自建日程」不是一回事
  * 自建日程（`CustomCourseEntity`）是课表里**占一段时间**的块（周几、第几节、哪几周），会和课程冲突检测，
- * 对应日历里的 VEVENT。这里是**有截止、不占时段**的事，没有「冲突」，办完就划掉，对应 VTODO。
+ * 对应日历里的 VEVENT。这里是**有截止**的事，可以写打算几点开始（日程里占那一段），但不算「冲突」，办完就划掉，对应 VTODO。
  * 「周五 14:00 开组会」是日程，「周五前交报告」是待办。两边用的是两个存储、两个入口，别互相塞。
  *
  * ### 字段对齐滴答清单（TickTick / Dida）的任务模型
@@ -255,6 +257,29 @@ object SelfTodoRules {
     fun dueMillis(todo: SelfTodo): Long =
         todo.dueDate?.let { parse(it)?.toEpochMilliseconds() } ?: 0L
 
+    /** 打算几点开始做；没设、不早于截止的是 0。 */
+    fun startMillis(todo: SelfTodo): Long =
+        todo.startDate?.let { parse(it)?.toEpochMilliseconds() }?.takeIf { it < dueMillis(todo) } ?: 0L
+
+    /** 只说了哪天、没说几点：全天的，或 23:59（新建时的默认）。 */
+    fun isUntimed(todo: SelfTodo): Boolean {
+        if (todo.isAllDay) return true
+        val at = Instant.fromEpochMilliseconds(dueMillis(todo)).toLocalDateTime(CampusTimeZone)
+        return at.hour == 23 && at.minute == 59 && startMillis(todo) == 0L
+    }
+
+    /** 放进周视图的样子：设了开始时间就占那一段，没设的标在截止那一刻，没说几点的标在那天的列头。没有截止的不放。 */
+    fun toCalendarEvent(todo: SelfTodo): SystemCalendarEvent? {
+        val due = dueMillis(todo).takeIf { it > 0 && !todo.done }?.let { Instant.fromEpochMilliseconds(it) } ?: return null
+        val local = due.toLocalDateTime(CampusTimeZone)
+        val event = SystemCalendarEvent(todo.title, due, due, allDay = false, origin = CalendarEventOrigin.TODO, originId = todo.id)
+        if (isUntimed(todo)) return event.copy(
+            begin = local.date.atStartOfDayIn(CampusTimeZone), end = local.date.plus(DatePeriod(days = 1)).atStartOfDayIn(CampusTimeZone), allDay = true,
+        )
+        val start = startMillis(todo).takeIf { it > 0 }
+        return if (start != null) event.copy(begin = Instant.fromEpochMilliseconds(start)) else event
+    }
+
     /** 还没办的，按「有截止的在前、越近越前，没截止的按建立时间」排。 */
     fun open(todos: List<SelfTodo>): List<SelfTodo> =
         todos.filter { !it.done }.sortedWith(compareBy({ dueMillis(it).takeIf { d -> d > 0 } ?: Long.MAX_VALUE }, { it.createdTime }))
@@ -292,10 +317,11 @@ object SelfTodoRules {
         colorArgb: Int? = null,
         now: Long,
         course: String? = null,
+        startDate: String? = null,
     ): SelfTodo {
         val subject = course?.trim()?.takeIf { it.isNotEmpty() }
         return SelfTodo(
-            title = title.trim(), content = content.trim(), dueDate = dueDate, priority = priority,
+            title = title.trim(), content = content.trim(), startDate = startDate.takeIf { dueDate != null }, dueDate = dueDate, priority = priority,
             isAllDay = allDay && dueDate != null,
             reminders = if (remind && dueDate != null) listOf(if (allDay) REMIND_ALL_DAY_9AM else REMIND_AT_DUE) else emptyList(),
             createdTime = now, modifiedTime = now, source = source,
@@ -405,9 +431,11 @@ object SelfTodoStore {
         account: String? = AccountContext.activeAccountId,
         /** 作业的科目；null = 普通待办。见 [SelfTodo.course]。 */
         course: String? = null,
+        /** 打算几点开始做，要早于截止。 */
+        startDate: String? = null,
     ): SelfTodo? {
         if (title.isBlank()) return null
-        val todo = SelfTodoRules.newTodo(title, content, dueDate, priority, source, allDay, remind, colorArgb, nowMs(), course)
+        val todo = SelfTodoRules.newTodo(title, content, dueDate, priority, source, allDay, remind, colorArgb, nowMs(), course, startDate)
         update(account) { it + todo }
         return todo
     }
@@ -424,17 +452,17 @@ object SelfTodoStore {
     }
 
     /**
-     * 改截止。[dueDate] 为 null = 不设截止。
+     * 改截止和开始时间。[dueDate] 为 null = 不设截止，[startDate] 为 null = 不设开始。
      *
      * 改完之后这条会按新的截止**重新提醒一次**：宿主在 [SelfTodoHooks.onChanged] 里看到
      * 截止变了，就把「已提醒」的记录清掉再排期（Android 那边见 `SelfTodoReminders.sync`）。
      */
-    fun setDue(id: String, dueDate: String?, account: String? = AccountContext.activeAccountId) {
+    fun setDue(id: String, dueDate: String?, startDate: String? = null, account: String? = AccountContext.activeAccountId) {
         val now = nowMs()
         update(account) { list ->
             list.map {
                 // 抽屉里给的总是「某天某个钟点」，所以不算全天
-                if (it.id == id) it.copy(dueDate = dueDate, isAllDay = false, modifiedTime = now) else it
+                if (it.id == id) it.copy(startDate = startDate.takeIf { dueDate != null }, dueDate = dueDate, isAllDay = false, modifiedTime = now) else it
             }
         }
     }

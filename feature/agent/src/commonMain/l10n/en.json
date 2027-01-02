@@ -1,4 +1,6 @@
 {
+  "resume_chat": "Continue: {title}",
+  "resume_chat_untitled": "Last chat",
   "setting_updates_path": "Settings → About → Updates",
   "setting_preview_updates": "Receive beta updates",
   "setting_notification_permission": "System notification permission",

@@ -24,6 +24,7 @@ import com.xjtu.toolbox.feedback.FeedbackStore
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.settings.ChangelogDialog
 import com.xjtu.toolbox.update.AppChangelog
 import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
@@ -32,7 +33,6 @@ import com.xjtu.toolbox.prwatch.PrState
 import com.xjtu.toolbox.prwatch.PrWatchStore
 import com.xjtu.toolbox.update.PrBuild
 import com.xjtu.toolbox.update.UpdateDownloads
-import com.xjtu.toolbox.update.UpdateNoticeDialog
 import com.xjtu.toolbox.update.UpdateTrack
 import com.xjtu.toolbox.util.AskPacing
 import com.xjtu.toolbox.util.todayOnCampus
@@ -302,12 +302,7 @@ fun LaunchNoticeDialogs(notices: LaunchNotices) {
                 dismissText = if (notices.isLastReminder) AppStrings.current.updateNoMoreReminders else AppStrings.current.updateRemindLater,
             )
         }
-        ShellLaunchLayer.CHANGELOG -> UpdateNoticeDialog(
-            entries = notices.pendingChangelog,
-            show = notices.showChangelog,
-            fromVersion = notices.previousRunVersion?.takeIf { it != BuildConfig.VERSION_NAME },
-            onDismiss = notices::dismissChangelog,
-        )
+        ShellLaunchLayer.CHANGELOG -> ChangelogDialog(notices.pendingChangelog, notices.showChangelog.value, notices::dismissChangelog)
         null -> Unit
     }
 }

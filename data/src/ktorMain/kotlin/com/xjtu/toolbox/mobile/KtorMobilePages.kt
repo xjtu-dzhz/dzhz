@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.schedule.TermAgenda
 import com.xjtu.toolbox.judge.JudgeStatus
 import com.xjtu.toolbox.home.CouponStatus
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -219,7 +220,6 @@ import com.xjtu.toolbox.profile.StudentInfoVerifyResult
 import com.xjtu.toolbox.auth.helloProfile
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
-import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.schedule.ScheduleWallpaperEditor
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
@@ -267,7 +267,6 @@ import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.reflect.KClass
-import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.widget.BalanceCardStore
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
@@ -1575,9 +1574,14 @@ private fun KtorInboxPage(context: KtorPageContext) {
             )
         }
     }
-    val termStart by produceState<LocalDate?>(null, workspace) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { ScheduleCache.readCurrentTermSchedule(workspace.cache)?.start }.getOrNull()
+    val agenda by produceState<TermAgenda?>(null, workspace, demo) {
+        value = if (demo) null else withContext(Dispatchers.IO) {
+            runCatching {
+                TermAgenda.load(
+                    workspace.cache, workspace.schedule.customCourses, workspace.accountId,
+                    workspace.schedule.holidays.peekCached(workspace.cache), rememberCourseNames = false,
+                )
+            }.getOrNull()
         }
     }
     InboxScreen(
@@ -1594,7 +1598,7 @@ private fun KtorInboxPage(context: KtorPageContext) {
         onForwardToAgent = if (!ktorSettings.agentEnabled) null else { forward ->
             context.forwardToAgent(forward)
         },
-        termStart = termStart,
+        agenda = agenda,
     )
 }
 

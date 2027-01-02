@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.inbox
 
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.lists.ListRow
+import com.xjtu.toolbox.schedule.TermAgenda
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.OnPageSpot
 import com.xjtu.toolbox.nav.PageSpot
@@ -116,8 +119,8 @@ fun InboxScreen(
     onAskPidai: ((InboxItem) -> Unit)? = null,
     /** 长按一条学校通知转给小岱。没接小岱的端传 null，长按里不出现这一项。 */
     onForwardToAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
-    /** 本学期开学日期，截止日期旁标「第几周」用；null = 不知道，只标星期。 */
-    termStart: LocalDate? = null,
+    /** 本学期的课，挑时间时显示当天的安排、截止日期旁标「第几周」；null = 不知道，只标星期。 */
+    agenda: TermAgenda? = null,
 ) {
     val strings = NoticeStrings.current
     val common = CommonStrings.current
@@ -165,6 +168,8 @@ fun InboxScreen(
     var error by remember { mutableStateOf<UiText?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
+    /** 逾期的默认收着，不占着最上面。 */
+    var showOverdue by rememberSaveable { mutableStateOf(false) }
     var detail by remember { mutableStateOf<InboxItem?>(null) }
     var marks by remember { mutableStateOf<RowMarks?>(null) }
     // 弹窗关掉后还要留着画完「缩回那一行」的收起动画：关的是 detail / marks，画的是这两份，演完才清
@@ -186,7 +191,8 @@ fun InboxScreen(
     // 自建待办留在收纳里时靠时间戳判可见，进来时刷一次，别让它悄悄过期
     androidx.compose.runtime.LaunchedEffect(Unit) { SelfTodoStore.publish() }
 
-    val todoIds = todos.map { it.id }
+    // 收着的逾期待办没露出来，不算看过
+    val todoIds = todos.filter { showOverdue || !it.isOverdue(now) }.map { it.id }
     androidx.compose.runtime.LaunchedEffect(tab, todoIds) {
         if (tab == 0 && todoIds.isNotEmpty()) InboxStore.markTodosSeen(todoIds)
     }
@@ -374,7 +380,24 @@ fun InboxScreen(
                                 )
                             }
                         }
-                        todos.groupBy { todoSection(it, now, strings) }.forEach { (title, list) ->
+                        val (overdue, ahead) = todos.partition { it.isOverdue(now) }
+                        // 逾期的排在还能按时办的后面，点开才列出来
+                        val sections = ahead.groupBy { todoSection(it, now, strings) }.toList() + listOf(strings.sectionOverdue to overdue)
+                        sections.filter { it.second.isNotEmpty() }.forEach { (title, list) ->
+                            if (list === overdue) {
+                                item(key = "overdue_toggle") {
+                                    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), onClick = { showOverdue = !showOverdue }) {
+                                        ListRow(
+                                            strings.overdueCount(overdue.size),
+                                            trailing = {
+                                                if (overdue.any { it.id !in seenAtOpen }) Dot(DzhzTheme.colors.danger, size = 7.dp)
+                                                Text(if (showOverdue) strings.overdueHide else strings.overdueShow, style = DzhzTheme.type.note, color = DzhzTheme.colors.accent)
+                                            },
+                                        )
+                                    }
+                                }
+                                if (!showOverdue) return@forEach
+                            }
                             section(title, list.map {
                                 val kind = if (SelfTodoRules.todoIdOf(it.id) != null) InboxSwipeKind.SELF else InboxSwipeKind.TODO
                                 Entry(
@@ -494,16 +517,17 @@ fun InboxScreen(
             EditDueDialog(
                 title = todo.title,
                 currentDue = SelfTodoRules.dueMillis(todo).takeIf { it > 0 },
-                termStart = termStart,
+                currentStart = SelfTodoRules.startMillis(todo).takeIf { it > 0 },
+                agenda = agenda,
                 onDismiss = { editingDue = null },
-                onConfirm = { due ->
-                    SelfTodoStore.setDue(id, due)
+                onConfirm = { due, start ->
+                    SelfTodoStore.setDue(id, due, start)
                     editingDue = null
                 },
             )
         }
     }
-    if (showAdd) AddTodoSheet(termStart) { showAdd = false }
+    if (showAdd) AddTodoSheet(agenda) { showAdd = false }
 }
 
 private class Entry(
@@ -612,9 +636,10 @@ private fun LazyListScope.section(title: String, entries: List<Entry>) {
 
 private const val DAY_MS = 24 * 60 * 60 * 1000L
 
+/** 自建待办过了截止不消失，单列一组提醒用户去处理。 */
+private fun InboxItem.isOverdue(now: Long) = sticky && expiresAt in 1 until now
+
 private fun todoSection(item: InboxItem, now: Long, strings: NoticeStringsTable) = when {
-    // 自建待办过了截止不消失，单列一组提醒用户去处理
-    item.sticky && item.expiresAt in 1 until now -> strings.sectionOverdue
     item.expiresAt > 0 && item.expiresAt - now < DAY_MS -> strings.sectionDueWithin24h
     else -> strings.tabTodo
 }

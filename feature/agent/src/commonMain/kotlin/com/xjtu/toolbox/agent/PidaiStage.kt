@@ -121,7 +121,10 @@ class PidaiStage(
         get() = hovering
         set(value) {
             // 本来就没开着的（切底栏时也会设一次）不算收起
-            if (hovering && !value) panel.agent.closings++
+            if (hovering && !value) {
+                panel.agent.closings++
+                panel.agent.recordClose?.invoke()
+            }
             hovering = value
             // 截图只活到这次小岱收起
             if (!value) dropShot()
@@ -282,7 +285,7 @@ class PidaiStage(
         if (hover) panel.whisper = line
     }
 
-    /** 按住：开始听；松手转写后开新对话直接发。这一页只截图留着，不随消息带上。卡片已经开着时用打开那一刻的截图。 */
+    /** 按住：开始听；松手转写后直接发，接哪段对话见 [AgentPendingPrompt.Pending.followUp]。这一页只截图留着，不随消息带上。卡片已经开着时用打开那一刻的截图。 */
     fun holdStart(open: () -> Unit) {
         val settings = com.xjtu.toolbox.settings.SettingsStore()
         if (!settings.agentEnabled) return
@@ -305,7 +308,7 @@ class PidaiStage(
             if (!isCurrent() || session != panel.agent.closings) return@begin
             if (availabilityRevision != settings.agentAvailabilityRevision || !settings.agentEnabled) return@begin
             VoiceTranscript.heard(text)
-            AgentPendingPrompt.set(text)
+            AgentPendingPrompt.offer(AgentPendingPrompt.Pending(text, followUp = true))
             open()
         }
     }
@@ -401,6 +404,8 @@ fun PidaiStageHost(
     leftWall: Boolean = true,
     /** 挂在边上那只身上（安卓用来躲开系统的侧滑返回）。 */
     grip: Modifier = Modifier,
+    /** 这个账号的全部对话，打开时看一次，定接着哪段聊。 */
+    sessions: () -> List<AgentSession> = { emptyList() },
     /** 卡片里的对话页。 */
     chat: @Composable (onNavigate: (AppRoute) -> Unit, onBack: () -> Unit) -> Unit,
 ) {
@@ -483,17 +488,23 @@ fun PidaiStageHost(
     if (stage.hover && !session.open) {
         session.open = true
         session.panel = if (AgentPendingPrompt.waiting) null else PidaiPageContext.panel()
+        val chats = sessions()
+        session.recent = AgentPageSessions.latest(chats)
+        val opening = if (AgentPendingPrompt.startsOwnChat || AgentPushFocus.pending != null) null
+            else PanelOpening(AgentPageSessions.resumable(chats, kotlin.time.Clock.System.now().toEpochMilliseconds()))
+        stage.panel.agent.opening = opening
+        session.resumes = opening?.sessionId != null
         session.id++
     } else if (!stage.hover) {
         session.open = false
     }
     var chatting by remember(session.id) { mutableStateOf(false) }
     var wantsKeyboard by remember(session.id) { mutableStateOf(false) }
-    // 这一页的面板、有话等着发、要去看推送、正在生成：直接展开；否则只是一条输入栏，弹出键盘等着打字
+    // 这一页的面板、刚聊过的那段、有话等着发、要去看推送、正在生成：直接展开；否则只是一条输入栏，弹出键盘等着打字
     LaunchedEffect(session.id) {
         if (session.id == 0) return@LaunchedEffect
         when {
-            session.panel != null -> stage.panel.sheet.moveTo(DockDetent.Half)
+            session.panel != null || session.resumes -> stage.panel.sheet.moveTo(DockDetent.Half)
             AgentPendingPrompt.waiting || AgentPushFocus.pending != null ||
                 AgentThinkingHost.isThinking -> stage.panel.sheet.moveTo(DockDetent.Half)
             else -> wantsKeyboard = true
@@ -583,7 +594,15 @@ fun PidaiStageHost(
                     panel = panel,
                     onClose = { stage.hover = false },
                     onChat = { text ->
-                        if (text != null) AgentPendingPrompt.set(text, snapshot = PidaiPageContext.panelChat(), label = panel.title)
+                        if (text != null) {
+                            stage.panel.agent.opening = null
+                            AgentPendingPrompt.set(text, snapshot = PidaiPageContext.panelChat(), label = panel.title)
+                        }
+                        chatting = true
+                    },
+                    recent = session.recent,
+                    onResume = {
+                        stage.panel.agent.opening = PanelOpening(session.recent?.id)
                         chatting = true
                     },
                 )
@@ -605,6 +624,10 @@ private class PanelSession {
     var open = false
     var panel: com.xjtu.toolbox.ui.components.PidaiPanel? = null
     var id = 0
+
+    /** 最近聊过的一段；这次打开是不是直接接着刚聊过的。 */
+    var recent: AgentSession? = null
+    var resumes = false
 }
 
 /**
