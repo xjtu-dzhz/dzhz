@@ -241,8 +241,9 @@ jobs:
             harmony/.deps/*.jar
             harmony/.deps/team-maven
           key: ${{ steps.deps.outputs.cache-primary-key }}
+      # Building those dependencies downloads the whole toolchain, LLVM included.
       - name: Save Kotlin/Native toolchain
-        if: github.event_name != 'pull_request' && steps.konan.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.konan.outputs.cache-hit != 'true' && (success() || steps.built.outputs.deps == 'true')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -257,6 +258,15 @@ jobs:
             ~/.gradle/caches/modules-2/files-2.1
             ~/.gradle/caches/modules-2/metadata-*
           key: ${{ steps.modules.outputs.cache-primary-key }}
+      # CPF Maven often drops out midway. The next run restores this by prefix and only downloads the rest.
+      - name: Keep modules downloaded before a failure
+        if: github.event_name != 'pull_request' && steps.modules.outputs.cache-hit != 'true' && failure()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-2.1
+            ~/.gradle/caches/modules-2/metadata-*
+          key: harmony-modules-partial-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Build unsigned AppGallery App Pack from the verified HAP
         if: steps.mode.outputs.hvigor_mode == 'release'
         run: |

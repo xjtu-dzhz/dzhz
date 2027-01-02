@@ -194,7 +194,8 @@ class PhonePackageTest(unittest.TestCase):
         # PRs read the base branch's caches. Their own copies of the large ones would fill the repository quota.
         def step(name):
             return workflow.split(f'- name: {name}\n')[1].split('\n      - name: ')[0]
-        for name in ('Save HarmonyOS SDK cache', 'Save Kotlin/Native toolchain', 'Save Gradle plugins and modules'):
+        for name in ('Save HarmonyOS SDK cache', 'Save Kotlin/Native toolchain', 'Save Gradle plugins and modules',
+                     'Keep modules downloaded before a failure'):
             self.assertIn("if: github.event_name != 'pull_request' && ", step(name))
         # The team Maven cache must survive a later compile failure, but never hold a half-built repository.
         self.assertIn("if: always() && steps.built.outputs.deps == 'true'", step('Save pinned JARs and team Maven dependencies'))
