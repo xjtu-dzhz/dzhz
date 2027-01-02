@@ -58,7 +58,7 @@
 - 固定在顶栏下方的搜索框、分类条和切换条放入 `bottomContent`，否则滚动时会被顶栏的模糊遮住。正文全部位于顶栏下方、不会滚到顶栏后面的页面，用 `BelowTopBar` 包住。
 - 边输入边显示结果、搜索框不随列表滚动的页面，在列表前调用 `SearchFromTop`：更换搜索词后从顶部开始显示，同一搜索词的结果更新时不改变用户的滚动位置。
 - 本地过滤名称、标题等短字段用 `String.matchesSearch`，支持拼音和首字母；正文和描述用 `contains`。需要按匹配程度排序时用 `searchRanked`。两者对空查询都返回无结果，由调用方决定显示内容。匹配规则来自 [kmp-pinyin](https://github.com/xjtu-dzhz/kmp-pinyin)，修改须先提交到该仓库。
-- 在 `forEach`、`repeat` 循环里显示内容时，不同情况写成 `if / else`，不要显示了一部分再 `return@forEach`：Compose 1.13 重组时会数错子节点而崩溃（[#1567](https://github.com/xjtu-dzhz/dzhz/issues/1567)），由 `EarlyReturnGuardTest` 检查。安卓包在构建时打了补丁（`build-logic` 的 `ComposeNodeCountPatch`），其他平台没有。
+- 在 `forEach`、`repeat` 循环里显示内容时，不同情况写成 `if / else`。显示了内容或 `remember` 之后再 `return@forEach`，Compose 1.13 重组时会崩溃（[#1567](https://github.com/xjtu-dzhz/dzhz/issues/1567)）；需要跳过的项在循环开头就返回。由 `EarlyReturnGuardTest` 检查。
 - 列表中每项各有一个操作时，只有当前可用的一项直接显示按钮，其余在展开后显示，放在展开内容的最上方。选定后原处只保留标记，修改和取消集中在列表最前面的卡片中。
 
 ## 隐私遮挡
