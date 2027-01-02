@@ -232,7 +232,7 @@ class DesktopHomeJvmTest {
     }
 
     @Test
-    fun `公告：冷启动挑中要弹的那一条，关掉一条按等级记账`() {
+    fun `公告：冷启动挑中要弹的那一条，关掉一条按等级记账`() = withBulletinRoot {
         val infoId = "fixture-info-1"
         val info = DesktopBulletins(
             scope = CoroutineScope(Dispatchers.Unconfined),
@@ -325,6 +325,8 @@ class DesktopHomeJvmTest {
         try {
             block()
         } finally {
+            // 收纳在内存里还留着一份，不清掉会被同一进程里后跑的登录测试读到
+            for (owner in listOf(null, account)) InboxStore.clearAccount(owner)
             keyValueStoreRootOverride = previous
         }
     }

@@ -26,8 +26,8 @@ class LibraryArrivalWatchTest {
 
     @Test
     fun waitsWhileCheckInOrReturnIsPending() {
-        assertTrue(LibraryArrivalWatch.waiting(booking("已预约", LibraryReminderWorker.ACTION_CHECK_IN, "取消预约")))
-        assertTrue(LibraryArrivalWatch.waiting(booking("暂离", LibraryReminderWorker.ACTION_RETURN)))
+        assertTrue(LibraryArrivalWatch.waiting(booking("已预约", LibraryReminderPlan.CHECK_IN, "取消预约")))
+        assertTrue(LibraryArrivalWatch.waiting(booking("暂离", LibraryReminderPlan.RETURN)))
     }
 
     @Test
@@ -38,16 +38,16 @@ class LibraryArrivalWatchTest {
 
     @Test
     fun fallsBackToCheckInActionsWhenStatusIsUnknown() {
-        assertTrue(LibraryArrivalWatch.waiting(booking(null, LibraryReminderWorker.ACTION_CHECK_IN)))
-        assertTrue(LibraryArrivalWatch.waiting(booking(null, LibraryReminderWorker.ACTION_RETURN)))
+        assertTrue(LibraryArrivalWatch.waiting(booking(null, LibraryReminderPlan.CHECK_IN)))
+        assertTrue(LibraryArrivalWatch.waiting(booking(null, LibraryReminderPlan.RETURN)))
         assertFalse(LibraryArrivalWatch.waiting(booking(null, "取消预约")))
     }
 
     @Test
     fun stopsOnceInsideCancelledOrGone() {
         assertFalse(LibraryArrivalWatch.waiting(booking("使用中", "中途离开", "离馆")))
-        assertFalse(LibraryArrivalWatch.waiting(booking("使用中", LibraryReminderWorker.ACTION_RETURN)))
-        assertFalse(LibraryArrivalWatch.waiting(booking("已取消", LibraryReminderWorker.ACTION_CHECK_IN)))
+        assertFalse(LibraryArrivalWatch.waiting(booking("使用中", LibraryReminderPlan.RETURN)))
+        assertFalse(LibraryArrivalWatch.waiting(booking("已取消", LibraryReminderPlan.CHECK_IN)))
         assertFalse(LibraryArrivalWatch.waiting(null))
     }
 }

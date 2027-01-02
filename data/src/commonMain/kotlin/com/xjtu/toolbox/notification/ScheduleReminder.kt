@@ -30,6 +30,8 @@ data class ScheduleReminderReading(
     val term: String,
     val schedule: ServedSchedule?,
     val exams: List<ExamItem>?,
+    /** [term] 是教务确认过的当前学期。 */
+    val confirmed: Boolean = false,
 )
 
 class ScheduleReminder(
@@ -57,7 +59,7 @@ class ScheduleReminder(
             require(term.isNotBlank())
             val courses = optionalReminderRead("schedule") { schedule(term) }
             val exams = optionalReminderRead("exams") { source.examSchedule(term) }
-            return ScheduleReminderReading(term, courses, exams)
+            return ScheduleReminderReading(term, courses, exams, source.isConfirmedTerm(term))
         }
     }
 

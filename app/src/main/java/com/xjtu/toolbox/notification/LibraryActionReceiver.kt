@@ -39,7 +39,7 @@ private const val TAG = "LibraryAction"
 
 /** 是不是签到类动作（入馆签到、返座签到）；桌面卡片还会发来离座、取消预约。 */
 internal fun isLibrarySign(action: String): Boolean =
-    action == LibraryReminderWorker.ACTION_CHECK_IN || action == LibraryReminderWorker.ACTION_RETURN
+    action == LibraryReminderPlan.CHECK_IN || action == LibraryReminderPlan.RETURN
 
 /** 进度和结果文案里怎么称呼这个动作。 */
 internal fun libraryActionVerb(action: String): String = when {

@@ -26,7 +26,7 @@ class LibraryWithdrawOwnerTest {
 
     @Test fun `A 的通知在切到 B 后进演示被撤下，记录仍归 A`() {
         // 发布方带着任务账号 A 发通知；此后不论活跃账号变成谁，归属都不变
-        assertTrue(ReminderNotifier.notifyLibrary(context, "A", LibraryReminderWorker.ACTION_CHECK_IN, "3F-012"))
+        assertTrue(ReminderNotifier.notifyLibrary(context, "A", LibraryReminderPlan.CHECK_IN, "3F-012"))
         ReminderNotifier.clearForDemo(context)
         val recorded = context.getSharedPreferences("reminder_demo", Context.MODE_PRIVATE)
             .getString("library_withdrawn_account", null)

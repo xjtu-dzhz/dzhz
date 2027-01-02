@@ -634,6 +634,8 @@ interface ScheduleProxyResult {
   cancelled: number
   limited: boolean
   retry: boolean
+  // 系统里现在排着的时刻；没问到时不带这一项
+  live?: number[]
 }
 
 let proxyQueue: Promise<void> = Promise.resolve()
@@ -681,8 +683,8 @@ async function replaceScheduleProxy(
       return result
     }
   }
+  if (snapshot.size > 0 && !allowed) result.limited = true
   const activeSnapshot = allowed ? snapshot : new Map<number, ScheduleProxyReminder>()
-  let quota = false
   try {
     const live = await reminderAgentManager.getAllValidReminders()
     for (const row of live) {
@@ -704,7 +706,6 @@ async function replaceScheduleProxy(
     }
   } catch (error) {
     if ((error as BusinessError)?.code === 1700002) {
-      quota = true
       result.limited = true
     } else {
       result.retry = true
@@ -712,7 +713,12 @@ async function replaceScheduleProxy(
     return result
   }
 
-  if (!allowed || activeSnapshot.size === 0 || quota) return result
+  const live: number[] = []
+  for (const item of activeSnapshot.values()) {
+    if (retained.has(item.id)) live.push(item.deadlineMs)
+  }
+  result.live = live
+  if (!allowed || activeSnapshot.size === 0) return result
   const info = context.abilityInfo
   for (const item of activeSnapshot.values()) {
     if (retained.has(item.id)) continue
@@ -736,6 +742,7 @@ async function replaceScheduleProxy(
     try {
       await reminderAgentManager.publishReminder(request)
       result.scheduled++
+      live.push(item.deadlineMs)
     } catch (error) {
       const code = (error as BusinessError)?.code
       if (code === 1700002) {

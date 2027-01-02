@@ -126,9 +126,10 @@ import com.xjtu.toolbox.mobile.KtorStudyHostHandle
 import com.xjtu.toolbox.mobile.KtorTextbooksBridge
 import com.xjtu.toolbox.mobile.KtorVoiceBridge
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.notification.DynamicScheduleNotice
 import com.xjtu.toolbox.notification.LmsNoticeAckState
+import com.xjtu.toolbox.notification.NoticeHandoff
 import com.xjtu.toolbox.notification.NoticeWatchState
+import com.xjtu.toolbox.inbox.notificationRoute
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.AlbumHandoff
@@ -288,6 +289,8 @@ internal object IosMobilePlatform : KtorMobilePlatform {
 
     override val externalPendingLinks: StateFlow<String?> get() = IosLinks.pending
     override fun consumeExternalLink(url: String) = IosLinks.consume(url)
+    override fun consumeNoticeLink(uri: String, owner: String?): AppRoute? =
+        NoticeHandoff.forOwner(owner).consume(uri)?.batch?.notificationRoute()
 
     override fun onBeforeNavigateBack() {
         iosKeyWindow?.endEditing(true)
@@ -627,13 +630,12 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             override val access: String = "unsupported"
             override suspend fun refreshAccess(): Boolean = IosNotify.refreshStatus()
             override suspend fun requestPermission(): Boolean? = IosNotify.request()
-            override suspend fun show(notice: DynamicScheduleNotice?, clickUri: String, current: (() -> Boolean)?) = Unit
             override suspend fun openSettings() = openInSafari(platform.UIKit.UIApplicationOpenNotificationSettingsURLString)
             override suspend fun openSceneSettings() = openInSafari(platform.UIKit.UIApplicationOpenSettingsURLString)
             override suspend fun syncExamReminders(
                 exams: List<ExamItem>,
                 nowMs: Long, enabled: Boolean, current: () -> Boolean,
-            ) = Unit
+            ): Set<Long>? = null
         }
 
         override fun createNoticeDelivery(agent: KtorMobileAgentHandle, scope: CoroutineScope): KtorNoticeDeliveryHandle {

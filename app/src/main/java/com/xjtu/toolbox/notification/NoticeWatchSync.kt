@@ -2,84 +2,47 @@ package com.xjtu.toolbox.notification
 
 import android.content.Context
 import android.util.Log
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.widget.NoticeWidgetStore
 import com.xjtu.toolbox.widget.NoticeWidgetUpdater
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * 按用户勾选的来源抓一页通知，写小组件，必要时弹系统通知。
+ * 按用户勾选的来源抓一页通知，写小组件，必要时弹系统通知。首页刷新和 WorkManager 走同一条路。
  *
- * 首页刷新和 WorkManager 走同一条路，避免两套去重。
- * 抓取串行：通知站不需要登录，但并发二十几个域名既费电也容易被站点当爬虫。
+ * 间隔、去重、抓取途中改了来源或关键词就作废，都在公共的 [NoticeWatchRefresh]；这里只接本端的小组件和通知。
  */
 internal object NoticeWatchSync {
     private const val TAG = "NoticeWatch"
-    const val TTL_MS = 4L * 60 * 60 * 1000L
 
-    private val lock = Mutex()
+    private val refresh by lazy { NoticeWatchRefresh(NoticeWatchStore.state()) }
 
-    data class Result(
-        val titles: List<String>,
-        val newestTitle: String?,
-        val newCount: Int,
-        val usedCache: Boolean,
-    )
-
-    suspend fun sync(
-        context: Context,
-        notify: Boolean,
-        force: Boolean = false,
-    ): Result = lock.withLock {
+    suspend fun sync(context: Context, notify: Boolean, force: Boolean = false): NoticeWatchResult {
         val app = context.applicationContext
-        val selected = NoticeWatchStore.sources()
-        if (selected.isEmpty()) {
-            NoticeWidgetUpdater.publish(app, emptyList())
-            NoticeWatchStore.setLastTitles(app, emptyList())
-            return@withLock Result(emptyList(), null, 0, usedCache = false)
-        }
-
-        val now = System.currentTimeMillis()
-        val last = NoticeWatchStore.lastSyncAt(app)
-        val cachedTitles = NoticeWatchStore.lastTitles(app)
-        if (!force && last > 0L && now - last < TTL_MS && cachedTitles.isNotEmpty()) {
-            return@withLock Result(
-                titles = cachedTitles,
-                newestTitle = cachedTitles.firstOrNull(),
-                newCount = 0,
-                usedCache = true,
-            )
-        }
-
-        val state = NoticeWatchStore.state()
-        val poll = withContext(Dispatchers.IO) {
-            state.poll(NotificationApi(), selected, com.xjtu.toolbox.util.todayOnCampus()) { source, e ->
-                Log.w(TAG, "source ${source.displayName}: ${e.message}")
-            }
-        } ?: return@withLock Result(cachedTitles, cachedTitles.firstOrNull(), 0, usedCache = true)
-        val items = poll.items
-        val fresh = poll.fresh
-        // 先写收件箱再推游标：两步之间被取消时，这批公告下次还会算「新」的。
-        // 后台冷进程里当前账号还没恢复（为空），得从账号表里取，否则写进了无主的那份收纳，
-        // 游标又推过去了，这批公告在用户自己的收纳里就永远不会出现
-        val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
-            ?: runCatching { com.xjtu.toolbox.account.AccountStore().activeAccountId() }.getOrNull()
-        if (account != null) com.xjtu.toolbox.inbox.InboxStore.post(fresh.map(com.xjtu.toolbox.inbox.OwnInbox::notice), account)
-        state.commit(poll)
-        NoticeWatchStore.setLastSyncAt(app, now)
-
-        val multi = selected.size > 1
-        val titles = items.take(3).map { NoticeWatchRefresh.formatTitle(it, multi) }
-        NoticeWatchStore.setLastTitles(app, titles)
-        NoticeWidgetUpdater.publish(
-            app,
-            NoticeCard.entries(items, multi).take(NoticeWidgetStore.MAX_ENTRIES),
+        val api = NotificationApi()
+        return refresh.refresh(
+            force = force,
+            publishIfCurrent = { it() },
+            post = { fresh ->
+                // 后台冷进程里当前账号还没恢复（为空），得从账号表里取，否则写进了无主的那份收纳，
+                // 游标又推过去了，这批公告在用户自己的收纳里就永远不会出现
+                val account = AccountContext.activeAccountId ?: runCatching { AccountStore().activeAccountId() }.getOrNull()
+                if (account != null) InboxStore.post(fresh.map(OwnInbox::notice), account)
+            },
+            published = { poll, multi -> published(app, poll, multi, notify) },
+            onFailure = { source, e -> Log.w(TAG, "source ${source.displayName}: ${e.message}") },
+            read = { source -> withContext(Dispatchers.IO) { api.getNotificationPage(source, 1) } },
         )
+    }
 
-        val newest = items.firstOrNull()?.title
-        val toPush = poll.toPush
+    private suspend fun published(app: Context, poll: NoticeWatchState.Poll?, multi: Boolean, notify: Boolean) {
+        val items = poll?.items.orEmpty()
+        NoticeWidgetUpdater.publish(app, NoticeCard.entries(items, multi).take(NoticeWidgetStore.MAX_ENTRIES))
+        val toPush = poll?.toPush.orEmpty()
         var posted = false
         if (notify && toPush.isNotEmpty() && NoticeWatchStore.isEnabled()) {
             posted = NoticeNotifier.canPost(app)
@@ -89,12 +52,8 @@ internal object NoticeWatchSync {
             }
         }
         val bubble = toPush.firstOrNull()
-        if (bubble != null && notify && !posted) {
-            UnseenNotice.put(app, bubble.title, bubble.link, bubble.source)
-        } else if (!newest.isNullOrBlank()) {
-            UnseenNotice.seen(app, newest)
-        }
-
-        Result(titles, newest, fresh.size, usedCache = false)
+        val newest = items.firstOrNull()?.title
+        if (bubble != null && notify && !posted) UnseenNotice.put(app, bubble.title, bubble.link, bubble.source)
+        else if (!newest.isNullOrBlank()) UnseenNotice.seen(app, newest)
     }
 }

@@ -83,9 +83,8 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     override suspend fun nowFacts(now: LocalDateTime): String? {
         workspace.demo?.let { return AgentNowFacts.ofDemo(now, it) }
         if (workspace.session == null) return null
-        val schedule = workspace.schedule
         val agenda = TermAgenda.load(
-            workspace.cache, schedule.customCourses, accountId, schedule.holidays.peekCached(workspace.cache), rememberCourseNames = false,
+            workspace.cache, workspace.customCourses, accountId, workspace.holidays.peekCached(workspace.cache), rememberCourseNames = false,
         )
         return AgentNowFacts.of(now, agenda, IosLibraryStatus(accountId).fact, StudySeatStore.current(accountId, now))
     }
@@ -243,9 +242,8 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     /** 只读本机缓存。调用方已经在 [io] 上，这里等一下不会卡界面。 */
     override fun welcomeFacts(now: LocalDateTime): WelcomeFacts {
         if (workspace.session == null) return WelcomeFacts()
-        val schedule = workspace.schedule
         return runBlocking {
-            cachedWelcomeFacts(now, accountId, workspace.cache, schedule.customCourses, schedule.holidays, workspace::isCurrent)
+            cachedWelcomeFacts(now, accountId, workspace.cache, workspace.customCourses, workspace.holidays, workspace::isCurrent)
         }
     }
 

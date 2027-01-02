@@ -66,7 +66,6 @@ import com.xjtu.toolbox.media.ExportedFileHistory
 import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.media.VideoPlayerHost
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.notification.DynamicScheduleNotice
 import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.platform.AlbumHandoff
@@ -75,6 +74,7 @@ import com.xjtu.toolbox.platform.DeviceCapabilities
 import com.xjtu.toolbox.platform.SystemPermission
 import com.xjtu.toolbox.plugin.MobilePluginHost
 import com.xjtu.toolbox.plugin.PluginArchiveStore
+import com.xjtu.toolbox.plugin.PluginJsBridge
 import com.xjtu.toolbox.plugin.PluginWebTarget
 import com.xjtu.toolbox.plugin.VerifiedWebUiScript
 import com.xjtu.toolbox.qrlogin.QrCamera
@@ -342,15 +342,15 @@ internal interface KtorScheduleNotificationsHandle {
     val access: String
     suspend fun refreshAccess(): Boolean
     suspend fun requestPermission(): Boolean?
-    suspend fun show(notice: DynamicScheduleNotice?, clickUri: String, current: (() -> Boolean)?)
     suspend fun openSettings()
     suspend fun openSceneSettings()
+    /** 把到点的考试提醒交给系统，返回系统里现在排着的那些时刻；没问到结果、不归这里排的端返回 null。 */
     suspend fun syncExamReminders(
         exams: List<ExamItem>,
         nowMs: Long,
         enabled: Boolean,
         current: () -> Boolean,
-    )
+    ): Set<Long>?
 }
 
 internal interface KtorCampusSwitchesHandle {
@@ -438,6 +438,8 @@ internal interface KtorPluginsHandle {
     suspend fun readSportsRunUi(): VerifiedWebUiScript?
     suspend fun webRecord(pluginId: String): PluginArchiveStore.WebSession
     val supportsJsPlugins: Boolean get() = false
+    val jsBridge: PluginJsBridge? get() = null
+    fun updateTheme(dark: Boolean, primaryColor: Int) {}
     fun onHomePinsEdited(removedIds: Set<String>) {}
 }
 
@@ -583,6 +585,9 @@ internal interface KtorMobilePlatform {
     suspend fun onWorkspaceResumed(epoch: Long, accountId: String, isDemo: Boolean) {}
     val externalPendingLinks: StateFlow<String?>? get() = null
     fun consumeExternalLink(url: String) {}
+
+    /** [uri] 是本应用刚发的学校通知时，取出要打开的页面（只有一条的直接看原文），只取一次；不是就返回 null。 */
+    fun consumeNoticeLink(uri: String, owner: String?): AppRoute? = null
     @Composable
     fun HostSlot(slot: KtorHostSlot) {}
 }

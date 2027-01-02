@@ -41,12 +41,19 @@ object LibraryReminderPlan {
         else -> null
     }
 
-    fun title(action: String) = "图书馆座位要$action"
-
-    fun text(action: String, seat: String?) = buildString {
-        seat?.takeIf { it.isNotBlank() }?.let { append("座位 $it · ") }
-        append(if (action == CHECK_IN) "超时没签到今天就不能再线上预约了" else "还没返座，记得回去签一下")
+    /** 这一次提醒之后仍没办，下一次什么时候再查。签到只提醒两次，返座隔一会儿查一次。 */
+    fun followUp(action: String, attempt: Int): Check? = when {
+        action == CHECK_IN && attempt == 1 -> Check(CHECK_IN, 2, LAST_MINUTES - FIRST_MINUTES)
+        action == RETURN && attempt < MAX_RETURN_CHECKS -> Check(RETURN, attempt + 1, RETURN_INTERVAL_MINUTES)
+        else -> null
     }
+
+    /**
+     * 到点不能先查一次预约的端，提前交给系统的全部时刻，从第一次的 [firstAt] 起。
+     * 返座只排第一次：再隔 [RETURN_INTERVAL_MINUTES] 就过了暂离时限，座位已经放掉，不查就响只会误报。
+     */
+    fun ringsFrom(action: String, attempt: Int, firstAt: Long): List<Long> =
+        listOfNotNull(firstAt, followUp(action, attempt)?.takeIf { action == CHECK_IN }?.let { firstAt + it.delayMinutes * 60_000 })
 
     /** A null result leaves existing notifications untouched. Only a confirmed empty booking or
      * completed action cancels one. Failed reads propagate so the host can apply its retry policy. */
@@ -69,12 +76,7 @@ object LibraryReminderPlan {
         if (!current()) return null
         val booking = response.getOrThrow()
         val pending = pendingAction(action, booking?.actionUrls?.keys.orEmpty())
-        val next = when {
-            pending == null || action == RESTORE -> null
-            action == CHECK_IN && attempt == 1 -> Check(CHECK_IN, 2, LAST_MINUTES - FIRST_MINUTES)
-            action == RETURN && attempt < MAX_RETURN_CHECKS -> Check(RETURN, attempt + 1, RETURN_INTERVAL_MINUTES)
-            else -> null
-        }
+        val next = if (pending == null) null else followUp(action, attempt)
         return Decision(booking, pending, next)
     }
 }

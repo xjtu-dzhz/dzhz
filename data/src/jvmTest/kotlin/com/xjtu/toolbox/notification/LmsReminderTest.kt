@@ -247,6 +247,16 @@ class LmsReminderTest {
         assertEquals(1, reminder.checkDue(listOf(homework), owner).size)
     }
 
+    /** 读完消息才关掉截止提醒：学校的截止消息没查过交没交，这一轮不发，其他消息照常。 */
+    @Test fun turningOffDueMidwayHoldsOnlyUncheckedDeadlineMessages() = runBlocking {
+        val batch = CampusReminderWork(state).learningBatch(owner, { true }) { _, _, _, _ ->
+            state.setEnabled(due, false)
+            CampusReminderWork.LearningReading(null, listOf(message(1, "homework_expiring"), message(2)))
+        }
+        assertEquals(listOf(listOf("lms:ntf:2")), batch?.messages?.map { it.inboxIds })
+        state.setEnabled(due, true)
+    }
+
     @Test fun lateReceiptsCheckTheIndividualSubscriptionAndTheAccount() = runBlocking {
         val work = CampusReminderWork(state)
         var owns = true
@@ -277,7 +287,10 @@ class LmsReminderTest {
         )
         val batch = reminder.checkDue(rows, owner).single()
         assertEquals("作业快截止了", batch.title)
-        assertEquals("[课程] 练习 · 剩 2 小时", batch.lines.single())
+        // 写哪天几点截止，不写还剩多久
+        val deadline = java.time.Instant.parse(homework.endTime).atZone(java.time.ZoneId.of("Asia/Shanghai"))
+            .format(java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm"))
+        assertEquals("[课程] 练习 · $deadline 截止", batch.lines.single())
         val inbox = InboxStore.readForWidget(owner)
         assertTrue(inbox.todos.getValue(InboxCategories.LMS).any { it.id == "lms:exam:2:1" })
         assertTrue(inbox.messages.isEmpty())

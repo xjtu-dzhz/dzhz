@@ -55,6 +55,7 @@ import com.xjtu.toolbox.agent.PidaiStageEnv
 import com.xjtu.toolbox.agent.PidaiStageHost
 import com.xjtu.toolbox.agent.pidaiHome
 import com.xjtu.toolbox.agent.ProactiveReminderLoop
+import com.xjtu.toolbox.inbox.acknowledgeNotification
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.agent.ProactiveSource
 import com.xjtu.toolbox.auth.AccountType
@@ -376,6 +377,12 @@ internal fun KtorMainShell(
             // 取走之后这段就会重启，得先等；等的时候又点了别的，以新的为准
             awaitOngoingPage()
             workspace.platform.consumeExternalLink(url)
+            workspace.platform.consumeNoticeLink(url, workspace.accountId.ifEmpty { null })?.let { route ->
+                route.acknowledgeNotification(workspace.accountId.ifEmpty { null })
+                pidai.giveWay()
+                router.open(route)
+                return@LaunchedEffect
+            }
             val link = XjtuDeepLink.parse(url)
             if (link == null) {
                 showFailure(DataStrings.current.ktorUnknownLink)

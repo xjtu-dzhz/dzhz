@@ -5,11 +5,13 @@ import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.campus.IosAccounts
 import com.xjtu.toolbox.campus.IosCampusSession
+import com.xjtu.toolbox.campus.iosHolidays
 import com.xjtu.toolbox.demo.DemoAccountSettings
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import com.xjtu.toolbox.schedule.ScheduleHost
+import com.xjtu.toolbox.schedule.CustomCourseStore
+import com.xjtu.toolbox.schedule.HolidaySource
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -57,8 +59,10 @@ internal class IosWorkspace(
     /** 课表、成绩等按账号分开的缓存。 */
     val cache: ScheduleCacheStore by lazy { demo?.cache(null) ?: iosAccountCache(accountId) }
 
-    /** 日程页的宿主，首页、小组件、提醒也从它这里读课表。 */
-    val schedule: ScheduleHost by lazy { demo ?: IosScheduleHost(this) }
+    // 日程页用公共外壳里的 KtorScheduleHost；小组件、提醒和小岱只读本机，要的就是下面这几样
+    val customCourses: CustomCourseStore get() = demo?.customCourses ?: iosCustomCourses
+    val holidays: HolidaySource get() = demo?.holidays ?: iosHolidays
+    fun isOnline(): Boolean = demo?.isOnline() ?: IosNetwork.isOnline()
 
     /** 小岱的宿主。 */
     val agent: IosAgentHost by lazy { IosAgentHost(this) }

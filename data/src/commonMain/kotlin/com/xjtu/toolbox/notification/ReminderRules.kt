@@ -1,14 +1,17 @@
 package com.xjtu.toolbox.notification
 
 import com.xjtu.toolbox.data.l10n.DataStrings
+import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsNotification
 import com.xjtu.toolbox.lms.LmsNotificationGroups
-import com.xjtu.toolbox.lms.remaining
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ExamItem
+import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.campusClockText
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.hours
@@ -66,6 +69,12 @@ object ReminderRules {
     /** 考试提前几天开始提醒。与屁岱气泡的口径一致，别一个说三天一个说一周。 */
     const val EXAM_AHEAD_DAYS = 3
 
+    /** 写哪天几点截止，不写还剩多久：通知晚看到也不会说错。 */
+    private fun dueAt(deadline: Instant): String {
+        val time = deadline.toLocalDateTime(CampusTimeZone)
+        return DataStrings.current.lmsHomeDueAt("${L10nFormat.monthDay(time.date)} ${campusClockText(deadline.toEpochMilliseconds())}")
+    }
+
     /**
      * 该提醒的作业：没交、截止还没到、落进 [LMS_AHEAD_HOURS] 小时窗口、没提醒过。
      * 返回（去重 id，通知里那一行），按截止先后。已过截止的不发：那时候提醒除了添堵没有别的用。
@@ -77,7 +86,7 @@ object ReminderRules {
             .mapNotNull { d -> runCatching { Instant.parse(d.deadline) }.getOrNull()?.let { it to d } }
             .filter { (deadline, _) -> deadline >= now && deadline <= horizon }
             .sortedBy { it.first }
-            .map { (deadline, d) -> "${d.courseId}-${d.activityId}-$deadline" to "[${d.courseName}] ${d.title} · ${remaining(now, deadline)}" }
+            .map { (deadline, d) -> "${d.courseId}-${d.activityId}-$deadline" to "[${d.courseName}] ${d.title} · ${dueAt(deadline)}" }
             .filterNot { seen(it.first) }
             .toList()
     }

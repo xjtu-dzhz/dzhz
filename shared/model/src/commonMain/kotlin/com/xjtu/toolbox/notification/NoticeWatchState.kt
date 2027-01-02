@@ -37,7 +37,7 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
         // 来源改变后，旧标题和上次同步时间不能阻止新订阅立即建立基线。
         // 保留各来源的已见链接和日期水位，切回原来源时仍能识别新通知。
         if (this.sources() != sources) {
-            store.remove("last_sync_at")
+            store.remove(KEY_LAST_SYNC)
             store.remove("last_titles")
             store.remove("notice_card")
         }
@@ -65,6 +65,11 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
     }
 
     internal fun saveCard(card: NoticeCard) = store.putString("notice_card", Json.encodeToString(card))
+
+    /** 上次抓取成功的时刻，没抓过是 0。 */
+    var lastSyncAt: Long
+        get() = store.getLong(KEY_LAST_SYNC, 0L)
+        set(value) = store.putLong(KEY_LAST_SYNC, value)
 
     fun cachedTitles(): List<String> =
         store.getString("last_titles").orEmpty().lines().filter { it.isNotBlank() }
@@ -183,6 +188,7 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
         /** 已见链接上限，超出从最久没再看到的丢掉。 */
         private const val MAX_SEEN = 300
         private const val KEY_ENABLED = "enabled"
+        private const val KEY_LAST_SYNC = "last_sync_at"
         private const val KEY_SOURCES = "sources"
         private const val KEY_SOURCES_SET = "sources_configured"
         private const val KEY_SEEN = "seen_links"

@@ -140,11 +140,10 @@ internal object IosWidgets {
 
     /** 本学期的课表、考试与（用户选了的话）系统日历；没同步过课表返回 null。 */
     suspend fun loadTerm(workspace: IosWorkspace): ScheduleCards.TermSchedule? {
-        val host = workspace.schedule
         val cache = workspace.cache
-        val account = host.login.accountId
+        val account = workspace.demo?.login?.accountId ?: workspace.accountId
         val agenda = TermAgenda.load(
-            cache, host.customCourses, account, host.holidays.peekCached(cache), rememberCourseNames = false,
+            cache, workspace.customCourses, account, workspace.holidays.peekCached(cache), rememberCourseNames = false,
         )?.takeIf { it.synced } ?: return null
         val colors = courseColorMap(termCourseColorNames(agenda.courses), useSavedColors = workspace.demo == null)
         return ScheduleCards.TermSchedule(
@@ -163,7 +162,7 @@ internal object IosWidgets {
     private suspend fun calendarEvents(workspace: IosWorkspace, account: String, agenda: TermAgenda): List<SystemCalendarEvent> {
         if (!IosCalendar.preferences.showInWidget) return emptyList()
         val (from, to) = SystemCalendarRules.queryWindow(todayOnCampus(), DAYS)
-        val saved = workspace.schedule.customCourses.getByTerm(account, agenda.termCode)
+        val saved = workspace.customCourses.getByTerm(account, agenda.termCode)
         return IosCalendar.events(from, to).withoutSaved(saved, agenda.start)
     }
 

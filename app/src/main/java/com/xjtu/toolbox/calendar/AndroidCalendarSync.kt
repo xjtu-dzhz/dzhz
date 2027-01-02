@@ -33,22 +33,14 @@ import com.xjtu.toolbox.schedule.CalendarSyncKey
 import com.xjtu.toolbox.schedule.CalendarSyncRecurrence
 import com.xjtu.toolbox.schedule.CalendarSyncRemoval
 import com.xjtu.toolbox.schedule.CalendarSyncReview
-import com.xjtu.toolbox.schedule.CalendarSyncRunStatus
 import com.xjtu.toolbox.schedule.CalendarSyncSnapshot
-import com.xjtu.toolbox.schedule.CalendarSyncStateStore
 import com.xjtu.toolbox.schedule.CalendarSyncTermRead
-import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.schedule.SystemCalendarWriter
-import com.xjtu.toolbox.schedule.TermWeeks
+import com.xjtu.toolbox.schedule.TermCalendarAutoSync
 import com.xjtu.toolbox.schedule.DEFAULT_SYNC_CALENDAR_COLOR
-import com.xjtu.toolbox.schedule.buildTermSyncPlan
-import com.xjtu.toolbox.schedule.colorNewCalendar
-import com.xjtu.toolbox.schedule.resolveTarget
 import com.xjtu.toolbox.schedule.calendarSyncDisplayName
 import com.xjtu.toolbox.schedule.defaultCalendarDisplayName
-import com.xjtu.toolbox.schedule.isSystemCalendar
-import com.xjtu.toolbox.schedule.termSyncFingerprint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -853,7 +845,6 @@ internal class AndroidCalendarWriter(
 
 /** 后台课表变化后静默执行一次整学期自动同步（仅在已开启开关且已授予权限时执行）。 */
 internal object AndroidAutoCalendarSync {
-    private const val TAG = "AndroidAutoCalendarSync"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
 
@@ -876,101 +867,11 @@ internal object AndroidAutoCalendarSync {
     }
 
     private suspend fun syncOnce(app: Context, generation: Long) {
-        try {
-            if (DemoOptions.isActive() || generation != DemoOptions.generation) return
-            val accountId = AccountStore().activeAccountId()?.takeIf(String::isNotEmpty) ?: return
-            val prefs = CalendarSyncStateStore.readPreferences(accountId)
-            if (!prefs.autoSyncEnabled) return
-            val writer = headlessAndroidCalendarWriter(app)
-            if (!writer.hasAuthorization(readOnly = false)) {
-                CalendarSyncStateStore.updatePreferences(accountId) {
-                    it.copy(
-                        lastSyncStatus = CalendarSyncRunStatus.NO_PERMISSION,
-                        lastSyncError = AppStrings.current.calendarPermErrorHint,
-                    )
-                }
-                return
-            }
-            val cache = DataCache(app, accountId)
-            val term = ScheduleCache.readConfirmedCurrentTerm(cache)?.takeIf { CalendarSyncKey.isValidTermCode(it) }
-                ?: return
-            val start = ScheduleCache.readStartDate(cache, term) ?: return
-            val courses = ScheduleCache.readOptimizedCourses(cache, term, Long.MAX_VALUE)
-                ?.filter { !it.isUserCreated && !it.isExam && !it.isSystemCalendar }
-                ?.takeIf { it.isNotEmpty() } ?: return
-            val totalWeeks = ScheduleCache.totalWeeks(cache, term, courses)
-                .coerceAtLeast(TermWeeks.DEFAULT_TOTAL_WEEKS)
-            val isCurrent = {
-                !DemoOptions.isActive() && generation == DemoOptions.generation &&
-                    AccountStore().activeAccountId() == accountId &&
-                    ScheduleCache.readConfirmedCurrentTerm(cache) == term &&
-                    CalendarSyncStateStore.readPreferences(accountId).let {
-                        it.autoSyncEnabled && it.targetCalendarId == prefs.targetCalendarId &&
-                            it.reminderMinutes == prefs.reminderMinutes
-                    }
-            }
-            if (!isCurrent()) return
-            val namespace = CalendarSyncIds.ensureNamespace(accountId, isCurrent)
-            val destination = writer.resolveTarget(namespace, prefs) ?: run {
-                CalendarSyncStateStore.updatePreferences(accountId) {
-                    it.copy(
-                        lastSyncStatus = CalendarSyncRunStatus.TARGET_MISSING,
-                        lastSyncError = AppStrings.current.calendarDestErrorHint,
-                    )
-                }
-                return
-            }
-            val desired = CalendarSyncIds.termTimetable(courses, accountId, term, start, totalWeeks, isCurrent)
-            val termRead = writer.readTermDetailed(
-                namespace, term, CalendarSyncKey.TIMETABLE, destination, prefs.reminderMinutes != null,
-            )
-            val reminders = CalendarSyncStateStore.reminderPolicy(accountId, term, destination.calendarId, prefs)
-            val managed = destination.calendarId?.let {
-                CalendarSyncStateStore.readManagedSnapshots(accountId, term, it)
-            }.orEmpty()
-            val plan = buildTermSyncPlan(
-                destination, desired, termRead.snapshots, managed, termRead.protectedKeys, reminders,
-                recurrenceAccountId = accountId.takeIf { writer.supportsRecurrence },
-            )
-            if (!isCurrent()) return
-            CalendarSyncStateStore.prepareSnapshots(accountId, destination.calendarId, desired, plan)
-            if (plan.hasMutations) {
-                writer.applyTermPlan(plan, isCurrent, CalendarSyncStateStore.recorder(accountId, destination))
-                writer.colorNewCalendar(accountId, destination)
-                if (!isCurrent()) return
-            }
-            val finalDest = writer.resolveTarget(namespace, prefs) ?: destination
-            val finalCalendarId = finalDest.calendarId
-            val fp = termSyncFingerprint(term, finalCalendarId, desired)
-            val summary = if (plan.hasMutations) {
-                buildList {
-                    if (plan.insertCount > 0) add(AppStrings.current.calendarSyncInserted(plan.insertCount))
-                    if (plan.updateCount > 0) add(AppStrings.current.calendarSyncUpdated(plan.updateCount))
-                    if (plan.removeCount > 0) add(AppStrings.current.calendarSyncRemoved(plan.removeCount))
-                    if (plan.protectedCount > 0) add(AppStrings.current.calendarSyncProtected(plan.protectedCount))
-                }.joinToString("，")
-            } else {
-                if (plan.protectedCount > 0) AppStrings.current.calendarSyncUptodateProtected(plan.protectedCount)
-                else AppStrings.current.calendarSyncUptodateTotal(desired.size)
-            }
-            CalendarSyncStateStore.updatePreferences(accountId) {
-                it.copy(
-                    lastSyncTerm = term,
-                    lastSyncAtMs = System.currentTimeMillis(),
-                    lastSyncTargetName = finalDest.displayName,
-                    lastSyncTargetId = finalCalendarId,
-                    lastSyncStatus = CalendarSyncRunStatus.SUCCESS,
-                    lastSyncSummary = summary,
-                    lastSyncError = null,
-                    lastSyncedFingerprint = fp,
-                )
-            }
-            if (plan.hasMutations) SystemCalendar.refreshSurfaces(app)
-        } catch (_: CancellationException) {
-            // 换了账号、学期或设置时这一轮自己停下，不能连排队的那次也带走；真被取消时照常抛出
-            currentCoroutineContext().ensureActive()
-        } catch (e: Exception) {
-            Log.w(TAG, "background auto calendar sync failed: ${e.message}")
+        if (DemoOptions.isActive() || generation != DemoOptions.generation) return
+        val accountId = AccountStore().activeAccountId()?.takeIf(String::isNotEmpty) ?: return
+        val changed = TermCalendarAutoSync.run(accountId, DataCache(app, accountId), headlessAndroidCalendarWriter(app), Dispatchers.IO) {
+            !DemoOptions.isActive() && generation == DemoOptions.generation && AccountStore().activeAccountId() == accountId
         }
+        if (changed) SystemCalendar.refreshSurfaces(app)
     }
 }

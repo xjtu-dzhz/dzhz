@@ -120,7 +120,7 @@ internal class IosAgentTools(
         name == "preference" -> changePreference(args)
         name == "read_current_page" -> currentPage(args)
         name == "add_schedule_event" -> addScheduleEvent(
-            args, session.accountId, workspace.cache, workspace.schedule.customCourses, { schedule.load(null) }, IosSignals::scheduleChanged,
+            args, session.accountId, workspace.cache, workspace.customCourses, { schedule.load(null) }, IosSignals::scheduleChanged,
         )
         name == "read_zyxf_file" -> readMaterial(args)
         name == "save_file" -> saveFile(args)

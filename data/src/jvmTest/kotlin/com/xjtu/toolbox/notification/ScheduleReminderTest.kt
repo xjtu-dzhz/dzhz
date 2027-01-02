@@ -267,6 +267,7 @@ class ScheduleReminderTest {
         ) { _, method, _ ->
             when (method.name) {
                 "currentTerm" -> term
+                "isConfirmedTerm" -> true
                 "examSchedule" -> listOf(exam).also { reads++ }
                 else -> error(method.name)
             }
@@ -274,6 +275,7 @@ class ScheduleReminderTest {
         val result = ScheduleReminder.read(source) { error("offline") }
         assertNull(result.schedule)
         assertEquals(listOf(exam), result.exams)
+        assertTrue(result.confirmed)
         assertFailsWith<CancellationException> { ScheduleReminder.read(source) { throw CancellationException() } }
         assertFailsWith<Switched> { ScheduleReminder.read(source) { throw Switched() } }
         assertFailsWith<Expired> { ScheduleReminder.read(source) { throw Expired() } }
