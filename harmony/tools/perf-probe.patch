@@ -6,8 +6,8 @@
 +        if (op == "agentPdf" || op == "riveNumber") com.xjtu.toolbox.harmony.perfSample(op, bytes.size.toLong())
          val signal = synchronized(outgoingLock) {
              outgoing.addLast(id to bytes)
-@@ -357,4 +358,5 @@
-     Host.databaseDirectory = requireNotNull(database).toKString()
+@@ -398,4 +399,5 @@
+     }
      com.xjtu.toolbox.platform.discardLegacyCampusCaches(Host.directory)
 +    com.xjtu.toolbox.harmony.perfSample("controller")
      initMainHandler(env)

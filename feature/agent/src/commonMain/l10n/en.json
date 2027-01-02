@@ -45,5 +45,6 @@
   "done_file_saved": "Saved {file} to Downloads",
   "done_file_open": "Open",
   "done_file_where": "The file is in Me → Downloads.",
-  "undo_failed": "Couldn't undo. Try again later."
+  "undo_failed": "Couldn't undo. Try again later.",
+  "study_reminder_unsupported": "Background foreground-app monitoring is unavailable on this platform, so local study nudges cannot be enabled."
 }

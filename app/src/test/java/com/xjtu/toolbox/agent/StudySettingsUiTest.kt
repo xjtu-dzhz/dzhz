@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -12,7 +13,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.xjtu.toolbox.platform.DeviceCapabilities
 import com.xjtu.toolbox.testing.ComposeTestApplication
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import io.github.dzhz.ui.overlay.OverlayHost
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -51,7 +54,11 @@ class StudySettingsUiTest {
     }
 
     @Test fun studyPageSlidesInAndOut() {
-        compose.setContent { DzhzTheme(dark = false) { OverlayHost { PidaiPushPreferences() } } }
+        compose.setContent {
+            CompositionLocalProvider(LocalDeviceCapabilities provides DeviceCapabilities.android(smallestScreenWidthDp = 360, apiLevel = 35)) {
+                DzhzTheme(dark = false) { OverlayHost { PidaiPushPreferences() } }
+            }
+        }
         val preview = compose.onNodeWithText("提醒预览 · 点气泡换一句")
         compose.mainClock.autoAdvance = false
         try {
@@ -74,7 +81,11 @@ class StudySettingsUiTest {
     }
 
     @Test fun experimentalChoiceIsConfirmedAndEndsWithSettingsPage() {
-        compose.setContent { DzhzTheme(dark = false) { OverlayHost { PidaiPushPreferences() } } }
+        compose.setContent {
+            CompositionLocalProvider(LocalDeviceCapabilities provides DeviceCapabilities.android(smallestScreenWidthDp = 360, apiLevel = 35)) {
+                DzhzTheme(dark = false) { OverlayHost { PidaiPushPreferences() } }
+            }
+        }
         compose.onNodeWithText("未开启").assertExists()
         compose.onNodeWithText("检测方式").assertDoesNotExist()
         compose.onNodeWithText("小岱督学").performClick()
@@ -97,7 +108,11 @@ class StudySettingsUiTest {
     }
 
     @Test fun switchingBackToLowFrequencyDoesNotRequireConfirmation() {
-        compose.setContent { DzhzTheme(dark = false) { OverlayHost { PidaiPushPreferences() } } }
+        compose.setContent {
+            CompositionLocalProvider(LocalDeviceCapabilities provides DeviceCapabilities.android(smallestScreenWidthDp = 360, apiLevel = 35)) {
+                DzhzTheme(dark = false) { OverlayHost { PidaiPushPreferences() } }
+            }
+        }
         compose.onNodeWithText("小岱督学").performClick()
         requestExperimentalMode()
         compose.onNodeWithText("同意并切换").performClick()

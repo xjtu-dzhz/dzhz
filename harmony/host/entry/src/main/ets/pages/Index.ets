@@ -35,7 +35,7 @@ import { ForegroundNearLink } from './NearLink'
 import { CameraPreview } from './CameraPreview'
 import { ForegroundFix } from './ForegroundFix'
 import { MicrophonePermission } from './MicrophonePermission'
-import { RingerModeWatcher, TouchExplorationWatcher, deviceOperation, publishSystemLanguage } from './Device'
+import { RingerModeWatcher, TouchExplorationWatcher, collectDeviceCapabilities, deviceOperation, publishSystemLanguage } from './Device'
 import { hasPendingLaunch, observeLaunch, deliverLaunch } from '../entryability/Launch'
 import { cleanShareCache, fileOperation } from './Files'
 import { AgentPdfSessions, pdfOperation, pdfUnavailableMessage } from './PdfFiles'
@@ -1213,6 +1213,7 @@ struct Index {
       let windowId = -1
       try { windowId = context.windowStage.getMainWindowSync().getWindowProperties().id } catch (_) {}
       native.receive(0, 57, String(windowId))
+      native.receive(0, 59, JSON.stringify(collectDeviceCapabilities()))
       if (context.resourceManager) native.initRawFile(context.resourceManager)
       this.controller = native.create(context.filesDir, context.databaseDir)
     } catch (_) {

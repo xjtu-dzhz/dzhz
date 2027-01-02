@@ -98,32 +98,34 @@ internal fun DynamicSchedulePreference() {
                 else commitLibraryCountdown(on)
             },
         ),
-    )
-    SmallTitle(AppStrings.current.settingsDndGroup)
-    SettingsCard {
-            SwitchPreference(
-                title = AppStrings.current.settingsDndTitle,
-                summary = if (dndGranted) AppStrings.current.settingsDndOn
-                    else AppStrings.current.settingsDndOff,
-                checked = dndOn,
-                startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Purple) },
-                onCheckedChange = { on ->
-                    if (!dndGranted) openSettings(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-                    else {
-                        dndOn = on
-                        AutoDndScheduler.setEnabled(context, on)
-                        DynamicScheduleScheduler.requestRefresh(context)
-                    }
-                },
-            )
-            // 只开自动勿扰、没开动态通知的人，以前看不到上面那一行精确闹钟的入口
-            if (dndOn && !exact) {
-                ArrowPreference(
-                    title = AppStrings.current.settingsDndExactTitle,
-                    summary = AppStrings.current.settingsDndExactOff,
-                    startAction = { SettingsIcon(Icons.Default.Alarm, SettingsColors.Orange) },
-                    onClick = ::openExactAlarm,
+        systemDnd = {
+            SmallTitle(AppStrings.current.settingsDndGroup)
+            SettingsCard {
+                SwitchPreference(
+                    title = AppStrings.current.settingsDndTitle,
+                    summary = if (dndGranted) AppStrings.current.settingsDndOn
+                        else AppStrings.current.settingsDndOff,
+                    checked = dndOn,
+                    startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Purple) },
+                    onCheckedChange = { on ->
+                        if (!dndGranted) openSettings(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                        else {
+                            dndOn = on
+                            AutoDndScheduler.setEnabled(context, on)
+                            DynamicScheduleScheduler.requestRefresh(context)
+                        }
+                    },
                 )
+                // 只开自动勿扰、没开动态通知的人，以前看不到上面那一行精确闹钟的入口
+                if (dndOn && !exact) {
+                    ArrowPreference(
+                        title = AppStrings.current.settingsDndExactTitle,
+                        summary = AppStrings.current.settingsDndExactOff,
+                        startAction = { SettingsIcon(Icons.Default.Alarm, SettingsColors.Orange) },
+                        onClick = ::openExactAlarm,
+                    )
+                }
             }
-    }
+        },
+    )
 }
