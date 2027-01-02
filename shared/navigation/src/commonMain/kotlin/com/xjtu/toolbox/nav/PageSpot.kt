@@ -4,20 +4,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import com.xjtu.toolbox.util.decodeUrlComponentOrNull
 import com.xjtu.toolbox.util.encodeUrlComponent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeSource
 
 /**
  * 打开一页时停在哪一处：加餐券的「可领取」、场馆的「我的订单」、某一天的考试。
  *
  * 写在地址后面（`coupon?at=AVAILABLE`），通知、待办、小组件存的都是地址，带着走就行；[appRouteOf] 照样认得出是哪一页。
- * 打开前 [request]，页面用 [OnPageSpot] 取走，只用一次。取值由各页自己定，认不出的当没写。
+ * 打开前 [request]，页面用 [OnPageSpot] 取走，只用一次；页面没开成的，过了 [KEEP] 作废，不带到以后那次。
+ * 取值由各页自己定，认不出的当没写。
  */
 object PageSpot {
     internal const val PARAM = "at"
 
-    internal class Pending(val pageId: String, val spot: String)
+    /** 够先登录一次学校、输完短信验证码。 */
+    private val KEEP = 3.minutes
+
+    internal class Pending(val pageId: String, val spot: String) {
+        val since = TimeSource.Monotonic.markNow()
+    }
 
     internal val pending = MutableStateFlow<Pending?>(null)
 
@@ -33,7 +42,7 @@ object PageSpot {
 
     fun take(route: AppRoute): String? {
         val now = pending.value?.takeIf { it.pageId == route.id } ?: return null
-        return now.spot.takeIf { pending.compareAndSet(now, null) }
+        return now.spot.takeIf { pending.compareAndSet(now, null) && now.since.elapsedNow() < KEEP }
     }
 
     private fun spotOf(address: String): String? = address.substringAfter('?', "").split('&')

@@ -159,7 +159,8 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
     val viewer = viewModel(key = "term-report:${account.orEmpty()}") { TermReportViewerState() }
     val viewing = viewer.viewing
     // 首次打开先过隐私授权；不同意就退出札记
-    ReportPrivacyNotice(onDecline = onBack)
+    var consented by remember { mutableStateOf(false) }
+    ReportPrivacyNotice(onDecline = onBack, onAccepted = { consented = true })
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     /** 结果读到后才清掉待补项，返回较早或重算被打断时仍可重试。 */
@@ -442,9 +443,9 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
     // 从提醒点进来：直接打开说的那一份
     var wanted by remember { mutableStateOf<String?>(null) }
     OnPageSpot(AppRoute.TermReport) { wanted = it }
-    LaunchedEffect(wanted, status, busy) {
+    LaunchedEffect(wanted, status, busy, consented) {
         val spot = wanted ?: return@LaunchedEffect
-        if (busy) return@LaunchedEffect
+        if (busy || !consented) return@LaunchedEffect
         if (spot == YEAR_SPOT) {
             wanted = null
             if (settings.yearRecords) if (reportYear in savedYears) openYear(reportYear) else showYear(reportYear)

@@ -26,14 +26,15 @@ object CouponStatus {
     fun publish(available: List<CouponRecord>, usable: List<CouponRecord>, account: String?) =
         save(pending(available, saved(account)) + listOfNotNull(expiring(usable)), account)
 
-    /** 券页查到了其中一类，另一类的待办原样留着。已用完、已过期的不产生待办。 */
-    fun publish(filter: CouponFilter, records: List<CouponRecord>, account: String?) {
+    /** 券页查到了其中一类，另一类的待办原样留着。已用完、已过期的不产生待办。返回现在最该说的那句，没有是 null。 */
+    fun publish(filter: CouponFilter, records: List<CouponRecord>, account: String?): String? {
         val saved = saved(account)
         when (filter) {
             CouponFilter.AVAILABLE -> save(pending(records, saved) + saved.filterNot(CouponTodo::isPending), account)
             CouponFilter.USABLE -> save(saved.filter(CouponTodo::isPending) + listOfNotNull(expiring(records)), account)
             else -> Unit
         }
+        return saved(account).firstOrNull()?.title
     }
 
     /** 最早到期的还剩几天；都没写有效期为 null：猜错日期催用户用券，比不催更糟。 */

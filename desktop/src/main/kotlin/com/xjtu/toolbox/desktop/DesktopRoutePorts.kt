@@ -360,10 +360,11 @@ internal class DesktopAppCorePorts(
             }
             AppRoute.Inbox -> DesktopInboxPage(auth, onBack, onNavigateTarget)
             AppRoute.Coupon -> DesktopSiteGate(auth, DesktopAuth.COUPON_SITE_KEY, strings.siteCoupon) { site ->
+                val account = remember(site) { com.xjtu.toolbox.account.AccountContext.activeAccountId }
                 CouponScreen(
                     source = remember(site) { CouponApi(site) },
                     onBack = onBack,
-                    onLoaded = { filter, records -> com.xjtu.toolbox.home.CouponStatus.publish(filter, records, com.xjtu.toolbox.account.AccountContext.activeAccountId) },
+                    onLoaded = { filter, records -> com.xjtu.toolbox.home.CouponStatus.publish(filter, records, account) },
                 )
             }
             AppRoute.Transcript -> DesktopSiteGate(auth, DesktopAuth.DZPZ_SITE_KEY, strings.siteTranscript) { site ->

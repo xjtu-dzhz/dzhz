@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.OnPageSpot
 import com.xjtu.toolbox.nav.PageSpot
 import io.github.dzhz.ui.lists.PageList

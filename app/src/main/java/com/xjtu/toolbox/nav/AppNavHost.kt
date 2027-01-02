@@ -540,13 +540,20 @@ private class PageEnv(
         page<AppRoute.Coupon> {
             val couponContext = LocalContext.current
             WithSite("coupon") { site ->
+                // 记下进页时的账号：查询途中切了号，结果也只写回发起它的那个账号
+                val account = remember(site) { com.xjtu.toolbox.account.AccountContext.activeAccountId }
                 CouponScreen(
                     source = remember(site) { CouponApi(site) },
                     onBack = back,
                     onSummary = HomeStats.store(couponContext)::publishCoupons,
                     onLoaded = { filter, records ->
-                        com.xjtu.toolbox.home.CouponStatus.publish(filter, records, loginState.accountId.ifEmpty { null })
-                        if (filter == com.xjtu.toolbox.coupon.CouponFilter.AVAILABLE && records.isEmpty()) com.xjtu.toolbox.home.HomeSignals.couponAlert = null
+                        // 要落盘，别占着主线程；离页了也写完
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                            runCatching { com.xjtu.toolbox.home.CouponStatus.publish(filter, records, account) }.onSuccess { left ->
+                                // 小岱还没说出口的那句跟着改
+                                if (com.xjtu.toolbox.home.HomeSignals.couponAlert != null) com.xjtu.toolbox.home.HomeSignals.couponAlert = left
+                            }
+                        }
                     },
                 )
             }
