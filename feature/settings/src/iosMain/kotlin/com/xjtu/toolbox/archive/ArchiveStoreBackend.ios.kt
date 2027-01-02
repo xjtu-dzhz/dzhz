@@ -31,19 +31,7 @@ private class IosStoreBackend(private val root: String) : ArchiveStoreBackend {
         val text = NSString.stringWithContentsOfFile("$root/$rawName.json", NSUTF8StringEncoding, null) ?: return null
         val obj = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
         val keys = linkedMapOf<String, StoreValue>()
-        obj.forEach { (k, v) -> keys[k] = inferValue(v.jsonPrimitive.content) }
+        obj.forEach { (k, v) -> keys[k] = inferNulSeparated(v.jsonPrimitive.content) }
         return ArchiveCodec.normalizeWrittenAt(rawName, keys)
     }
-}
-
-/** 与桌面同一套反推：落盘只有字符串，带标签的值靠内容猜；集合用 `\u0000` 分隔。 */
-private fun inferValue(raw: String): StoreValue {
-    if (raw.contains('\u0000')) {
-        return StoreValue.SetValue(raw.split('\u0000').filter { it.isNotEmpty() })
-    }
-    raw.toBooleanStrictOrNull()?.let { return StoreValue.B(it) }
-    raw.toIntOrNull()?.let { return StoreValue.I(it) }
-    raw.toLongOrNull()?.let { return StoreValue.L(it) }
-    raw.toFloatOrNull()?.let { return StoreValue.F(it) }
-    return StoreValue.S(raw)
 }

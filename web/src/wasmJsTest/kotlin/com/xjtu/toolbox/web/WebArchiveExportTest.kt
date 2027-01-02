@@ -51,11 +51,13 @@ class WebArchiveExportTest {
         store.putString("items", json)
         store.putString("order", "home,schedule,home")
         store.putString("code", "007")
+        store.putLong("at", 1_760_000_000_000L)
         try {
             val keys = archiveStoreBackend().readStore("export_probe")!!.keys
             assertEquals(StoreValue.S(json), keys["items"])
             assertEquals(StoreValue.S("home,schedule,home"), keys["order"])
             assertEquals(StoreValue.S("007"), keys["code"])
+            assertEquals(StoreValue.L(1_760_000_000_000L), keys["at"], "和桌面认得一样，才不会来回改写")
         } finally {
             store.clear()
         }
