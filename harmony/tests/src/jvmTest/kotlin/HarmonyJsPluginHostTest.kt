@@ -129,7 +129,7 @@ class HarmonyJsPluginHostTest {
     fun unauthorizedCapabilityCallIsDeniedFailClosed() = runTest {
         val env = HarmonyPluginPolicy.hostEnvironment(hostVersionCode = 200, appGalleryChannel = false)
         assertTrue(env.jsEnabledByChannel)
-        assertTrue("js" in env.supportedRuntimes)
+        assertTrue(SUPPORTED_JS_RUNTIME in env.supportedRuntimes)
         assertFalse("cap.clipboard" in env.supportedCapabilities)
 
         val backing = MemoryKeyValueStore()
@@ -398,6 +398,13 @@ class HarmonyJsPluginHostTest {
         // Uninstall clears plugin storage.
         capHost.revokePlugin(record.id, uninstall = true)
         assertTrue(store.keys().isEmpty())
+
+        // Account switch bumps epoch but preserves disabled fence until explicitly re-validated.
+        val acctLifecycle = HarmonyPluginLifecycle()
+        acctLifecycle.invalidate("io.example.jsdemo")
+        assertNull(acctLifecycle.activeEpoch("io.example.jsdemo"))
+        acctLifecycle.resetForAccountChange()
+        assertNull(acctLifecycle.activeEpoch("io.example.jsdemo"))
 
         // Detach permanently prevents further registrations.
         lifecycle.dispose()

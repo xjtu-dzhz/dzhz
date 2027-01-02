@@ -94,8 +94,13 @@ private val jsvmHostCallback = staticCFunction {
     cbInfo: COpaquePointer?,
     userData: COpaquePointer?,
     ->
-    if (env == null || cbInfo == null || userData == null) return@staticCFunction null
-    userData.asStableRef<HarmonyJsvmHostFnBox>().get().invoke(env, cbInfo)
+    try {
+        if (env == null || cbInfo == null || userData == null) null
+        else userData.asStableRef<HarmonyJsvmHostFnBox>().get().invoke(env, cbInfo)
+    } catch (_: Throwable) {
+        // Never allow a Kotlin exception to cross a C ABI boundary.
+        null
+    }
 }
 
 private data class HarmonyJsCallOutcome(
@@ -120,6 +125,7 @@ private class HarmonyJsvmSandboxInstance(
     private val pendingCalls = mutableMapOf<Long, PendingCall>()
     private var nextCallId: Long = 1L
     private val trackedMemoryBytes = AtomicLong(0L)
+    private val lastHeapBytes = AtomicLong(0L)
 
     private val jsvmLimits = buildJsvmLimits(limits)
     private val lifecycle = HarmonyJsvmPolicy.LifecycleTracker()
@@ -179,6 +185,10 @@ private class HarmonyJsvmSandboxInstance(
             put("primaryColor", meta.primaryColor)
         }.toString()
         val initJob = jsScope.launch {
+            if (closed) {
+                if (!ready.isCompleted) ready.completeExceptionally(PluginJsFaultException("plugin_closed"))
+                return@launch
+            }
             try {
                 trackBytes(metaJson.encodeToByteArray().size.toLong() + BOOTSTRAP_FACTORY_JS.encodeToByteArray().size.toLong())
                 initializeOnThread(metaJson)
@@ -269,12 +279,12 @@ private class HarmonyJsvmSandboxInstance(
 
     private fun registerGlobalHostFunctions(activeEnv: COpaquePointer) {
         defineReadonlyGlobalFn(activeEnv, "__host_has_capability") { e, cbInfo ->
-            if (!checkAliveAndDeadline(e)) return@defineReadonlyGlobalFn jsUndefined(e)
+            if (!checkAliveAndDeadline(e)) return@defineReadonlyGlobalFn null
             val capId = readCallbackString(e, cbInfo, 0)
             jsBool(e, bridge.hasCapability(capId))
         }
         defineReadonlyGlobalFn(activeEnv, "__host_invalidate") { e, cbInfo ->
-            if (!checkAliveAndDeadline(e)) return@defineReadonlyGlobalFn jsUndefined(e)
+            if (!checkAliveAndDeadline(e)) return@defineReadonlyGlobalFn null
             val sessionId = readCallbackString(e, cbInfo, 0)
             val appliedSeq = readCallbackDouble(e, cbInfo, 1).toLong()
             bridge.onInvalidate(sessionId, appliedSeq)
@@ -285,10 +295,11 @@ private class HarmonyJsvmSandboxInstance(
             if (call == null || ++call.ticks > MAX_TICKS_PER_CALL) {
                 terminator?.requestTermination()
                 throwFatal(e, "timeout")
-                return@defineReadonlyGlobalFn jsUndefined(e)
+                // Never call throwing helpers after setting a pending JS exception.
+                return@defineReadonlyGlobalFn null
             }
             if ((call.ticks and TICK_DEADLINE_MASK) == 0L || closed || call.cancelled) {
-                if (!checkAliveAndDeadline(e)) return@defineReadonlyGlobalFn jsUndefined(e)
+                if (!checkAliveAndDeadline(e)) return@defineReadonlyGlobalFn null
             }
             jsUndefined(e)
         }
@@ -301,7 +312,7 @@ private class HarmonyJsvmSandboxInstance(
 
     private fun installBootstrapHandles(activeEnv: COpaquePointer, metaJson: String) {
         val invokeAsyncFn = createHostFn(activeEnv, "__dzhz_invoke_async") { e, cbInfo ->
-            if (!checkAliveAndDeadline(e)) return@createHostFn jsUndefined(e)
+            if (!checkAliveAndDeadline(e)) return@createHostFn null
             val owner = currentCall ?: return@createHostFn jsUndefined(e)
             val reqId = readCallbackDouble(e, cbInfo, 0).toLong()
             val capId = readCallbackString(e, cbInfo, 1)
@@ -532,7 +543,11 @@ private class HarmonyJsvmSandboxInstance(
             synchronizedBlock(stateLock) { pendingCalls.remove(callId) }
         }
         if (!outcome.ok) {
-            if (outcome.payload == "timeout") throw PluginJsTimeoutException("js_timeout:$fnName")
+            if (outcome.payload == "timeout" || outcome.payload.startsWith("js_timeout:")) {
+                throw PluginJsTimeoutException(
+                    if (outcome.payload.startsWith("js_timeout:")) outcome.payload else "js_timeout:$fnName",
+                )
+            }
             throw PluginJsFaultException(outcome.payload)
         }
         return outcome
@@ -654,12 +669,8 @@ private class HarmonyJsvmSandboxInstance(
     }
 
     override fun memoryUsageBytes(): Long {
-        val activeVm = vm
-        if (!closed && !released && activeVm != null && dzhz_jsvm_has_heap_stats() != 0) {
-            val snapshot = readHeapSnapshot(activeVm)
-            if (snapshot != null) return snapshot.totalAccountedBytes
-        }
-        return trackedMemoryBytes.load()
+        val heap = lastHeapBytes.load()
+        return if (heap > 0L) heap else trackedMemoryBytes.load()
     }
 
     override fun close() {
@@ -726,10 +737,12 @@ private class HarmonyJsvmSandboxInstance(
         for (ref in hostRefs) ref.dispose()
         hostRefs.clear()
         trackedMemoryBytes.store(0L)
+        lastHeapBytes.store(0L)
     }
 
     private fun checkMemoryPressure(activeVm: COpaquePointer, activeEnv: COpaquePointer) {
         val snapshot = readHeapSnapshot(activeVm) ?: return
+        lastHeapBytes.store(snapshot.totalAccountedBytes)
         when (HarmonyJsvmPolicy.checkMemory(snapshot, jsvmLimits)) {
             HarmonyJsvmPolicy.MemoryVerdict.LIMIT_EXCEEDED -> {
                 dzhz_jsvm_notify_pressure(activeEnv, 1).let { }
@@ -754,7 +767,7 @@ private class HarmonyJsvmSandboxInstance(
             totalHeapBytes = total.value.toLong(),
             heapSizeLimitBytes = limit.value.toLong(),
             externalMemoryBytes = external.value.toLong(),
-        )
+        ).also { lastHeapBytes.store(it.totalAccountedBytes) }
     }
 
     private fun flushMicrotasks(activeVm: COpaquePointer) {
@@ -860,6 +873,7 @@ private class HarmonyJsvmSandboxInstance(
     private fun evalScriptValOrThrow(activeEnv: COpaquePointer, source: String): COpaquePointer? = memScoped {
         val srcBytes = source.encodeToByteArray()
         val outVal = alloc<COpaquePointerVar>()
+        val isFatal = alloc<IntVar>()
         val errBuf = allocArray<ByteVar>(ERROR_BUFFER_BYTES)
         val errLen = alloc<size_tVar>()
         val status = srcBytes.usePinned { pinned ->
@@ -868,6 +882,8 @@ private class HarmonyJsvmSandboxInstance(
                 activeEnv,
                 ptr,
                 srcBytes.size.toULong(),
+                FATAL_FLAG_PROP,
+                isFatal.ptr,
                 outVal.ptr,
                 errBuf,
                 ERROR_BUFFER_BYTES.toULong(),
@@ -875,9 +891,9 @@ private class HarmonyJsvmSandboxInstance(
             )
         }
         if (dzhz_jsvm_is_ok(status) == 0) {
-            val len = errLen.value.toInt().coerceIn(0, ERROR_BUFFER_BYTES)
+            val len = errLen.value.coerceAtMost(ERROR_BUFFER_BYTES.toULong()).toInt()
             val msg = if (len > 0) errBuf.readBytes(len).decodeToString() else "js_eval_failed:$status"
-            if (msg == "timeout") throw PluginJsTimeoutException("js_timeout:eval")
+            if (isTimeoutError(isFatal.value != 0, msg)) throw PluginJsTimeoutException("js_timeout:eval")
             throw PluginJsFaultException(msg)
         }
         outVal.value
@@ -895,6 +911,7 @@ private class HarmonyJsvmSandboxInstance(
             }
         }
         val outVal = alloc<COpaquePointerVar>()
+        val isFatal = alloc<IntVar>()
         val errBuf = allocArray<ByteVar>(ERROR_BUFFER_BYTES)
         val errLen = alloc<size_tVar>()
         val status = dzhz_jsvm_call_fn(
@@ -902,19 +919,24 @@ private class HarmonyJsvmSandboxInstance(
             fn,
             args.size.toULong(),
             argPtr,
+            FATAL_FLAG_PROP,
+            isFatal.ptr,
             outVal.ptr,
             errBuf,
             ERROR_BUFFER_BYTES.toULong(),
             errLen.ptr,
         )
         if (dzhz_jsvm_is_ok(status) == 0) {
-            val len = errLen.value.toInt().coerceIn(0, ERROR_BUFFER_BYTES)
+            val len = errLen.value.coerceAtMost(ERROR_BUFFER_BYTES.toULong()).toInt()
             val msg = if (len > 0) errBuf.readBytes(len).decodeToString() else "js_call_failed:$label:$status"
-            if (msg == "timeout") throw PluginJsTimeoutException("js_timeout:$label")
+            if (isTimeoutError(isFatal.value != 0, msg)) throw PluginJsTimeoutException("js_timeout:$label")
             throw PluginJsFaultException(msg)
         }
         outVal.value ?: jsUndefined(activeEnv)
     }
+
+    private fun isTimeoutError(isFatal: Boolean, msg: String): Boolean =
+        msg == "timeout" || (isFatal && (msg == "Error: timeout" || msg.endsWith(": timeout")))
 
     private fun readCallbackArg(activeEnv: COpaquePointer, cbInfo: COpaquePointer, index: Int): COpaquePointer? =
         memScoped {
@@ -953,14 +975,16 @@ private class HarmonyJsvmSandboxInstance(
             val lenVar = alloc<size_tVar>()
             val lenStatus = dzhz_jsvm_get_string_len(activeEnv, arg, lenVar.ptr)
             if (dzhz_jsvm_is_ok(lenStatus) == 0) return@memScoped defaultValue
-            val needed = lenVar.value.toInt()
-            if (needed <= 0) return@memScoped ""
-            val cap = (needed + 1).coerceAtMost(MAX_CALLBACK_STRING_BYTES)
+            val rawLen = lenVar.value
+            if (rawLen == 0uL) return@memScoped ""
+            val maxBytes = (MAX_CALLBACK_STRING_BYTES - 1).toULong()
+            val bounded = rawLen.coerceAtMost(maxBytes).toInt()
+            val cap = bounded + 1
             val buf = allocArray<ByteVar>(cap)
             val copied = alloc<size_tVar>()
             val readStatus = dzhz_jsvm_read_string_utf8(activeEnv, arg, buf, cap.toULong(), copied.ptr)
             if (dzhz_jsvm_is_ok(readStatus) == 0) defaultValue
-            else buf.readBytes(copied.value.toInt().coerceIn(0, cap - 1)).decodeToString()
+            else buf.readBytes(copied.value.coerceAtMost((cap - 1).toULong()).toInt()).decodeToString()
         }
     }
 

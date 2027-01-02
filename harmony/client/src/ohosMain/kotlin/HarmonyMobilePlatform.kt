@@ -778,7 +778,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
         HarmonyAgentHandle(PhoneAgent(epoch, accountId))
     override suspend fun capturePageSnapshot(privacyBlocked: Boolean): String? = agentPageSnapshot(privacyBlocked)
     override fun createPlugins(navigate: (AppRoute) -> Unit, onSitesInvalidated: suspend (String) -> Unit): KtorPluginsHandle {
-        val pluginHost = OhosPluginHost(navigate = navigate, onSitesInvalidated = onSitesInvalidated)
+        val pluginHost = obtainHarmonyPluginHost(navigate = navigate, onSitesInvalidated = onSitesInvalidated)
         return object : KtorPluginsHandle {
             override val host: MobilePluginHost get() = pluginHost
             override fun open(route: AppRoute) = pluginHost.open(route)

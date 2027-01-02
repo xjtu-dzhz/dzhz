@@ -88,7 +88,7 @@ internal object HarmonyPluginPolicy {
         appGalleryChannel: Boolean,
     ): PluginHostEnvironment = PluginHostEnvironment(
         platform = "harmonyos",
-        supportedRuntimes = setOf("web", "web-ui", "js"),
+        supportedRuntimes = setOf("web", "web-ui", SUPPORTED_JS_RUNTIME),
         hostVersionCode = hostVersionCode,
         supportedCapabilities = PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.HARMONYOS, hostVersionCode) -
             UNIMPLEMENTED_CAPABILITIES,
@@ -243,7 +243,7 @@ internal class HarmonyPluginLifecycle {
         for (id in ids) {
             epochs[id] = (epochs[id] ?: 0L) + 1L
         }
-        disabled.clear()
+        // Keep disabled fences until explicitly re-validated against persisted store.
     }
 
     fun invalidate(id: String) = synchronizedBlock(lock) {

@@ -56,9 +56,12 @@ private val consentStore by lazy {
     HarmonyPluginConsentStore(keyValueStore(HarmonyPluginPolicy.CONSENT_STORE_NAME))
 }
 private val market by lazy {
-    KtorPluginCatalog(campusPublicClient.engine,
+    KtorPluginCatalog(
+        campusPublicClient.engine,
         { PrivatePluginFiles.read("catalog.json", MAX_PACKAGE_BYTES.toInt())?.decodeToString() },
-        { PrivatePluginFiles.replace("catalog.json", it.encodeToByteArray()) })
+        { PrivatePluginFiles.replace("catalog.json", it.encodeToByteArray()) },
+        checkDestination = { checkedHarmonyPluginUrl(it) },
+    )
 }
 private val pluginWork = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -83,9 +86,24 @@ private fun PluginHostReminder.payload() = buildJsonObject {
 
 @Volatile private var activeHarmonyPluginHost: OhosPluginHost? = null
 
+internal fun obtainHarmonyPluginHost(
+    navigate: (AppRoute) -> Unit,
+    onSitesInvalidated: suspend (String) -> Unit,
+): OhosPluginHost {
+    val current = activeHarmonyPluginHost
+    if (current != null && !current.isDisposed) {
+        current.updateCallbacks(navigate, onSitesInvalidated)
+        return current
+    }
+    return OhosPluginHost(navigate, onSitesInvalidated).also {
+        activeHarmonyPluginHost = it
+    }
+}
+
 internal fun retireHarmonyJsPlugins() {
-    activeHarmonyPluginHost?.dispose()
+    val current = activeHarmonyPluginHost
     activeHarmonyPluginHost = null
+    current?.dispose()
 }
 
 internal fun retireHarmonyJsPluginsForAccountSwitch() {
@@ -93,9 +111,11 @@ internal fun retireHarmonyJsPluginsForAccountSwitch() {
 }
 
 internal class OhosPluginHost(
-    private val navigate: (AppRoute) -> Unit,
-    private val onSitesInvalidated: suspend (String) -> Unit = {},
+    initialNavigate: (AppRoute) -> Unit,
+    initialOnSitesInvalidated: suspend (String) -> Unit = {},
 ) : DocumentPluginHost() {
+    @Volatile private var navigate: (AppRoute) -> Unit = initialNavigate
+    @Volatile private var onSitesInvalidated: suspend (String) -> Unit = initialOnSitesInvalidated
     private val lifecycle = HarmonyPluginLifecycle()
     private val lifecycleMutation = kotlinx.coroutines.sync.Mutex()
     private val refreshLock = kotlinx.coroutines.sync.Mutex()
@@ -103,6 +123,15 @@ internal class OhosPluginHost(
     private val screenLeaseOwner = "plugin-screen-ux"
 
     @Volatile private var disposed: Boolean = false
+    internal val isDisposed: Boolean get() = disposed
+
+    fun updateCallbacks(
+        navigate: (AppRoute) -> Unit,
+        onSitesInvalidated: suspend (String) -> Unit,
+    ) {
+        this.navigate = navigate
+        this.onSitesInvalidated = onSitesInvalidated
+    }
     @Volatile private var isDarkThemeNow: Boolean = false
     @Volatile private var primaryColorNow: Int = 0
     @Volatile private var activeKeepScreenOn: Boolean = false
@@ -282,11 +311,6 @@ internal class OhosPluginHost(
         override fun releasePluginScreenUx(pluginId: String) {
             this@OhosPluginHost.screenUxLeases.releasePlugin(pluginId)
         }
-    }
-
-    init {
-        activeHarmonyPluginHost?.takeIf { it !== this }?.dispose()
-        activeHarmonyPluginHost = this
     }
 
     override fun supportsHomeEntry(manifest: PluginManifest) =
@@ -684,7 +708,7 @@ internal class OhosPluginHost(
     }
 
     private suspend fun executePluginHttp(request: PluginHttpRequest): PluginHttpResponse =
-        pluginHttpClient.prepareRequest(request.url) {
+        pluginHttpClient.prepareRequest(checkedHarmonyPluginUrl(request.url)) {
             method = HttpMethod.parse(request.method)
             request.headers.forEach { (key, value) -> header(key, value) }
             request.body?.let { setBody(it) }
@@ -709,7 +733,8 @@ internal class OhosPluginHost(
         dismiss: Boolean,
     ): Boolean {
         if (!PLUGIN_ID_PATTERN.matches(pluginId)) return false
-        val slot = (pluginId.hashCode() and 0x0fffff) or 0x500000
+        // Map plugin ID deterministically into the reserved host reminder slot range [0x500000, 0x5fffff].
+        val slot = ((pluginId.hashCode() and Int.MAX_VALUE) % 0x100000) + 0x500000
         val next = nextJson?.let(::parseReminder)
         val completed = completedJson?.let(::parseReminder)
         Host.post("pluginReminderSync", slot.toString(), buildJsonObject {
