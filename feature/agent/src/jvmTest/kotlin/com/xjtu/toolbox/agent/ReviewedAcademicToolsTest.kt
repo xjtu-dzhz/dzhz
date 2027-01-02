@@ -143,7 +143,7 @@ class ReviewedAcademicToolsTest {
 
     /** 聊天里个人查询和公开查询并用：只在要发出个人结果时问，每次发送都问，内容只列个人结果。 */
     @Test fun personalResultsAreReviewedOnEverySendWithoutAskingAboutOtherTools() = runBlocking {
-        val wire = Wire("calculate", "get_schedule", "get_grades")
+        val wire = Wire("search_campus_guide", "get_schedule", "get_grades")
         val asked = mutableListOf<String>()
         fun tools(allow: Boolean) = CompositeAgentTools(
             readOnlyAcademicTools(queries) { true },
