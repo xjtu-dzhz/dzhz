@@ -16,6 +16,7 @@ import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.components.CallNameSheet
 import com.xjtu.toolbox.ui.components.PhoneRestSheet
 import com.xjtu.toolbox.util.PhoneRest
+import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.weather.CampusWeather
 import com.xjtu.toolbox.profile.UsualCampus
 import androidx.compose.ui.semantics.Role
@@ -318,10 +319,12 @@ private fun rememberHeadline(host: HomeHost, holdsNameLine: Boolean): Headline {
         HeadItem.AskName(callNameOf(host.fullName).takeIf { it != host.fullName.trim() })
     } else null
     val care = rememberCare(host, weather, todos, exam, now)
-    val askPhone = care == CareKind.LATE_NIGHT && PhoneRest.source != null && SettingsStore().yearRecords &&
-        remember(HomeCare.revision, account, now.date) { HomeCare.phoneAsk(account).due(now.date) } && !SettingsStore().phoneRestChosen
-    val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, askName, care, askPhone, AppLocale.current) {
-        HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat, askName = askName, care = care, askPhone = askPhone)
+    val phone = PhoneRest.source?.takeIf { account != null && account != DEMO_ACCOUNT_ID && SettingsStore().yearRecords && !SettingsStore().phoneRestChosen }
+    val phoneAsk = remember(HomeCare.revision, account) { HomeCare.phoneAsk(account) }
+    val askPhone = phone != null && care == CareKind.LATE_NIGHT && phoneAsk.due(now.date)
+    val askPhoneTonight = phone != null && SettingsStore().homeCare && phoneAsk.dueTonight(now, campusDateTimeOf(phone.installedAtMs).date)
+    val head = remember(scheduled, todos, examWithWeather, notices, hint, tip, now, seat, askName, care, askPhone, askPhoneTonight, AppLocale.current) {
+        HomeHeadlines.of(scheduled, todos, examWithWeather, notices, hint, hasTip = tip != null, now = now, seat = seat, askName = askName, care = care, askPhone = askPhone, askPhoneTonight = askPhoneTonight)
     }
     (head.line as? HeadItem.Hint)?.care?.let { kind ->
         VisiblePageEffect(Triple(account, now.date, kind)) { HomeCare.said(account, now.date, kind) }

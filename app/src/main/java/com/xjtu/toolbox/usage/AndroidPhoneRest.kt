@@ -26,6 +26,8 @@ import java.util.concurrent.TimeUnit
 
 /** 从系统的使用记录里取亮屏、熄屏、上锁和解锁的时刻，应用名一概不读。 */
 class AndroidPhoneRest(private val context: Context) : PhoneRestSource {
+    override val installedAtMs: Long by lazy { context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime }
+
     override fun allowed(): Boolean = context.getSystemService(AppOpsManager::class.java)
         .unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
 

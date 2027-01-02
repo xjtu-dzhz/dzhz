@@ -47,6 +47,15 @@ class HomeCareTest {
     }
 
     @Test
+    fun `晚上九点起问几点放下手机，刚装上的三天内不问`() {
+        val installed = day.minus(3, DateTimeUnit.DAY)
+        assertTrue(PhoneAsk().dueTonight(at(21), installed))
+        assertFalse(PhoneAsk().dueTonight(at(20, 59), installed))
+        assertFalse(PhoneAsk().dueTonight(at(21), day.minus(2, DateTimeUnit.DAY)))
+        assertFalse(PhoneAsk(1, day.minus(6, DateTimeUnit.DAY)).dueTonight(at(21), installed), "问过不满一周")
+    }
+
+    @Test
     fun `问过几次按账号记着`() {
         HomeCare.phoneAsked("phone-a", day)
         HomeCare.phoneAskClosed("phone-a")

@@ -24,7 +24,7 @@ sealed interface HeadItem {
     data class Exam(val exam: HomeExam) : HeadItem
     data class Notice(val bulletin: Bulletin, val urgent: Boolean) : HeadItem
 
-    /** 饭点、空堂这类顺带一提的建议，不算一件事。[care] 是关心的那几句里的哪一种，[asksPhone] 是借它的位置问要不要记每晚几点放下手机。 */
+    /** 饭点、空堂这类顺带一提的建议，不算一件事。[care] 是关心的那几句里的哪一种，[asksPhone] 是在问要不要记每晚几点放下手机。 */
     data class Hint(val text: String, val care: CareKind? = null, val asksPhone: Boolean = false) : HeadItem
 
     /** 问一次怎么称呼用户；[suggestion] 是建议的叫法，没有为 null。 */
@@ -65,7 +65,7 @@ data class HomeHeadline(
 /**
  * 头部的取舍（纯规则，不碰界面）：
  * - 大卡给最先到的那一件：课和日程、待办截止、考试、自习的教室有课按时间比；登录、同步这类提示不让。
- * - 小行只露一条，按重要公告 → 今天截止或明天以内的考试 → 关心的话 → 顺带提示 → 其余待办和考试 → 问称呼 → 普通公告 → 小贴士挑。
+ * - 小行只露一条，按重要公告 → 今天截止或明天以内的考试 → 关心的话 → 顺带提示 → 其余待办和考试 → 问称呼 → 晚上问几点放下手机 → 普通公告 → 小贴士挑。
  */
 object HomeHeadlines {
 
@@ -81,8 +81,10 @@ object HomeHeadlines {
         seat: StudySeat? = null,
         askName: HeadItem.AskName? = null,
         care: CareKind? = null,
-        /** 该问要不要记每晚几点放下手机了；只在说熬夜那句的时候问。 */
+        /** 该问要不要记每晚几点放下手机了：说熬夜那句的时候换成问它。 */
         askPhone: Boolean = false,
+        /** 晚上没有更要紧的事时也问，见 [PhoneAsk.dueTonight]。 */
+        askPhoneTonight: Boolean = false,
     ): HomeHeadline {
         val exams = listOfNotNull(exam)
         val timedTodos = todos.map { HeadItem.Todo(it, it.deadline()) }
@@ -112,6 +114,7 @@ object HomeHeadlines {
             ?: hint?.takeIf { it.isNotBlank() }?.let { HeadItem.Hint(it) }
             ?: dated.firstOrNull()
             ?: askName
+            ?: HeadItem.Hint(HomeStrings.current.headAskPhoneRest, asksPhone = true).takeIf { askPhoneTonight }
             ?: rest.firstOrNull()
             ?: HeadItem.Tip.takeIf { hasTip }
             ?: HeadItem.Empty.takeIf { lead == null && scheduled != null }

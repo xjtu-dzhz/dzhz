@@ -69,10 +69,20 @@ class HomeHeadlineTest {
     }
 
     @Test
-    fun `问几点放下手机只借熬夜那句的位置`() {
+    fun `早上问几点放下手机只借熬夜那句的位置`() {
         fun line(care: CareKind) = HomeHeadlines.of(course, emptyList(), null, emptyList(), null, true, now, care = care, askPhone = true).line as HeadItem.Hint
         assertEquals(true, line(CareKind.LATE_NIGHT).asksPhone)
         assertEquals(false, line(CareKind.BREAKFAST).asksPhone)
+    }
+
+    @Test
+    fun `晚上问几点放下手机，让着待办和问称呼，排在普通公告和小贴士前面`() {
+        fun line(todos: List<InboxItem> = emptyList(), ask: HeadItem.AskName? = null) = HomeHeadlines.of(
+            course, todos, null, listOf(notice("普通")), null, true, now, askName = ask, askPhoneTonight = true,
+        ).line
+        assertEquals(true, (line() as? HeadItem.Hint)?.asksPhone)
+        assertIs<HeadItem.Todo>(line(todos = listOf(todo("下周交", LocalDateTime(2026, 10, 19, 12, 0)))))
+        assertIs<HeadItem.AskName>(line(ask = HeadItem.AskName(null)))
     }
 
     @Test
