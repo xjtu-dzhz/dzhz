@@ -11,15 +11,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.community.l10n.CommunityStrings
+import com.xjtu.toolbox.community.l10n.CommunityStringsTable
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.controls.PillButton
@@ -49,76 +48,88 @@ internal fun joinUsContent(dev: Boolean, mod: Boolean, intro: String, experience
 ).filter { it.second.isNotBlank() }.joinToString("\n\n") { (title, text) -> "【$title】\n${text.trim()}" }
 
 /**
- * 设置「关于 → 加入我们」的申请表，外壳、顶栏和滚动由设置页给。
- * 申请当一条工单交给反馈后端，不公开；联系方式单独一格，不写进正文，本机也不留。回复在「我的反馈」里看。
+ * 正在填的申请。只在内存里：退出页面再进来还在，发送中也认得，不会再交出一份；
+ * 联系方式不落盘，所以整张表都不存。
  */
-@Composable
-fun JoinUsForm(source: FeedbackSource, store: FeedbackStore = FeedbackStore) {
-    val strings = CommunityStrings.current
-    val scope = rememberCoroutineScope()
-    var dev by rememberSaveable { mutableStateOf(false) }
-    var mod by rememberSaveable { mutableStateOf(false) }
-    var intro by rememberSaveable { mutableStateOf("") }
-    var experience by rememberSaveable { mutableStateOf("") }
-    var contact by rememberSaveable { mutableStateOf("") }
-    var github by rememberSaveable { mutableStateOf("") }
-    var sentTicket by rememberSaveable { mutableStateOf<String?>(null) }
-    var sending by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+private object JoinUsDraft {
+    var dev by mutableStateOf(false)
+    var mod by mutableStateOf(false)
+    var intro by mutableStateOf("")
+    var experience by mutableStateOf("")
+    var contact by mutableStateOf("")
+    var github by mutableStateOf("")
+    var sending by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var sentTicket by mutableStateOf<String?>(null)
 
-    fun submit() {
+    /** 能发就返回 true，不能发的原因放进 [error]。 */
+    fun check(strings: CommunityStringsTable): Boolean {
         error = when {
             !dev && !mod -> strings.joinUsNeedTeam
             intro.trim().length < INTRO_MIN -> strings.joinUsNeedIntro
             contact.isBlank() -> strings.joinUsNeedContact
             else -> null
         }
-        if (error != null || sending) return
-        sending = true
-        scope.launch {
-            // 请求发出去就收不回：退出页面也等它回来，把工单记下，不然看不到回复
-            val result = withContext(NonCancellable) {
-                runCatching {
-                    store.send(source, FeedbackStore.JOIN_US, joinUsContent(dev, mod, intro, experience, github), contact = contact.trim())
-                }
-            }
-            sending = false
-            result.onSuccess {
-                sentTicket = it
-                dev = false
-                mod = false
-                intro = ""
-                experience = ""
-                contact = ""
-                github = ""
-            }.onFailure { error = CommunityStrings.current.joinUsFailed }
-        }
+        return error == null
     }
+
+    suspend fun send(source: FeedbackSource) {
+        sending = true
+        runCatching {
+            FeedbackStore.send(source, FeedbackStore.JOIN_US, joinUsContent(dev, mod, intro, experience, github), contact = contact.trim())
+        }.onSuccess {
+            sentTicket = it
+            dev = false
+            mod = false
+            intro = ""
+            experience = ""
+            contact = ""
+            github = ""
+        }.onFailure { error = CommunityStrings.current.joinUsFailed }
+        sending = false
+    }
+}
+
+/** 设置页的「加入我们」一页；反馈后端没配时为 null，整条不出现。各端外壳只交取数，不写界面。 */
+fun joinUsPageOf(source: FeedbackSource): (@Composable () -> Unit)? = if (source.isConfigured) ({ JoinUsForm(source) }) else null
+
+/**
+ * 设置「关于 → 加入我们」的申请表，外壳、顶栏和滚动由设置页给。
+ * 申请当一条工单交给反馈后端，不公开；联系方式单独一格，不写进正文，本机也不留。回复在「我的反馈」里看。
+ */
+@Composable
+private fun JoinUsForm(source: FeedbackSource) {
+    val strings = CommunityStrings.current
+    val scope = rememberCoroutineScope()
+    val form = JoinUsDraft
 
     Column(
         Modifier.widthIn(max = 720.dp).fillMaxWidth().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(strings.joinUsNote, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted, modifier = Modifier.padding(horizontal = 4.dp))
-        sentTicket?.let { NoticeBar(strings.sentReceiptBody(it), title = strings.sentReceiptTitle, tone = NoticeTone.Success) }
+        form.sentTicket?.let { NoticeBar(strings.sentReceiptBody(it), title = strings.sentReceiptTitle, tone = NoticeTone.Success) }
         SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Question(strings.joinUsTeams) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppFilterChip(dev, { dev = !dev }, strings.joinUsTeamDev, multi = true)
-                        AppFilterChip(mod, { mod = !mod }, strings.joinUsTeamMod, multi = true)
+                        AppFilterChip(form.dev, { form.dev = !form.dev }, strings.joinUsTeamDev, multi = true)
+                        AppFilterChip(form.mod, { form.mod = !form.mod }, strings.joinUsTeamMod, multi = true)
                     }
                 }
-                Answer(strings.joinUsIntro, strings.joinUsIntroHint, intro, { intro = it }, lines = 4)
-                Answer(strings.joinUsExperience, strings.joinUsExperienceHint, experience, { experience = it }, lines = 3)
-                Answer(strings.joinUsContact, strings.joinUsContactHint, contact, { contact = it.take(CONTACT_MAX) })
-                Answer(strings.joinUsGithub, "", github, { github = it })
+                Answer(strings.joinUsIntro, strings.joinUsIntroHint, form.intro, { form.intro = it }, lines = 4)
+                Answer(strings.joinUsExperience, strings.joinUsExperienceHint, form.experience, { form.experience = it }, lines = 3)
+                Answer(strings.joinUsContact, strings.joinUsContactHint, form.contact, { form.contact = it.take(CONTACT_MAX) })
+                Answer(strings.joinUsGithub, "", form.github, { form.github = it })
             }
         }
-        error?.let { Text(it, style = DzhzTheme.type.small, color = DzhzTheme.colors.danger, modifier = Modifier.padding(horizontal = 4.dp)) }
+        form.error?.let { Text(it, style = DzhzTheme.type.small, color = DzhzTheme.colors.danger, modifier = Modifier.padding(horizontal = 4.dp)) }
         PillButton(
-            strings.joinUsSubmit, ::submit, Modifier.fillMaxWidth(), primary = true,
-            phase = if (sending) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.sendingShort,
+            strings.joinUsSubmit,
+            // 请求发出去就收不回：退出页面也等它回来，把工单记下，不然看不到回复
+            { if (!form.sending && form.check(strings)) scope.launch { withContext(NonCancellable) { form.send(source) } } },
+            Modifier.fillMaxWidth(), primary = true,
+            phase = if (form.sending) ButtonPhase.Busy else ButtonPhase.Idle, busyText = strings.sendingShort,
         )
     }
 }

@@ -494,16 +494,18 @@ fun SettingsScreen(
                 startAction = { SettingsIcon(Icons.Default.AccountBalanceWallet, cOrange) },
                 onCheckedChange = { PrivateThings.hidesAmounts = it }
             )
-            SwitchPreference(
-                title = strings.skipPollPopupsTitle,
-                summary = strings.skipPollPopupsSummary,
-                checked = skipPollPopups,
-                startAction = { SettingsIcon(Icons.Default.HowToVote, cBlue) },
-                onCheckedChange = {
-                    skipPollPopups = it
-                    store.skipPollPopups = it
-                }
-            )
+            if (SettingsRow.POLL_POPUPS in host.honoredRows) {
+                SwitchPreference(
+                    title = strings.skipPollPopupsTitle,
+                    summary = strings.skipPollPopupsSummary,
+                    checked = skipPollPopups,
+                    startAction = { SettingsIcon(Icons.Default.HowToVote, cBlue) },
+                    onCheckedChange = {
+                        skipPollPopups = it
+                        store.skipPollPopups = it
+                    }
+                )
+            }
             if (showNetworkMode) {
                 AppDropdownPreference(
                     title = strings.networkModeTitle,

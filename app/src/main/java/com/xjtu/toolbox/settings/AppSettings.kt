@@ -117,8 +117,7 @@ private class AppSettingsHost(
         com.xjtu.toolbox.termreport.ProjectStoryBody(androidx.compose.runtime.remember(storyContext) { com.xjtu.toolbox.termreport.installDate(storyContext) }, openUri)
     }
 
-    override val joinUsPage: (@Composable () -> Unit)? =
-        if (com.xjtu.toolbox.feedback.AppFeedbackSource.isConfigured) ({ com.xjtu.toolbox.feedback.JoinUsForm(com.xjtu.toolbox.feedback.AppFeedbackSource) }) else null
+    override val joinUsPage = com.xjtu.toolbox.feedback.joinUsPageOf(com.xjtu.toolbox.feedback.AppFeedbackSource)
 
     override val developerOptionsEnabled: Boolean get() = com.xjtu.toolbox.dev.DemoOptions.enabled
 

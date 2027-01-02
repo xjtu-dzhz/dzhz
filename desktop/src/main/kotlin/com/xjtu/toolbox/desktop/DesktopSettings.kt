@@ -29,7 +29,7 @@ import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import java.io.File
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.feedback.AppFeedbackSource
-import com.xjtu.toolbox.feedback.JoinUsForm
+import com.xjtu.toolbox.feedback.joinUsPageOf
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
@@ -95,6 +95,7 @@ internal class DesktopSettingsHost(
         SettingsRow.CALL_NAME,
         SettingsRow.USUAL_CAMPUS,
         SettingsRow.YEAR_RECORDS,
+        SettingsRow.POLL_POPUPS,
     )
 
     /** 触感与内置浏览器深色这两类桌面没有载体，设置页里没有对应的行。 */
@@ -112,7 +113,7 @@ internal class DesktopSettingsHost(
 
     override val noticeSection: (@Composable () -> Unit)? = { DesktopNoticeSection() }
 
-    override val joinUsPage: (@Composable () -> Unit)? = if (AppFeedbackSource.isConfigured) ({ JoinUsForm(AppFeedbackSource) }) else null
+    override val joinUsPage = joinUsPageOf(AppFeedbackSource)
 
     override val dataPrivacySection: (@Composable () -> Unit)? = {
         DesktopDataPrivacySection(allowCredentials = true, onRestored = notifyAppearanceChanged)
