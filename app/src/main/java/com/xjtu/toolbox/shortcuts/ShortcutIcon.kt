@@ -54,7 +54,7 @@ internal fun shortcutIcon(context: Context, glyph: ImageVector): Icon {
 }
 
 /** 组件库的图标有描边、半透明的填充、平移和裁剪，都按白色画；没有用到旋转和缩放。 */
-private fun drawGroup(canvas: Canvas, group: VectorGroup) = canvas.withTranslation(group.translationX, group.translationY) {
+private fun drawGroup(canvas: Canvas, group: VectorGroup): Unit = canvas.withTranslation(group.translationX, group.translationY) {
     if (group.clipPathData.isNotEmpty()) clipPath(group.clipPathData.toPath().asAndroidPath())
     for (node in group) {
         when (node) {

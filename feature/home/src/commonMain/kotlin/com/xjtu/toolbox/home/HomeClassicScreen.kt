@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -344,12 +345,13 @@ private fun IndexEntry(row: HomeServiceRow, modifier: Modifier = Modifier) {
                     useSquircle = true,
                     modifier = Modifier.matchParentSize(),
                     art = row.art,
+                    maxMark = 40.dp,
                 )
                 val body = @Composable {
                     IndexEntryBody(
                         row, dark, ink, readable,
-                        // 右边让给角上的图标
-                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 11.dp, end = 40.dp, bottom = 11.dp),
+                        // 右边让给角上的图标，它不随文字方向翻转
+                        modifier = Modifier.fillMaxWidth().absolutePadding(left = 12.dp, top = 11.dp, right = 40.dp, bottom = 11.dp),
                     )
                 }
                 // 余额和最近消费一起揭开
