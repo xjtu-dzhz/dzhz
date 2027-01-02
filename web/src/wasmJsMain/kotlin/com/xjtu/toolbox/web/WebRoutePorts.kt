@@ -369,7 +369,7 @@ internal class WebAppCorePorts(
 @Composable
 private fun WebSportsPage(client: HttpClient, back: () -> Unit) {
     val fitness = remember(client) { CampusFitnessApi(client, API_BASE) }
-    val schedule = remember(client) { CampusJwxtScheduleApi(client, API_BASE) }
+    val schedule = remember(client) { WebScheduleSource(client) }
     CampusSportsPages(
         source = remember(client) { CampusSportsNetApi(client, API_BASE) },
         fitnessSource = fitness,
