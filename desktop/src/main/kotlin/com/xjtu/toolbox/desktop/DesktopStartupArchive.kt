@@ -71,7 +71,9 @@ internal class DesktopStartupArchive(
         /** 只在 Windows 的安装版上做；开发运行没有启动器，macOS 改动应用包会破坏签名，Linux 的安装目录写不进去。 */
         fun startIn(scope: CoroutineScope) {
             if (!System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)) return
-            val launcher = System.getProperty("jpackage.app-path")?.let(::File)?.takeIf { it.isFile } ?: return
+            if (System.getProperty("jpackage.app-path") == null) return
+            // 不用上面那个属性的值：启动器是中文名，非中文系统上读出来是问号
+            val launcher = ProcessHandle.current().info().command().orElse(null)?.let(::File)?.takeIf { it.isFile } ?: return
             scope.launch(Dispatchers.IO) {
                 delay(START_DELAY_MS)
                 try {
