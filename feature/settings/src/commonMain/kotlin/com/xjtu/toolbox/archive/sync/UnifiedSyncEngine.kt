@@ -32,6 +32,7 @@ class UnifiedSyncEngine(
     val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     val onOutcome: (SyncOutcome) -> Unit = {},
     private val formFactorProvider: (() -> DeviceFormFactor)? = null,
+    private val treatUnrecordedProfileSlotAsMismatch: Boolean = false,
 ) {
     constructor(
         formFactor: DeviceFormFactor,
@@ -154,10 +155,11 @@ class UnifiedSyncEngine(
                     return failWithBackoff(it.message ?: SettingsStrings.current.syncErrReadLocalFailed, it)
                 }
             val coursesLost = unreadableCourses != null && unreadableCourses != stored?.unreadableCourses
+            val profileSlotChanged = options.syncProfile && stored != null && isProfileSlotMismatch(stored, activeFormFactor)
             // 账号分区在本轮取快照时记下，发布前再核对（partition 为 null 的端不分区，不校验）
             val startPartition = runCatching { provider.importTarget().rowAccountPartition() }.getOrNull()
             // 上次之后换过账号，或者基线是旧版本存的，就不能只和基线比：新登录的账号本机和基线都没有，要去云端取
-            val fastUpToDate = reconcileBaseline == null && !coursesLost && stored?.localAccountIds == scope.accountIds && runCatching {
+            val fastUpToDate = !profileSlotChanged && reconcileBaseline == null && !coursesLost && stored?.localAccountIds == scope.accountIds && runCatching {
                 fetched.state != null && stored?.minimumSchemaVersion == remoteVersion && stored?.isOf(fetched.state) == true &&
                     requiredVersion(local.files, fetched.state.accountIds) <= remoteVersion &&
                     SyncBundleBuilder.isFastUpToDate(
@@ -208,6 +210,7 @@ class UnifiedSyncEngine(
                         supportsBinaryFiles = provider.supportsBinaryFiles,
                         supportsSessions = provider.supportsSessions,
                         supportsRowFamily = supportsRowFamily,
+                        profileSlotChanged = profileSlotChanged,
                     ),
                 )
             }.getOrElse {
@@ -298,7 +301,7 @@ class UnifiedSyncEngine(
                     when (val check = checkDigestUnchanged(options, knownAccountIds, localDigest, attempt, startPartition)) {
                         is DigestCheck.Error -> return check.outcome
                         is DigestCheck.Changed -> {
-                            reconcileBaseline = buildReconcileBaseline(options, baseline, local, ok, nextRev, pushed)
+                            reconcileBaseline = buildReconcileBaseline(options, baseline, local, ok, nextRev, pushed, profileSlotChanged)
                             return@repeat
                         }
                         is DigestCheck.Unchanged -> Unit
@@ -354,6 +357,10 @@ class UnifiedSyncEngine(
         return DigestCheck.Unchanged
     }
 
+    private fun isProfileSlotMismatch(stored: SyncBaseline, activeFormFactor: DeviceFormFactor): Boolean =
+        if (stored.profileFormFactor.isEmpty()) treatUnrecordedProfileSlotAsMismatch
+        else stored.profileFormFactor != activeFormFactor.slotId
+
     /** 布局同步关闭时保留上次已同步的 profile 哈希，重新开启后 isFastUpToDate 才会触发一次合并。 */
     private fun profileShaToPersist(options: SyncOptions, previous: SyncBaseline?, current: String): String =
         if (options.syncProfile) current else previous?.profileSha256.orEmpty()
@@ -397,6 +404,7 @@ class UnifiedSyncEngine(
         ok: MergeOutcome.Ok,
         nextRev: Long,
         pushed: PushResult.Ok,
+        profileSlotChanged: Boolean = false,
     ): SyncBaseline {
         val nextBase = ok.nextBaseline
         val keys = LinkedHashMap(nextBase.keys)
@@ -411,7 +419,7 @@ class UnifiedSyncEngine(
             }
         }
         revertKeys(keys, oldBase?.keys, sharedMutated)
-        revertKeys(profileKeys, oldBase?.profileKeys, profileMutated)
+        revertKeys(profileKeys, if (profileSlotChanged) null else oldBase?.profileKeys, profileMutated)
 
         val files = LinkedHashMap(nextBase.files)
         revertKeys(files, oldBase?.files, ok.localFileMutations.map { SyncValueCodec.fileKey(it.suffix, it.relPath) })
@@ -432,7 +440,7 @@ class UnifiedSyncEngine(
             rev = nextRev,
             remoteEtag = pushed.etag,
             sharedSha256 = pushed.sharedSha256,
-            profileSha256 = profileShaToPersist(options, oldBase, pushed.profileSha256),
+            profileSha256 = if (profileSlotChanged) "" else profileShaToPersist(options, oldBase, pushed.profileSha256),
             keys = keys,
             profileKeys = profileKeys,
             files = files,

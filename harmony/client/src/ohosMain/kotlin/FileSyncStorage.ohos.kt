@@ -164,6 +164,26 @@ internal class HarmonyFileSyncRollbackStorage(
     }
 }
 
+internal fun persistHarmonyFormFactor(snapshot: HarmonyDeviceSnapshot, shortSideDp: Int) {
+    val formFactor = harmonyFormFactorToPersist(snapshot, shortSideDp) ?: return
+    runCatching {
+        replacePrivateFile("${Host.directory}/$DEVICE_FORM_FACTOR_FILE", formFactor.slotId.encodeToByteArray())
+    }
+}
+
+internal fun readPersistedHarmonyFormFactor(): String? = runCatching {
+    val path = "${Host.directory}/$DEVICE_FORM_FACTOR_FILE"
+    if (!privateFileExists(path)) return@runCatching null
+    readPrivateFile(path, 64)?.decodeToString(throwOnInvalidSequence = true)?.trim()?.takeIf { it.isNotEmpty() }
+}.getOrNull()
+
+internal fun resolveCurrentHarmonyFormFactor(): DeviceFormFactor? = resolveHarmonySyncFormFactor(
+    liveReceived = Host.deviceCapabilitiesReceived,
+    liveSnapshot = Host.deviceCapabilitiesSnapshot.value,
+    shortSideDp = Host.displayShortSideDp.intValue,
+    persistedSlotId = readPersistedHarmonyFormFactor(),
+)
+
 /** WebDAV sync store: non-sensitive metadata in plain KV, credentials strictly in AssetStoreKit vault. */
 internal fun createHarmonyWebDavSyncStore(): WebDavSyncStore = WebDavSyncStore(
     configStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
@@ -199,9 +219,10 @@ internal fun createHarmonySyncEngine(
     failClosedOnLockedCredentials: Boolean = false,
     history: HarmonySyncHistory = HarmonySyncHistory(),
     formFactorProvider: () -> DeviceFormFactor = {
-        harmonyArchiveFormFactor(HarmonyMobilePlatform.currentCapabilities())
+        resolveCurrentHarmonyFormFactor() ?: DeviceFormFactor.MOBILE_COMPACT
     },
     formFactor: DeviceFormFactor = formFactorProvider(),
+    deferProfileWhenFormFactorUnknown: Boolean = false,
     onOutcome: (SyncOutcome) -> Unit = {},
 ): UnifiedSyncEngine = UnifiedSyncEngine(
     formFactor = formFactor,
@@ -214,7 +235,14 @@ internal fun createHarmonySyncEngine(
             syncStore.toWebDavConfig()
         }
     },
-    loadOptions = { syncStore.loadAutoSyncState().options },
+    loadOptions = {
+        val options = syncStore.loadAutoSyncState().options
+        if (deferProfileWhenFormFactorUnknown && resolveCurrentHarmonyFormFactor() == null) {
+            options.copy(syncProfile = false)
+        } else {
+            options
+        }
+    },
     provider = harmonySyncSnapshotProvider(
         activeAccountProvider = activeAccountProvider,
         accountListProvider = accountListProvider,
@@ -226,6 +254,7 @@ internal fun createHarmonySyncEngine(
     rollbackStorage = HarmonyFileSyncRollbackStorage("${Host.directory}/$SYNC_ROLLBACK_FILE", history, canWrite),
     onOutcome = onOutcome,
     formFactorProvider = formFactorProvider,
+    treatUnrecordedProfileSlotAsMismatch = true,
 )
 
 internal fun createHarmonyRemoteBackupHost(
@@ -245,7 +274,7 @@ internal fun createHarmonyRemoteBackupHost(
         override val persistCredentialsSupported: Boolean = true
         override val syncEngine: UnifiedSyncEngine get() = sharedHarmonySyncEngine(syncStore)
         override val formFactor: DeviceFormFactor
-            get() = harmonyArchiveFormFactor(HarmonyMobilePlatform.currentCapabilities())
+            get() = resolveCurrentHarmonyFormFactor() ?: DeviceFormFactor.MOBILE_COMPACT
         override val supportsWifiOnlyConstraint: Boolean = false
 
         override suspend fun exportArchiveZip(): Result<ByteArray> = withContext(Dispatchers.IO) {
@@ -477,6 +506,7 @@ private suspend fun autoSyncWebDav(trigger: SyncTrigger, shared: (() -> UnifiedS
         canWrite = ::current,
         checkEpoch = false,
         failClosedOnLockedCredentials = true,
+        deferProfileWhenFormFactorUnknown = true,
     )
     try {
         withTimeout(WEBDAV_WORK_TIMEOUT_MS) {

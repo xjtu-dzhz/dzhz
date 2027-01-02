@@ -40,6 +40,8 @@ object Host {
     val displayRefreshRate = androidx.compose.runtime.mutableFloatStateOf(0f)
     val displayShortSideDp = androidx.compose.runtime.mutableIntStateOf(0)
     internal val deviceCapabilitiesSnapshot = androidx.compose.runtime.mutableStateOf(HarmonyDeviceSnapshot())
+    internal var deviceCapabilitiesReceived: Boolean = false
+    internal var onDeviceCapabilitiesUpdated: ((HarmonyDeviceSnapshot, Int) -> Unit)? = null
     var onNetworkChanged: (() -> Unit)? = null
     val brandColor = androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.Color?>(null)
     private val outgoingLock = SynchronizedObject()
@@ -184,11 +186,22 @@ object Host {
                 51 -> windowCornerRadiusPx.floatValue = value.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f } ?: 0f
                 52 -> ringerSilent.value = value == "1"
                 53 -> displayRefreshRate.floatValue = value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: 0f
-                54 -> displayShortSideDp.intValue = value.toIntOrNull()?.takeIf { it > 0 } ?: 0
+                54 -> {
+                    val shortSide = value.toIntOrNull()?.takeIf { it > 0 } ?: 0
+                    displayShortSideDp.intValue = shortSide
+                    if (deviceCapabilitiesReceived && shortSide > 0) {
+                        onDeviceCapabilitiesUpdated?.invoke(deviceCapabilitiesSnapshot.value, shortSide)
+                    }
+                }
                 55 -> onNetworkChanged?.invoke()
                 57 -> windowId.intValue = value.toIntOrNull() ?: -1
                 58 -> touchExploration.value = value == "1"
-                59 -> deviceCapabilitiesSnapshot.value = parseHarmonyCapabilitiesJson(value)
+                59 -> {
+                    val snapshot = parseHarmonyCapabilitiesJson(value)
+                    deviceCapabilitiesSnapshot.value = snapshot
+                    deviceCapabilitiesReceived = true
+                    onDeviceCapabilitiesUpdated?.invoke(snapshot, displayShortSideDp.intValue)
+                }
                 56 -> com.xjtu.toolbox.l10n.updateSystemLanguage(value)
             }
             return
@@ -380,6 +393,10 @@ private fun createController(env: napi_env, directory: CPointer<ByteVar>?, datab
     if (currentBack != null) detachController()
     Host.directory = requireNotNull(directory).toKString()
     Host.databaseDirectory = requireNotNull(database).toKString()
+    Host.onDeviceCapabilitiesUpdated = ::persistHarmonyFormFactor
+    if (Host.deviceCapabilitiesReceived) {
+        persistHarmonyFormFactor(Host.deviceCapabilitiesSnapshot.value, Host.displayShortSideDp.intValue)
+    }
     com.xjtu.toolbox.platform.discardLegacyCampusCaches(Host.directory)
     initMainHandler(env)
     com.xjtu.toolbox.l10n.resetSyncedPlatformLanguage()

@@ -45,5 +45,6 @@
   "done_file_saved": "「{file}」已存到下载管理",
   "done_file_open": "打开",
   "done_file_where": "文件在「我的 → 下载管理」里。",
-  "undo_failed": "撤销失败，请稍后再试"
+  "undo_failed": "撤销失败，请稍后再试",
+  "study_reminder_unsupported": "当前系统不支持后台前台应用监测，无法开启本机督学提醒。"
 }

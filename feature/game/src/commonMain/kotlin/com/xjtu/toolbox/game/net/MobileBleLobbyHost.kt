@@ -277,7 +277,7 @@ class MobileBleLobbyHost(
         var transferred = false
         try {
             onAttempt(JoinAttempt.Handshaking)
-            if (payload.nearLinkRevision == NEAR_LINK_REVISION && nearLink != null && nearLinkEnabled()) {
+            if (payload.nearLinkRevision == NEAR_LINK_REVISION) {
                 session.awaitHostConfirmation = true
                 session.sendHandshakeFrame = transport::sendLine
             }

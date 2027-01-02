@@ -122,8 +122,27 @@ private val AllMarketTypes: Set<String> = setOf("dex", "js", "js-v1", "web", "we
 internal fun availableMarketTypes(showDex: Boolean): Set<String> =
     if (showDex) AllMarketTypes else AllMarketTypes - "dex"
 
-internal fun marketFeaturedEntries(entries: List<MarketEntry>, availableTypes: Set<String>): List<MarketEntry> =
-    entries.filter { it.featured && it.type in availableTypes }
+internal fun effectiveMarketEntryType(
+    entry: MarketEntry,
+    hostEnv: PluginHostEnvironment?,
+    showDex: Boolean,
+): String? {
+    if (showDex || entry.type != "dex") return entry.type
+    val env = hostEnv ?: return null
+    val selected = MarketArtifactSelector.select(entry, env) as? ArtifactSelectionResult.Selected ?: return null
+    return selected.artifact.runtime.takeUnless { it == "dex" }
+}
+
+internal fun marketFeaturedEntries(
+    entries: List<MarketEntry>,
+    availableTypes: Set<String>,
+    hostEnv: PluginHostEnvironment? = null,
+    showDex: Boolean = true,
+): List<MarketEntry> = entries.filter { entry ->
+    if (!entry.featured) return@filter false
+    val effectiveType = effectiveMarketEntryType(entry, hostEnv, showDex) ?: return@filter false
+    effectiveType in availableTypes
+}
 
 internal fun resolvePluginTypeFallback(manifestType: String?, entryType: String?): String =
     manifestType ?: entryType ?: "unknown"
@@ -174,7 +193,7 @@ private fun MobilePluginHost.effectiveSupportedCapabilities(runtime: String): Se
 private val PluginManifest.capabilityRuntime: String
     get() = if (isJs) jsRuntime else type
 
-private enum class MobileMarketSort { Hot, New, Name }
+internal enum class MobileMarketSort { Hot, New, Name }
 
 @Composable
 private fun MobileMarketSort.label(): String {
@@ -558,8 +577,17 @@ private fun MobileMarketTab(
 
     val entries = index?.entries.orEmpty()
     val allTags = index?.tags.orEmpty()
-    val shown = filterAndSortMarketEntries(entries, types.intersect(availableTypes), tags, query, sort)
-    val featured = marketFeaturedEntries(entries, availableTypes)
+    val hostEnv = host.hostEnvironment
+    val shown = filterAndSortMarketEntries(
+        entries = entries,
+        types = types.intersect(availableTypes),
+        tags = tags,
+        query = query,
+        sort = sort,
+        hostEnv = hostEnv,
+        showDex = showDex,
+    )
+    val featured = marketFeaturedEntries(entries, availableTypes, hostEnv = hostEnv, showDex = showDex)
     val browsing = marketIsBrowsing(query, tags, types, availableTypes)
 
     val listState = rememberLazyListState()
@@ -690,14 +718,19 @@ private fun loadMarketCatalog(
     }
 }
 
-private fun filterAndSortMarketEntries(
+internal fun filterAndSortMarketEntries(
     entries: List<MarketEntry>,
     types: Set<String>,
     tags: Set<String>,
     query: String,
     sort: MobileMarketSort,
+    hostEnv: PluginHostEnvironment? = null,
+    showDex: Boolean = true,
 ): List<MarketEntry> = entries
-    .filter { entry -> entry.type in types }
+    .filter { entry ->
+        val effectiveType = effectiveMarketEntryType(entry, hostEnv, showDex) ?: return@filter false
+        effectiveType in types
+    }
     .filter { entry -> tags.isEmpty() || entry.tags.any { it in tags } }
     .filter { entry ->
         query.isBlank() ||

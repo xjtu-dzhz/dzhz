@@ -105,6 +105,65 @@ class UnifiedSyncEngineTest {
     }
 
     @Test
+    fun `profileSlotChangeFromMobileCompactToTabletWidePreservesLocalLayoutKeysAndKeepsSharedBaseline`() = runTest {
+        val transport = FakeSyncTransport()
+        val baselines = MemoryBaselineStorage()
+        val host = FakeHost(listOf(account)).apply {
+            seed(
+                StoreSnapshot(
+                    "app_settings",
+                    mapOf(
+                        "dark_mode" to StoreValue.S("dark"),
+                        "home_layout" to StoreValue.S("cards"),
+                        "home_cards_layout" to StoreValue.S("compact-grid"),
+                        "bottom_bar_tabs" to StoreValue.S("home,schedule,me"),
+                    ),
+                ),
+            )
+        }
+        val mobileEngine = engineFor(transport, host, DeviceFormFactor.MOBILE_COMPACT, "harmony-001", baselines)
+        assertIs<SyncOutcome.Synced>(mobileEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val destKey = baselines.destinations().single()
+        val mobileBaseline = baselines.load(destKey)!!
+        assertEquals(DeviceFormFactor.MOBILE_COMPACT.slotId, mobileBaseline.profileFormFactor)
+        assertTrue(mobileBaseline.profileKeys.containsKey("home_layout"))
+
+        // Simulate switching to tablet-wide where no tablet-wide profile exists yet on the remote.
+        var activeSlot = DeviceFormFactor.TABLET_WIDE
+        val tabletEngine = UnifiedSyncEngine(
+            formFactor = DeviceFormFactor.MOBILE_COMPACT,
+            deviceId = "harmony-001",
+            transport = transport,
+            loadConfig = { config },
+            loadOptions = { options },
+            provider = host,
+            zipCodec = fakeZip,
+            baselineStorage = baselines,
+            rollbackStorage = MemoryRollbackStorage(),
+            nowMs = { 1_760_000_005_000L },
+            formFactorProvider = { activeSlot },
+            treatUnrecordedProfileSlotAsMismatch = true,
+        )
+        assertIs<SyncOutcome.Synced>(tabletEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val afterTablet = host.readStores().first { it.rawName == "app_settings" }.keys
+        assertEquals(StoreValue.S("cards"), afterTablet["home_layout"])
+        assertEquals(StoreValue.S("compact-grid"), afterTablet["home_cards_layout"])
+        assertEquals(StoreValue.S("home,schedule,me"), afterTablet["bottom_bar_tabs"])
+        assertEquals(DeviceFormFactor.TABLET_WIDE.slotId, baselines.load(destKey)!!.profileFormFactor)
+
+        // Simulate a legacy HarmonyOS baseline whose profileFormFactor was never recorded.
+        baselines.save(destKey, mobileBaseline.copy(profileFormFactor = ""))
+        assertIs<SyncOutcome.Synced>(tabletEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val afterLegacy = host.readStores().first { it.rawName == "app_settings" }.keys
+        assertEquals(StoreValue.S("cards"), afterLegacy["home_layout"])
+        assertEquals(StoreValue.S("compact-grid"), afterLegacy["home_cards_layout"])
+        assertEquals(StoreValue.S("home,schedule,me"), afterLegacy["bottom_bar_tabs"])
+        assertEquals(DeviceFormFactor.TABLET_WIDE.slotId, baselines.load(destKey)!!.profileFormFactor)
+        // Shared baseline remains populated (not wiped by profile slot mismatch).
+        assertTrue(baselines.load(destKey)!!.keys.keys.any { it.endsWith("/dark_mode") })
+    }
+
+    @Test
     fun `默认培养方案跨端更新和清除只影响对应账号 抵扣确认和其他账号保持独立`() = runTest {
         val other = ArchiveAccount("other", "_other", "UNDERGRADUATE", 1_000L)
         val accounts = listOf(account, other)

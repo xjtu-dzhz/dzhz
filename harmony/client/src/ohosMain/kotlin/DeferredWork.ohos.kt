@@ -53,6 +53,8 @@ fun prepareDeferred(token: Int, id: Int, directory: CPointer<ByteVar>?, database
     val before = runs.value
     if (token in before || before.values.any { it.id == id }) return@atNativeBoundary 0
     // Called only in the scheduler extension's separate process, before any store is opened.
+    // Signal 59 is not delivered here; WebDAV sync reads the persisted form factor from Host.directory
+    // and defers profile sync until capabilities are known.
     com.xjtu.toolbox.platform.usesCollectionRows = true
     Host.databaseDirectory = db
     Host.directory = path

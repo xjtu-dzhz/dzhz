@@ -794,7 +794,7 @@ private fun MarketTab(
                 MarketSort.Name -> list.sortedBy { it.name }
             }
         }
-    val featured = entries.filter { it.featured && it.type in availableTypes }
+    val featured = entries.filter { it.featured && (showDex || it.type != "dex") }
 
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scrollBehavior)

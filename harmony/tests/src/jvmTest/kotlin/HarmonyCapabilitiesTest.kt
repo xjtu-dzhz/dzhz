@@ -4,8 +4,12 @@ import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.platform.DeviceCapabilities
 import com.xjtu.toolbox.platform.FormFactor
 import com.xjtu.toolbox.platform.PlatformOs
+import com.xjtu.toolbox.plugin.MarketArtifact
 import com.xjtu.toolbox.plugin.MarketEntry
+import com.xjtu.toolbox.plugin.MobileMarketSort
+import com.xjtu.toolbox.plugin.PluginHostEnvironment
 import com.xjtu.toolbox.plugin.availableMarketTypes
+import com.xjtu.toolbox.plugin.filterAndSortMarketEntries
 import com.xjtu.toolbox.plugin.marketFeaturedEntries
 import com.xjtu.toolbox.plugin.resolvePluginTypeFallback
 import kotlin.test.Test
@@ -123,6 +127,96 @@ class HarmonyCapabilitiesTest {
         assertEquals("unknown", resolvePluginTypeFallback(null, null))
         assertEquals("web", resolvePluginTypeFallback(null, "web"))
         assertEquals("js-v1", resolvePluginTypeFallback("js-v1", "dex"))
+    }
+
+    @Test
+    fun dualArtifactDexEntryRemainsVisibleByCompatibleRuntimeWhenDexUnavailable() {
+        val validSha = "a".repeat(64)
+        val dualEntry = MarketEntry(
+            id = "p.dual",
+            name = "Dual",
+            summary = "",
+            isWeb = false,
+            rawType = "dex",
+            version = "1.0",
+            author = "",
+            featured = true,
+            artifacts = listOf(
+                MarketArtifact(platform = "android", runtime = "dex", download = "https://example.com/a.zip", sha256 = validSha),
+                MarketArtifact(platform = "all", runtime = "js-v1", download = "https://example.com/a-js.zip", sha256 = validSha),
+            ),
+        )
+        val dexOnlyEntry = MarketEntry(
+            id = "p.dexonly",
+            name = "DexOnly",
+            summary = "",
+            isWeb = false,
+            rawType = "dex",
+            version = "1.0",
+            author = "",
+            featured = true,
+            artifacts = listOf(
+                MarketArtifact(platform = "android", runtime = "dex", download = "https://example.com/d.zip", sha256 = validSha),
+            ),
+        )
+        val iosEnv = PluginHostEnvironment(
+            platform = "ios",
+            supportedRuntimes = setOf("js-v1", "web", "web-ui"),
+            hostVersionCode = 100,
+            supportedCapabilities = emptySet(),
+        )
+        val nonDexTypes = availableMarketTypes(showDex = false)
+        val entries = listOf(dualEntry, dexOnlyEntry)
+
+        assertEquals(
+            listOf("p.dual"),
+            filterAndSortMarketEntries(entries, nonDexTypes, emptySet(), "", MobileMarketSort.Hot, iosEnv, showDex = false).map { it.id },
+        )
+        assertEquals(
+            listOf("p.dual"),
+            marketFeaturedEntries(entries, nonDexTypes, iosEnv, showDex = false).map { it.id },
+        )
+        // Deselecting js-v1 hides the dual-artifact entry even though its top-level type is dex.
+        assertEquals(
+            emptyList(),
+            filterAndSortMarketEntries(entries, setOf("web", "web-ui"), emptySet(), "", MobileMarketSort.Hot, iosEnv, showDex = false).map { it.id },
+        )
+        // Without a host environment, dex entries remain hidden when showDex = false.
+        assertEquals(
+            emptyList(),
+            marketFeaturedEntries(entries, nonDexTypes, hostEnv = null, showDex = false).map { it.id },
+        )
+    }
+
+    @Test
+    fun persistedFormFactorPreventsEarlyClobberAndDefersUnknownBackgroundProfileSync() {
+        val tablet = HarmonyDeviceSnapshot(apiLevel = 26, deviceType = "tablet")
+        assertEquals(DeviceFormFactor.TABLET_WIDE, harmonyFormFactorToPersist(tablet, shortSideDp = 0))
+
+        val foldable = HarmonyDeviceSnapshot(apiLevel = 26, deviceType = "foldable")
+        assertEquals(null, harmonyFormFactorToPersist(foldable, shortSideDp = 0))
+        assertEquals(DeviceFormFactor.MOBILE_COMPACT, harmonyFormFactorToPersist(foldable, shortSideDp = 360))
+        assertEquals(DeviceFormFactor.TABLET_WIDE, harmonyFormFactorToPersist(foldable, shortSideDp = 720))
+
+        // Background worker without signal 59 uses persisted slot or returns null when unknown.
+        assertEquals(
+            DeviceFormFactor.TABLET_WIDE,
+            resolveHarmonySyncFormFactor(liveReceived = false, liveSnapshot = HarmonyDeviceSnapshot(), shortSideDp = 0, persistedSlotId = "tablet-wide"),
+        )
+        assertEquals(
+            null,
+            resolveHarmonySyncFormFactor(liveReceived = false, liveSnapshot = HarmonyDeviceSnapshot(), shortSideDp = 0, persistedSlotId = null),
+        )
+        // Live foldable before signal 54 (shortSideDp == 0) keeps persisted slot instead of falling back to mobile-compact.
+        assertEquals(
+            DeviceFormFactor.TABLET_WIDE,
+            resolveHarmonySyncFormFactor(liveReceived = true, liveSnapshot = foldable, shortSideDp = 0, persistedSlotId = "tablet-wide"),
+        )
+        // Once signal 54 arrives, live value wins.
+        assertEquals(
+            DeviceFormFactor.MOBILE_COMPACT,
+            resolveHarmonySyncFormFactor(liveReceived = true, liveSnapshot = foldable, shortSideDp = 360, persistedSlotId = "tablet-wide"),
+        )
     }
 
     @Test
