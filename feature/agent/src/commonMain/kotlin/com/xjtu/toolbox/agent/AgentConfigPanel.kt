@@ -21,7 +21,6 @@ import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.lists.PageList
 
 @Composable
 internal fun ConfigPanel(
@@ -130,8 +129,8 @@ internal fun ConfigPanel(
     val searchEngineItems = AgentConfig.SEARCH_ENGINES.map { AgentConfig.searchEngineLabel(it) }
     val searchEngineIndex = AgentConfig.SEARCH_ENGINES.indexOf(searchEngine).coerceAtLeast(0)
 
-    LazyColumn(
-        modifier = modifier.overScrollVertical(),
+    PageList(
+        modifier = modifier,
         contentPadding = PaddingValues(top = 4.dp + listTopPadding, bottom = 12.dp + listBottomPadding),
     ) {
         item {

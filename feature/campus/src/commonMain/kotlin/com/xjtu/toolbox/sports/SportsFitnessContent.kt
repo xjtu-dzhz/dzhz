@@ -22,7 +22,8 @@ import com.xjtu.toolbox.fitness.*
 import io.github.dzhz.ui.feedback.EmptyState
 import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.platform.qrCodeModules
-import com.xjtu.toolbox.ui.components.CodeMatrixView
+import io.github.dzhz.ui.media.CodeDots
+import io.github.dzhz.ui.media.CodePicture
 import io.ktor.http.decodeURLPart
 
 internal fun LazyListScope.sportsFitnessNotices(rows: List<SportsFitnessRecord>, target: SportsDestination.Notices, vm: CampusSportsViewModel) {
@@ -67,7 +68,11 @@ internal fun SportsQrCode(value: String) {
     if (matrix == null) return ErrorState(CampusStrings.current.sportsFitnessQrFailed, compact = true)
     Box(Modifier.fillMaxWidth(), Alignment.Center) {
         CodePlate(value) {
-            CodeMatrixView(matrix, quietZoneModules = 1, Modifier.size(240.dp).semantics { contentDescription = CampusStrings.current.sportsTitleQrcode })
+            CodePicture(
+                remember(matrix) { CodeDots(matrix.width, matrix.height) { x, y -> matrix[x, y] } },
+                Modifier.size(240.dp).semantics { contentDescription = CampusStrings.current.sportsTitleQrcode },
+                quiet = 1,
+            )
             Text(CampusStrings.current.sportsFitnessStudentId(value), style = DzhzTheme.type.small)
         }
     }

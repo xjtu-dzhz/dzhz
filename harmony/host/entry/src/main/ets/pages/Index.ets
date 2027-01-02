@@ -35,7 +35,7 @@ import { ForegroundNearLink } from './NearLink'
 import { CameraPreview } from './CameraPreview'
 import { ForegroundFix } from './ForegroundFix'
 import { MicrophonePermission } from './MicrophonePermission'
-import { RingerModeWatcher, deviceOperation, publishSystemLanguage } from './Device'
+import { RingerModeWatcher, TouchExplorationWatcher, deviceOperation, publishSystemLanguage } from './Device'
 import { hasPendingLaunch, observeLaunch, deliverLaunch } from '../entryability/Launch'
 import { cleanShareCache, fileOperation } from './Files'
 import { AgentPdfSessions, pdfOperation, pdfUnavailableMessage } from './PdfFiles'
@@ -261,6 +261,7 @@ struct Index {
   private fix: ForegroundFix = new ForegroundFix()
   private speech: OfflineSpeech = new OfflineSpeech()
   private ringer: RingerModeWatcher = new RingerModeWatcher()
+  private touchExploration: TouchExplorationWatcher = new TouchExplorationWatcher()
   private network: NetworkWatcher = new NetworkWatcher()
   private agentLease: TransientLease = new TransientLease()
   private microphone: MicrophonePermission = new MicrophonePermission()
@@ -1143,8 +1144,15 @@ struct Index {
     publishSystemLanguage((tag: string) => { native.receive(0, 56, tag) })
   }
 
+  private publishTouchExploration(): void {
+    this.touchExploration.start((enabled: boolean) => {
+      native.receive(0, 58, enabled ? '1' : '0')
+    })
+  }
+
   private observeWindow(): void {
     this.publishLanguage()
+    this.publishTouchExploration()
     this.corners.start(
       this.context(),
       (radius: number) => {
@@ -1199,6 +1207,7 @@ struct Index {
       // The previous window can have a different display. Reset before Compose reads its first frame.
       native.receive(0, 51, '0')
       this.publishLanguage()
+      this.publishTouchExploration()
       const context = this.context()
       cleanShareCache(context)
       let windowId = -1
@@ -1282,6 +1291,7 @@ struct Index {
   private stop(): void {
     this.corners.stop()
     this.ringer.stop()
+    this.touchExploration.stop()
     this.network.stop()
     this.gatt.stop()
     this.nearLink.stop()
@@ -2409,6 +2419,7 @@ struct Index {
     this.gestureSource = ''
     this.corners.stop()
     this.ringer.stop()
+    this.touchExploration.stop()
     this.network.stop()
     this.downloads?.abort()
     this.speech.cancel()
@@ -2476,6 +2487,7 @@ struct Index {
     this.webLease.close()
     this.corners.stop()
     this.ringer.stop()
+    this.touchExploration.stop()
     this.network.stop()
     this.downloads?.clear()
     this.finishWebFiles()

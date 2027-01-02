@@ -172,6 +172,7 @@ function setup({
     OfflineSpeech: class { cancel() {} },
     publishSystemLanguage,
     RingerModeWatcher: class { start() {} stop() {} },
+    TouchExplorationWatcher: class { start() {} stop() {} },
     WebResourceResponse: class {
       setResponseCode(code) { this.code = code }
       setReasonMessage(reason) { this.reason = reason }

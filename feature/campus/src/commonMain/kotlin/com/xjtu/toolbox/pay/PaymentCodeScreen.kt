@@ -20,7 +20,8 @@ import com.xjtu.toolbox.coupon.formatYuan
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.CodeMatrix
-import com.xjtu.toolbox.ui.components.CodeMatrixView
+import io.github.dzhz.ui.media.CodeDots
+import io.github.dzhz.ui.media.CodePicture
 import io.github.dzhz.ui.platform.KeepScreenOn
 import com.xjtu.toolbox.platform.classifyNetworkFailure
 import com.xjtu.toolbox.platform.code128Modules
@@ -208,23 +209,27 @@ fun PaymentCodeScreen(
                                 textAlign = TextAlign.Center,
                             )
                         } else {
-                            CodeMatrixView(
-                                matrix = qrMatrix,
-                                // 外边留 1 个模块的白边。
-                                quietZoneModules = 1,
-                                modifier = Modifier.size(200.dp),
-                            )
+                            qrMatrix?.let { matrix ->
+                                CodePicture(
+                                    remember(matrix) { CodeDots(matrix.width, matrix.height) { x, y -> matrix[x, y] } },
+                                    modifier = Modifier.size(200.dp),
+                                    // 外边留 1 个模块的白边。
+                                    quiet = 1,
+                                )
+                            }
 
                             Spacer(Modifier.height(16.dp))
 
-                            CodeMatrixView(
-                                matrix = barMatrix,
-                                // Code128 阵列已含静默区。
-                                quietZoneModules = 0,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(70.dp),
-                            )
+                            barMatrix?.let { matrix ->
+                                CodePicture(
+                                    remember(matrix) { CodeDots(matrix.width, matrix.height) { x, y -> matrix[x, y] } },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(70.dp),
+                                    // Code128 阵列已含静默区。
+                                    quiet = 0,
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(6.dp))

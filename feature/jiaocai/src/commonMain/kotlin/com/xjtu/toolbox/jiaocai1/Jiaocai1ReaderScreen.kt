@@ -15,7 +15,7 @@ import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.lists.PageList
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.contentDescription
@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -340,13 +339,13 @@ private fun ReaderContent(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val targetPx = with(LocalDensity.current) { maxWidth.toPx().toInt() }
                 if (vertical) {
-                    // 顶栏起雾按列表真实位置（钉住的顶栏由骨架那份 behavior 接）
+                    // 顶栏起雾按列表真实位置（钉住的顶栏由骨架那份 behavior 接）；传了外部 listState，PageList 不会自动上报，这里保留显式上报
                     io.github.dzhz.ui.glass.ReportScrollPosition(listState)
-                    LazyColumn(
+                    PageList(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = tabContentPadding(PaddingValues(top = glassTop)),
+                        contentPadding = PaddingValues(top = glassTop),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
+                        blur = false,
                     ) {
                         itemsIndexed(pages, key = { _, p -> p.fileName }) { index, page ->
                             Box(

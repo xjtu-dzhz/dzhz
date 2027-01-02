@@ -133,6 +133,7 @@ function setup({ readSession = () => '', configCookieSync, onRunJavaScript, getU
     OfflineSpeech: class { cancel() {} },
     publishSystemLanguage: () => {},
     RingerModeWatcher: class { start() {} stop() {} },
+    TouchExplorationWatcher: class { start() {} stop() {} },
     NetworkWatcher: class { start() {} stop() {} },
     TransientLease: class { active = false; acquire() {} release() {} stop() {} },
     publishAgentAlarm: async () => '',
