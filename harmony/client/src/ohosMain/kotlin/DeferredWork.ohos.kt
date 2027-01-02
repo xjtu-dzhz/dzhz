@@ -19,6 +19,7 @@ internal fun encodeDeferredTasks(tasks: List<DeferredTask>): String = buildJsonA
             put("id", task.id)
             put("interval", task.intervalFor(MIN_PERIODIC_WORK_MS))
             put("enabled", task.enabled)
+            if (task.wifiOnly) put("wifiOnly", true)
         }
     }
 }.toString()

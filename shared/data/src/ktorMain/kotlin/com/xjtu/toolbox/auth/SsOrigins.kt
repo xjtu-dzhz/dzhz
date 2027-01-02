@@ -47,6 +47,7 @@ internal class SsOrigins(vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
     override fun header(name: String, value: String): String? = when {
         name.equals(HttpHeaders.Referrer, true) -> super.header(name, value)
         name.equals(HttpHeaders.Accept, true) -> value
+        name.equals(HttpHeaders.Connection, true) && value.equals("close", true) -> "close"
         CasRequest.isAjaxHeader(name, value) -> value
         else -> null
     }

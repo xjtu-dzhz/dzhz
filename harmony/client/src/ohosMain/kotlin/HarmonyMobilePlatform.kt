@@ -294,6 +294,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     override val appDebug: Boolean get() = kotlin.native.Platform.isDebugBinary
     override val appPreview: Boolean = PHONE_PREVIEW
     override val marketChannelEnabled: Boolean = APPGALLERY_CHANNEL
+    override val canAnswerRollcall: Boolean = true
     override val accounts: KtorAccounts get() = mobileAccounts
     override val qrCamera: QrCamera get() = phoneQrCamera
 
@@ -751,7 +752,10 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     }
 
     override suspend fun onWorkspaceResumed(epoch: Long, accountId: String, isDemo: Boolean) {
-        if (!isDemo && accountId.isNotEmpty()) syncWebDavOnOpen()
+        if (!isDemo && accountId.isNotEmpty()) {
+            PhoneCalendar.refreshSyncAuthorization()
+            syncWebDavOnOpen()
+        }
     }
 
     override fun acquireWindowBrightness(): () -> Unit = com.xjtu.toolbox.harmony.acquireWindowBrightness()

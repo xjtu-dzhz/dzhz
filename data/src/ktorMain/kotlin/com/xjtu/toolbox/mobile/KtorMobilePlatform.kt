@@ -567,6 +567,7 @@ internal interface KtorMobilePlatform {
     val supportsLauncherShortcuts: Boolean get() = true
     val supportsLiveSportsRun: Boolean get() = true
     val supportsDynamicSchedule: Boolean get() = true
+    val canAnswerRollcall: Boolean get() = false
     val fitHomeCardGroups: Boolean get() = false
 
     /** Current platform capabilities; defaults to fail-safe [DeviceCapabilities.Default]. */
