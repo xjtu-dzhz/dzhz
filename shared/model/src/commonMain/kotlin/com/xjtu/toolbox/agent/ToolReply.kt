@@ -28,6 +28,9 @@ object ToolReply {
     /** 这次调用的结果已作为卡片显示给用户（AgentRunner 按 [ToolShow] 统一追加）。 */
     const val CARD_SHOWN = "card: shown"
 
+    /** 用户没同意把这份结果发给模型，历史里换成这一句。 */
+    const val WITHHELD = "status: withheld; reason: user_declined"
+
     fun missing(param: String) = "error: missing_param; param: $param"
 
     fun outOfRange(param: String, range: String) = "error: out_of_range; param: $param; range: $range"

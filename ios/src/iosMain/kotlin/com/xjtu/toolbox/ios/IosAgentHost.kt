@@ -26,7 +26,6 @@ import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.agent.WelcomeFacts
 import com.xjtu.toolbox.agent.cachedWelcomeFacts
 import com.xjtu.toolbox.auth.LoginType
-import com.xjtu.toolbox.bus.BusAgentTools
 import com.xjtu.toolbox.campus.IosAgentCampus
 import com.xjtu.toolbox.campus.IosAgentModel
 import com.xjtu.toolbox.campus.IosAgentVault
@@ -34,9 +33,7 @@ import com.xjtu.toolbox.campus.IosCommunity
 import com.xjtu.toolbox.campus.degreeProgress
 import com.xjtu.toolbox.campus.iosBus
 import com.xjtu.toolbox.campus.iosLibraryPlan
-import com.xjtu.toolbox.campusmap.CampusMapAgentTools
 import com.xjtu.toolbox.degree.DegreeAgentTools
-import com.xjtu.toolbox.demo.DemoBusSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
@@ -180,20 +177,17 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
         val source = campus ?: return AgentTools.None
         return CompositeAgentTools(
             primary = IosAgentTools(workspace, session, source, memory, appSettings, interactive),
-            extras = listOfNotNull(
-                com.xjtu.toolbox.agent.WeatherAgentTools(refresh = interactive),
-                com.xjtu.toolbox.inbox.SelfTodoAgentTools,
-                DegreeAgentTools(session.degreeProgress(workspace.cache, interactive = false), workspace::isCurrent),
-                CampusMapAgentTools(),
-                BusAgentTools(iosBus),
-                venueTools(source),
-                config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
+            extras = com.xjtu.toolbox.agent.sharedAgentTools(
+                refreshWeather = interactive,
+                bus = iosBus,
+                degree = DegreeAgentTools(session.degreeProgress(workspace.cache, interactive = false), workspace::isCurrent),
+                venue = venueTools(source),
+                web = config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
                     com.xjtu.toolbox.agent.KtorDeepSeekWebTools(key, own = {
                         com.xjtu.toolbox.agent.OwnIdentity.of(workspace.accountId, workspace.fullName, session.cachedProfile()?.sno)
                     })
                 },
-                jsPluginTools(),
-            ),
+            ) + jsPluginTools(),
         )
     }
 
@@ -217,7 +211,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
 
     private fun demoTools(demo: DemoScheduleHost, interactive: Boolean): AgentTools = CompositeAgentTools(
         primary = IosDemoAgentTools(demo, memory, interactive),
-        extras = listOf(BusAgentTools(DemoBusSource), DegreeAgentTools(demo.degree)),
+        extras = com.xjtu.toolbox.agent.demoSharedAgentTools(demo),
     )
 
     private class VenueLoginProblem(val reply: String) : Exception(reply)

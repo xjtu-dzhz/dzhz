@@ -4,25 +4,18 @@ import com.xjtu.toolbox.profile.UsualCampus
 import com.xjtu.toolbox.agent.APP_GUIDE
 import com.xjtu.toolbox.agent.AcademicQueries
 import com.xjtu.toolbox.agent.AgentMemory
-import com.xjtu.toolbox.agent.AgentToolBase
-import com.xjtu.toolbox.agent.AgentToolDeck
+import com.xjtu.toolbox.agent.AgentCapability
+import com.xjtu.toolbox.agent.CampusAgentTools
 import com.xjtu.toolbox.agent.CampusQueries
 import com.xjtu.toolbox.agent.FacultyAgentQuery
 import com.xjtu.toolbox.agent.ScheduleAgentResult
-import com.xjtu.toolbox.agent.ToolReply
-import com.xjtu.toolbox.agent.agentToolDefinitions
 import com.xjtu.toolbox.agent.yellowPageAgentQuery
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.faculty.FacultyApi
 import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 import kotlinx.coroutines.Dispatchers
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 
 /** serve 侧的白名单工具层：只开放 [NAMES] 里的查询，怎么查和安卓、桌面同一份。 */
 internal class ServeAgentTools(
@@ -33,11 +26,14 @@ internal class ServeAgentTools(
     calendar: SchoolCalendarSource,
     yellowPage: YellowPageSource,
     faculty: FacultyApi,
-) : AgentToolBase(memory, interactive = false, Dispatchers.IO) {
+) : CampusAgentTools(memory, interactive = false, Dispatchers.IO) {
     private val campus = CampusQueries(session.sessionManager, dataCache, customCourses, calendar)
-    private val rooms = campus.rooms(usualCampus = { UsualCampus.of(cache = dataCache) })
+    override val rooms = campus.rooms(usualCampus = { UsualCampus.of(cache = dataCache) })
 
-    private val queries = AcademicQueries(
+    override val honored = emptySet<AgentCapability>()
+    override val offered = NAMES.toSet()
+
+    override val queries = AcademicQueries(
         schedule = { name, args -> campus.schedule(name, args) },
         grades = { error("not offered") },
         calendar = campus::calendar,
@@ -62,19 +58,4 @@ internal class ServeAgentTools(
             "calculate",
         )
     }
-
-    override val toolDefinitions: String = serveAgentToolDefinitions()
-
-    override suspend fun run(name: String, args: JsonObject): String = when (name) {
-        // 工具表里没画的档回 not_found：模型可能凭旧对话里的记忆调过来（那段历史是在别的端上生成的）
-        !in NAMES -> ToolReply.notFound("tool", name)
-        "preference" -> changePreference(args)
-        else -> answer(queries, name, args)
-    }
 }
-
-/** 这一端送给模型的工具表：公共的那份按 [ServeAgentTools.NAMES] 裁一刀。 */
-internal fun serveAgentToolDefinitions(): String =
-    JsonArray(AppJson.parseToJsonElement(agentToolDefinitions(emptySet())).jsonArray.filter {
-        AgentToolDeck.nameOf(it.jsonObject) in ServeAgentTools.NAMES
-    }).toString()

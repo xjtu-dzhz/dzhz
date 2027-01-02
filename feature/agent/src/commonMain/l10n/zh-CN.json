@@ -1,4 +1,6 @@
 {
+  "send_results_title": "把这些查询结果发给模型？",
+  "send_results_summary": "以下内容将发送至 {service}，用于回答这个问题。拒绝会停止本次回答。",
   "resume_chat": "接着聊：{title}",
   "resume_chat_untitled": "上次的对话",
   "setting_updates_path": "设置 → 关于 → 更新",

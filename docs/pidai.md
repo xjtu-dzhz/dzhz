@@ -69,7 +69,7 @@
 
 ### 增加工具
 
-查询类工具写在 `:feature:agent`，每个工具一个 `*AgentQuery`，由 `AcademicQueries` 分发，各平台共用。需要系统能力的动作写在各平台继承 `AgentToolBase` 的工具层。
+查询类工具写在 `:feature:agent`，每个工具一个 `*AgentQuery`，由 `AcademicQueries` 分发，各平台共用。工具清单和执行方式写在 `:data` 的 `CampusAgentTools`，各平台继承它，只接数据和系统动作；没接的不会出现在工具表里。天气、校车这类独立工具写进 `sharedAgentTools`，各平台一起有。
 
 | `AgentTools` 的方法 | 何时需要 |
 |---|---|

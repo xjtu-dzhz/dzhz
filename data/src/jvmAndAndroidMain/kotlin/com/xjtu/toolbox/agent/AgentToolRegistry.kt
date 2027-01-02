@@ -6,7 +6,6 @@ import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.attendance.AppAttendanceSource
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.calendar.SchoolCalendarApi
@@ -19,6 +18,8 @@ import com.xjtu.toolbox.fitness.FitnessApi
 import com.xjtu.toolbox.lms.AppLmsSource
 import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.lms.LmsSource
+import com.xjtu.toolbox.lms.LmsUpload
+import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.NotificationApi
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
@@ -29,7 +30,6 @@ import com.xjtu.toolbox.schedule.readAs
 import com.xjtu.toolbox.schedule.writeAs
 import com.xjtu.toolbox.score.ScoreReportApi
 import com.xjtu.toolbox.ss.SsActivityApi
-import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.zyxf.ZyxfAgentQuery
 import com.xjtu.toolbox.zyxf.ZyxfApi
@@ -42,24 +42,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-
-/** 演示账号能用的工具：查询之外只有偏好、打开页面和看当前页。 */
-private val DEMO_TOOLS = setOf(
-    "get_calendar", "get_schedule", "get_exam_schedule", "search_school_courses", "get_empty_rooms",
-    "get_attendance", "get_grades", "get_card_info", "get_notifications", "search_yellow_page", "find_faculty",
-    "get_library", "list_zyxf", "read_zyxf_file", "get_textbooks", "get_lms", "get_lms_activity", "preference",
-    "open_page", "read_current_page",
-)
 
 /**
- * 安卓和桌面的小岱工具层。查询全在 `:feature:agent` 的公共查询里，这里只把 [AgentToolEnv] 里的会话、缓存接给它们，
- * 并实现这两端自己的动作：读文档、存文件、加日程、记座位、改设置、设闹钟。
- *
- * 不碰学校系统的预订和支付接口；活动报名要用户点确认卡片。同一站点会话由 [CampusQueries] 复用。
+ * 安卓和桌面给 [CampusAgentTools] 接的数据和动作：把 [AgentToolEnv] 里的会话、缓存接给公共查询。
+ * 同一站点会话由 [CampusQueries] 复用。
  */
 class AgentToolRegistry(
     private val env: AgentToolEnv,
@@ -73,7 +60,7 @@ class AgentToolRegistry(
     /** DeepSeek Key（同联网搜索），给扫描页和老式 doc/ppt 做 OCR；空串则只在本机读。 */
     ocrKey: String = "",
     private val demo: DemoScheduleHost? = null,
-) : AgentToolBase(memory, allowInteractiveLogin, Dispatchers.IO) {
+) : CampusAgentTools(memory, allowInteractiveLogin, Dispatchers.IO) {
     /** 缓存、会话都是创建时那个账号的，之后换了账号这份工具就作废。 */
     private val account: String? = demo?.login?.accountId ?: AccountContext.activeAccountId
 
@@ -85,7 +72,7 @@ class AgentToolRegistry(
     private val campus = CampusQueries(
         env.sessionManager, env.cache, env.customCourses, SchoolCalendarApi(), allowInteractiveLogin, ::isCurrent,
     )
-    private val rooms: RoomAgentQueries = demo?.let { demoAgentRooms(it) } ?: campus.rooms(
+    override val rooms: RoomAgentQueries = demo?.let { demoAgentRooms(it) } ?: campus.rooms(
         store = env.emptyRoomStore,
         sourcePref = { keyValueStore("empty_room").getString("empty_room_source") },
         here = env::locate,
@@ -97,10 +84,8 @@ class AgentToolRegistry(
         folder = { id, sort, desc -> ZyxfApi.listFolder(id, sort, desc) },
         breadcrumb = { ZyxfApi.breadcrumb(it) },
     )
-    private val documents = AgentDocumentCache()
-    private val ocr = ocrKey.takeIf { it.isNotBlank() }?.let { DeepSeekOcr(it) }
 
-    private val queries: AcademicQueries = demo?.let {
+    override val queries: AcademicQueries = demo?.let {
         demoAgentQueries(it, ::notices, ::yellowPage, ::findFaculty, ::listMaterials)
     } ?: AcademicQueries(
         schedule = { name, args -> campus.schedule(name, args, ::lmsLinks, ::calendarNote) },
@@ -142,30 +127,55 @@ class AgentToolRegistry(
         },
     )
 
-    // 工具表本身在 `:feature:agent` 的 `AgentToolCatalog`，这里只把端上声明的能力递过去：没列进 `honored` 的档一个字都不画
-    override val toolDefinitions: String = agentToolDefinitions(host.honored, appSettings).let { definitions ->
-        if (demo == null) definitions
-        else JsonArray(AppJson.parseToJsonElement(definitions).jsonArray.filter { AgentToolDeck.nameOf(it.jsonObject) in DEMO_TOOLS }).toString()
+    // ── 这两端自己的动作 ──
+
+    override val honored: Set<AgentCapability> get() = host.honored
+    override val offered: Set<String>? get() = if (demo == null) null else DEMO_AGENT_TOOLS
+    override val canRemindSeat: Boolean get() = demo == null && StudySeatHooks.canRemind()
+    override val events = AgentEventTarget(
+        account.orEmpty(), env.cache, env.customCourses, { campus.loadSchedule(null) }, env::onScheduleEventsChanged,
+    )
+
+    override fun canOpen(route: AppRoute): Boolean = env.canOpen(route)
+    override fun pageImage(path: String): String? = host.imageDataUri(path)
+    override fun setAlarm(hour: Int?, minute: Int?, message: String?, days: String?): String = host.setAlarm(hour, minute, message, days)
+
+    override suspend fun changeActivity(action: String, id: String?, confirmed: Boolean): String {
+        val site = campus.site(LoginType.SS)
+        val session = site.session ?: return site.problem
+        return changeAgentActivity(
+            SsActivityApi(session), action, id, confirmed,
+            ensureCurrent = { if (!isCurrent()) throw StaleSessionOperation() },
+            show = { show(it) },
+        )
     }
 
-    override suspend fun run(name: String, args: JsonObject): String {
-        // 工具表里没画的那几档直接回 not_found：模型可能凭旧对话里的记忆调过来（那一段历史是在别的端上生成的）
-        val honored = AgentCapability.ofTool(name)?.let { it in host.honored } ?: true
-        if (!honored || (demo != null && name !in DEMO_TOOLS)) return ToolReply.notFound("tool", name)
-        return when (name) {
-            "preference" -> changePreference(args)
-            "open_page" -> openPage(args, env::canOpen)
-            "read_current_page" -> currentPage(args, host::imageDataUri)
-            "set_alarm" -> host.setAlarm(args.argInt("hour"), args.argInt("minute"), args.argStr("message"), args.argStr("days"))
-            "add_schedule_event" ->
-                addScheduleEvent(args, account.orEmpty(), env.cache, env.customCourses, { campus.loadSchedule(null) }, env::onScheduleEventsChanged)
-            "read_zyxf_file" -> readMaterial(args)
-            "save_file" -> saveFile(args)
-            "get_empty_rooms" -> AgentSeatAction.of(args)?.let { changeSeat(it, args) } ?: answer(queries, name, args)
-            "get_lms_activity" -> if (args.argStr("file").isNullOrBlank()) answer(queries, name, args) else readAttachment(args)
-            "activity" -> activity(args)
-            else -> answer(queries, name, args)
+    override val files: AgentFiles = object : AgentFiles {
+        override val backend get() = env.docBackend
+        override val ocr = ocrKey.takeIf { it.isNotBlank() }?.let { DeepSeekOcr(it) }
+
+        override suspend fun material(fileId: Int) =
+            ZyxfApi.readBytes(fileId)?.let { (name, bytes) -> AgentDocumentCache.Document(name, bytes) }
+
+        override suspend fun findAttachment(ref: LmsRef, file: String?): LmsAttachmentHit {
+            val site = lmsSite()
+            return site.source?.let { lms(it).findAttachment(ref, file) } ?: LmsAttachmentHit(reply = site.problem)
         }
+
+        override suspend fun attachment(upload: LmsUpload): ByteArray? = lmsSite().source?.uploadBytes(upload)
+
+        override suspend fun saveMaterial(fileId: Int): String? = ZyxfApi.download(env.zyxfSaver, fileId)?.name
+
+        override suspend fun saveAttachment(upload: LmsUpload, bytes: ByteArray): String? =
+            upload.name.takeIf { env.saveDownload(it, bytes) != null }
+    }
+
+    private class LmsSite(val source: LmsSource?, val problem: String = "")
+
+    private suspend fun lmsSite(): LmsSite {
+        demo?.let { return LmsSite(it.lms) }
+        val site = campus.site(LoginType.LMS)
+        return LmsSite(site.session?.let { AppLmsSource(it) }, site.problem)
     }
 
     // ── 查询的数据从哪来 ──
@@ -331,101 +341,5 @@ class AgentToolRegistry(
         }
 
         return name to college
-    }
-
-    // ── 动作 ──
-
-    private suspend fun changeSeat(action: AgentSeatAction, args: JsonObject): String {
-        // 工具表里没画这个参数的地方（插件、演示）传过来也不写
-        if (AgentCapability.STUDY_SEAT !in host.honored) return ToolReply.failed("study_seat", "not_supported")
-        return changeSeat(rooms, action, args, canRemind = demo == null && StudySeatHooks.canRemind())
-    }
-
-    /** 智慧社区的登录失效只回给模型，不停下整轮。 */
-    private suspend fun activity(args: JsonObject): String = try {
-        val action = args.argStr("action")
-        if (action == "apply" || action == "cancel") changeActivity(action, args) else answer(queries, "activity", args)
-    } catch (_: AuthExpiredException) {
-        ToolReply.notLoggedIn(LoginType.SS.label)
-    }
-
-    private suspend fun changeActivity(action: String, args: JsonObject): String {
-        val site = campus.site(LoginType.SS)
-        val session = site.session ?: return site.problem
-        return changeAgentActivity(
-            SsActivityApi(session), action, args.argStr("id"),
-            confirmed = args.argBool(USER_CONFIRMED_ARG) == true,
-            ensureCurrent = { if (!isCurrent()) throw StaleSessionOperation() },
-            show = { show(it) },
-        )
-    }
-
-    private fun options(args: JsonObject) = AgentDocReader.Options(
-        args.argStr("pages"), args.argStr("mode") ?: "auto", args.argInt("text_offset") ?: 0, args.argStr("query"),
-    )
-
-    /** 读一份文档：转成文字或页面图（见 [AgentDocReader]），图先攒着等循环来取。 */
-    private suspend fun readDocument(document: AgentDocumentCache.Document, args: JsonObject): String {
-        val doc = AgentDocReader.read(env.docBackend, document.name, document.bytes, options(args), ocr)
-        images.emitImage(doc.images)
-        return doc.text
-    }
-
-    private suspend fun readMaterial(args: JsonObject): String {
-        val id = args.argInt("file_id")?.takeIf { it > 0 } ?: return ToolReply.missing("file_id")
-        val document = documents.getOrLoad("zyxf:$id") {
-            ZyxfApi.readBytes(id)?.let { (name, bytes) -> AgentDocumentCache.Document(name, bytes) }
-        } ?: return ToolReply.failed("read_zyxf_file", "download_or_too_large")
-        return readDocument(document, args)
-    }
-
-    private suspend fun readAttachment(args: JsonObject): String {
-        val file = attachment(args)
-        val document = file.document ?: return file.reply
-        if (!AgentDocReader.canRead(document.name)) return "result: unsupported_type; file: ${document.name}"
-        return readDocument(document, args)
-    }
-
-    private class Attachment(val document: AgentDocumentCache.Document?, val reply: String = "")
-
-    /** 找到思源某个活动里的附件并取回内容。按问法记住：翻页、读完再存时不用重新登录和定位。 */
-    private suspend fun attachment(args: JsonObject): Attachment {
-        val ref = args.lmsRef()
-        val file = args.argStr("file")
-        var problem = ToolReply.failed("get_lms_activity.file", "download")
-        val key = listOf("lms", ref.courseId, ref.course, ref.activityId, ref.activity, file).joinToString("\n") { it?.toString().orEmpty().trim() }
-        val document = documents.getOrLoad(key) {
-            val site = if (demo == null) campus.site(LoginType.LMS) else null
-            val source = demo?.lms ?: site?.session?.let { AppLmsSource(it) }
-            if (source == null) {
-                problem = site?.problem.orEmpty()
-                return@getOrLoad null
-            }
-            val hit = lms(source).findAttachment(ref, file)
-            val upload = hit.upload
-            if (upload == null) {
-                problem = hit.reply
-                return@getOrLoad null
-            }
-            source.uploadBytes(upload)?.let { AgentDocumentCache.Document(upload.name, it) }
-        }
-        return Attachment(document, problem)
-    }
-
-    /** 学辅资料或思源附件存进「下载」，并记进下载管理。 */
-    private suspend fun saveFile(args: JsonObject): String {
-        val saved = when (args.argStr("source")) {
-            "zyxf" -> {
-                val id = args.argInt("file_id")?.takeIf { it > 0 } ?: return ToolReply.missing("file_id")
-                ZyxfApi.download(env.zyxfSaver, id)?.name
-            }
-            "lms" -> {
-                val file = attachment(args)
-                val document = file.document ?: return file.reply
-                document.name.takeIf { env.saveDownload(it, document.bytes) != null }
-            }
-            else -> return ToolReply.badValue("source", "zyxf/lms")
-        } ?: return ToolReply.failed("save_file", "download")
-        return fileSaved(saved)
     }
 }
