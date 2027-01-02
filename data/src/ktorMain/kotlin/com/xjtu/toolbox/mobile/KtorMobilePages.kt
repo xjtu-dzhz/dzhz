@@ -213,7 +213,6 @@ import com.xjtu.toolbox.profile.StudentInfoDoc
 import com.xjtu.toolbox.profile.StudentInfoError
 import com.xjtu.toolbox.profile.StudentInfoField
 import com.xjtu.toolbox.profile.StudentInfoScreen
-import com.xjtu.toolbox.profile.StudentInfoVerifyResult
 import com.xjtu.toolbox.auth.helloProfile
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
