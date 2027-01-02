@@ -7,9 +7,15 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.RecordRows
 import io.github.dzhz.ui.controls.PillButton
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,8 +30,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.util.campusDateTimeOf
@@ -125,17 +134,51 @@ private fun LazyListScope.sessionItems(
                 color = DzhzTheme.colors.muted,
             )
         }
-        item(key = "section-${section.group.name}") {
-            RecordRows(
-                items = section.sessions,
-                current = section.sessions.indexOfFirst { it.id == currentId },
-                title = { it.title },
-                note = { formatSessionTime(it.updatedAt) },
-                onClick = { onSelect(it.id) },
-                onLongClick = { onLongPress(it) },
-            )
+        if (section.group == SessionGroup.EARLIER) {
+            section.sessions.forEach { session ->
+                item(key = session.id) {
+                    SessionRow(
+                        session = session,
+                        isCurrent = session.id == currentId,
+                        onSelect = { onSelect(session.id) },
+                        onLongClick = { onLongPress(session) },
+                    )
+                }
+            }
+        } else {
+            item(key = "section-${section.group.name}") {
+                RecordRows(
+                    items = section.sessions,
+                    current = section.sessions.indexOfFirst { it.id == currentId },
+                    title = { it.title },
+                    note = { formatSessionTime(it.updatedAt) },
+                    onClick = { onSelect(it.id) },
+                    onLongClick = { onLongPress(it) },
+                )
+            }
         }
     }
+}
+
+/** 较早分组的惰性行：条数可能很多，保持按需组合。 */
+@Composable
+private fun SessionRow(
+    session: AgentSession,
+    isCurrent: Boolean,
+    onSelect: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val fill by animateColorAsState(if (isCurrent) DzhzTheme.colors.fill else Color.Transparent, tween(200), label = "sessionRow")
+    ListRow(
+        session.title,
+        Modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(fill),
+        note = formatSessionTime(session.updatedAt),
+        titleWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+        titleLines = 1,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        onClick = onSelect,
+        onLongClick = onLongClick,
+    )
 }
 
 internal fun formatSessionTime(ts: Long): String =

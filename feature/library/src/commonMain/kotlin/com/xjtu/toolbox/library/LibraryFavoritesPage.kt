@@ -38,6 +38,7 @@ import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.LocalTabRoot
 import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.ReorderRows
@@ -184,7 +185,7 @@ internal fun LibraryFavoritesPage(
             }
         },
     ) { page ->
-        FavoriteSeatList(shown, saved.keys.isEmpty(), page.top, bottomInset, onShowAll = { filter = null }) { seat ->
+        FavoriteSeatList(shown, saved.keys.isEmpty(), page.top, bottomInset, swipeState, onShowAll = { filter = null }) { seat ->
             FavoriteSeatRow(
                 vm = vm,
                 seat = seat,
@@ -255,11 +256,17 @@ private fun FavoriteSeatList(
     noFavorites: Boolean,
     topPadding: Dp,
     bottomInset: Dp,
+    swipeState: SwipeRowsState,
     onShowAll: () -> Unit,
     row: @Composable (FavoriteSeat) -> Unit,
 ) {
     val strings = LibraryStrings.current
+    val state = rememberReportedLazyListState()
+    LaunchedEffect(state.isScrollInProgress, swipeState) {
+        if (state.isScrollInProgress) swipeState.close()
+    }
     PageList(
+        state = state,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 6.dp, bottom = 16.dp + bottomInset),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -294,10 +301,21 @@ private fun FavoriteSeatRow(
         if (vm.canLinkLegacy(seat)) onLink(LegacyLink(seat, vm.selectedAreaCode, vm.currentFavoriteLocation()))
         else showBriefMessage(strings.linkLegacySeatHint)
     }
-    val swipeActions = buildList {
-        add(SwipeAction(strings.unfavoriteSeatDesc, Icons.Default.DeleteOutline, danger = true, run = onRemove))
-        if (legacy) add(SwipeAction(strings.linkLegacySeat, Icons.Default.Link, run = link))
-        else add(SwipeAction(strings.locateFavoriteSeat, Icons.Default.MyLocation, run = onPick))
+    val currentOnRemove by rememberUpdatedState(onRemove)
+    val currentOnPick by rememberUpdatedState(onPick)
+    val currentLink by rememberUpdatedState(link)
+    val swipeActions = remember(
+        seat.key,
+        legacy,
+        strings.unfavoriteSeatDesc,
+        strings.linkLegacySeat,
+        strings.locateFavoriteSeat,
+    ) {
+        buildList {
+            add(SwipeAction(strings.unfavoriteSeatDesc, Icons.Default.DeleteOutline, danger = true) { currentOnRemove() })
+            if (legacy) add(SwipeAction(strings.linkLegacySeat, Icons.Default.Link) { currentLink() })
+            else add(SwipeAction(strings.locateFavoriteSeat, Icons.Default.MyLocation) { currentOnPick() })
+        }
     }
     SolidCard(Modifier.fillMaxWidth()) {
         SwipeRow(actions = swipeActions, state = swipeState) {

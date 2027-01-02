@@ -163,6 +163,7 @@ fun StudentInfoScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     val hasPrimary = p != null || (profileChecked && retryProfile != null)
+                    val hasSecondary = sections != null || ss.loading || ss.error != null
                     val primaryColumn: @Composable ColumnScope.() -> Unit = {
                         if (p != null) {
                             IdentityCard(p, Modifier.enterOnce())
@@ -192,16 +193,16 @@ fun StudentInfoScreen(
                             }
                         }
                     }
-                    if (hasPrimary) {
+                    if (hasPrimary && hasSecondary) {
                         AdaptiveTwoColumns(
                             first = primaryColumn,
                             second = secondaryColumn,
                             modifier = Modifier.fillMaxWidth(),
                             spacing = 12.dp,
                             verticalSpacing = 12.dp,
-                            firstWeight = 0.9f,
-                            secondWeight = 1.1f,
                         )
+                    } else if (hasPrimary) {
+                        primaryColumn()
                     } else {
                         secondaryColumn()
                     }

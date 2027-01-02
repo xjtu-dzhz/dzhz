@@ -27,6 +27,7 @@ import io.github.dzhz.ui.background.pageBackgroundColor
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import io.github.dzhz.ui.adaptive.AdaptiveTwoColumns
+import io.github.dzhz.ui.adaptive.WideContentMaxWidth
 import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -180,57 +181,63 @@ fun AccountManagerScreen(
 
         ) {
             Spacer(Modifier.height(page.top))
-            notice?.let { StatusNotice(it, onRetryNotice) }
-            AdaptiveTwoColumns(
-                first = {
-                    ActiveAccountPanel(
-                        account = activeAccount,
-                        accountCount = accounts.size,
-                        busy = pageBusy,
-                        accountPhoto = accountPhoto,
-                        onAdd = if (canAddAccount) { { if (!pageBusy) showAddSheet = true } } else null
-                    )
-                },
-                second = {
-                    if (accounts.isEmpty() && canAddAccount) {
-                        EmptyAccountsPanel(
-                            enabled = !pageBusy,
-                            accountPhoto = accountPhoto,
-                            onAdd = { showAddSheet = true }
-                        )
-                    } else if (accounts.isNotEmpty()) {
-                        SmallTitle(strings.savedAccountsHeader(accounts.size))
-                        AccountListPanel(
-                            accounts = accounts,
-                            activeId = activeId,
-                            busyAccountId = busyAccountId,
-                            enabled = !pageBusy,
-                            canManageRealAccounts = canManageRealAccounts,
-                            accountPhoto = accountPhoto,
-                            onSwitch = { account ->
-                                if (account.accountId != activeId && !pageBusy) pendingSwitch = account
-                            },
-                            onEditPassword = { account ->
-                                if (!pageBusy) pendingEditPwd = account
-                            },
-                            onDelete = { account ->
-                                if (!pageBusy) pendingDelete = account
-                            },
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                spacing = 0.dp,
-                firstWeight = 0.9f,
-                secondWeight = 1.1f,
-            )
+            val hasSecondColumn = accounts.isNotEmpty() || canAddAccount
+            notice?.let { StatusNotice(it, onRetryNotice, wide = hasSecondColumn) }
+            val activePanel: @Composable () -> Unit = {
+                ActiveAccountPanel(
+                    account = activeAccount,
+                    accountCount = accounts.size,
+                    busy = pageBusy,
+                    accountPhoto = accountPhoto,
+                    onAdd = if (canAddAccount) { { if (!pageBusy) showAddSheet = true } } else null
+                )
+            }
+            if (hasSecondColumn) {
+                AdaptiveTwoColumns(
+                    first = { activePanel() },
+                    second = {
+                        if (accounts.isEmpty() && canAddAccount) {
+                            EmptyAccountsPanel(
+                                enabled = !pageBusy,
+                                accountPhoto = accountPhoto,
+                                onAdd = { showAddSheet = true }
+                            )
+                        } else if (accounts.isNotEmpty()) {
+                            SmallTitle(strings.savedAccountsHeader(accounts.size))
+                            AccountListPanel(
+                                accounts = accounts,
+                                activeId = activeId,
+                                busyAccountId = busyAccountId,
+                                enabled = !pageBusy,
+                                canManageRealAccounts = canManageRealAccounts,
+                                accountPhoto = accountPhoto,
+                                onSwitch = { account ->
+                                    if (account.accountId != activeId && !pageBusy) pendingSwitch = account
+                                },
+                                onEditPassword = { account ->
+                                    if (!pageBusy) pendingEditPwd = account
+                                },
+                                onDelete = { account ->
+                                    if (!pageBusy) pendingDelete = account
+                                },
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    spacing = 0.dp,
+                )
+            } else {
+                Column(Modifier.readableWidth()) {
+                    activePanel()
+                }
+            }
 
             toastText?.let { currentToast ->
                 LaunchedEffect(currentToast) {
                     kotlinx.coroutines.delay(1800)
                     toastText = null
                 }
-                StatusNotice(text = currentToast.resolve())
+                StatusNotice(text = currentToast.resolve(), wide = hasSecondColumn)
             }
 
             Spacer(Modifier.height(28.dp))
@@ -596,11 +603,12 @@ private fun AccountIconAction(
 }
 
 @Composable
-private fun StatusNotice(text: String, onRetry: (() -> Unit)? = null) {
+private fun StatusNotice(text: String, onRetry: (() -> Unit)? = null, wide: Boolean = false) {
     val commonStrings = CommonStrings.current
     NoticeBar(
         text,
-        Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        (if (wide) Modifier.readableWidth(WideContentMaxWidth) else Modifier.readableWidth())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         tone = NoticeTone.Info,
         trailing = onRetry?.let { retry -> { TextLink(commonStrings.retry, retry, contentPadding = TextLinkDefaults.TouchPadding) } },
     )

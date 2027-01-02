@@ -5,6 +5,7 @@ import io.github.dzhz.ui.lists.CoverCard
 import io.github.dzhz.ui.lists.GlowSpots
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.rowGroup
+import io.github.dzhz.ui.lists.stableLazyListKeys
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.Brights
@@ -674,19 +675,23 @@ private fun RangeSpendCard(summary: RangeSpendSummary, activeDays: Int, onOpen: 
         val change = summary.changePercent
         strings.cardRangeVsCaption(summary.changeCaption, if (change > 0) strings.cardRangeUp else strings.cardRangeDown, percent0(abs(change)))
     } else null
-    val note = listOfNotNull(summary.subtitle?.takeIf { it.isNotBlank() }, changeNote).joinToString(" · ")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CoverCard(
             title = summary.title,
             onClick = onOpen,
-            note = note,
+            note = summary.subtitle.orEmpty(),
             figure = "¥" + money0(summary.totalSpend),
             background = { GlowSpots(DzhzTheme.colors.accent, summary.title) },
         )
         SolidCard(Modifier.fillMaxWidth(), onClick = onOpen, padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
-            // 按刷过卡的天数摊，和分析页头卡同一口径；放假的日子不算进分母
-            val daily = if (activeDays > 0) StatItem(strings.cardStatCampusDaily, "¥" + money1(summary.totalSpend / activeDays)) else StatItem(strings.cardStatDaily, "¥" + money1(summary.avgDailySpend))
-            StatTiles(listOf(StatItem(strings.cardStatIncome, "¥" + money0(summary.totalIncome)), StatItem(strings.cardStatTxCount, "${summary.transactionCount}"), daily), plain = true)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (changeNote != null) {
+                    Text(changeNote, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                }
+                // 按刷过卡的天数摊，和分析页头卡同一口径；放假的日子不算进分母
+                val daily = if (activeDays > 0) StatItem(strings.cardStatCampusDaily, "¥" + money1(summary.totalSpend / activeDays)) else StatItem(strings.cardStatDaily, "¥" + money1(summary.avgDailySpend))
+                StatTiles(listOf(StatItem(strings.cardStatIncome, "¥" + money0(summary.totalIncome)), StatItem(strings.cardStatTxCount, "${summary.transactionCount}"), daily), plain = true)
+            }
         }
     }
 }
@@ -763,11 +768,12 @@ private fun TransactionTab(
         grouped.forEach { (date, txList) ->
             val dayTotal = -txList.filter { it.amount < 0 }.sumOf { it.amount }
             val dayTitle = if (dayTotal > 0) "${formatDateHeader(date, strings)} · −¥${money2(dayTotal)}" else formatDateHeader(date, strings)
+            val keyedRows = txList.zip(txList.stableLazyListKeys { it.uniqueKey() })
             rowGroup(
                 title = dayTitle,
-                rows = txList.withIndex().toList(),
-                key = { (i, tx) -> "tx_${date}_${i}_${tx.uniqueKey()}" },
-            ) { (_, tx), _ ->
+                rows = keyedRows,
+                key = { (_, stableKey) -> "tx_${date}_$stableKey" },
+            ) { (tx, _), _ ->
                 TransactionItem(tx)
             }
         }

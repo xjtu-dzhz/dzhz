@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.community
 
 import com.xjtu.toolbox.platform.publicImageLoads
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -9,7 +10,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import io.github.dzhz.ui.media.PictureBox
 import io.github.dzhz.ui.media.PictureState
-import io.github.dzhz.ui.motion.SoftSwap
 import io.github.dzhz.ui.platform.BitmapLruCache
 import io.github.dzhz.ui.platform.decodeImageForWidth
 import kotlinx.coroutines.CancellationException
@@ -55,7 +55,7 @@ internal class CommunityByteImages(
                 result.bitmap?.let { Image(it, description, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
         } else {
-            SoftSwap(result.bitmap, modifier) { image ->
+            Crossfade(result.bitmap, modifier, label = "communityImage") { image ->
                 if (image != null) Image(image, description, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }

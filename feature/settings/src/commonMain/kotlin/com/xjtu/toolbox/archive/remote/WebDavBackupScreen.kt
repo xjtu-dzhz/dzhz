@@ -16,6 +16,7 @@ import com.xjtu.toolbox.archive.ArchiveImportDialog
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.adaptive.AdaptiveTwoColumns
+import io.github.dzhz.ui.adaptive.WideContentMaxWidth
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.feedback.overScrollVertical
 import io.github.dzhz.ui.background.pageBackgroundColor
@@ -87,6 +88,7 @@ fun WebDavBackupScreen(
                 .verticalScroll(rememberReportedScrollState(scrollBehavior)),
         ) {
             Spacer(Modifier.height(page.top + 8.dp))
+            val twoCol = controller.mode == WebDavScreenMode.CONFIGURED && controller.supportsSync
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -101,7 +103,7 @@ fun WebDavBackupScreen(
                         WebDavEditFormContent(controller)
                     }
                 }
-                Box(Modifier.readableWidth()) {
+                Box(if (twoCol) Modifier.readableWidth(WideContentMaxWidth) else Modifier.readableWidth()) {
                     WebDavBottomCaptions(
                         platformNotice = host.platformNotice,
                         persistCredentialsSupported = host.persistCredentialsSupported,

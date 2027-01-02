@@ -12,7 +12,6 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
-import io.github.dzhz.ui.lists.CoverCard
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.controls.FloatingTools
 import io.github.dzhz.ui.controls.FloatingTool
@@ -71,7 +70,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -654,33 +652,28 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                     Spacer(Modifier.height(6.dp))
                     Small("往期总结")
                     pastYears.forEach { y ->
-                        DzhzTheme(dark = false, applySystemBars = false) {
-                            CoverCard(
-                                title = "$y 年度札记",
-                                onClick = { if (!busy) openYear(y) },
-                                modifier = Modifier.alpha(if (busy) 0.55f else 1f),
-                                note = "点开回看",
-                                figure = y.toString(),
-                                background = {
-                                    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFFFBF7EE), Color(0xFFF0E6D3)))))
-                                },
-                            )
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                                .background(Color(0xFFF6F0E4).copy(alpha = 0.92f))
+                                .clickable(enabled = !busy, role = Role.Button) { openYear(y) }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("$y 年度札记", color = Color(0xFF2B2622), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF2B2622).copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
                         }
                     }
                     historyCodes.forEach { code ->
                         val isSaved = code in saved
                         val meta = metas[code]
                         val known = status?.allEnded?.firstOrNull { it.code == code }
-                        val note = when {
-                            meta != null -> listOf("「${meta.title}」", meta.summary).filter { it.isNotBlank() }.joinToString(" · ")
-                            isSaved -> "点开回看"
-                            else -> "还没看过 · 点开整理这学期的记录"
-                        }
-                        DzhzTheme(dark = true, applySystemBars = false) {
-                            CoverCard(
-                                title = termLabel(code),
-                                onClick = {
-                                    if (busy) return@CoverCard
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.White.copy(alpha = if (isSaved) 0.11f else 0.06f))
+                                .border(1.dp, Color.White.copy(alpha = if (isSaved) 0.14f else 0.08f), RoundedCornerShape(18.dp))
+                                .clickable(enabled = !busy, role = Role.Button) {
                                     if (isSaved && known != null && meta?.gradesComplete == false) {
                                         // 存档时成绩没出齐的往期：现在出齐了就按最新成绩重算，没出齐照旧打开存档
                                         scope.launch {
@@ -690,20 +683,23 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                                     } else if (isSaved) openArchived(code)
                                     else if (known != null) show(known, archive = true)
                                     else show(archive = true) { resolveTerm(env, code) }
-                                },
-                                modifier = Modifier.alpha(if (busy) 0.55f else 1f),
-                                note = note,
-                                background = {
-                                    Box(
-                                        Modifier.fillMaxSize().background(
-                                            Brush.linearGradient(
-                                                if (isSaved) listOf(Color(0xFF2B2759), Color(0xFF221B4C))
-                                                else listOf(Color(0xFF201D47), Color(0xFF1A153A))
-                                            )
-                                        )
-                                    )
-                                },
-                            )
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(termLabel(code), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                when {
+                                    meta != null -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("「${meta.title}」", color = Color(0xFFFDE68A), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        if (meta.summary.isNotBlank()) Text(meta.summary, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
+                                    }
+                                    isSaved -> Small("点开回看")
+                                    else -> Small("还没看过 · 点开整理这学期的记录")
+                                }
+                            }
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
                         }
                     }
                 }
