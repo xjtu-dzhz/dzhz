@@ -2,7 +2,7 @@
     kotlinx.cinterop.ExperimentalForeignApi::class,
     kotlinx.coroutines.DelicateCoroutinesApi::class,
     kotlinx.coroutines.ExperimentalCoroutinesApi::class,
-    kotlin.concurrent.ExperimentalAtomicApi::class,
+    kotlin.concurrent.atomics.ExperimentalAtomicApi::class,
 )
 
 package com.xjtu.toolbox.harmony
@@ -331,6 +331,7 @@ private class HarmonyJsvmSandboxInstance(
         }
         val metaVal = jsonParseOrThrow(activeEnv, metaJson)
         val factoryVal = evalScriptValOrThrow(activeEnv, BOOTSTRAP_FACTORY_JS)
+            ?: throw PluginJsFaultException("jsvm_bootstrap_null")
         val handlesVal = callFnOrThrow(activeEnv, factoryVal, arrayOf(invokeAsyncFn, callDoneFn, metaVal), "bootstrap")
         val awaitFn = getNamedPropOrThrow(activeEnv, handlesVal, "awaitCall")
         val resolveFn = getNamedPropOrThrow(activeEnv, handlesVal, "resolveInvoke")
@@ -882,7 +883,7 @@ private class HarmonyJsvmSandboxInstance(
                 activeEnv,
                 ptr,
                 srcBytes.size.toULong(),
-                FATAL_FLAG_PROP,
+                FATAL_FLAG_PROP.cstr.getPointer(this),
                 isFatal.ptr,
                 outVal.ptr,
                 errBuf,
@@ -919,7 +920,7 @@ private class HarmonyJsvmSandboxInstance(
             fn,
             args.size.toULong(),
             argPtr,
-            FATAL_FLAG_PROP,
+            FATAL_FLAG_PROP.cstr.getPointer(this),
             isFatal.ptr,
             outVal.ptr,
             errBuf,
