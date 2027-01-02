@@ -14,6 +14,7 @@ import io.github.xjtudzhz.email.coremail.MailRef
 import io.github.xjtudzhz.email.coremail.MailSendOutcome
 import io.github.xjtudzhz.email.coremail.MailSummary
 import io.github.xjtudzhz.email.mime.MailAddress
+import io.github.xjtudzhz.email.mime.MailAttachment
 import io.github.xjtudzhz.email.mime.MailDraft
 import io.github.xjtudzhz.email.mime.MailParser
 import io.github.xjtudzhz.email.mime.encode
@@ -80,34 +81,44 @@ class DemoSchoolMail(private val now: Instant = Clock.System.now()) : SchoolMail
     private val me = MailAddress("demo@$SCHOOL_MAIL_DOMAIN", "演示同学") // l10n-ignore
     private val mails = mutableListOf(
         demo(3, 1, "图书馆", "预约的图书已到馆", "你预约的《信号与系统》已到馆，请在三天内到总服务台领取。", seen = false), // l10n-ignore
-        demo(2, 20, "教务处", "关于期末考试安排的通知", "各位同学：\n\n期末考试安排已公布，请登录教务系统查看。", seen = true), // l10n-ignore
+        demo(
+            2, 20, "教务处", "关于期末考试安排的通知", "", seen = true, // l10n-ignore
+            html = "<h3>考试安排</h3><p>各位同学：</p><p>期末考试安排已公布，请登录<a href=\"https://example.edu/exam\">教务系统</a>查看。</p>" + // l10n-ignore
+                "<ul><li>提前 15 分钟到达考场</li><li>携带校园卡</li></ul><p><img src=\"https://example.edu/banner.png\"></p>", // l10n-ignore
+            files = listOf(MailAttachment("考试安排.csv", "text/csv", content = "课程,时间,地点\n".encodeToByteArray())), // l10n-ignore
+        ),
         demo(1, 50, "课程助教", "第八次作业反馈", "作业已批改，第三题的推导请再看一下讲义第 42 页。", seen = true, flagged = true), // l10n-ignore
     )
 
     private class DemoMail(val summary: MailSummary, val content: MailContent)
 
-    private fun demo(uid: Long, hoursAgo: Int, name: String, subject: String, text: String, seen: Boolean, flagged: Boolean = false): DemoMail {
+    private fun demo(
+        uid: Long, hoursAgo: Int, name: String, subject: String, text: String, seen: Boolean, flagged: Boolean = false,
+        html: String? = null, files: List<MailAttachment> = emptyList(),
+    ): DemoMail {
         val from = MailAddress("noreply@example.edu", name)
         val date = now - hoursAgo.hours
-        val raw = MailDraft(from = from, to = listOf(me), subject = subject, text = text).encode(date)
+        val raw = MailDraft(from = from, to = listOf(me), subject = subject, text = text, html = html, attachments = files).encode(date)
         val ref = MailRef(inbox, 1, uid)
         return DemoMail(
-            summary(ref, subject, from, date, seen, flagged, raw.bytes.size.toLong(), raw.messageId),
+            summary(ref, subject, from, date, seen, flagged, raw.bytes.size.toLong(), raw.messageId, files.isNotEmpty()),
             MailContent(ref, MailParser.parse(raw.bytes), raw.bytes.size.toLong()),
         )
     }
 
-    private fun summary(ref: MailRef, subject: String, from: MailAddress, date: Instant?, seen: Boolean, flagged: Boolean, size: Long, id: String?) =
+    private fun summary(
+        ref: MailRef, subject: String, from: MailAddress, date: Instant?, seen: Boolean, flagged: Boolean, size: Long, id: String?, files: Boolean,
+    ) =
         MailSummary(
             ref = ref, subject = subject, from = listOf(from), to = listOf(me), date = date, seen = seen, flagged = flagged,
-            answered = false, hasAttachments = false, size = size, messageId = id,
+            answered = false, hasAttachments = files, size = size, messageId = id,
         )
 
     private fun change(ref: MailRef, seen: Boolean? = null, flagged: Boolean? = null) {
         val at = mails.indexOfFirst { it.summary.ref == ref }.takeIf { it >= 0 } ?: return
         val old = mails[at].summary
         mails[at] = DemoMail(
-            summary(ref, old.subject, old.from.first(), old.date, seen ?: old.seen, flagged ?: old.flagged, old.size, old.messageId),
+            summary(ref, old.subject, old.from.first(), old.date, seen ?: old.seen, flagged ?: old.flagged, old.size, old.messageId, old.hasAttachments),
             mails[at].content,
         )
     }

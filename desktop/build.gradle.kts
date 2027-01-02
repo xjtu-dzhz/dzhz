@@ -269,6 +269,14 @@ tasks.register<JavaExec>("renderDegreePreview") {
     args = listOf(layout.buildDirectory.dir("degree-preview").get().asFile.absolutePath)
 }
 
+tasks.register<JavaExec>("renderMailPreview") {
+    group = "verification"
+    description = "Render the school mail pages with demo messages"
+    mainClass.set("com.xjtu.toolbox.desktop.RenderMailPreviewKt")
+    classpath = sourceSets["test"].runtimeClasspath
+    args = listOf(layout.buildDirectory.dir("mail-preview").get().asFile.absolutePath)
+}
+
 tasks.register<JavaExec>("renderBusPreview") {
     group = "verification"
     description = "Render the campus bus screen with offline fixtures at phone, landscape and tablet sizes"
