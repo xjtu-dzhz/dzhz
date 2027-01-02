@@ -277,8 +277,7 @@ object SelfTodoRules {
             begin = local.date.atStartOfDayIn(CampusTimeZone), end = local.date.plus(DatePeriod(days = 1)).atStartOfDayIn(CampusTimeZone), allDay = true,
         )
         val start = startMillis(todo).takeIf { it > 0 }
-        return if (start != null) event.copy(begin = Instant.fromEpochMilliseconds(start), location = todo.course.orEmpty())
-        else event.copy(location = "${formatTwoDigits(local.hour)}:${formatTwoDigits(local.minute)} 截止")
+        return if (start != null) event.copy(begin = Instant.fromEpochMilliseconds(start)) else event
     }
 
     /** 还没办的，按「有截止的在前、越近越前，没截止的按建立时间」排。 */

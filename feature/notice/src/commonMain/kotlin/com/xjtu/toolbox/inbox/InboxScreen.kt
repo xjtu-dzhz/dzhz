@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.inbox
 
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.lists.ListRow
 import com.xjtu.toolbox.schedule.TermAgenda
 import com.xjtu.toolbox.nav.AppRoute
@@ -193,7 +194,8 @@ fun InboxScreen(
     // 自建待办留在收纳里时靠时间戳判可见，进来时刷一次，别让它悄悄过期
     androidx.compose.runtime.LaunchedEffect(Unit) { SelfTodoStore.publish() }
 
-    val todoIds = todos.map { it.id }
+    // 收着的逾期待办没露出来，不算看过
+    val todoIds = todos.filter { showOverdue || !it.isOverdue(now) }.map { it.id }
     androidx.compose.runtime.LaunchedEffect(tab, todoIds) {
         if (tab == 0 && todoIds.isNotEmpty()) InboxStore.markTodosSeen(todoIds)
     }
@@ -390,7 +392,10 @@ fun InboxScreen(
                                     SolidCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), onClick = { showOverdue = !showOverdue }) {
                                         ListRow(
                                             strings.overdueCount(overdue.size),
-                                            trailing = { Text(if (showOverdue) strings.overdueHide else strings.overdueShow, style = DzhzTheme.type.note, color = DzhzTheme.colors.accent) },
+                                            trailing = {
+                                                if (overdue.any { it.id !in seenAtOpen }) Dot(DzhzTheme.colors.danger, size = 7.dp)
+                                                Text(if (showOverdue) strings.overdueHide else strings.overdueShow, style = DzhzTheme.type.note, color = DzhzTheme.colors.accent)
+                                            },
                                         )
                                     }
                                 }

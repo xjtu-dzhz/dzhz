@@ -305,12 +305,14 @@ private fun DueRows(due: DueChoice, agenda: TermAgenda?) {
                     AppWheelPicker(due.minute, { due.minute = it }, 0..59, strings.unitMinute, Modifier.weight(1f))
                 }
             }
-            val leads = (LEADS + due.lead).distinct().sorted()
+            // 开始和截止在同一天：早过零点的不列
+            val lead = if (due.startMinute == null) 0 else due.lead
+            val leads = (LEADS + lead).distinct().filter { it <= due.dueMinute }.sorted()
             AppDropdownPreference(
                 title = strings.todoStartLabel,
                 summary = due.startMinute?.let { strings.todoStartAt("${formatTwoDigits(it / 60)}:${formatTwoDigits(it % 60)}") },
                 items = leads.map { if (it == 0) strings.todoStartNone else if (it % 60 == 0) strings.todoStartHours(it / 60) else strings.todoStartMinutes(it) },
-                selectedIndex = leads.indexOf(due.lead),
+                selectedIndex = leads.indexOf(lead),
                 onSelectedIndexChange = { due.lead = leads[it] },
             )
         }

@@ -328,7 +328,7 @@ private class PageEnv(
             },
             onForwardToAgent = router.forwardToPidai(),
             agenda = androidx.compose.runtime.produceState<com.xjtu.toolbox.schedule.TermAgenda?>(null, inboxContext, loginState.accountId) {
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                value = if (demo != null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     com.xjtu.toolbox.schedule.LocalAgenda.load(inboxContext, rememberCourseNames = false)
                 }
             }.value,

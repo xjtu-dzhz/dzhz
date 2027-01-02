@@ -38,11 +38,14 @@ import kotlinx.datetime.LocalDate
 /** 一天里的一段，单位是从 0 点起的分钟。 */
 internal data class TodoSlot(val start: Int, val end: Int)
 
-/** 点在 [minute] 上选中的一小时：对齐到半点；碰到后面的课就到上课为止，不足半小时照给半小时。不出这一天。 */
-internal fun todoSlotAt(minute: Int, busy: List<TodoSlot>): TodoSlot {
-    val start = (minute / 30 * 30).coerceIn(0, LAST_START)
-    val next = busy.filter { it.start > start }.minOfOrNull { it.start } ?: Int.MAX_VALUE
-    return TodoSlot(start, minOf(start + 60, maxOf(next, start + 30), DAY_END))
+/** 点在 [minute] 上选中的一小时：从半点起，前后碰到课就让到下课之后、上课之前，不出这一天。点在课上是 null。 */
+internal fun todoSlotAt(minute: Int, busy: List<TodoSlot>): TodoSlot? {
+    if (busy.any { minute in it.start until it.end }) return null
+    val at = minute.coerceIn(0, DAY_END - 1)
+    val free = busy.filter { it.end <= at }.maxOfOrNull { it.end } ?: 0
+    val start = maxOf((at / 30 * 30).coerceAtMost(LAST_START), free)
+    val next = busy.filter { it.start > at }.minOfOrNull { it.start } ?: DAY_END
+    return TodoSlot(start, minOf(start + 60, next, DAY_END))
 }
 
 private const val FIRST_HOUR = 6
@@ -74,7 +77,7 @@ internal fun TodoDayStrip(agenda: TermAgenda, day: LocalDate, start: Int?, due: 
                 .semantics { contentDescription = label }
                 .pointerInput(courses) {
                     detectTapGestures { tap ->
-                        pick(todoSlotAt(FIRST_HOUR * 60 + (tap.x / HOUR_WIDTH.toPx() * 60).toInt(), courses.map { it.second }))
+                        todoSlotAt(FIRST_HOUR * 60 + (tap.x / HOUR_WIDTH.toPx() * 60).toInt(), courses.map { it.second })?.let(pick)
                     }
                 },
         ) {

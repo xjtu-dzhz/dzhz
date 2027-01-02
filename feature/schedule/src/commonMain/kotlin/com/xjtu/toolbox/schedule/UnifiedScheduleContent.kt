@@ -410,7 +410,7 @@ internal fun timelineEntryPast(startMinute: Int, endMinute: Int, nowMinute: Int,
 private enum class EntryKind { COURSE, EXAM, HOMEWORK, CALENDAR, TODO }
 
 /** 自建待办在今日里的颜色：与收纳里「我的待办」的默认绿一致。 */
-private val TodoAccent = Color(0xFF34A853)
+internal val TodoAccent = Color(0xFF34A853)
 
 /**
  * 去掉标题开头的日期前缀，如 `2026-11-26-1400 小组汇报`、`2026.11.26 作业`、`2026年11月26日 讲座`：

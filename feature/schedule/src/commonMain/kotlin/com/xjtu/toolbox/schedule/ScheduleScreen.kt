@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 
+import androidx.compose.foundation.ScrollState
 import io.github.dzhz.ui.glass.ReportScrollOffset
 import io.github.dzhz.ui.glass.LocalScrollReportActive
 import androidx.compose.runtime.mutableStateMapOf
@@ -1741,12 +1742,12 @@ private fun ScheduleTabContent(
                 }
                 // 各周共用一个滚动位置，在翻页外面只报一份。由每页各报的话，旁边那页一回收就把顶栏的背景清掉，
                 // 正看着的这页位置没变、不会再报，顶栏就闪一下
-                val blankPages = remember(pagerState) { mutableStateMapOf<Int, Boolean>() }
+                val blankPages = remember(pagerState) { mutableStateMapOf<Int, ScrollState>() }
                 ReportScrollOffset({
                     when {
                         gridTopPadding <= 0.dp -> -1f
-                        blankPages[pagerState.currentPage] == true -> 0f
-                        else -> gridScroll.value.toFloat()
+                        // 没课的那周有自己的滚动位置
+                        else -> (blankPages[pagerState.currentPage] ?: gridScroll).value.toFloat()
                     }
                 })
                 CompositionLocalProvider(LocalScrollReportActive provides false) {
@@ -1754,9 +1755,10 @@ private fun ScheduleTabContent(
                     val weekN = page + 1
                     val w = rememberWeekData(host, weekN, courses, friendCourses, startOfTerm, exams, customCourses, calendarRevision)
                     val blank = w.slots.isEmpty() && w.friend.isEmpty() && w.allDay.isEmpty()
-                    SideEffect { if (blankPages[page] != blank) blankPages[page] = blank }
+                    val blankScroll = rememberScrollState()
+                    SideEffect { if (blank) blankPages[page] = blankScroll else blankPages.remove(page) }
                     if (blank) {
-                        EmptyScrollNotice(ScheduleStrings.current.emptyWeekTitle, ScheduleStrings.current.emptyWeekSubtitle(weekN.toString()), gridHeader, gridTopPadding, bottomPadding)
+                        EmptyScrollNotice(ScheduleStrings.current.emptyWeekTitle, ScheduleStrings.current.emptyWeekSubtitle(weekN.toString()), gridHeader, gridTopPadding, bottomPadding, blankScroll)
                     } else {
                         ScheduleGrid(
                             w.slots, allNames,
@@ -1917,8 +1919,8 @@ private fun EmptyScrollNotice(
     gridHeader: (@Composable () -> Unit)?,
     topPadding: androidx.compose.ui.unit.Dp,
     bottomPadding: androidx.compose.ui.unit.Dp,
+    emptyScroll: ScrollState = rememberScrollState(),
 ) {
-    val emptyScroll = rememberScrollState()
     io.github.dzhz.ui.glass.ReportScrollPosition(emptyScroll)
     Column(Modifier.fillMaxSize().verticalScroll(emptyScroll).padding(top = topPadding, bottom = bottomPadding)) {
         gridHeader?.invoke()
@@ -2250,7 +2252,7 @@ private fun SlotPreview(course: CourseItem, color: Color, occurrence: Occurrence
             course.teacher,
             course.getWeeks().takeIf { it.isNotEmpty() }?.let { strings.weekRangeShort(TermWeeks.formatRanges(it)) }.orEmpty(),
         ),
-        tag = if (course.isExam) strings.tagExam else if (course.isSystemCalendar) strings.tagCalendar else "",
+        tag = if (course.isExam) strings.tagExam else if (course.isTodo) strings.tagTodo else if (course.isSystemCalendar) strings.tagCalendar else "",
     )
 }
 
