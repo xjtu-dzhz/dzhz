@@ -164,6 +164,8 @@ internal data class KtorBrowserOpenSpec(
     val canContinue: (String) -> Boolean = { true },
     /** 只许打开这些地址，课堂互动用；null 不限制。 */
     val pageFilter: ((String) -> Boolean)? = null,
+    /** 打开移动交大时取一次：校外点开要改走网关的服务。鸿蒙还没有接。 */
+    val campusOnlyServices: (suspend () -> com.xjtu.toolbox.officialservices.CampusOnlyServices?)? = null,
 )
 
 internal interface KtorFaceCheckInBrowserHandle {

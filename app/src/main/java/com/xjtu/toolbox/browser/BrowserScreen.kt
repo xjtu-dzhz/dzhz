@@ -20,6 +20,7 @@ import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.util.recoverFromRendererGone
 import com.xjtu.toolbox.util.releaseSafely
 import com.xjtu.toolbox.util.WebViewAccountStorage
+import com.xjtu.toolbox.officialservices.CampusOnlyServices
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.background
@@ -289,6 +290,8 @@ fun BrowserScreen(
     demoProfile: Boolean = false,
     /** 教学组件在课程自己的标题栏下显示，不导出页面、发起外部跳转或切换桌面版。 */
     classroom: Boolean = false,
+    /** 移动交大里只能校内访问的服务，校外点开时改走网关（#1207）；null = 不处理。 */
+    campusOnly: CampusOnlyServices? = null,
     onBack: () -> Unit
 ) {
     var currentUrl by remember { mutableStateOf(initialUrl) }
@@ -671,6 +674,19 @@ fun BrowserScreen(
         campusTarget = target
         if (!holdForWebSso(view, target)) loadCampusNow(view, url)
     }
+    val campusOnlyState = rememberUpdatedState(campusOnly)
+    LaunchedEffect(campusOnly, webViewRef) {
+        if (campusOnly != null) webViewRef?.evaluateJavascript(CampusOnlyServices.NETWORK_CHECK_JS, null)
+    }
+
+    /** 移动交大里点开了校外打不开的服务：换成网关地址加载，网关会话由网页自己走统一认证。 */
+    fun openCampusOnly(view: WebView, url: String): Boolean {
+        val target = campusOnlyState.value?.gatewayUrl(view.url, url, WebVpnUtil::toVpnUrl) ?: return false
+        cancelPendingCampusOpen()
+        syncCookiesToWebView(site, listOfNotNull(hostOf(target)), restrictToSchool, writtenCookies)
+        view.loadPage(target)
+        return true
+    }
     // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
     // （#1056：学校链接的首载统一从这里走，factory 里不提前 loadUrl）
     LaunchedEffect(initialUrl, webViewRef, storageReady, deferredInitialLoad, prepareWebSso) {
@@ -1026,6 +1042,7 @@ fun BrowserScreen(
                             if (policy == null) {
                                 view?.evaluateJavascript(WebBackBridge.HOOK_JS, null)
                                 if (allowedOrigins.isEmpty()) view?.evaluateJavascript(PostFormTarget.JS, null)
+                                if (campusOnlyState.value != null) view?.evaluateJavascript(CampusOnlyServices.NETWORK_CHECK_JS, null)
                             }
                             url?.let { currentUrl = it }
                             view?.let { WebViewNightMode.apply(it, darkState.value) }
@@ -1079,7 +1096,7 @@ fun BrowserScreen(
                                     return true
                                 }
                                 if (request.isForMainFrame && request.method == "GET" && view != null &&
-                                    holdForWebSso(view, url)
+                                    (openCampusOnly(view, url) || holdForWebSso(view, url))
                                 ) return true
                                 // 「网站导航」里点开的校内链接：注好 cookie、按当前访问方式加载（#1020）；要登录时再等补新。
                                 // 必须是用户手势：第三方目录脚本自己跳去校内地址时，不替它升级成带补新会话的请求
@@ -1164,6 +1181,7 @@ fun BrowserScreen(
                                             val name = URLUtil.guessFileName(u, null, null)
                                             saveHttpDownload.value(u, name, parent.settings.userAgentString)
                                         }
+                                        openCampusOnly(parent, u) -> Unit
                                         // 网站导航里点向校内站点：同上，注好 cookie 再加载（#1020）。
                                         // 只认用户手势点开的窗口（target=_blank）；脚本开的窗口不替它升级会话
                                         u.startsWith("http://") || u.startsWith("https://") ->

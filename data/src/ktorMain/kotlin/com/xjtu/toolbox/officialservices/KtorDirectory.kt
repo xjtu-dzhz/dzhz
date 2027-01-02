@@ -309,6 +309,12 @@ internal class KtorDirectory(
         return verdict
     }
 
+    /** 校外从移动交大网页点开时要改走网关的服务（#1207）；在校内、判断不出来、没存过目录都是 null。 */
+    suspend fun campusOnlyServices(mode: String): CampusOnlyServices? {
+        val groups = readCache(owner)?.let { runCatching { OfficialServicesQuery.parse(it) }.getOrNull() } ?: return null
+        return CampusOnlyServices(groups) { true }.takeIf { !it.isEmpty && offCampus(mode) == true }
+    }
+
     override suspend fun fetchRaw(accountEpoch: Long): String {
         if (accountEpoch != epoch || !current(owner)) throw AccountSwitchedException("")
         return accounts.withAccount(epoch) { session ->
