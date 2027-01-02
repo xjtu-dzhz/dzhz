@@ -38,7 +38,9 @@ import com.xjtu.toolbox.shell.ShellTarget
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import io.github.dzhz.ui.adaptive.calculateIsWideLayout
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
-import java.io.File
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -46,8 +48,14 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** 共享壳在两种窗口形状下的形态：五格是画成侧栏、还是画成底栏，以及五格挤不挤得下。 */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class DesktopShellRailJvmTest {
+
+    /**
+     * 离屏场景共用一份进程级的生命周期，`repeatOnLifecycle` 又固定到 Swing 线程上增删观察者。
+     * 所以每条测试都整条跑在 Swing 线程上，页面里的协程由这个时钟推进，不会有别的线程同时改它。
+     */
+    private val clock = StandardTestDispatcher()
 
     /** 900×900 里「这一格属于侧栏」的判据：整格都在左边这条竖带里。 */
     private val railStripRight = 100f
@@ -76,9 +84,16 @@ class DesktopShellRailJvmTest {
         firstOrNull { it.config.getOrNull(SemanticsActions.OnClick) == null && label in it.texts() }
 
     private fun renderScene(width: Int, height: Int, content: @Composable () -> Unit): ImageComposeScene =
-        ImageComposeScene(width = width, height = height, density = Density(1f)) {
+        ImageComposeScene(width = width, height = height, density = Density(1f), coroutineContext = clock) {
             XJTUToolBoxTheme { content() }
         }
+
+    private fun ImageComposeScene.frame(advanceMs: Long = 0) {
+        clock.scheduler.advanceTimeBy(advanceMs)
+        clock.scheduler.runCurrent()
+        render(clock.scheduler.currentTime * 1_000_000).close()
+        clock.scheduler.runCurrent()
+    }
 
     /** 把窗口形状喂给共享壳，壳自己判「底栏还是侧栏」（与 `ToolboxDesktopApp` 同型）。 */
     private fun shellScene(
@@ -108,7 +123,7 @@ class DesktopShellRailJvmTest {
         }
 
     @Test
-    fun `实体竖铰链两侧的首页课程和考勤都落在侧栏对面`() {
+    fun `实体竖铰链两侧的首页课程和考勤都落在侧栏对面`() = SwingUtilities.invokeAndWait {
         val host = object : HomeHost {
             override val honoredCards = setOf(HomeCard.NEXT_UP, HomeCard.SERVICE_GRID, HomeCard.CATEGORY_STATS)
             override val audience = AccountType.UNDERGRADUATE
@@ -137,7 +152,7 @@ class DesktopShellRailJvmTest {
                 }
             }
             try {
-                repeat(8) { scene.render(it * 100_000_000L) }
+                repeat(8) { scene.frame(advanceMs = 100) }
                 val nodes = nodesOf(scene.semanticsOwners.first())
                 for (label in listOf("大学物理", "本周出勤正常")) {
                     val bounds = assertNotNull(nodes.labelLeaf(label), "找不到「$label」").boundsInRoot
@@ -153,11 +168,11 @@ class DesktopShellRailJvmTest {
     }
 
     @Test
-    fun `宽窗里五格画在左侧栏里（不是底栏），文字也没被挤掉`() {
+    fun `宽窗里五格画在左侧栏里（不是底栏），文字也没被挤掉`() = SwingUtilities.invokeAndWait {
         val tabs = desktopTabs()
         val scene = shellScene(width = 900, height = 900)
         try {
-            scene.render(0L)
+            scene.frame()
             val owner = assertNotNull(scene.semanticsOwners.firstOrNull(), "读不到语义树")
             val nodes = nodesOf(owner)
 
@@ -184,11 +199,11 @@ class DesktopShellRailJvmTest {
     }
 
     @Test
-    fun `窄窗（手机比例）里五格画在底栏里（不是侧栏）`() {
+    fun `窄窗（手机比例）里五格画在底栏里（不是侧栏）`() = SwingUtilities.invokeAndWait {
         val tabs = desktopTabs()
         val scene = shellScene(width = 520, height = 900)
         try {
-            scene.render(0L)
+            scene.frame()
             val owner = assertNotNull(scene.semanticsOwners.firstOrNull(), "读不到语义树")
             val nodes = nodesOf(owner)
 
@@ -211,11 +226,11 @@ class DesktopShellRailJvmTest {
     }
 
     @Test
-    fun `侧栏里点「学辅」那一格，回调拿到的是学辅资料页`() {
+    fun `侧栏里点「学辅」那一格，回调拿到的是学辅资料页`() = SwingUtilities.invokeAndWait {
         var picked: ShellTarget? = null
         val scene = shellScene(width = 900, height = 900, onSelect = { picked = it.target })
         try {
-            scene.render(0L)
+            scene.frame()
             val owner = assertNotNull(scene.semanticsOwners.firstOrNull(), "读不到语义树")
             val services = assertNotNull(nodesOf(owner).clickable("学辅"), "侧栏里找不到「学辅」那一格")
             val action = assertNotNull(services.config.getOrNull(SemanticsActions.OnClick), "「学辅」那一格不可点")
@@ -227,11 +242,11 @@ class DesktopShellRailJvmTest {
     }
 
     @Test
-    fun `玻璃风格在宽窗里与经典同形：五格仍然在左侧栏里`() {
+    fun `玻璃风格在宽窗里与经典同形：五格仍然在左侧栏里`() = SwingUtilities.invokeAndWait {
         val tabs = desktopTabs()
         val scene = shellScene(width = 900, height = 900, glass = true)
         try {
-            scene.render(0L)
+            scene.frame()
             val owner = assertNotNull(scene.semanticsOwners.firstOrNull(), "读不到语义树")
             val nodes = nodesOf(owner)
 

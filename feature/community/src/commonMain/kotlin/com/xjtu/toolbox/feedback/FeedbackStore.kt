@@ -23,7 +23,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** 反馈的本地账本。 */
-open class FeedbackStore(private val preferencesName: String) {
+open class FeedbackStore(private val preferencesName: String, private val clock: Clock = Clock.System) {
 
     /** `by lazy`：Android 的 `keyValueStore` 要等 `initAndroidPlatform` 交进 `Context`。 */
     private val store by lazy { keyValueStore(preferencesName) }
@@ -168,7 +168,7 @@ open class FeedbackStore(private val preferencesName: String) {
         }
         if (store.getString(K_FIRST_SEEN) == null) store.putString(K_FIRST_SEEN, seen?.getOrNull(1) ?: now().toString())
         store.putString(K_VERSION_SEEN, "$versionCode:${now()}")
-        return todayOnCampus()
+        return todayOnCampus(clock)
     }
 
     /** 第一次见到盒子是哪天，换版本不重新算；早先没单独记的，是见到当前版本那天。 */
@@ -180,7 +180,7 @@ open class FeedbackStore(private val preferencesName: String) {
         if (!isConfigured || store.getString(K_PROMPT_DONE)?.toIntOrNull() == versionCode) return false
         val versionSeen = versionSeen(versionCode)
         val askedOn = store.getString(K_PROMPT_AT)?.toLongOrNull()?.let { campusDateTimeOf(it).date }
-        val today = todayOnCampus()
+        val today = todayOnCampus(clock)
         val use = AccountContext.activeAccountId?.takeIf { SettingsStore().yearRecords }
             ?.let { FeedbackPromptRules.useOf(it, askedOn, versionSeen, today) }
         return FeedbackPromptRules.isDue(use, pacing.isDue(today), versionSeen, askedOn ?: firstSeen(versionSeen), today)
@@ -190,7 +190,7 @@ open class FeedbackStore(private val preferencesName: String) {
     fun markPrompted(versionCode: Int, answered: Boolean) {
         store.putString(K_PROMPT_AT, now().toString())
         store.putString(K_PROMPT_DONE, versionCode.toString())
-        if (answered) pacing.accepted() else pacing.declined()
+        if (answered) pacing.accepted() else pacing.declined(todayOnCampus(clock))
     }
 
     private val pacing by lazy { AskPacing(store, K_PROMPT_DECLINED, listOf(FeedbackPromptRules.GAP_DAYS), repeatsLast = true) }
@@ -204,7 +204,7 @@ open class FeedbackStore(private val preferencesName: String) {
     )
 
     /** 键值缝只有字符串一档，`Long`/`Int` 存成字符串。 */
-    private fun now(): Long = Clock.System.now().toEpochMilliseconds()
+    private fun now(): Long = clock.now().toEpochMilliseconds()
 
     /** 与本机时间无关的随机串（[secureRandomInt] 是三端都有的那条缝）。 */
     private fun randomHex(length: Int): String =
