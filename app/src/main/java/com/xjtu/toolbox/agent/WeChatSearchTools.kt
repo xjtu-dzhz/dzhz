@@ -36,19 +36,19 @@ internal class WeChatSearchTools : AgentTools {
 
     /** 匿名 cookie 只在内存里，不和学校站点的登录态混在一起。 */
     private val client by lazy {
-        AgentWeb.applyPublicNetworkPolicy(HttpClients.base.newBuilder())
+        PublicNetwork.applyPublicNetworkPolicy(HttpClients.base.newBuilder())
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .callTimeout(15, TimeUnit.SECONDS)
             .cookieJar(com.xjtu.toolbox.network.InMemoryCookieJar())
             .addInterceptor { chain ->
                 val request = chain.request()
-                AgentWeb.requirePublicHttpUrl(request.url.toString())
+                PublicNetwork.requirePublicHttpUrl(request.url.toString())
                 val b = request.newBuilder()
                     .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.6")
                 if (request.header("Referer").isNullOrBlank()) b.header("Referer", SogouWechat.HOME)
                 val response = chain.proceed(b.build())
-                AgentWeb.requirePublicHttpUrl(response.request.url.toString())
+                PublicNetwork.requirePublicHttpUrl(response.request.url.toString())
                 response
             }
             .build()
@@ -97,7 +97,7 @@ internal class WeChatSearchTools : AgentTools {
         if (!AgentWebPolicy.isSogouJumpUrl(url) && !AgentWebPolicy.isWeChatUrl(url)) return null
         return withContext(Dispatchers.IO) {
             try {
-                AgentWeb.requirePublicHttpUrl(url)
+                PublicNetwork.requirePublicHttpUrl(url)
                 var page = get(AgentWebPolicy.withSogouClickParams(url), SogouWechat.WECHAT_UA)
                 if ((page == null || isBlocked(page)) && AgentWebPolicy.isSogouJumpUrl(url)) {
                     page = get(AgentWebPolicy.withSogouClickParams(url, extraOffset = 28), SogouWechat.WECHAT_UA) ?: get(url, APP_UA)

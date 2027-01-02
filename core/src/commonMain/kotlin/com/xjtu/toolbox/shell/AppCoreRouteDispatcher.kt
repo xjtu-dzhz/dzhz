@@ -87,6 +87,7 @@ fun AppCoreRouteContent(
                 preferences = config.preferences,
                 onBack = ports.onBack,
                 onNavigate = config.onNavigate,
+                onAskAgent = config.onAskAgent,
             ) else ports.renderHostRoute(route, insets)
         }
         AppRoute.Coupon -> ports.renderHostRoute(route, insets)

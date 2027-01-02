@@ -404,6 +404,7 @@ private fun createController(env: napi_env, directory: CPointer<ByteVar>?, datab
     com.xjtu.toolbox.l10n.AppLocale.reloadFromStore(syncPlatform = true)
     val rootBack = RootBack()
     currentBack = rootBack
+    com.xjtu.toolbox.ui.connectUiStore()
     // Bind before the first composition. Constructing the public client does not fetch anything.
     com.xjtu.toolbox.community.communityClient = com.xjtu.toolbox.community.GithubAuthClient(campusPublicClient.engine)
     com.xjtu.toolbox.feedback.publicFeedbackClient = campusPublicClient

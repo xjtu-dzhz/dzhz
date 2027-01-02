@@ -1,4 +1,7 @@
 {
+  "route_certificates": "Certificates",
+  "ics_pick_title": "Choose a calendar file",
+  "ics_too_large": "The file is too large. Choose a calendar file under 2 MB.",
   "app_title": "Daizong Box",
   "window_read_only_suffix": " (Read-only)",
   "read_only_bar_title": "Another window is running; this window is read-only",
@@ -92,8 +95,6 @@
   "reminder_schedule_changed_title": "Schedule Updated",
   "settings_gap_note": "Haptic feedback and built-in browser settings can be adjusted on mobile.",
   "settings_notifications_title": "Notifications & Reminders",
-  "settings_notice_title": "Academic Notices",
-  "settings_notice_summary": "New notice alerts: {sources}",
   "settings_schedule_reminder_summary": "Schedule/room changes, and {days} days before exams",
   "settings_lms_reminder_summary": "{hours} hours before assignment deadline",
   "settings_lms_message_summary": "Returned assignments, grades, discussion replies, announcements, etc.",

@@ -260,7 +260,6 @@
   "notif_channel_class_desc": "Reminder 15 min before class, shown on lock screen",
   "notif_channel_silent_name": "Silent messages",
   "notif_channel_silent_desc": "Silent background sync channel for agent updates",
-  "notif_free_gap_library": "{gapMin} min gap · nearest library: {name} (~{walkMin} min walk)",
   "notif_lib_verb_check_in": "check in",
   "notif_lib_verb_leave": "leave",
   "notif_lib_no_network": "No network; try again later",

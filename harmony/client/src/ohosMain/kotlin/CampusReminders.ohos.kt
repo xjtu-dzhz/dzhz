@@ -24,7 +24,11 @@ internal class CampusReminderBinding(private val agent: PhoneAgent) {
     private val state by lazy { ReminderState() }
     val switches = MutableStateFlow<Set<ReminderKind>?>(null)
 
+    /** 不带 [kind] 是启动时照现有开关登记一遍，没登记上不打扰用户，下次再来。 */
     suspend fun reconcile(kind: ReminderKind? = null, enabled: Boolean = false) = lock.withLock {
+        fun report(message: String) {
+            if (kind != null && agent.isCurrentAccount()) Host.notify(message)
+        }
         if (!agent.isCurrentAccount()) return@withLock
         try {
             val plan = withContext(Dispatchers.IO) {
@@ -43,7 +47,7 @@ internal class CampusReminderBinding(private val agent: PhoneAgent) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (agent.isCurrentAccount()) Host.notify("系统未能更新图书馆提醒计划")
+                report("系统未能更新图书馆提醒计划")
             }
             if (!agent.isCurrentAccount()) return@withLock
             if (kind == null || kind == ReminderKind.SWIPE) try {
@@ -53,7 +57,7 @@ internal class CampusReminderBinding(private val agent: PhoneAgent) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (agent.isCurrentAccount()) Host.notify("系统未能更新刷卡提醒计划")
+                report("系统未能更新刷卡提醒计划")
             }
             if (!agent.isCurrentAccount()) return@withLock
             if (kind != null && !enabled) {
@@ -65,16 +69,17 @@ internal class CampusReminderBinding(private val agent: PhoneAgent) {
             val result = Host.call("deferredSchedule", "", encodeDeferredTasks(plan), enqueueWith = { enqueue ->
                 mobileAccounts.withIdentityLock { if (agent.isCurrentAccount()) enqueue() }
             })
-            if (result != "ok" && agent.isCurrentAccount()) Host.notify("系统未能更新后台提醒计划")
+            if (result != "ok") report("系统未能更新后台提醒计划")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            if (agent.isCurrentAccount()) Host.notify("系统未能更新后台提醒计划")
+            report("系统未能更新后台提醒计划")
         }
     }
 }
 
 internal suspend fun collectCampusWork(id: Int): String = withContext(Dispatchers.IO) {
+    var reports = emptyList<ReportReminders.Due>()
     CampusReminderWork().dispatch(
         id, attach = coroutineContext[DeferredReceipt]?.attach,
         cache = { owner, current ->
@@ -93,7 +98,22 @@ internal suspend fun collectCampusWork(id: Int): String = withContext(Dispatcher
                 read(session::reminderLmsTodos, session::reminderLmsNotifications, session::reminderCompletedHomework)
             }
         },
-        grades = { owner, enabled -> withReminderSession(owner, enabled) { it.reminderGrades() } },
+        grades = { owner, enabled ->
+            withReminderSession(owner, enabled) { session ->
+                session.reminderGrades().also { terms ->
+                    val reminders = ReportReminders(owner, {
+                        val files = PrivateScheduleStorage(owner, enabled).also { it.reloadExternal() }
+                        KeyValueScheduleCacheStore(FileStore(), timetable = files)
+                    }, isCurrent = enabled)
+                    // 鸿蒙原先没有札记提醒，升级前就结束了的学期不补发
+                    reports = listOfNotNull(
+                        reminders.dueAfterGrades(terms, skipEnded = true) { session.reminderTimetable() },
+                        reminders.dueYear(),
+                    )
+                }
+            }
+        },
+        reports = { reports },
         balance = { owner, enabled -> withReminderSession(owner, enabled) { it.reminderBalance() } },
         quietUntil = { owner, message ->
             val important = message.tag == ReminderMessage.EXAM || message.tag == ReminderMessage.EXAM_CHANGE

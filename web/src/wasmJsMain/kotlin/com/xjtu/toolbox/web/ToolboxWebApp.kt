@@ -164,7 +164,9 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     )
     val accountsState = rememberWebAccounts(
         client, connected, options, serveAuthorized,
-        guestRoute == AppRoute.Accounts || target == WebTarget.App(AppRoute.Accounts) || target == WebTarget.Profile,
+        guestRoute == AppRoute.Accounts || target == WebTarget.App(AppRoute.Accounts) || target == WebTarget.Profile ||
+            // 首页、评教和成绩要按本科还是研究生来显示
+            target in AUDIENCE_TARGETS,
     )
     val webOptions = remember(options, connected, accountsState.real) {
         object : DemoAccountSettings by options {
@@ -218,7 +220,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         onSelect = { tab -> tab.target.toWeb()?.let(navigate) },
     )
     Box(Modifier.fillMaxSize()) {
-        val sessionKey = demo ?: accountsState.real?.activeAccountId
+        // 只在真正换人时重建页面；账号列表读完、读失败都不算
+        val sessionKey: Any = demo ?: serveIdentityGeneration
         AccountPageScope(sessionKey, demo != null) {
             val agent = rememberWebAgent(client, demo != null, serveIdentityGeneration)
             val source = remember(client, serveIdentityGeneration) {
@@ -263,6 +266,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                                 },
                                 settingsPage = { SettingsScreen(shellSettings, settingsHost, onBack = { navigate(WebTarget.Profile) }) },
                                 onNavigateTarget = navigate,
+                                accountType = { accountsNow.activeType },
                             )
                         }
                         AppCoreRouteContent(t.route, insets, ports)
@@ -434,6 +438,11 @@ private fun WebRouteHistory(
             syncedTarget == null -> browserReplaceRoute(target.routeParam())
             poppedTarget == target -> poppedTarget = null
             syncedTarget == target -> return@LaunchedEffect
+            // 登录页不占一条历史，登录后按返回才不会又回到登录页
+            syncedTarget == WebTarget.Serve || target == WebTarget.Serve -> {
+                poppedTarget = null
+                browserReplaceRoute(target.routeParam())
+            }
             else -> {
                 poppedTarget = null
                 browserPushRoute(target.routeParam())
@@ -569,3 +578,5 @@ internal fun WebTarget.routeParam(): String = when (this) {
     WebTarget.Services -> WebRoutes.SERVICES
     WebTarget.Profile -> WebRoutes.PROFILE
 }
+
+private val AUDIENCE_TARGETS = setOf(AppRoute.Main, AppRoute.Judge, AppRoute.JwappScore).map { WebTarget.App(it) }

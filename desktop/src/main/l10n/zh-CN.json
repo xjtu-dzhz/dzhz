@@ -1,4 +1,7 @@
 {
+  "route_certificates": "证明材料",
+  "ics_pick_title": "选择日历文件",
+  "ics_too_large": "文件太大，请选择 2 MB 以内的日历文件",
   "app_title": "岱宗盒子",
   "window_read_only_suffix": "（只读）",
   "read_only_bar_title": "另一个窗口正在运行，这里只能查看",
@@ -92,8 +95,6 @@
   "reminder_schedule_changed_title": "课表有变动",
   "settings_gap_note": "触感反馈和内置浏览器的设置请在手机上调整。",
   "settings_notifications_title": "通知与提醒",
-  "settings_notice_title": "教务通知",
-  "settings_notice_summary": "新公告推送：{sources}",
   "settings_schedule_reminder_summary": "调课、停课、换教室，考试前 {days} 天",
   "settings_lms_reminder_summary": "作业截止前 {hours} 小时",
   "settings_lms_message_summary": "作业退回、成绩、讨论回复、公告等",

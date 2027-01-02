@@ -35,7 +35,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDateTime
 import java.io.File
 import java.util.UUID
-import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** Android 侧的屁岱宿主面：`:feature:agent` 的 [AgentHost] 收的那些「这一端有什么」在这边各自是谁。 */ // l10n-ignore
@@ -234,7 +233,7 @@ internal class AndroidAgentHost(
 
     // ── 图片：远程图引擎 + 附件那几件 ─────────────────────────────────────────
 
-    override val images: AgentImageLoader get() = androidAgentImages
+    override val images: AgentImageLoader get() = publicAgentImages
 
     override fun imageFileExists(path: String): Boolean = File(path).isFile
 
@@ -414,28 +413,6 @@ private fun writeAgentImage(
         bitmap.recycle()
     }
 }
-
-// ── 回复里的远程图─────────────────────
-
-private val androidAgentImageClient by lazy {
-    // 图片地址是模型给的：走和联网搜索同一套公网策略，不让它摸到内网
-    AgentWeb.applyPublicNetworkPolicy(HttpClients.base.newBuilder())
-        .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-        .build()
-}
-
-/** 回复里的远程图。各个小岱页面共用一份缓存。 */
-private val androidAgentImages = NetworkAgentImageLoader(
-    fetchBytes = { url, maxBytes ->
-        withContext(Dispatchers.IO) {
-            androidAgentImageClient.newCall(okhttp3.Request.Builder().url(url).get().build()).execute().use { resp ->
-                val len = resp.body.contentLength()
-                if (!resp.isSuccessful || len > maxBytes) null else resp.body.bytes()
-            }
-        }
-    },
-)
 
 // ── 首屏那几张卡片的本地数据快照────────
 

@@ -29,11 +29,11 @@ class AgentWebTest {
 
     @Test
     fun httpUrl_isAllowed() {
-        assertTrue(AgentWeb.isPublicHttpUrl("http://org.xjtu.edu.cn/list.htm"))
-        assertTrue(AgentWeb.isPublicHttpUrl("https://www.bing.com/search?q=a"))
-        assertFalse(AgentWeb.isPublicHttpUrl("file:///etc/passwd"))
-        assertFalse(AgentWeb.isPublicHttpUrl("http://127.0.0.1/"))
-        assertFalse(AgentWeb.isPublicHttpUrl("http://192.168.1.1/"))
+        assertTrue(PublicNetwork.isPublicHttpUrl("http://org.xjtu.edu.cn/list.htm"))
+        assertTrue(PublicNetwork.isPublicHttpUrl("https://www.bing.com/search?q=a"))
+        assertFalse(PublicNetwork.isPublicHttpUrl("file:///etc/passwd"))
+        assertFalse(PublicNetwork.isPublicHttpUrl("http://127.0.0.1/"))
+        assertFalse(PublicNetwork.isPublicHttpUrl("http://192.168.1.1/"))
     }
 
     @Test

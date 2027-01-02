@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.notification.todayScheduleItems
+import com.xjtu.toolbox.notification.freeGapHint
+import com.xjtu.toolbox.card.mealHomeHint
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -185,6 +188,9 @@ internal fun KtorHomeScreen(
         }
         state.meals = if (demo != null || !loggedIn) null
         else withContext(Dispatchers.Default) { ktorMealFacts(workspace, now.date) }
+        state.mealHint = if (demo != null || !loggedIn) null else withContext(Dispatchers.Default) {
+            mealHomeHint(workspace.card.homeSnapshot(workspace.accountId)?.transactions.orEmpty(), now.date, now.hour)
+        }
     }
     LaunchedEffect(workspace, loggedIn, homeRefreshRevision) {
         if (demo != null || !loggedIn || homeRefreshRevision == 0) return@LaunchedEffect
@@ -250,6 +256,7 @@ internal class KtorHomeData(
     val scheduleMissing: Boolean,
     val weekNumber: Int,
     val weatherDay: HomeWeatherDay? = null,
+    val freeGap: String? = null,
 )
 
 private suspend fun readKtorHome(workspace: KtorWorkspace, now: LocalDateTime): KtorHomeData {
@@ -296,6 +303,11 @@ private suspend fun readKtorHome(workspace: KtorWorkspace, now: LocalDateTime): 
         ),
         scheduleMissing = missing,
         weekNumber = HomeHero.weekNumber(start, today),
+        // 空堂建议只按课表算，不看系统日历
+        freeGap = runCatching {
+            val at = Clock.System.now()
+            freeGapHint(todayScheduleItems(courses, start, at, holidays), at.toEpochMilliseconds())
+        }.getOrNull(),
     )
 }
 
@@ -308,6 +320,8 @@ internal class KtorHomeState(pinned: List<String>?) {
     var weekNumber by mutableIntStateOf(0)
     var stats by mutableStateOf<Map<String, HomeStat>>(emptyMap())
     var meals by mutableStateOf<MealFacts?>(null)
+    var freeGap by mutableStateOf<String?>(null)
+    var mealHint by mutableStateOf<String?>(null)
 
     /** 有一格取到了新的就加一，首页重读一遍本机。 */
     var statsRevision by mutableIntStateOf(0)
@@ -328,6 +342,7 @@ internal class KtorHomeState(pinned: List<String>?) {
         weatherDay = data.weatherDay
         scheduleMissing = data.scheduleMissing
         weekNumber = data.weekNumber
+        freeGap = data.freeGap
         loaded = true
     }
 
@@ -476,6 +491,9 @@ internal class KtorHomeHost(
     override fun weatherDay() = if (workspace.isLoggedIn) state.weatherDay else null
 
     override val meals: MealFacts? get() = state.meals
+
+    // 饭点推荐优先于空堂建议；课表读完之前先不出，免得刚显示就被换掉
+    override val hint: String? get() = if (state.loaded) state.mealHint ?: state.freeGap else null
     override val fullName: String get() = readFullName()
     override val dateLabel: String
         get() = today().let { "${L10nFormat.monthDay(it)} ${L10nFormat.weekdayFull(it.dayOfWeek)}" }

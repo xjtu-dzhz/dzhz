@@ -65,6 +65,8 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         balance: suspend (String, () -> Boolean) -> Pair<CardInfo, List<Transaction>>?,
         active: () -> com.xjtu.toolbox.account.Account? = com.xjtu.toolbox.account.AccountStore()::activeAccount,
         quietUntil: (String, ReminderMessage) -> Long? = { _, _ -> null },
+        /** 查完成绩那一轮顺带判出来的札记提醒，[grades] 返回之后才读。 */
+        reports: () -> List<ReportReminders.Due> = { emptyList() },
     ): String {
         val watch = CampusWatch.entries.singleOrNull { it.taskId == id } ?: return ""
         currentCoroutineContext().ensureActive()
@@ -91,9 +93,22 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
                     }
                 })
             }
-            CampusWatch.GRADES, CampusWatch.BALANCE -> collect(watch, owner, ::owns,
-                grades = { grades(owner, it) }, balance = { balance(owner, it) }, attach = attach,
-                expectedGeneration = subscriptions[watch.kind], quietDeadline = ::quietDeadline)
+            CampusWatch.GRADES, CampusWatch.BALANCE -> {
+                val generation = subscriptions[watch.kind]
+                val batch = collectBatch(watch, owner, ::owns,
+                    grades = { grades(owner, it) }, balance = { balance(owner, it) }, expectedGeneration = generation)
+                val due = reports()
+                when {
+                    due.isEmpty() -> batch
+                    else -> ReminderBatch(
+                        batch?.messages.orEmpty() + due.map { it.message },
+                        current = { owns() && state.enabledGeneration(watch.kind) == generation },
+                    ) { message, delivered ->
+                        val report = due.firstOrNull { it.message === message }
+                        if (report == null) batch?.settle(message, delivered) else if (delivered) report.commit()
+                    }
+                }?.encode(watch, attach, ::quietDeadline).orEmpty()
+            }
         }
     }
 
@@ -277,12 +292,19 @@ fun CampusWatch.notificationIds(kind: ReminderKind): List<Int> = when {
     kind !in kinds -> emptyList()
     kind == ReminderKind.LMS_MESSAGE -> LmsNotificationGroups.ALL.indices.map { noticeId + 1 + it }
     kind == ReminderKind.SCHEDULE -> listOf(noticeId, noticeId + 1, noticeId + 2)
+    kind == ReminderKind.GRADE -> listOf(noticeId, TERM_REPORT_NOTICE, YEAR_REPORT_NOTICE)
     else -> listOf(noticeId)
 }
+
+/** 札记提醒跟着成绩那一轮发，编号另占两个，不顶掉成绩通知。 */
+private const val TERM_REPORT_NOTICE = 3120
+private const val YEAR_REPORT_NOTICE = 3121
 
 private fun CampusWatch.topicId(message: ReminderMessage) = when (message.tag) {
     ReminderMessage.EXAM_CHANGE -> noticeId + 1
     ReminderMessage.EXAM -> noticeId + 2
+    ReminderMessage.TERM_REPORT -> TERM_REPORT_NOTICE
+    ReminderMessage.YEAR_REPORT -> YEAR_REPORT_NOTICE
     ReminderMessage.LMS_MESSAGE -> noticeId + 1 + LmsNotificationGroups.ALL.indexOfFirst { it.key == message.key }
     else -> noticeId
 }

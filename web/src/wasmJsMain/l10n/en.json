@@ -1,4 +1,5 @@
 {
+  "judge_postgraduate_why": "The web version currently supports undergraduate evaluations only. For graduate evaluations, use the desktop or mobile app.",
   "agent_stream_stopped": "Interrupted",
   "agent_stream_user_interrupted": "[Interrupted by user]",
   "agent_stream_user_interrupted_suffix": "{content}\n\n[Interrupted by user]",

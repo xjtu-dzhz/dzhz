@@ -1,8 +1,19 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.shell.forwardToPidai
+import com.xjtu.toolbox.shell.askPidaiAbout
+import com.xjtu.toolbox.settings.SystemCalendarPanelContent
+import com.xjtu.toolbox.settings.IcsPicker
+import com.xjtu.toolbox.profile.CertificatesScreen
+import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.nav.showsBeforeLogin
+import com.xjtu.toolbox.home.couponEntry
+import com.xjtu.toolbox.home.HomeStatStore
+import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.main.LoginGate
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.ensureSite
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,7 +101,7 @@ import com.xjtu.toolbox.jwapp.AppJwappScoreSource
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.library.LibraryScreen
-import com.xjtu.toolbox.lms.AppLmsSource
+import com.xjtu.toolbox.lms.lmsSource
 import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.LocalLmsRoute
@@ -163,6 +174,7 @@ internal val DESKTOP_SUPPORTED_ROUTES: List<Pair<AppRoute, String>>
             AppRoute.CampusMap() to s.routeCampusMap,
             AppRoute.Faculty to s.routeFaculty,
             AppRoute.Transcript to s.routeTranscript,
+            AppRoute.Certificates to s.routeCertificates,
             AppRoute.Coupon to s.routeCoupon,
             AppRoute.DownloadManager() to s.routeDownloadManager,
             AppRoute.Attendance to s.routeAttendance,
@@ -240,6 +252,7 @@ internal class DesktopAppCorePorts(
                 else -> onNavigateTarget(DesktopTarget.App(r))
             }
         },
+        onAskAgent = forwardToPidai(onNavigate),
     )
     override fun communityConfig() = CommunityPortConfig(
         session = SecureGithubSession.get(),
@@ -336,7 +349,7 @@ internal class DesktopAppCorePorts(
                 val vm: JudgeViewModel<QmsQuestionnaire> = viewModel(key = "judge-qms") { JudgeViewModel(source) }
                 JudgeListScreen(strings.routeJudge, vm, onBack)
             }
-            AppRoute.CampusCard -> DesktopCampusCardPage(auth, demo, onBack)
+            AppRoute.CampusCard -> DesktopCampusCardPage(auth, demo, onBack) { onNavigate(AppRoute.Coupon) }
             AppRoute.PaymentCode -> DesktopSiteGate(auth, LoginType.CAMPUS_CARD) { site ->
                 PaymentCodeScreen(
                     source = remember(site) { PaymentCodeApi(site) },
@@ -370,8 +383,14 @@ internal class DesktopAppCorePorts(
             AppRoute.Transcript -> DesktopSiteGate(auth, LoginType.DZPZ) { site ->
                 TranscriptScreen(source = remember(site) { TranscriptApi(site) }, onBack = onBack, saveSink = DesktopTranscriptSaver)
             }
+            AppRoute.Certificates -> CertificatesScreen(
+                accountType = AccountContext.activeAccountType,
+                onBack = onBack,
+                onOpenExternal = { url -> openInBrowser(url) },
+                onNavigate = onNavigate,
+            )
             AppRoute.Attendance -> DesktopAttendancePage(auth, demo, onBack, onNavigateTarget)
-            is AppRoute.Lms -> DesktopLmsPage(auth, demo, route, onBack)
+            is AppRoute.Lms -> DesktopLmsPage(auth, demo, route, onBack, forwardToPidai(onNavigate))
             AppRoute.JwappScore -> DesktopJwappScorePage(auth, demo, onBack, onNavigateTarget)
             AppRoute.Iclassface -> DesktopSiteGate(auth, LoginType.ICLASSFACE) { site ->
                 IclassfaceScreen(source = remember(site) { AppIclassfaceSource(site) }, onBack = onBack)
@@ -384,7 +403,7 @@ internal class DesktopAppCorePorts(
                 onOpenCommunity = if (demo == null) ({ onNavigateTarget(DesktopTarget.App(AppRoute.Community)) }) else null,
             )
             AppRoute.Jiaocai -> DesktopJiaocaiPage(auth, demo, onBack, onNavigateTarget)
-            AppRoute.Jiaocai1 -> DesktopSiteGate(auth, LoginType.JIAOCAI) { site ->
+            AppRoute.Jiaocai1 -> DesktopSiteGate(auth, LoginType.JIAOCAI, route) { site ->
                 val source = remember(site) { AppJiaocai1Source(site, desktopCacheRoot()) }
                 val shelf = remember { DesktopJiaocai1ShelfStore() }
                 val vm: Jiaocai1ViewModel = viewModel(key = "jiaocai1-library") { Jiaocai1ViewModel(source, shelf) }
@@ -424,7 +443,7 @@ internal class DesktopAppCorePorts(
                         degreeCurrentCourses(auth.sessionManager, DesktopScheduleHost(auth).cache(AccountContext.activeAccountId))
                     }
                 }
-                DegreeScreen(source = source, onBack = onBack)
+                DegreeScreen(source = source, onBack = onBack, onAskAgent = forwardToPidai(onNavigate))
             }
             AppRoute.FaceCheckIn -> HostUnavailableScreen(strings.faceCheckInDesktopTitle, listOf(strings.faceCheckInDesktopBody), onNavigateTarget)
             AppRoute.SsActivity -> DesktopSiteGate(auth, LoginType.SS) { site ->
@@ -454,8 +473,10 @@ internal class DesktopAppCorePorts(
 
 /** 要登录的页面：等待、超时、冷却和重试都走公共的 [LoginGate]，登上了把站点会话交给页面。 */
 @Composable
-private fun DesktopSiteGate(auth: DesktopAuth, type: LoginType, content: @Composable (SiteSession) -> Unit) {
-    LoginGate(type, title = type.label, cached = false, loginState = auth) {
+private fun DesktopSiteGate(auth: DesktopAuth, type: LoginType, route: AppRoute? = null, content: @Composable (SiteSession) -> Unit) {
+    // 有上次内容可看的页面先显示旧内容，登录放在后台
+    val cached = remember(route, auth.hasCredentials) { route?.showsBeforeLogin(auth.hasCredentials, desktopOnline()) == true }
+    LoginGate(type, title = type.label, loginState = auth, cached = cached) {
         content(auth.sessionManager.getSite(type.siteKey()))
     }
 }
@@ -544,6 +565,8 @@ private fun DesktopInboxPage(auth: DesktopAuth, back: () -> Unit, onNavigate: (D
                     }
                 },
                 account = account,
+                onAskPidai = askPidaiAbout { onNavigate(DesktopTarget.App(it)) },
+                onForwardToAgent = forwardToPidai { onNavigate(DesktopTarget.App(it)) },
             )
         }
     }
@@ -577,24 +600,46 @@ private fun DesktopSchedulePage(
                     else -> onNavigate(DesktopTarget.App(r))
                 }
             },
+            // 电脑读不了系统日历，这个面板里只有导入和导出日历文件
+            systemCalendarPanel = if (demo != null) null else { onIcs, onExport, onDismiss ->
+                SystemCalendarPanelContent(
+                    onIcs = onIcs,
+                    onDismiss = onDismiss,
+                    onExport = onExport,
+                    rememberPicker = { onLoaded -> IcsPicker { pickDesktopIcs()?.let(onLoaded) } },
+                )
+            },
         )
     }
     if (demo != null) screen(demo)
-    else DesktopSiteGate(auth, LoginType.JWXT) {
+    else DesktopSiteGate(auth, LoginType.JWXT, AppRoute.Schedule) {
         screen(remember(auth) { DesktopScheduleHost(auth) })
     }
 }
 
 @Composable
-private fun DesktopCampusCardPage(auth: DesktopAuth, demo: DemoScheduleHost?, back: () -> Unit) =
+private fun DesktopCampusCardPage(auth: DesktopAuth, demo: DemoScheduleHost?, back: () -> Unit, openCoupon: () -> Unit) =
     if (demo != null) {
         CampusCardScreen(source = demo.student.campusCard, onBack = back)
     } else DesktopSiteGate(auth, LoginType.CAMPUS_CARD) { site ->
-        CampusCardScreen(source = remember(site) { AppCampusCardSource(site) }, onBack = back, mealReportExport = DesktopMealReportExport)
+        val account = auth.activeAccountId
+        CampusCardScreen(
+            source = remember(site) { AppCampusCardSource(site) },
+            onBack = back,
+            onOpenCoupon = openCoupon,
+            couponStat = { HomeStatStore(desktopAccountCache(account)).couponEntry() },
+            mealReportExport = DesktopMealReportExport,
+        )
     }
 
 @Composable
-private fun DesktopLmsPage(auth: DesktopAuth, demo: DemoScheduleHost?, route: AppRoute.Lms, back: () -> Unit) =
+private fun DesktopLmsPage(
+    auth: DesktopAuth,
+    demo: DemoScheduleHost?,
+    route: AppRoute.Lms,
+    back: () -> Unit,
+    onAskAgent: ((AgentForward) -> Unit)?,
+) =
     if (demo != null) {
         LmsScreen(
             source = demo.lms,
@@ -604,11 +649,15 @@ private fun DesktopLmsPage(auth: DesktopAuth, demo: DemoScheduleHost?, route: Ap
             initialMessages = route.messages,
             onBack = back,
         )
-    } else DesktopSiteGate(auth, LoginType.LMS) { site ->
+    } else {
+        val manager = auth.sessionManager
         val hintPrefs = remember { keyValueStore("feature_hints") }
         CompositionLocalProvider(LocalLmsRoute provides route) {
             LmsScreen(
-                source = remember(site) { AppLmsSource(site, DesktopLmsSaver) },
+                // 第一次取数时才登录，页面先显示缓存
+                source = remember(manager, auth.activeAccountId) {
+                    lmsSource({ manager.ensureSite(LoginType.LMS, userInitiated = true) }, DesktopLmsSaver)
+                },
                 initialCourseId = route.courseId,
                 initialActivityId = route.activityId,
                 initialBulletinId = route.bulletinId,
@@ -618,6 +667,7 @@ private fun DesktopLmsPage(auth: DesktopAuth, demo: DemoScheduleHost?, route: Ap
                 showFirstUseHint = !hintPrefs.getBoolean("lms_hint_shown", false),
                 onFirstUseHintRead = { hintPrefs.putBoolean("lms_hint_shown", true) },
                 videoPlayer = DesktopVideoPlayerHost,
+                onAskAgent = onAskAgent,
                 onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
                 files = DesktopDownloadedFilesHost,
             )
@@ -648,7 +698,7 @@ private fun DesktopJwappScorePage(auth: DesktopAuth, demo: DemoScheduleHost?, ba
             jwxt = remember(demo) { DemoScoreSupplement(demo.student) },
             sampleReport = true,
         )
-    } else DesktopSiteGate(auth, LoginType.JWAPP) { _ ->
+    } else DesktopSiteGate(auth, LoginType.JWAPP, AppRoute.JwappScore) { _ ->
         val source = remember(auth) { AppJwappScoreSource(auth.sessionManager) }
         JwappScoreScreen(
             source = source,
@@ -673,7 +723,7 @@ private fun DesktopJiaocaiPage(auth: DesktopAuth, demo: DemoScheduleHost?, back:
             onOpenBook = { ssno, title -> onNavigate(DesktopTarget.App(AppRoute.Jiaocai1Reader(ssno, title))) },
             onUnavailableLibrary = { showBriefMessage(DEMO_UNAVAILABLE) },
         )
-    } else DesktopSiteGate(auth, LoginType.JIAOCAI) { site ->
+    } else DesktopSiteGate(auth, LoginType.JIAOCAI, AppRoute.Jiaocai) { site ->
         TextbookScreen(
             source = remember(site) { AppJiaocaiSource(site) },
             termTextbooks = remember(auth) { DesktopJiaocaiTermTextbooks(auth) },
@@ -704,3 +754,15 @@ private fun HostUnavailableScreen(title: String, lines: List<String>, onNavigate
         PillButton(text = CommonStrings.current.back, onClick = { onNavigate(DesktopTarget.App(AppRoute.Main)) }, primary = true)
     }
 }
+
+/** 选一个日历文件读出正文，取消是 null。超过 2 MB 的不是课表导出的那种文件，不读。 */
+private fun pickDesktopIcs(): String? {
+    val file = DesktopFileDialogs.pickFiles(DesktopStrings.current.icsPickTitle, multi = false, extensions = listOf("ics")).firstOrNull() ?: return null
+    if (file.length() > MAX_ICS_BYTES) {
+        showFailure(DesktopStrings.current.icsTooLarge)
+        return null
+    }
+    return file.readText()
+}
+
+private const val MAX_ICS_BYTES = 2L * 1024 * 1024

@@ -43,6 +43,10 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
     var activeAccountId by mutableStateOf<String?>(null)
         private set
 
+    /** 当前账号的身份。一时读不到列表时保留上次的，没读过按本科生算。 */
+    var activeType by mutableStateOf(AccountType.UNDERGRADUATE)
+        private set
+
     /** 服务端答的能力开关；加载完成前按只读。 */
     var readOnly by mutableStateOf(true)
         private set
@@ -92,9 +96,13 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         }
         val result = requireOk(api.switchAccount(accountId), WebStrings.current.accountsSwitchAction)
         val snapshot = result.snapshot
-        // 写操作已经成功。缺少快照时先清缓存，补读失败也不会留下旧课表。
-        if (result.changed || previous != accountId || snapshot == null) clearServeAccountCaches()
-        applySnapshot(snapshot ?: api.accounts())
+        // 写操作已经成功，补读失败也要清缓存，免得留下旧课表。清缓存会重建页面、取消这次调用，所以放在补读之后。
+        val latest = try {
+            snapshot ?: api.accounts()
+        } finally {
+            if (result.changed || previous != accountId || snapshot == null) clearServeAccountCaches()
+        }
+        applySnapshot(latest)
         if (activeAccountId != accountId) {
             clearServeAccountCaches()
             throw WebAccountsNotWritable(WebStrings.current.accountsChangedRetry)
@@ -163,7 +171,9 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
                 lastUsedAt = it.lastUsedAt ?: 0L,
             )
         }
-        activeAccountId = snapshot.accounts.firstOrNull { it.active }?.id
+        val active = snapshot.accounts.firstOrNull { it.active }
+        activeAccountId = active?.id
+        activeType = active?.accountType ?: AccountType.UNDERGRADUATE
     }
 
     /** 明文形态下不发写请求，避免密码走在 HTTP 上。 */
@@ -217,6 +227,10 @@ internal class WebAccountPages(
     val retryLoad: () -> Unit,
 ) {
     val available get() = real?.takeIf { authorized && it.errorMessage == null }
+
+    /** 当前账号的身份。演示账号、没登录都按本科生算。 */
+    val activeType: AccountType
+        get() = real?.takeIf { authorized && !options.demo }?.activeType ?: AccountType.UNDERGRADUATE
     val retry get() = retryLoad.takeIf { authorized && real?.errorMessage != null }
     val notice get() = real?.takeIf { authorized }?.let {
         it.errorMessage ?: if (it.loading) WebStrings.current.accountsLoadingReal else it.gapNote().takeIf(String::isNotBlank)

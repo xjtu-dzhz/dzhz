@@ -1,5 +1,17 @@
 package com.xjtu.toolbox.mobile
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.currentCoroutineContext
+import com.xjtu.toolbox.notification.NotificationApi
+import com.xjtu.toolbox.notification.KtorNoticePages
+import com.xjtu.toolbox.account.activitySite
+import com.xjtu.toolbox.agent.readAgentZyxfBytes
+import com.xjtu.toolbox.agent.argStr
+import com.xjtu.toolbox.agent.argInt
+import com.xjtu.toolbox.agent.SsActivityAgentQuery
+import com.xjtu.toolbox.agent.AgentNoticeQueries
+import com.xjtu.toolbox.agent.AgentDocumentCache
+import com.xjtu.toolbox.agent.AgentCallSink
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -412,6 +424,9 @@ internal class KtorWorkspace(
         }
     }
 
+    private val noticeApi by lazy { NotificationApi(KtorNoticePages(ktorCampusPublicClient)) }
+    private val materialDocs = AgentDocumentCache()
+
     private fun buildAcademicQueries(): AcademicQueries = AcademicQueries(
         schedule = { name, args ->
             checkNotNull(ktorSchedule).agentScheduleQuery(
@@ -436,6 +451,22 @@ internal class KtorWorkspace(
         textbooks = { course, term ->
             checkNotNull(ktorSchedule).agentTextbooksQuery(course, term)
         },
+        notices = AgentNoticeQueries(
+            cache,
+            identityNoticeSources = {
+                AgentNoticeQueries.profileSources(accountType, accounts.profileFor(epoch, accountId)?.value)
+            },
+            latest = { sources, deadline -> noticeApi.getMergedNotificationsWithSkipped(sources, 1, deadlineMs = deadline) },
+            search = { sources, keyword -> noticeApi.search(sources, keyword) },
+        )::query,
+        activity = { args ->
+            withContext(Dispatchers.IO) {
+                SsActivityAgentQuery(accounts.activitySite(epoch, interactive = false)).query(
+                    args.argStr("action").orEmpty(), args.argStr("keyword"), args.argStr("id"), args.argStr("order"),
+                )
+            }
+        },
+        readZyxfFile = ::readMaterial,
         rooms = { args ->
             val room = RoomAgentQueries.query(
                 source = checkNotNull(ktorSchedule).roomTools,
@@ -484,6 +515,23 @@ internal class KtorWorkspace(
         },
         todoAccount = accountId,
     )
+
+    private suspend fun readMaterial(args: JsonObject): ScheduleAgentResult {
+        val fileId = args.argInt("file_id")?.takeIf { it > 0 } ?: return ScheduleAgentResult(ToolReply.missing("file_id"))
+        val file = materialDocs.getOrLoad("zyxf:$fileId") {
+            readAgentZyxfBytes(fileId)?.let { (name, bytes) -> AgentDocumentCache.Document(name, bytes) }
+        } ?: return ScheduleAgentResult(ToolReply.failed("read_zyxf_file", "download_or_too_large"))
+        val doc = agent.newDocReader().read(
+            name = file.name,
+            bytes = file.bytes,
+            pages = args.argStr("pages"),
+            mode = args.argStr("mode") ?: "auto",
+            textOffset = args.argInt("text_offset") ?: 0,
+            query = args.argStr("query"),
+        )
+        if (doc.images.isNotEmpty()) currentCoroutineContext()[AgentCallSink]?.images?.addAll(doc.images)
+        return ScheduleAgentResult(doc.text)
+    }
 
     val card: KtorCampusCard by lazy {
         KtorCampusCard(
@@ -733,6 +781,17 @@ private fun KtorAccountRoot(
     }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         ktorTelemetry(platform).onForeground()
+    }
+    DisposableEffect(platform) {
+        platform.notifications.installStudySeatHooks()
+        // 换了网络：校内外重新判一次。演示账号下真实会话还在，不替它探测
+        val unregister = platform.setNetworkChangeListener {
+            accounts.onNetworkChanged(platform.isOnline() == true && !options.demo) { !options.demo }
+        }
+        onDispose {
+            unregister()
+            platform.notifications.clearStudySeatHooks()
+        }
     }
     LaunchedEffect(options.demo) {
         platform.onDemoModeChanged(options.demo)

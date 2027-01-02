@@ -45,6 +45,7 @@ import com.xjtu.toolbox.settings.bundledChangelog
 import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.ScheduleSourceOption
 import com.xjtu.toolbox.settings.LmsReminderFilterPreference
+import com.xjtu.toolbox.settings.NoticeWatchPreferenceContent
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsHost
@@ -144,7 +145,6 @@ private fun DesktopNoticeSection() {
     val notice = remember { NoticeWatchState() }
     val reminders = remember { ReminderState() }
 
-    var noticeEnabled by remember { mutableStateOf(notice.enabled) }
     var schedule by remember { mutableStateOf(reminders.isEnabled(ReminderKind.SCHEDULE)) }
     var lms by remember { mutableStateOf(reminders.isEnabled(ReminderKind.LMS)) }
     var lmsMessage by remember { mutableStateOf(reminders.isEnabled(ReminderKind.LMS_MESSAGE)) }
@@ -153,17 +153,13 @@ private fun DesktopNoticeSection() {
     var reply by remember { mutableStateOf(reminders.isEnabled(ReminderKind.COMMUNITY_REPLY)) }
     var mention by remember { mutableStateOf(reminders.isEnabled(ReminderKind.COMMUNITY_MENTION)) }
 
+    // 开关、来源和关键词跟手机同一份；下一轮后台检查就按新的来
+    NoticeWatchPreferenceContent(
+        state = notice, configured = { false }, onApply = {}, supportsAiTags = false,
+        permissionLauncher = { onResult -> { onResult(true) } },
+    )
     SmallTitle(strings.settingsNotificationsTitle)
     SettingsCard {
-        SwitchPreference(
-            title = strings.settingsNoticeTitle,
-            summary = strings.settingsNoticeSummary(notice.sourceSummary()),
-            checked = noticeEnabled,
-            onCheckedChange = {
-                notice.enabled = it
-                noticeEnabled = it
-            },
-        )
         SwitchPreference(
             title = ReminderKind.SCHEDULE.title,
             summary = strings.settingsScheduleReminderSummary(ReminderRules.EXAM_AHEAD_DAYS),

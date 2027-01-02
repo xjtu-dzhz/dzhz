@@ -1,4 +1,5 @@
 {
+  "judge_postgraduate_why": "网页版暂时只支持本科生评教，研究生评教请使用桌面版或手机版。",
   "agent_stream_stopped": "已中断",
   "agent_stream_user_interrupted": "[用户打断]",
   "agent_stream_user_interrupted_suffix": "{content}\n\n[用户打断]",

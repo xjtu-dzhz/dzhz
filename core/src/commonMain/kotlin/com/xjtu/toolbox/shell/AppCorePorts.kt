@@ -17,6 +17,7 @@ import com.xjtu.toolbox.social.MatchScanner
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.webvpn.WebVpnAsyncCodec
 import com.xjtu.toolbox.yellowpage.YellowPageSource
+import com.xjtu.toolbox.agent.AgentForward
 import io.github.dzhz.ui.controls.PillButton
 
 data class YellowPagePortConfig(
@@ -35,6 +36,7 @@ data class NotificationPortConfig(
     val source: NoticeSource,
     val preferences: KeyValueStore? = null,
     val onNavigate: (AppRoute) -> Unit,
+    val onAskAgent: ((AgentForward) -> Unit)? = null,
 )
 
 data class CommunityPortConfig(
