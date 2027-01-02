@@ -337,12 +337,16 @@ class KtorAccounts(
     suspend fun helloProfile(epoch: Long, interactive: Boolean = false): HelloProfile {
         val accountId = committed.value?.account?.accountId
         val profile = withAccount(epoch) { it.helloProfile(interactive) }
-        if (accountId != null) try {
-            if (store.get(accountId)?.nickname != profile.name) {
-                change { if (ownsSession(epoch, accountId)) store.rememberRealName(accountId, profile.name) }
+        if (accountId != null && store.get(accountId)?.nickname != profile.name) {
+            change {
+                try {
+                    if (ownsSession(epoch, accountId)) store.rememberRealName(accountId, profile.name)
+                } catch (_: SecureStoreUnavailable) {
+                    // 姓名暂时存不进去不影响会话，档案照样给页面用，下次再记
+                }
             }
-        } catch (_: SecureStoreUnavailable) {
-            // 账号表暂时写不了，档案照样给页面用，下次再记
+            // 等锁期间账号可能换了，旧账号的档案不再交出去
+            if (!ownsSession(epoch, accountId)) throw AccountSwitchedException("")
         }
         return profile
     }

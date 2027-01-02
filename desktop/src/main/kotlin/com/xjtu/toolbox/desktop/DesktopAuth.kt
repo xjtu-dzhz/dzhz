@@ -38,6 +38,7 @@ import com.xjtu.toolbox.auth.SsSession
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.VenueSession
 import com.xjtu.toolbox.auth.YwtbSession
+import com.xjtu.toolbox.auth.AccessMode
 import com.xjtu.toolbox.auth.HelloSession
 import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.account.firstRealName
@@ -89,7 +90,7 @@ class DesktopAuth(
             ::JsSession,
             ::VenueSession,
             ::YwtbSession,
-            // 学工档案：姓名优先从这里取，见 [fetchFullName]
+            // 学工档案：一网通办给不出姓名时用，见 [fetchFullName]
             ::HelloSession,
             ::CouponSession,
             ::DzpzSession,
@@ -344,8 +345,10 @@ class DesktopAuth(
     private var nameJob: Job? = null
 
     /**
-     * 账号上还没有姓名时在后台取一次：先学工档案，取不到再问一网通办，与安卓同一顺序。
+     * 账号上还没有姓名时在后台取一次：先问一网通办，取不到再看学工档案。
      * 只静默登录，不弹短信验证；没取到就等下次打开应用或切账号。
+     *
+     * 学工档案的服务器会把 https 转回 http，直连时令牌和整份档案都是明文，所以只在经 WebVPN 时才问它。
      */
     internal fun fetchFullName() {
         val id = activeAccountId ?: return
@@ -354,8 +357,13 @@ class DesktopAuth(
         nameJob?.cancel()
         nameJob = prewarmScope.launch(SilentReAuth()) {
             val name = firstRealName(
-                { HelloApi(sessionManager.ensureSite(HelloSession.SITE_KEY, silent = true)).getProfile().takeIf { it.sno.isBlank() || it.sno == id }?.name },
                 { YwtbApi(sessionManager.ensureSite(YWTB_SITE_KEY, silent = true)).getUserInfo().userName },
+                {
+                    networkJob?.join() // 先等校内外判定落定
+                    if (sessionManager.currentAccessMode.value != AccessMode.WEBVPN) null
+                    else HelloApi(sessionManager.ensureSite(HelloSession.SITE_KEY, silent = true)).getProfile()
+                        .takeIf { it.sno.isBlank() || it.sno == id }?.name
+                },
             ) ?: return@launch
             // 途中换了账号，取到的可能是另一个人的
             if (AccountContext.switchEpoch != epoch || activeAccountId != id) return@launch
