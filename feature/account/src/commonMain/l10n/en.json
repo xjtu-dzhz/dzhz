@@ -82,6 +82,7 @@
   "menu_sponsor_subtitle": "Optional support; also available later in Settings",
   "menu_feedback_title": "Feedback Center",
   "menu_feedback_subtitle": "Submit feedback, read replies, and vote without signing in",
+  "menu_feedback_new_replies": "{count, plural, one {# new reply} other {# new replies}}",
   "menu_community_title": "Community",
   "menu_community_subtitle": "Suggestions · Issue reports",
   "menu_settings_subtitle": "Appearance and app preferences",

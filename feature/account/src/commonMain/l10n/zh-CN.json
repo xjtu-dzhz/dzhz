@@ -82,6 +82,7 @@
   "menu_sponsor_subtitle": "自愿支援，之后可在设置中找到",
   "menu_feedback_title": "反馈中心",
   "menu_feedback_subtitle": "不用登录，提反馈、看回复、参与投票",
+  "menu_feedback_new_replies": "{count, plural, one {# 条新回复} other {# 条新回复}}",
   "menu_community_title": "社区",
   "menu_community_subtitle": "提建议 · 报问题",
   "menu_settings_subtitle": "外观及应用偏好",

@@ -32,11 +32,13 @@ data class ScoreMessage(val text: String, val long: Boolean = false)
  * @param source 传 null = 这一端没有 jwapp 会话（`canRefresh` 为 false，只读缓存）；
  * @param jwxt 传 null = 这一端没有教务会话（只出 jwapp 那一份）；
  * @param cache 传 null = 这一端不落盘（每次都真拉）。
+ * @param newGrades 传 null = 这一端不标新成绩。
  */
 class JwappScoreViewModel(
     private val source: JwappScoreSource?,
     private val jwxt: JwxtScoreSupplement?,
     private val cache: JwappScoreCache? = null,
+    private val newGrades: NewGradeMarks? = null,
 ) : ViewModel() {
     private val messageChannel = Channel<ScoreMessage>(Channel.BUFFERED)
     val messages = messageChannel.receiveAsFlow()
@@ -47,6 +49,8 @@ class JwappScoreViewModel(
     var errorText by mutableStateOf<UiText?>(null); private set
     val errorMessage: String? get() = errorText?.resolve()
     var allTermScores by mutableStateOf<List<TermScore>>(emptyList()); private set
+    /** 这次打开时新出的那几门（成绩行 id）。 */
+    var newCourses by mutableStateOf<Set<String>>(emptySet()); private set
     val termList: List<Pair<String, String>> get() = allTermScores.map { it.termCode to it.termName }
     var courseDetails by mutableStateOf<Map<String, ScoreDetail>>(emptyMap()); private set
     /** 正在拉分项的课（成绩行 id）：各课各管自己的标志，先回来的不替别人收起。 */
@@ -130,7 +134,7 @@ class JwappScoreViewModel(
                 return@restart
             }
             try {
-                val grades = fetch(source)
+                val (original, grades) = fetch(source)
                 // 又发了一轮（连拉两次刷新）：这份让给新的那轮落地
                 if (!isCurrent) return@restart
                 scoresLock.withLock {
@@ -139,6 +143,7 @@ class JwappScoreViewModel(
                     allTermScores = merged
                     unfilledScores = grades
                 }
+                newGrades?.let { newCourses = newCourses + it.take(original) }
                 val freshCount = grades.sumOf { it.scoreList.size }
                 when {
                     cachedCount < 0 -> Unit
@@ -182,11 +187,16 @@ class JwappScoreViewModel(
         }
     }
 
-    /** jwapp 成绩和 xscjcx 精确成绩互不依赖，并行拉。 */
-    private suspend fun fetch(source: JwappScoreSource): List<TermScore> = coroutineScope {
-        val jwxt = jwxt ?: return@coroutineScope source.getGrade(null)
-        val precise = async { preciseScores(jwxt) }
-        source.getGrade(null).withPreciseScores(precise.await())
+    /** 这次的标记看过了：离开页面再回来时不再显示。 */
+    fun clearNewCourses() {
+        newCourses = emptySet()
+    }
+
+    /** jwapp 成绩和 xscjcx 精确成绩互不依赖，并行拉。返回 jwapp 原样的一份和替换成精确成绩的一份。 */
+    private suspend fun fetch(source: JwappScoreSource): Pair<List<TermScore>, List<TermScore>> = coroutineScope {
+        val precise = jwxt?.let { async { preciseScores(it) } }
+        val original = source.getGrade(null)
+        original to if (precise == null) original else original.withPreciseScores(precise.await())
     }
 
     private suspend fun preciseScores(jwxt: JwxtScoreSupplement): List<CjcxScore>? = try {

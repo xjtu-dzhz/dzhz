@@ -87,6 +87,26 @@ class JwappScoreViewModelTest {
         assertNull(source.lastTermCode, "整表拉取就是 termCode = null（搬迁前的 body 也是 *）")
     }
 
+    /** 教务补上课程号后标识就变了，和提醒那边对不上。 */
+    @Test
+    fun `认新成绩用移动教务原样的那份，标过一次看完就清`() {
+        val asked = mutableListOf<List<TermScore>>()
+        val marks = NewGradeMarks { terms -> asked += terms; if (asked.size == 1) setOf("SCORE-1") else emptySet() }
+        val vm = JwappScoreViewModel(
+            FakeJwappScoreSource(grades = listOf(coarseGrade)), FakeJwxtScoreSupplement(precise = precise),
+            FakeJwappScoreCache(stored = listOf(coarseGrade)), marks,
+        )
+        assertTrue(awaitIdle(vm))
+        assertEquals("MATH1001", vm.allTermScores.single().scoreList.single().courseCode)
+        assertEquals(listOf(listOf(coarseGrade)), asked)
+        assertEquals(setOf("SCORE-1"), vm.newCourses)
+        vm.load(silent = true)
+        assertTrue(awaitIdle(vm))
+        assertEquals(setOf("SCORE-1"), vm.newCourses, "还在看的时候下拉刷新，标记不消失")
+        vm.clearNewCourses()
+        assertTrue(vm.newCourses.isEmpty())
+    }
+
     @Test
     fun `成绩缓存写完后才展示新成绩`() {
         val writeStarted = CompletableDeferred<Unit>()
