@@ -6,7 +6,6 @@ import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.util.AppJson
-import com.xjtu.toolbox.profile.reloadPersonalSettings
 import com.xjtu.toolbox.ui.PrivateThings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -56,13 +55,13 @@ class KeyValueArchiveImportLedger(
 
 /**
  * 共享（KMP）全量存档导入编排：ZIP 读取 → 自校验 → 账本幂等 → 行数组预检 →
- * 按 `MERGE` / `MIRROR` 规划差异 → 逐步落地并在任一步骤失败或会话切换时回滚 → 记录账本。
+ * 按 `MERGE` / `MIRROR` 规划差异 → 交给 [StoreArchive.apply] 落地 → 记录账本。
  */
 object SharedArchiveImport {
     const val LEDGER_STORE = "archive_import_ledger"
     const val KEY_IDENTITIES = "imported_identities"
-    const val MAX_ZIP_ENTRIES = 2_000
-    const val MAX_ZIP_TOTAL_BYTES = 64L * 1024 * 1024
+    const val MAX_ZIP_ENTRIES = ArchiveZip.MAX_ENTRIES
+    const val MAX_ZIP_TOTAL_BYTES = ArchiveZip.MAX_TOTAL_BYTES
     const val MAX_ARCHIVE_TEXT_BYTES = 32L * 1024 * 1024
 
     /** 档案唯一身份：与 Android / 桌面端保持同一口径。 */
@@ -145,144 +144,21 @@ object SharedArchiveImport {
         }
     }
 
-    /**
-     * 第二步：执行已规划的导入步骤。任一步骤抛错或 [current] 变为 false 时，立即按逆序回滚已执行的修改。
-     * 全部成功后尽力写入账本（账本写入失败不回滚已提交的用户数据）。
-     */
+    /** 第二步：落地，写入和回滚见 [StoreArchive.apply]。成功后尽力写入账本（账本写入失败不回滚已提交的用户数据）。 */
     fun apply(
         planned: SharedArchivePlanOutcome.Planned,
         current: () -> Boolean = { true },
     ): SharedArchiveImportOutcome {
-        if (!current()) return SharedArchiveImportOutcome.Failed(SettingsStrings.current.sharedArchiveImportAccountSessionChangedLocalData)
-
-        val plan = planned.plan
-        val target = planned.target
-        val additions = plan.steps.filterIsInstance<ArchiveImportStep.PutKey>().filter { it.fillOnly }
-        if (additions.isNotEmpty()) {
-            val local = try {
-                target.readStore(additions.first().rawName)?.keys.orEmpty()
-            } catch (_: Exception) {
-                return SharedArchiveImportOutcome.Failed(SettingsStrings.current.sharedArchiveImportCannotVerifyLocalAppearanceSettings)
-            }
-            if (additions.any { AppearanceImport.conflicts(it.key, it.value, local) }) {
-                return SharedArchiveImportOutcome.Failed(SettingsStrings.current.sharedArchiveImportLocalAppearanceSettingsChangedPreview)
+        val result = StoreArchive.apply(planned.plan, planned.target, current)
+        PrivateThings.reload()
+        return when (result) {
+            is ImportResult.Failed -> SharedArchiveImportOutcome.Failed(result.reason)
+            is ImportResult.Ok -> {
+                // 后续再导仍会由业务身份/时间戳去重
+                runCatching { planned.ledger?.record(planned.identity) }
+                SharedArchiveImportOutcome.Imported(planned.identity, result)
             }
         }
-
-        val undo = mutableListOf<ArchiveUndo>()
-        var keysWritten = 0
-        var keysKept = plan.diff.keysKept
-        var keysDeleted = 0
-        var filesWritten = 0
-        var filesDeleted = 0
-        var filesSkipped = plan.diff.filesSkipped
-
-        for (step in plan.steps) {
-            if (!current()) {
-                return failedWithRollback(SettingsStrings.current.sharedArchiveImportAccountSessionChanged, undo, target)
-            }
-            val failure = runCatching {
-                when (step) {
-                    is ArchiveImportStep.PutKey -> {
-                        val before = target.readStore(step.rawName)
-                        val old = before?.keys?.get(step.key)
-                        check(!step.fillOnly || old == null) { SettingsStrings.current.sharedArchiveImportLocalAppearanceSettingsChanged }
-                        undo += if (old == null) {
-                            ArchiveUndo.RemoveKey(step.rawName, step.key)
-                        } else {
-                            ArchiveUndo.RestoreKey(step.rawName, step.key, old, before.writtenAt[step.key])
-                        }
-                        target.putKey(step.rawName, step.key, step.value, step.at)
-                        keysWritten++
-                    }
-                    is ArchiveImportStep.RemoveKey -> {
-                        val before = target.readStore(step.rawName)
-                        val old = before?.keys?.get(step.key)
-                        if (target.removeKey(step.rawName, step.key)) {
-                            keysDeleted++
-                            if (old != null) {
-                                undo += ArchiveUndo.RestoreKey(
-                                    step.rawName,
-                                    step.key,
-                                    old,
-                                    before.writtenAt[step.key],
-                                )
-                            }
-                        } else {
-                            keysKept++
-                        }
-                    }
-                    is ArchiveImportStep.PutFile -> {
-                        val old = target.readFile(step.suffix, step.relPath)
-                        undo += if (old == null) {
-                            ArchiveUndo.RemoveFile(step.suffix, step.relPath)
-                        } else {
-                            ArchiveUndo.RestoreFile(step.suffix, step.relPath, old)
-                        }
-                        target.putFile(step.suffix, step.relPath, step.content)
-                        filesWritten++
-                    }
-                    is ArchiveImportStep.PutBinaryFile -> {
-                        val old = target.readBinaryFile(step.suffix, step.relPath)
-                        undo += if (old == null) {
-                            ArchiveUndo.RemoveFile(step.suffix, step.relPath)
-                        } else {
-                            ArchiveUndo.RestoreBinaryFile(step.suffix, step.relPath, old.copyOf())
-                        }
-                        target.putBinaryFile(step.suffix, step.relPath, step.bytes)
-                        filesWritten++
-                    }
-                    is ArchiveImportStep.RemoveFile -> {
-                        if (ArchiveBinaryPaths.isBinaryRelPath(step.relPath)) {
-                            val old = target.readBinaryFile(step.suffix, step.relPath)
-                            if (old != null && target.removeFile(step.suffix, step.relPath)) {
-                                filesDeleted++
-                                undo += ArchiveUndo.RestoreBinaryFile(step.suffix, step.relPath, old.copyOf())
-                            } else {
-                                filesSkipped++
-                            }
-                        } else {
-                            val old = target.readFile(step.suffix, step.relPath)
-                            if (old != null && target.removeFile(step.suffix, step.relPath)) {
-                                filesDeleted++
-                                undo += ArchiveUndo.RestoreFile(step.suffix, step.relPath, old)
-                            } else {
-                                filesSkipped++
-                            }
-                        }
-                    }
-                    is ArchiveImportStep.WriteRows -> {
-                        undo += target.writeRowsForImport(step)
-                    }
-                }
-            }.exceptionOrNull()
-
-            if (failure != null) {
-                return failedWithRollback(describe(step), undo, target)
-            }
-            if (!current()) {
-                return failedWithRollback(SettingsStrings.current.sharedArchiveImportAccountSessionChanged, undo, target)
-            }
-        }
-
-        if (!current()) {
-            return failedWithRollback(SettingsStrings.current.sharedArchiveImportAccountSessionChanged, undo, target)
-        }
-        // 账本写入失败不影响已提交的用户数据，后续再导仍会由业务身份/时间戳去重。
-        runCatching { planned.ledger?.record(planned.identity) }
-        reloadSettings()
-        return SharedArchiveImportOutcome.Imported(
-            identity = planned.identity,
-            result = ImportResult.Ok(
-                keysWritten = keysWritten,
-                keysKept = keysKept,
-                filesWritten = filesWritten,
-                filesSkipped = filesSkipped,
-                keysDeleted = keysDeleted,
-                filesDeleted = filesDeleted,
-                rows = plan.diff.rows,
-            ),
-        )
     }
 
     /** 规划并立即执行（无交互场景或单元测试便利入口）。 */
@@ -392,68 +268,6 @@ object SharedArchiveImport {
             if (parsed == null) return SettingsStrings.current.sharedArchiveImportCannotDecodeExpectedJsonArray(path)
         }
         return null
-    }
-
-    /** 导入直接改存储，称呼、校区和隐藏开关要重读。 */
-    private fun reloadSettings() {
-        reloadPersonalSettings()
-        PrivateThings.reload()
-    }
-
-    private fun failedWithRollback(
-        reason: String,
-        undo: List<ArchiveUndo>,
-        target: ArchiveImportTarget,
-    ): SharedArchiveImportOutcome.Failed {
-        val unrestored = rollback(undo, target)
-        if (unrestored != 0) reloadSettings()
-        val tail = if (unrestored == 0) {
-            SettingsStrings.current.archiveRollbackAll
-        } else {
-            SettingsStrings.current.archiveRollbackPartial(unrestored)
-        }
-        return SharedArchiveImportOutcome.Failed(SettingsStrings.current.archiveApplyFailed(reason, tail))
-    }
-
-    private fun rollback(undo: List<ArchiveUndo>, target: ArchiveImportTarget): Int {
-        var unrestored = 0
-        undo.asReversed().forEach { op ->
-            val restored = runCatching {
-                when (op) {
-                    is ArchiveUndo.RestoreKey -> {
-                        target.putKey(op.rawName, op.key, op.value, op.at)
-                        true
-                    }
-                    is ArchiveUndo.RemoveKey ->
-                        target.removeKey(op.rawName, op.key) ||
-                            target.readStore(op.rawName)?.keys?.containsKey(op.key) != true
-                    is ArchiveUndo.RestoreFile -> {
-                        target.putFile(op.suffix, op.relPath, op.content)
-                        true
-                    }
-                    is ArchiveUndo.RestoreBinaryFile -> {
-                        target.putBinaryFile(op.suffix, op.relPath, op.bytes)
-                        true
-                    }
-                    is ArchiveUndo.RemoveFile ->
-                        target.removeFile(op.suffix, op.relPath) ||
-                            target.readFile(op.suffix, op.relPath) == null &&
-                            target.readBinaryFile(op.suffix, op.relPath) == null
-                    is ArchiveUndo.Rows -> op.restore(target)
-                }
-            }.getOrDefault(false)
-            if (!restored) unrestored++
-        }
-        return unrestored
-    }
-
-    private fun describe(step: ArchiveImportStep): String = when (step) {
-        is ArchiveImportStep.PutKey -> SettingsStrings.current.archiveStepPutKey(step.rawName, step.key)
-        is ArchiveImportStep.RemoveKey -> SettingsStrings.current.archiveStepRemoveKey(step.rawName, step.key)
-        is ArchiveImportStep.PutFile -> SettingsStrings.current.archiveStepPutFile(step.relPath)
-        is ArchiveImportStep.PutBinaryFile -> SettingsStrings.current.archiveStepPutFile(step.relPath)
-        is ArchiveImportStep.RemoveFile -> SettingsStrings.current.archiveStepRemoveFile(step.relPath)
-        is ArchiveImportStep.WriteRows -> SettingsStrings.current.archiveStepWriteRows(step.relPath)
     }
 
     private fun isArchiveTextEntry(name: String): Boolean =

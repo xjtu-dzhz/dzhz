@@ -28,12 +28,14 @@ import kotlinx.serialization.json.put
  */
 class AgentInsightEngine(
     private val host: AgentHost,
+    /** 结果记在谁名下；后台进程里没有「当前账号」，要自己说。 */
+    private val accountId: () -> String? = AccountContext::activeAccountId,
     private val onAsk: (prompt: String, snapshot: String?) -> Unit = { _, _ -> },
 ) : AgentInsights {
 
     override val available: Boolean get() = true
 
-    private val store get() = keyValueStore(STORE + AccountContext.safeSuffix())
+    private val store get() = keyValueStore(STORE + AccountContext.suffixFor(accountId()))
 
     private val locks = HashMap<String, Mutex>()
     private val locksGuard = Mutex()

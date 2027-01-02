@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.archive.ArchivePaths
-import com.xjtu.toolbox.archive.StoredArchiveZip
+import com.xjtu.toolbox.archive.ArchiveZip
 import com.xjtu.toolbox.jiaocai1.LOCAL_PDF_PREFIX
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.platform.BoundedZip
@@ -73,7 +73,7 @@ class ArchiveImportContractTest {
         assertEquals(2, entries.size)
         assertTrue(entries.getValue("accounts/_2253415556/files/agent_sessions/convo_big.json").contains(large))
 
-        val stored = StoredArchiveZip.encode(
+        val stored = ArchiveZip.encodeText(
             mapOf(
                 "manifest.json" to """{"format":"xjtu-toolbox-archive","version":1}""",
                 "global/files/courses/custom_courses.json" to "[]",

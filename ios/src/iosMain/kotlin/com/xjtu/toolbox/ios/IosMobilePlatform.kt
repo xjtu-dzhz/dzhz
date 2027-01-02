@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.archive.ArchiveZip
 import platform.UIKit.UIScreen
 import platform.LocalAuthentication.LAPolicyDeviceOwnerAuthentication
 import platform.LocalAuthentication.LAContext
@@ -134,7 +135,7 @@ import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.AlbumHandoff
 import com.xjtu.toolbox.platform.BleGatt
-import com.xjtu.toolbox.platform.PermissionResult
+import com.xjtu.toolbox.platform.SystemPermission
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
@@ -143,7 +144,6 @@ import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.plugin.VerifiedWebUiScript
 import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
-import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
@@ -412,7 +412,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             val transport = IosBleGatt()
             return object : KtorBleTransportHandle {
                 override val gatt: BleGatt get() = transport
-                override suspend fun requestPermission(): Boolean = transport.requestPermission() == PermissionResult.Granted
+                override val permission: SystemPermission get() = transport
                 override fun close() = transport.close()
             }
         }
@@ -626,8 +626,8 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             override suspend fun show(notice: DynamicScheduleNotice?, clickUri: String, current: (() -> Boolean)?) = Unit
             override suspend fun openSettings() = openInSafari(platform.UIKit.UIApplicationOpenNotificationSettingsURLString)
             override suspend fun openSceneSettings() = openInSafari(platform.UIKit.UIApplicationOpenSettingsURLString)
-            override suspend fun syncProxyRemindersFromSchedule(
-                courses: List<CourseItem>, termStart: LocalDate?, exams: List<ExamItem>, holidays: Set<LocalDate>,
+            override suspend fun syncExamReminders(
+                exams: List<ExamItem>,
                 nowMs: Long, enabled: Boolean, current: () -> Boolean,
             ) = Unit
         }
@@ -798,7 +798,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     override suspend fun pickZipText(paths: Set<String>): Map<String, String>? {
         val zip = pickIosZip() ?: return null
         return withContext(Dispatchers.IO) {
-            IosZip.decode(zip).filterKeys { it in paths }.mapValues { it.value.decodeToString() }
+            ArchiveZip.decode(zip, iosZipCodec).filterKeys { it in paths }.mapValues { it.value.decodeToString() }
         }
     }
     override suspend fun publicRequest(url: String, form: String?): String =

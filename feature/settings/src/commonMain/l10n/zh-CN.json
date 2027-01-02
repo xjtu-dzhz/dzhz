@@ -635,13 +635,11 @@
   "shared_archive_import_cannot_decode_expected_json_array": "{value} 解不开：不是 JSON 行数组",
   "shared_archive_import_cannot_verify_local_appearance_settings": "无法核对本机外观设置",
   "shared_archive_import_extracted_archive_exceeds_size_limit": "压缩包解压总大小超过上限",
-  "shared_archive_import_local_appearance_settings_changed": "本机外观设置已变更",
   "shared_archive_import_local_appearance_settings_changed_preview": "本机外观设置已变更，请重新预览",
   "store_archive_archive_contains_duplicate_appearance_settings": "存档包含重复的外观设置",
   "store_archive_cannot_read_optional_appearance_settings": "无法读取可选外观设置",
   "system_calendar_panel_create_calendar_file_semester_classes": "生成本学期课表与日程文件，可导入系统日历",
   "system_calendar_panel_import_export": "导入导出",
-  "system_calendar_panel_system_calendar_import": "系统日历与导入",
   "system_calendar_preferences_content_include_titles_times_locations_selected": "按天或按周查课表时，附上所选日程的标题、时间和地点。每次确认后才发给你配置的模型。",
   "system_calendar_preferences_content_no_additional_calendars_available": "系统没有提供可选择的其他日历",
   "system_calendar_preferences_content_no_permission_read_other_calendars": "没有读取其他日历的权限",
@@ -649,5 +647,7 @@
   "system_calendar_preferences_content_select_other_calendars": "选择其他日历",
   "system_calendar_preferences_content_show_device_calendar_events_today": "把手机日历各账户里的日程合进今日、「接下来」、周视图和首页的下一项；只读取，不会改动系统日历",
   "system_calendar_preferences_content_system_requests_access_all_calendars": "系统会请求读取所有日历。这里只读取你勾选的日历和课表范围",
-  "zip_illegal_path": "压缩包包含非法路径"
+  "zip_illegal_path": "压缩包包含非法路径",
+  "archive_zip_too_large": "存档过大",
+  "archive_zip_corrupted": "压缩包已损坏或格式不支持"
 }

@@ -34,12 +34,9 @@ import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.glassSource
-import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberPageGlass
 import io.github.dzhz.ui.glass.reportScrollToTopBar
-import io.github.dzhz.ui.glass.withoutTop
 import io.github.dzhz.ui.input.appSinkFeedback
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -70,7 +67,7 @@ internal fun PluginToolsScreen(
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     var preview by remember { mutableStateOf<PluginToolManifest?>(null) }
 
-    val record = (if (demo) demoRecords() else manager.records).firstOrNull { it.id == pluginId }
+    val record = (if (demo) demoPluginRecords() else manager.records).firstOrNull { it.id == pluginId }
     if (!demo) LaunchedEffect(Unit) { manager.refresh() }
 
     PageScaffold(

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.widget.smart
 
+import kotlinx.datetime.LocalDateTime
+import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.attendance.AttendanceWaterRecord
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
@@ -89,5 +91,18 @@ class SmartArbiterAgendaTest {
         val block = SmartArbiter.candidates(facts(todos = listOf(todo("早就逾期", -600), todo("快截止", 30)))).first()
         assertEquals("快截止", block.title)
         assertEquals(SmartRank.P0, block.rank)
+    }
+
+    @Test
+    fun `下一次重画落在最近的边界上，后天截止的待办不按今天算`() {
+        fun at(hour: Int, minute: Int) = campusEpochMsOf(LocalDateTime(2026, 11, 17, hour, minute))
+        fun next(nowMs: Long, courses: List<WidgetCourse> = emptyList(), todos: List<InboxItem> = emptyList()) =
+            SmartArbiter.nextRefreshAt(SmartFacts(nowMinute = 0, nowMs = nowMs, courses = courses, todos = todos))
+
+        assertEquals(at(9, 40), next(at(9, 30), courses = listOf(meeting)), "课前提醒起点")
+        assertEquals(at(11, 0), next(at(9, 30)), "午饭开始")
+        val later = InboxItem(id = "a", category = InboxCategories.LMS, source = "", title = "", expiresAt = at(9, 45) + 2 * 86_400_000L)
+        assertEquals(at(11, 0), next(at(9, 30), todos = listOf(later)))
+        assertEquals(at(0, 0) + 86_400_000L, next(at(23, 50)), "跨天")
     }
 }

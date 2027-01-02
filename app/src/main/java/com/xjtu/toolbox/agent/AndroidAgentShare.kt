@@ -141,7 +141,7 @@ private fun readSharedDocument(context: Context, uri: Uri, name: String, kind: S
         val text = AgentDocReader.officeText("x.$kind", bytes, com.xjtu.toolbox.platform.JvmZipCodec) ?: return SharedDocument.Unreadable
         return SharedDocument.Read(SharedText(title, text))
     }
-    val pdf = AgentPdfReader.shared(context, bytes, MAX_CHARS, imageRoom.coerceAtLeast(0))
+    val pdf = AndroidPdf.shared(context, bytes, MAX_CHARS, imageRoom.coerceAtLeast(0))
     if (pdf.text.isNotEmpty()) return SharedDocument.Read(SharedText(title, pdf.text))
     if (imageRoom <= 0) return SharedDocument.NoImageRoom
     val account = AccountContext.activeAccountId

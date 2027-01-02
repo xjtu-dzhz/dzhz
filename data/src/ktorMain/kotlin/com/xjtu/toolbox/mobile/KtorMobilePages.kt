@@ -134,6 +134,7 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.faculty.FacultyDirectSource
 import com.xjtu.toolbox.faculty.FacultyKtor
 import com.xjtu.toolbox.faculty.FacultyScreen
+import com.xjtu.toolbox.feedback.BulletinFeedbackPolls
 import com.xjtu.toolbox.feedback.FeedbackScreen
 import com.xjtu.toolbox.feedback.FeedbackStore
 import com.xjtu.toolbox.game.GamesScreen
@@ -487,7 +488,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
                     onOpenUrl = { url -> context.workspace.openPublicLink(browserPublicActionUrl(url, context.workspace.vpn)) },
                     onBack = context.back,
                     onOpenCommunity = if (context.isDemo) null else openCommunity,
-                    polls = remember { ktorFeedbackPolls() },
+                    polls = remember { BulletinFeedbackPolls(context.platform.appVersion, context.platform.appVersionCode) },
                     store = if (context.isDemo) FeedbackStore.demo else FeedbackStore,
                 )
             }

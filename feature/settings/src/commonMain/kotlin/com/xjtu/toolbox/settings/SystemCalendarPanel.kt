@@ -84,36 +84,3 @@ fun SystemCalendarPanelContent(
         }
     }
 }
-
-/** 系统日历偏好和导入导出独立弹层。选择的文件只交给共享导入预览。 */
-@Composable
-fun SystemCalendarPanel(
-    onIcs: (String) -> Unit,
-    onDismiss: () -> Unit,
-    rememberPicker: @Composable (onLoaded: (String) -> Unit) -> IcsPicker,
-    onExport: (() -> Unit)? = null,
-    preferences: @Composable () -> Unit = {},
-) {
-    var visible by remember { mutableStateOf(true) }
-    var picked by remember { mutableStateOf<String?>(null) }
-    var pendingExport by remember { mutableStateOf(false) }
-    ElementSheet(
-        visible = visible,
-        onDismissRequest = { visible = false },
-        onDismissed = {
-            onDismiss()
-            picked?.let(onIcs)
-            if (pendingExport) onExport?.invoke()
-        },
-        anchor = null,
-        title = if (onExport != null) SettingsStrings.current.menuCalendarIo else SettingsStrings.current.systemCalendarPanelSystemCalendarImport,
-    ) {
-        SystemCalendarPanelContent(
-            onIcs = { picked = it },
-            onDismiss = { visible = false },
-            rememberPicker = rememberPicker,
-            onExport = onExport?.let { { pendingExport = true } },
-            preferences = preferences,
-        )
-    }
-}

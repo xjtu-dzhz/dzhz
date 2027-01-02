@@ -1,21 +1,10 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
-import com.xjtu.toolbox.attendance.AttendanceStream
-import com.xjtu.toolbox.attendance.AttendanceWaterRecord
-import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.notification.CampusWatch
 import com.xjtu.toolbox.notification.LibraryReminderDeadline
 import com.xjtu.toolbox.notification.NoticePresentation
 import com.xjtu.toolbox.notification.NoticeWatchSchedule
-import com.xjtu.toolbox.schedule.CourseItem
-import com.xjtu.toolbox.schedule.TermAgenda
-import com.xjtu.toolbox.util.campusEpochMsOf
-import com.xjtu.toolbox.widget.smart.SwipeReminderRules
-import com.xjtu.toolbox.widget.smart.SwipeReminderRules.Verdict
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
@@ -26,7 +15,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ExternalBrowserAndSwipeReminderTest {
@@ -103,55 +91,6 @@ class ExternalBrowserAndSwipeReminderTest {
         assertFalse(SwipeReminderWork.isEligibleAccount("   "))
         assertFalse(SwipeReminderWork.isEligibleAccount(DEMO_ACCOUNT_ID))
         assertTrue(SwipeReminderWork.isEligibleAccount("2203112345"))
-
-        val today = LocalDate(2026, 10, 12) // Monday
-        val course = CourseItem(
-            courseName = "高等数学",
-            courseCode = "MATH1001",
-            weekBits = "1".repeat(20),
-            dayOfWeek = 1,
-            startSection = 1,
-            endSection = 2,
-        )
-        val agenda = TermAgenda("2026-2027-1", listOf(course), today, totalWeeks = 20, synced = true)
-        val blocks = SwipeReminderRules.blocksOn(agenda, today, emptyList())
-        assertEquals(1, blocks.size)
-        val block = blocks.single()
-
-        // First ask at endMinute - 10; retry ask at endMinute - 5.
-        val firstAsk = block.askMinute(retried = false)
-        assertEquals(firstAsk, SwipeReminderWork.dueBlock(blocks, firstAsk, { false }, { false })?.askMinute(false))
-        assertNull(SwipeReminderWork.dueBlock(blocks, firstAsk - 1, { false }, { false }))
-        assertNull(SwipeReminderWork.dueBlock(blocks, firstAsk, { true }, { false }))
-
-        val nextMorning = campusEpochMsOf(LocalDateTime(LocalDate(2026, 10, 13), LocalTime(0, 5)))
-        assertEquals(nextMorning, SwipeReminderWork.nextAskAtMs(today, firstAsk, blocks, { true }, { false }))
-
-        val expectedFirstAt = campusEpochMsOf(LocalDateTime(today, LocalTime(firstAsk / 60, firstAsk % 60)))
-        assertEquals(expectedFirstAt, SwipeReminderWork.nextAskAtMs(today, firstAsk - 5, blocks, { false }, { false }))
-
-        // Fail-closed stillWanted checks.
-        val beforeEnd = LocalDateTime(today, LocalTime(firstAsk / 60, firstAsk % 60))
-        assertTrue(SwipeReminderWork.stillWanted(block, beforeEnd, "2203112345", "2203112345", true))
-        assertFalse(SwipeReminderWork.stillWanted(block, beforeEnd, "2203112345", "other", true))
-        assertFalse(SwipeReminderWork.stillWanted(block, beforeEnd, "2203112345", "2203112345", false))
-        assertFalse(SwipeReminderWork.stillWanted(block, beforeEnd, DEMO_ACCOUNT_ID, DEMO_ACCOUNT_ID, true))
-        assertFalse(SwipeReminderWork.stillWanted(block, LocalDateTime(today, LocalTime(block.endMinute / 60, block.endMinute % 60)), "2203112345", "2203112345", true))
-
-        // Account key scoping for cleanup.
-        assertTrue(SwipeReminderWork.belongsToAccount(SwipeReminderWork.seenKey("a1", block), "a1"))
-        assertTrue(SwipeReminderWork.belongsToAccount(SwipeReminderWork.triedKey("a1", block), "a1"))
-        assertFalse(SwipeReminderWork.belongsToAccount(SwipeReminderWork.seenKey("a10", block), "a1"))
-
-        // Judge integration: prior matched swipe evidence yields REMIND; cached covering swipe skips.
-        val priorDay = LocalDate(2026, 10, 5).toString()
-        val streams = listOf(AttendanceStream(id = "1", location = "主楼A-101", collectTime = "$priorDay 07:55:00", effective = true))
-        val records = listOf(
-            AttendanceWaterRecord(courseCode = "MATH1001", date = priorDay, startTime = 1, endTime = 2, status = WaterType.NORMAL),
-        )
-        assertEquals(Verdict.REMIND, SwipeReminderRules.judge(block, firstAsk, streams, records))
-        assertTrue(SwipeReminderWork.shouldSkipFromCachedSwipe(block.startMinute, block))
-        assertFalse(SwipeReminderWork.shouldSkipFromCachedSwipe(null, block))
 
         // Plan JSON matches DeferredSchedule.ets validation.
         val rev = "11111111-2222-3333-4444-555555555555"

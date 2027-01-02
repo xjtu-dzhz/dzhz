@@ -201,11 +201,6 @@ interface AgentPdfRequest {
   maxWidth?: number
 }
 
-interface AgentPdfHead {
-  page: number
-  head: string
-}
-
 interface AgentPdfHit {
   page: number
   count: number
@@ -309,39 +304,6 @@ function extractSnippet(text: string, query: string): string {
   const start = Math.max(0, idx - 40)
   const end = Math.min(text.length, idx + query.length + 60)
   return text.slice(start, end).replace(/\s+/g, ' ').trim().slice(0, 120)
-}
-
-async function runAgentPdfInfo(doc: pdfService.PdfDocument, total: number, active: () => boolean): Promise<string> {
-  const canText = deviceInfo.sdkApiVersion >= 23
-  const headCount = Math.min(total, maxAgentHeadPages)
-  const heads: AgentPdfHead[] = []
-  const blankPages: number[] = []
-  for (let p = 1; p <= headCount; p++) {
-    checkedActive(active)
-    if (!canText) {
-      blankPages.push(p)
-      continue
-    }
-    const text = readAgentPageText(doc, p)
-    const lines = text.split(/\r?\n/)
-    let head = ''
-    for (let i = 0; i < lines.length; i++) {
-      const candidate = lines[i].trim()
-      if (candidate.length > 0) {
-        head = candidate.slice(0, 40)
-        break
-      }
-    }
-    if (head.length === 0) blankPages.push(p)
-    else heads.push({ page: p, head: head })
-  }
-  return JSON.stringify({
-    pageCount: total,
-    textAvailable: canText,
-    heads: heads,
-    blankPages: blankPages,
-    truncated: total > headCount
-  })
 }
 
 function runAgentPdfText(
@@ -587,9 +549,7 @@ export class AgentPdfSessions {
     active: () => boolean): Promise<string> {
     switch (req.action) {
       case 'count':
-        return JSON.stringify({ pageCount: total })
-      case 'info':
-        return await runAgentPdfInfo(doc, total, active)
+        return JSON.stringify({ pageCount: total, textAvailable: deviceInfo.sdkApiVersion >= 23 })
       case 'text':
         return runAgentPdfText(doc, total, req.pages, active)
       case 'search':

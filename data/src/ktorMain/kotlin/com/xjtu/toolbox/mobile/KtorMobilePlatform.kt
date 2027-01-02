@@ -71,13 +71,13 @@ import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.platform.AlbumHandoff
 import com.xjtu.toolbox.platform.BleGatt
+import com.xjtu.toolbox.platform.SystemPermission
 import com.xjtu.toolbox.plugin.MobilePluginHost
 import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.plugin.PluginWebTarget
 import com.xjtu.toolbox.plugin.VerifiedWebUiScript
 import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
-import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
@@ -224,7 +224,7 @@ internal interface KtorShortcutsBridge {
 
 internal interface KtorBleTransportHandle {
     val gatt: BleGatt
-    suspend fun requestPermission(): Boolean
+    val permission: SystemPermission
     fun close()
 }
 
@@ -236,6 +236,8 @@ internal interface KtorGameSurfaceHandle {
 
 internal interface KtorGameBridge {
     fun setAudioForeground(active: Boolean)
+    /** 见 [com.xjtu.toolbox.game.net.MobileOnlineLobby] 的 `grantOnce`。 */
+    val bluetoothGrantOnce: Boolean get() = false
     fun createBleGatt(): KtorBleTransportHandle
     fun createNearLink(): KtorBleTransportHandle? = null
     suspend fun hopLandmarks(): List<ImageBitmap>
@@ -335,11 +337,8 @@ internal interface KtorScheduleNotificationsHandle {
     suspend fun show(notice: DynamicScheduleNotice?, clickUri: String, current: (() -> Boolean)?)
     suspend fun openSettings()
     suspend fun openSceneSettings()
-    suspend fun syncProxyRemindersFromSchedule(
-        courses: List<CourseItem>,
-        termStart: LocalDate?,
+    suspend fun syncExamReminders(
         exams: List<ExamItem>,
-        holidays: Set<LocalDate>,
         nowMs: Long,
         enabled: Boolean,
         current: () -> Boolean,

@@ -174,12 +174,11 @@ class WeeklyReportAndBriefRulesTest {
     fun schedulingBudgetAndOnceGuardWorkPerAccount() {
         assertEquals(PidaiTaskBudget.DAILY_BUDGET, PidaiBriefRules.DAILY_BUDGET)
 
-        assertFalse(PidaiBriefRules.shouldSchedule("", ProactiveLevel.STANDARD, hasTasks = true))
-        assertFalse(PidaiBriefRules.shouldSchedule(DEMO_ACCOUNT_ID, ProactiveLevel.STANDARD, hasTasks = true))
-        assertFalse(PidaiBriefRules.shouldSchedule(accountA, ProactiveLevel.OFF, hasTasks = false))
-        assertTrue(PidaiBriefRules.shouldSchedule(accountA, ProactiveLevel.OFF, hasTasks = true))
-        assertTrue(PidaiBriefRules.shouldSchedule(accountA, ProactiveLevel.LOW, hasTasks = false))
-        assertTrue(PidaiBriefRules.shouldSchedule(accountA, ProactiveLevel.STANDARD, hasTasks = false))
+        assertFalse(PidaiBriefRules.shouldSchedule("", ProactiveLevel.STANDARD))
+        assertFalse(PidaiBriefRules.shouldSchedule(DEMO_ACCOUNT_ID, ProactiveLevel.STANDARD))
+        assertFalse(PidaiBriefRules.shouldSchedule(accountA, ProactiveLevel.OFF))
+        assertTrue(PidaiBriefRules.shouldSchedule(accountA, ProactiveLevel.LOW))
+        assertTrue(PidaiBriefRules.shouldSchedule(accountA, ProactiveLevel.STANDARD))
 
         assertFalse(PidaiBriefRules.hasRunToday(accountA, PidaiBriefRules.Kind.MORNING, "2026-04-19"))
         assertTrue(PidaiBriefRules.markOnce(accountA, PidaiBriefRules.Kind.MORNING, "2026-04-19"))

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.theme.strong
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.controls.Text
@@ -111,6 +112,7 @@ private fun NoticeSourceSheet(
     }
     BackHandler(enabled = show) { close() }
     RoundSheet(
+        halfFirst = false,
         show = show,
         title = SettingsStrings.current.settingsNoticeSources,
         onDismissRequest = ::close,
@@ -135,7 +137,7 @@ private fun NoticeSourceSheet(
                 ) {
                     Text(
                         category.displayName,
-                        style = DzhzTheme.type.body,
+                        style = DzhzTheme.type.small.strong,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
@@ -161,7 +163,7 @@ private fun NoticeSourceSheet(
 
             Text(
                 SettingsStrings.current.settingsKeywordOnly,
-                style = DzhzTheme.type.body,
+                style = DzhzTheme.type.small.strong,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 20.dp, bottom = 4.dp)
             )

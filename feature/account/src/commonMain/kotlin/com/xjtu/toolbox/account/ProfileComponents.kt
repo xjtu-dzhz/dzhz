@@ -11,12 +11,7 @@ import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.controls.Tag
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Settings
-import io.github.dzhz.ui.adaptive.readableWidth
-import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -70,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.l10n.AccountStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.rememberSeamlessOpen
-import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.lists.PreferenceSpec
@@ -295,69 +289,4 @@ fun ProfileFeedbackRow(tint: Color, onNavigate: (AppRoute) -> Unit) {
         Icons.Default.Feedback, tint, strings.menuFeedbackTitle, subtitle = strings.menuFeedbackSubtitle,
         onClick = { onNavigate(AppRoute.Feedback) }, route = AppRoute.Feedback,
     )
-}
-
-/** Profile layout for hosts with an account summary and the common actions. */
-@Composable
-fun AccountProfileContent(
-    name: String,
-    accountId: String,
-    subtitle: String?,
-    accountCount: Int,
-    bottomPadding: androidx.compose.ui.unit.Dp,
-    onNavigate: (AppRoute) -> Unit,
-    topPadding: androidx.compose.ui.unit.Dp = 0.dp,
-    /** 演示账号不显示投喂入口。 */
-    sponsor: Boolean = false,
-    avatar: ImageBitmap? = null,
-    avatarVersion: Int = 0,
-    onAvatarClick: (() -> Unit)? = null,
-    extra: @Composable ColumnScope.() -> Unit = {},
-) {
-    val strings = AccountStrings.current
-    val commonStrings = CommonStrings.current
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier
-                .readableWidth()
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = topPadding + 12.dp, end = 16.dp, bottom = bottomPadding + 56.dp),
-            verticalArrangement = Arrangement.spacedBy(PROFILE_GAP),
-        ) {
-            ProfileHeroCard(
-                isLoggedIn = accountId.isNotEmpty(),
-                name = name,
-                subtitle = listOfNotNull(accountId.takeIf { it != name }, subtitle).joinToString("\n"),
-                tags = emptyList(),
-                avatar = avatar,
-                avatarVersion = avatarVersion,
-                onClick = { onNavigate(AppRoute.Accounts) },
-                onAvatarClick = onAvatarClick,
-            )
-            ProfileMenuGroup {
-                ProfileAccountsRow(Color(0xFF5C6BC0), accountCount, onNavigate)
-                SectionDivider()
-                ProfileDownloadsRow(Color(0xFFFFA726), null, onNavigate)
-                SectionDivider()
-                ProfileTipsRow(Color(0xFFFFA726), onNavigate)
-            }
-            ProfileMenuGroup {
-                ProfileFeedbackRow(Color(0xFF42A5F5), onNavigate)
-                SectionDivider()
-                ProfileMenuRow(
-                    Icons.Default.Forum, Color(0xFF26A69A), strings.menuCommunityTitle, subtitle = strings.menuCommunitySubtitle,
-                    onClick = { onNavigate(AppRoute.Community) }, route = AppRoute.Community,
-                )
-            }
-            ProfileMenuGroup {
-                ProfileMenuRow(
-                    Icons.Default.Settings, Color(0xFF7E57C2), commonStrings.settings, subtitle = strings.menuSettingsSubtitle,
-                    onClick = { onNavigate(AppRoute.Settings) }, route = AppRoute.Settings,
-                )
-            }
-            if (sponsor) ProfileSponsorOnce(Color(0xFFFFA726), onNavigate)
-            extra()
-        }
-    }
 }

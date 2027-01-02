@@ -129,7 +129,7 @@ object AppServices {
                     features = listOf(s.appServiceVenueFeature0)),
                 AppService(AppRoute.Fitness, s.appServiceFitnessTitle, s.appServiceFitnessSubtitle, ServiceCategory.LIFE,
                     listOf("体测", "体测查询", "体育", "体能", "体育课程", "选课", "乐跑", "跑步记录", "fitness"), // l10n-ignore
-                    features = listOf(s.appServiceFitnessFeature0, s.appServiceFitnessFeature1, s.appServiceFitnessFeature2, s.appServiceFitnessFeature3)),
+                    features = listOf(s.appServiceFitnessFeature0, s.appServiceFitnessFeature1, s.appServiceFitnessFeature2, s.appServiceFitnessFeature3, s.appServiceFitnessFeature4)),
                 AppService(AppRoute.YellowPage, s.appServiceYellowPageTitle, s.appServiceYellowPageSubtitle, ServiceCategory.LIFE, listOf("黄页", "电话", "分机")), // l10n-ignore
                 AppService(AppRoute.CampusMap(), s.appServiceCampusMapTitle, s.appServiceCampusMapSubtitle, ServiceCategory.LIFE,
                     listOf("地图", "导航", "路线", "定位", "教学楼", "在哪", "怎么走", "map"), // l10n-ignore

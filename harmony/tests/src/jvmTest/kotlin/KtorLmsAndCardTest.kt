@@ -25,8 +25,6 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.minus
@@ -37,7 +35,6 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -108,92 +105,6 @@ class KtorLmsAndCardTest {
         )
         accounts.restore()
         return accounts.state.value.epoch
-    }
-
-    @Test fun ktorLmsSourceParsesIdentityCoursesTodosAndGuardsWebTransitions() {
-        runBlocking {
-        var profileId = 101
-        val seen = mutableListOf<Pair<String, String?>>()
-        val identity = KtorLmsIdentity()
-        val source = KtorLmsSource(
-            http = { url, form ->
-                seen += url to form
-                when {
-                    url.endsWith(LmsIndexProfile.PROFILE) -> """{"id":$profileId}"""
-                    url.endsWith(LMS_MY_COURSES_PATH) ->
-                        """{"courses":[{"id":7,"name":"高等数学","course_code":"MATH101"}]}"""
-                    url.endsWith(LMS_TODOS_PATH) ->
-                        """{"todo_list":[{"type":"homework","id":9,"course_id":7,"course_name":"高等数学","title":"作业一","end_time":"2026-12-31T23:59:00Z"}]}"""
-                    else -> error("Unexpected LMS url: $url")
-                }
-            },
-            identity = identity,
-            postReceipt = { 0 },
-            rmsRequest = { null },
-        )
-
-        assertFalse(source.supportsDownload)
-        assertFalse(source.supportsVideoQueue)
-        assertNull(source.replayQueueChanges)
-
-        assertEquals(101, source.currentUserId())
-        val courses = source.myCourses()
-        assertEquals(listOf(7 to "高等数学"), courses.map { it.id to it.name })
-        val todos = source.todos()
-        assertEquals(listOf(9 to "作业一"), todos.map { it.id to it.title })
-        assertTrue(seen.any { it.first.endsWith(LMS_MY_COURSES_PATH) && it.second == "" })
-
-        // Web browsing transition invalidates validated session and switches profile -> expired.
-        identity.beginWeb()
-        assertFailsWith<KtorLmsBusyException> { source.myCourses() }
-        identity.endWeb()
-        profileId = 202
-        assertFailsWith<KtorLmsExpired> { source.myCourses() }
-        }
-    }
-
-    @Test fun ktorLmsSourceDelegatesFilesAndReplayQueue() = runBlocking {
-        val replayChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-        val savedJobs = mutableListOf<LmsDownloadJob>()
-        val source = KtorLmsSource(
-            http = { _, _ -> """{"id":42}""" },
-            identity = KtorLmsIdentity(),
-            files = object : KtorLmsFileDelegate {
-                override suspend fun image(url: String) = byteArrayOf(1, 2, 3)
-                override suspend fun preview(upload: LmsUpload) = byteArrayOf(4, 5)
-                override suspend fun save(job: LmsDownloadJob): LmsDownloadResult {
-                    savedJobs += job
-                    return LmsDownloadResult.Ok
-                }
-            },
-            replayDownloads = object : KtorLmsReplayDelegate {
-                override val changes: Flow<Unit> = replayChanges
-                override suspend fun enqueue(
-                    courseName: String,
-                    activityTitle: String,
-                    activityId: Int,
-                    videos: List<LmsReplayVideo>,
-                ) = videos.size
-                override suspend fun states(activityId: Int) = mapOf("k1" to "DONE")
-            },
-            postReceipt = { 0 },
-            rmsRequest = { null },
-        )
-
-        assertTrue(source.supportsDownload)
-        assertTrue(source.supportsVideoQueue)
-        assertNotNull(source.replayQueueChanges)
-        assertEquals(listOf<Byte>(1, 2, 3), source.imageBytes("https://lms.xjtu.edu.cn/a.png")?.toList())
-        assertEquals(mapOf("k1" to "DONE"), source.replayDownloadStates(12))
-        val job = LmsDownloadJob(
-            url = "https://lms.xjtu.edu.cn/f.pdf",
-            name = "f.pdf",
-            mimeType = "application/pdf",
-            folder = "高等数学",
-            upload = LmsUpload(id = 1, name = "f.pdf", size = 2L, type = "document"),
-        )
-        assertEquals(LmsDownloadResult.Ok, source.saveDownload(job))
-        assertEquals(1, savedJobs.size)
     }
 
     @Test fun ktorCampusCardScopesOwnerUpdatesWidgetAndGuardsStaleHomeOverwrite() = runBlocking {

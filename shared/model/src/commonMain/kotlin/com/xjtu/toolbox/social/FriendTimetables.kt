@@ -56,7 +56,7 @@ class FriendTimetables private constructor(
         .orEmpty()
 
     fun all(): List<FriendTimetable> = synchronizedBlock(lock) {
-        if (current()) read(suffix()).takeIf { current() }.orEmpty() else emptyList()
+        if (current()) read(suffix()) else emptyList()
     }
 
     fun save(name: String, term: String, courses: List<CourseItem>): FriendTimetable? = synchronizedBlock(lock) {
@@ -69,16 +69,14 @@ class FriendTimetables private constructor(
             "f$next"
         }
         val entry = FriendTimetable(id, name, term, courses)
-        if (!current()) return@synchronizedBlock null
         write(key, list.filterNot { it.id == id } + entry)
-        entry.takeIf { current() }
+        entry
     }
 
     fun delete(id: String) = synchronizedBlock(lock) {
         if (!current()) return@synchronizedBlock
         val key = suffix()
         val remaining = read(key).filterNot { it.id == id }
-        if (!current()) return@synchronizedBlock
         write(key, remaining)
         if (store.getString("overlay$key") == id) store.putString("overlay$key", null)
     }

@@ -14,13 +14,9 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.util.campusDateTimeOf
-import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.widget.*
 import com.xjtu.toolbox.widget.smart.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
 import kotlinx.datetime.plus
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
@@ -28,12 +24,6 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 private const val DESK_CONFIRMED_AT = com.xjtu.toolbox.notification.LibraryReminderWork.DESK_CONFIRMED_AT
-private val SMART_MEALS = listOf(
-    6 * 60 + 30 to 9 * 60,
-    11 * 60 to 13 * 60 + 30,
-    17 * 60 to 19 * 60 + 30,
-)
-
 internal fun smartPrefs(owner: String) = keyValueStore("widget_smart" + AccountContext.scheduleSuffix(owner))
 internal fun clearSmartCard(owner: String) = smartPrefs(owner).clear()
 
@@ -112,36 +102,6 @@ internal fun saveLibraryTimer(owner: String?, timer: LibraryBookingTimer?) {
         }
     }
     Host.post("updateForms", "SmartCard")
-}
-
-private fun nextSmartRefreshAt(nowMs: Long, facts: SmartFacts): Long {
-    val today = campusDateTimeOf(nowMs).date
-    val dayStartMs = campusEpochMsOf(LocalDateTime(today, LocalTime(0, 0)))
-    val midnightMs = campusEpochMsOf(LocalDateTime(today.plus(1, DateTimeUnit.DAY), LocalTime(0, 0)))
-    val minuteBoundaries = buildList {
-        facts.courses.forEach {
-            add(it.startMinute - SmartArbiter.NEXT_CLASS_HORIZON_MIN)
-            add(it.startMinute - SmartArbiter.CLASS_LEAD_MIN)
-            add(it.startMinute)
-            add(SmartArbiter.attendanceEndMinute(it))
-            add(it.endMinute)
-        }
-        SMART_MEALS.forEach { (start, end) -> add(start); add(end) }
-    }.map { dayStartMs + it * 60_000L }
-    val todoBoundaries = facts.todos.flatMap { todo ->
-        if (todo.expiresAt <= 0L) emptyList()
-        else listOf(
-            todo.expiresAt - SmartArbiter.TODO_P1_MIN * 60_000L,
-            todo.expiresAt - SmartArbiter.TODO_P0_MIN * 60_000L,
-            todo.expiresAt,
-        )
-    }
-    val seatBoundary = facts.studySeat?.untilMinute?.takeIf { it in 0..1439 }?.let {
-        listOf(dayStartMs + it * 60_000L)
-    }.orEmpty()
-    return (minuteBoundaries + todoBoundaries + seatBoundary + midnightMs)
-        .filter { it > nowMs }
-        .minOrNull() ?: midnightMs
 }
 
 private fun facts(owner: String?, at: Long, calendar: FormCalendar? = null): SmartFacts {
@@ -226,7 +186,7 @@ internal fun smartForm(name: String, calendar: FormCalendar = FormCalendar()): J
     return buildJsonObject {
         put("hint", plan.hint.orEmpty())
         put("wide", plan.form == SmartLayout.Form.WIDE)
-        put("nextChangeMs", nextSmartRefreshAt(now, data) - now)
+        put("nextChangeMs", SmartArbiter.nextRefreshAt(data) - now)
         putJsonArray("blocks") {
             plan.blocks.forEach { line ->
                 val block = line.block

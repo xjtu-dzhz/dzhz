@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,14 +46,8 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
-import com.xjtu.toolbox.fitness.CampusSportsSource
-import com.xjtu.toolbox.fitness.FitnessScore
-import com.xjtu.toolbox.fitness.FitnessSource
-import com.xjtu.toolbox.fitness.FitnessYear
 import com.xjtu.toolbox.fitness.SportsRunWeb
-import com.xjtu.toolbox.fitness.SportsTerm
 import com.xjtu.toolbox.home.HomeStatStore
-import com.xjtu.toolbox.home.fitnessHomeStat
 import com.xjtu.toolbox.liveview.CampusLiveActivityPolicy
 import com.xjtu.toolbox.mobile.KtorCampusLiveActivity
 import com.xjtu.toolbox.mobile.KtorNoDemoPage
@@ -86,12 +79,10 @@ import kotlin.math.abs
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.datetime.LocalDate
 
 private val OLED_UNLOCK_DRAG_DP = 120.dp
 
-/** 鸿蒙端校园体育适配层：复用 `:feature:campus` 的 [SharedCampusSportsScreen]，保留防误触黑屏、后台定位实验桥与实况窗。 */
+/** iOS、鸿蒙的校园体育：页面在公共层，这里接数据和办理记录。实时乐跑的防误触黑屏、后台定位和实况窗只有鸿蒙用到。 */
 @Composable
 internal fun KtorCampusSportsPage(context: KtorPageContext) {
     if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorSportsTitleHome, context)
@@ -107,141 +98,70 @@ private fun KtorCampusSportsContent(
 ) {
     val sports = remember(workspace) { KtorSports(workspace.accounts, workspace.epoch) }
     val plugins = rememberKtorPlugins(context)
-    val authExpiry = LocalAuthExpiry.current
-    val scope = rememberCoroutineScope()
     val dataStrings = DataStrings.current
     val commonStrings = CommonStrings.current
-
-    val calendar = remember(workspace) {
-        SportsScheduleCalendar(
+    val page = remember(workspace) {
+        MobileFitnessPage(
+            account = workspace.accountId,
+            epoch = workspace.epoch,
             cache = workspace.cache,
-            source = { workspace.accounts.timetable(workspace.epoch, interactive = false) },
-            isCurrent = { workspace.isCurrent() },
+            teaching = { workspace.accounts.timetable(workspace.epoch, interactive = false) },
+            current = workspace::isCurrent,
+            navigate = context.open,
+            publish = { HomeStatStore(workspace.cache).push(AppRoute.Fitness, it) },
         )
     }
-
-    var activeRunEntry by remember(workspace) { mutableStateOf<String?>(null) }
-    var startingRun by remember(workspace) { mutableStateOf(false) }
     var bgBridgeEnabled by remember(workspace) { mutableStateOf(workspace.platform.sportsBgLocationBridgeEnabled()) }
     var confirmEnableBgBridge by remember { mutableStateOf(false) }
+    val disableBgBridge = {
+        workspace.platform.setSportsBgLocationBridgeEnabled(false)
+        bgBridgeEnabled = false
+    }
+    val liveRun = workspace.platform.supportsLiveSportsRun
 
-    val startLiveRun: () -> Unit = {
-        if (!startingRun) {
-            startingRun = true
-            scope.launch {
-                try {
-                    val result = sports.runEntry(workspace.accountId)
-                    if (!workspace.isCurrent()) return@launch
-                    result.fold(
-                        onSuccess = { entry -> activeRunEntry = entry },
-                        onFailure = { err -> showFailure(err.message ?: dataStrings.ktorActionFailedRetry) },
-                    )
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (e: Exception) {
-                    if (e is SessionExpiredFailure) {
-                        authExpiry.onAuthExpired(AppRoute.Fitness, context.back)
-                    } else {
-                        showFailure(FriendlyError.of(e, dataStrings.ktorSportsStartRunAction))
-                    }
-                } finally {
-                    startingRun = false
-                }
+    CampusSportsPages(
+        source = sports.sports,
+        fitnessSource = sports.fitness,
+        accountKey = page.accountKey,
+        // 与原来存办理记录的名字相同，没核对完的接着能用
+        writeStore = remember(workspace) { SportsWriteStore(KeyValueSportsWriteJournal(workspace.accountId)) },
+        onBack = context.back,
+        onOpenWeb = page::openWeb,
+        onScoreLoaded = page::scoreLoaded,
+        loadTermStart = page.calendar::start,
+        enrollYear = { runCatching { workspace.platform.enrollYearOf(workspace.epoch, workspace.accountId) }.getOrNull() },
+        liveRun = if (!liveRun) null else ({ onClose ->
+            KtorSportsRunEntry(workspace, sports, context, onClose) { entry ->
+                KtorSportsRunView(
+                    workspace = workspace,
+                    entry = entry,
+                    readWebUi = { runCatching { plugins.readSportsRunUi() }.getOrNull() },
+                    bgBridgeEnabled = bgBridgeEnabled,
+                    onRequestEnableBgBridge = { confirmEnableBgBridge = true },
+                    onDisableBgBridge = disableBgBridge,
+                    onOpenWebFallback = { page.openWeb(SportsRunWeb.ORIGIN) },
+                    onClose = onClose,
+                )
             }
-        }
-    }
-
-    val openPortalWeb: () -> Unit = {
-        context.open(AppRoute.Browser(SportsRunWeb.ORIGIN))
-    }
-
-    val onToggleBgBridge: (Boolean) -> Unit = { enabled ->
-        if (enabled) confirmEnableBgBridge = true
-        else {
-            workspace.platform.setSportsBgLocationBridgeEnabled(false)
-            bgBridgeEnabled = false
-        }
-    }
-
-    val latestEntry by rememberUpdatedState(activeRunEntry)
-    val latestBgEnabled by rememberUpdatedState(bgBridgeEnabled)
-    val latestNote by rememberUpdatedState(dataStrings.ktorSportsDirLiveRunNote)
-    val latestStart by rememberUpdatedState(startLiveRun)
-    val latestOpenPortal by rememberUpdatedState(openPortalWeb)
-    val latestToggleBg by rememberUpdatedState(onToggleBgBridge)
-
-    val host = remember(workspace, sports, calendar) {
-        object : CampusSportsHost {
-            override val sports: CampusSportsSource = sports.sports
-            override val fitness: FitnessSource = sports.fitness
-            override val accountKey: String = workspace.accountId
-            override val onBack: () -> Unit = context.back
-
-            override fun onScoreLoaded(year: FitnessYear, score: FitnessScore) {
-                HomeStatStore(workspace.cache).push(AppRoute.Fitness, fitnessHomeStat(year.name, score))
+        }),
+        liveRunOptions = if (!liveRun) null else ({
+            SolidCard(Modifier.fillMaxWidth()) {
+                SwitchPreference(
+                    title = dataStrings.ktorSportsBgBridgeTitle,
+                    summary = if (bgBridgeEnabled) dataStrings.ktorSportsBgBridgeOn else dataStrings.ktorSportsBgBridgeOff,
+                    checked = bgBridgeEnabled,
+                    onCheckedChange = { enabled -> if (enabled) confirmEnableBgBridge = true else disableBgBridge() },
+                    startAction = {
+                        Icon(
+                            Icons.Outlined.LocationOn,
+                            contentDescription = null,
+                            tint = if (bgBridgeEnabled) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
+                        )
+                    },
+                )
             }
-
-            override fun onOpenWeb(url: String) = context.openWeb(url)
-            override val onOpenPortalWeb: () -> Unit = { latestOpenPortal() }
-
-            override suspend fun loadTermStart(term: SportsTerm): LocalDate? = calendar.start(term)
-            override suspend fun loadEnrollYear(): Int? =
-                runCatching { workspace.platform.enrollYearOf(workspace.epoch, workspace.accountId) }.getOrNull()
-
-            override fun isCurrent(): Boolean = workspace.isCurrent()
-
-            override val liveRunNote: String? get() = if (workspace.platform.supportsLiveSportsRun) latestNote else null
-            override val onStartLiveRun: (() -> Unit)? get() = if (workspace.platform.supportsLiveSportsRun) ({ latestStart() }) else null
-            override val liveRunActive: Boolean get() = workspace.platform.supportsLiveSportsRun && latestEntry != null
-            override val liveRunContent: (@Composable (onClose: (ran: Boolean) -> Unit) -> Unit)? = if (!workspace.platform.supportsLiveSportsRun) null else ({ onRefreshAfterRun ->
-                val entry = latestEntry
-                if (entry != null) {
-                    KtorSportsRunView(
-                        workspace = workspace,
-                        entry = entry,
-                        readWebUi = { runCatching { plugins.readSportsRunUi() }.getOrNull() },
-                        bgBridgeEnabled = latestBgEnabled,
-                        onRequestEnableBgBridge = { confirmEnableBgBridge = true },
-                        onDisableBgBridge = {
-                            workspace.platform.setSportsBgLocationBridgeEnabled(false)
-                            bgBridgeEnabled = false
-                        },
-                        onOpenWebFallback = latestOpenPortal,
-                        onClose = { ran ->
-                            activeRunEntry = null
-                            onRefreshAfterRun(ran)
-                        },
-                    )
-                }
-            })
-
-            override val runOverviewExtras: (@Composable () -> Unit)? = if (!workspace.platform.supportsLiveSportsRun) null else ({
-                val s = DataStrings.current
-                val enabled = latestBgEnabled
-                SolidCard(Modifier.fillMaxWidth()) {
-                    SwitchPreference(
-                        title = s.ktorSportsBgBridgeTitle,
-                        summary = if (enabled) s.ktorSportsBgBridgeOn else s.ktorSportsBgBridgeOff,
-                        checked = enabled,
-                        onCheckedChange = latestToggleBg,
-                        startAction = {
-                            Icon(
-                                Icons.Outlined.LocationOn,
-                                contentDescription = null,
-                                tint = if (enabled) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
-                            )
-                        },
-                    )
-                }
-            })
-
-            override val onAuthExpired: (hasContent: () -> Boolean) -> Unit = { _ ->
-                authExpiry.onAuthExpired(AppRoute.Fitness, context.back)
-            }
-        }
-    }
-
-    SharedCampusSportsScreen(host)
+        }),
+    )
 
     // ── 实验性后台定位桥确认对话框（HarmonyOS 特有） ──
     RoundDialog(
@@ -261,6 +181,40 @@ private fun KtorCampusSportsContent(
             onCancel = { confirmEnableBgBridge = false },
         )
     }
+}
+
+/** 先向学校取开跑的网页地址，取不到就提示并退回。 */
+@Composable
+private fun KtorSportsRunEntry(
+    workspace: KtorWorkspace,
+    sports: KtorSports,
+    context: KtorPageContext,
+    onClose: (Boolean) -> Unit,
+    content: @Composable (entry: String) -> Unit,
+) {
+    val strings = DataStrings.current
+    val authExpiry = LocalAuthExpiry.current
+    var entry by remember(workspace) { mutableStateOf<String?>(null) }
+    LaunchedEffect(workspace) {
+        try {
+            sports.runEntry(workspace.accountId).fold(
+                onSuccess = { entry = it },
+                onFailure = { failure ->
+                    showFailure(failure.message ?: strings.ktorActionFailedRetry)
+                    onClose(false)
+                },
+            )
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            onClose(false)
+            if (failure is SessionExpiredFailure) authExpiry.onAuthExpired(AppRoute.Fitness, context.back)
+            else showFailure(FriendlyError.of(failure, strings.ktorSportsStartRunAction))
+        }
+    }
+    val ready = entry
+    if (ready != null) content(ready)
+    else KtorPageBox { LoadingState(strings.ktorSportsRunPreparing, Modifier.fillMaxSize()) }
 }
 
 // ── Live Run Embedded WebView (HarmonyOS OLED cover + bg bridge + LiveView + PidaiHideOrb) ──

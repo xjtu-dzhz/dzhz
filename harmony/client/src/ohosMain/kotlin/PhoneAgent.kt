@@ -52,7 +52,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     override val supportsPersona = true
     var greetingNameProvider: () -> String = { "" }
     override val greetingName: String get() = greetingNameProvider()
-    override val images: AgentImageLoader = KtorAgentImageLoader(
+    override val images: AgentImageLoader = NetworkAgentImageLoader(
         fetchBytes = { url, maxBytes ->
             if (safeHttpsImageUrl(url) == null) null
             else kotlinx.coroutines.withContext(io) { fetchSafeHttpsImageBytes(url, agentImageClient, maxBytes) }
