@@ -26,6 +26,9 @@ fun pidaiHome(route: AppRoute?, onBar: Boolean = route == null, hidden: Boolean 
     else -> PidaiHome.Edge
 }
 
+/** 底栏上那只收着时（首页搜索打开），没有地方可站，按不放小岱的页算。 */
+internal fun PidaiHome.unlessBarIs(gone: Boolean): PidaiHome = if (this == PidaiHome.Bar && gone) PidaiHome.None else this
+
 /**
  * 小岱归位的去处，悬浮球和半屏窗口都从这里读。每次组合时 [follow] 一次，只在组合里读写，不是状态。
  */
@@ -52,6 +55,9 @@ internal class PidaiHoming(home: PidaiHome) {
         if (open || this.open || panel == PidaiHome.Edge && home == PidaiHome.None) panel = home
         this.open = open
     }
+
+    /** 来的那一页不放小岱，底栏上没有它可以接上：悬浮球直接出现在边上，不从底栏走过来。 */
+    val startsAtEdge: Boolean get() = page == PidaiHome.Edge && from == PidaiHome.None
 
     /** 悬浮球在不在。[away]：还没走回底栏；[panelShown]：半屏窗口还没收完。 */
     fun floats(away: Boolean, panelShown: Boolean): Boolean = when (page) {
