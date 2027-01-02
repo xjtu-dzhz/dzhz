@@ -42,7 +42,7 @@ internal fun AutoSyncActionBlock(
         )
     }
     RoundDialog(asking, { asking = null }, title = { strings.autoSyncCopyDialogTitle(formFactorLabel(it)) }, summary = { strings.autoSyncCopyDialogSummary }) { slot ->
-        DialogButtons(strings.autoSyncCopyConfirm, { asking = null; onCopyProfileFrom(slot) }, cancel = commonStrings.cancel, onCancel = { asking = null })
+        DialogButtons(strings.autoSyncCopyConfirm, { asking = null; onCopyProfileFrom(slot) }, cancel = commonStrings.cancel, onCancel = { asking = null }, danger = true)
     }
 }
 

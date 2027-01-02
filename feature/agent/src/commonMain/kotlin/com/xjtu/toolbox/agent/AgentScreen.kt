@@ -232,7 +232,7 @@ fun AgentScreen(
     // 以前这里会自己建一个没有顶栏在用的 MIUIX 行为，列表照样挂着它，手指上滑会被它吃掉，
     // 小岱的列表于是只能下滑。
     val effectiveScrollBehavior = scrollBehavior
-    // 历史对话菜单是弹窗，返回键它自己收
+    // 历史对话是底部面板，返回键它自己收
     BackHandler(enabled = showConfig || showContextExhaustedDialog || panel == null && fromHome && !home) {
         when {
             showContextExhaustedDialog -> showContextExhaustedDialog = false
@@ -252,7 +252,7 @@ fun AgentScreen(
         drawerOpen = false
     }
 
-    // 顶栏按钮都在右边：历史对话、新对话、设置；历史对话从按钮下方弹出菜单。两种宿主形态共用同一份，
+    // 顶栏按钮都在右边：历史对话、新对话、设置；历史对话在底部面板里。两种宿主形态共用同一份，
     // tab 模式下交给 MainScreen 的顶栏。lambda 捕获的是委托属性，状态变化时宿主自己重组。
     // 设置页打开时宿主顶栏被盖住（没有 [overlays] 的端盖不住，所以回调里也要拦）。
     // 宽屏的历史对话常驻左栏，不送开关按钮。
@@ -262,25 +262,22 @@ fun AgentScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!isWide) {
-                // 菜单和按钮在同一个 Box 里：弹窗锚在按钮上
-                Box {
-                    GlassToolbarActionButton(onClick = { if (!showConfig) drawerOpen = !drawerOpen }) {
-                        Icon(Icons.Default.History, contentDescription = if (drawerOpen) "收起历史对话" else "历史对话")
-                    }
-                    SessionMenu(
-                        expanded = drawerOpen,
-                        sessions = vm.sessions,
-                        currentId = vm.currentSessionId,
-                        onDismiss = { drawerOpen = false },
-                        onSelect = { vm.switchSession(it); leaveHome(); drawerOpen = false },
-                        onLongPress = {
-                            actionTarget = it
-                            actionMode = 0
-                            drawerOpen = false
-                        },
-                        onNewChat = { startNewChat() },
-                    )
+                GlassToolbarActionButton(onClick = { if (!showConfig) drawerOpen = !drawerOpen }) {
+                    Icon(Icons.Default.History, contentDescription = if (drawerOpen) "收起历史对话" else "历史对话")
                 }
+                SessionSheet(
+                    show = drawerOpen,
+                    sessions = vm.sessions,
+                    currentId = vm.currentSessionId,
+                    onDismiss = { drawerOpen = false },
+                    onSelect = { vm.switchSession(it); leaveHome(); drawerOpen = false },
+                    onLongPress = {
+                        actionTarget = it
+                        actionMode = 0
+                        drawerOpen = false
+                    },
+                    onNewChat = { startNewChat() },
+                )
             }
             GlassToolbarActionButton(onClick = { if (!showConfig) startNewChat() }) {
                 Icon(Icons.Default.Add, contentDescription = "新对话")
@@ -383,7 +380,7 @@ fun AgentScreen(
                         2 -> "删除对话？"
                         else -> target.title
                     },
-                    summary = if (actionMode == 2) "「${target.title}」将被彻底清除，无法恢复。" else null,
+                    summary = if (actionMode == 2) "「${target.title}」删除后无法恢复。" else null,
                     onDismissRequest = { actionTarget = null },
                 ) {
                     when (actionMode) {

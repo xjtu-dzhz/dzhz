@@ -73,9 +73,6 @@ import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.controls.CountBadge
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.glass.PageScaffold
@@ -824,9 +821,6 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
         onDismissRequest = onDismiss,
     ) {
         val school = InboxStore.schoolCategories(data).map { InboxCategory(it, InboxCategories.schoolLabel(it)) }
-        // 小白条留白放进滚动内容末尾，内容才能滚过小白条；读原始 navigationBars，
-        // 外层 PageScaffold 已 consumeWindowInsets，navigationBarsPadding() 在这里会拿到 0（#978）
-        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
             SettingsGroup(strings.tabTodo, InboxCategories.todos, data)
             SettingsGroup(strings.tabMessages, InboxCategories.messages, data)
@@ -844,7 +838,6 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
                 color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 12.dp),
             )
-            Spacer(Modifier.height(navBottom))
         }
     }
 }

@@ -185,6 +185,7 @@
   "ktor_study_search_clear": "Clear search",
   "ktor_exit_demo_mode": "Exit demo mode",
   "ktor_logout_title": "Sign out",
+  "ktor_logout_confirm_title": "Sign out of current account?",
   "ktor_logout_demo_summary": "You will return to the sign-in screen.",
   "ktor_logout_summary": "You will need to sign in again with Unified Authentication.",
   "ktor_logout_failed": "Failed to sign out",

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.jiaocai1
 
 import androidx.compose.foundation.layout.Arrangement
+import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.lists.PageList
@@ -462,7 +463,7 @@ private fun SearchTab(
                 var choosing by remember { mutableStateOf(false) }
                 Box {
                     AppFilterChip(choosing, { choosing = true }, strings.filterByField(field.localizedLabel(strings)), opensMenu = true)
-                    AppDropdownMenu(choosing, { choosing = false }) { Jiaocai1SearchField.entries.forEach { one -> option(one.localizedLabel(strings), selected = one == field) { onFieldChange(one) } } }
+                    AppDropdownMenu(choosing, { choosing = false }, morph = MenuMorph.FromTab) { Jiaocai1SearchField.entries.forEach { one -> option(one.localizedLabel(strings), selected = one == field) { onFieldChange(one) } } }
                 }
                 if (clsName.isNotBlank()) {
                     // 整条链路，太长时中间折成「…」

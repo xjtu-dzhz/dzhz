@@ -391,6 +391,7 @@ private fun WebCustomPage(
                     title = if (demo != null) accountStrings.profileExitDemoTitle else accountStrings.profileUnifiedLogoutConfirmTitle,
                     summary = if (demo != null) accountStrings.profileExitDemoSummary else accountStrings.profileUnifiedLogoutConfirmBody,
                     confirmLabel = logout,
+                    danger = true,
                 ),
                 onLogoutClick = if (canLogout) onLogout else null,
                 bottomPadding = bottomPadding,

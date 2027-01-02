@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.notification
 
+import io.github.dzhz.ui.overlay.rememberPreviewMenu
+import io.github.dzhz.ui.overlay.previewMenuAnchor
+import io.github.dzhz.ui.overlay.PreviewMenu
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -538,7 +541,7 @@ private fun LazyListScope.noticeHeaderItems(
 /** 来源条最后那颗「＋ 来源」的占位值。 */
 private const val MANAGE_SOURCES = "\u0000manage"
 
-/** 一条通知：点开看原文，长按或右键出菜单。 */
+/** 一条通知：点开看原文，长按或右键浮起来并出菜单。 */
 @Composable
 private fun NoticeRow(
     title: String,
@@ -553,28 +556,23 @@ private fun NoticeRow(
 ) {
     val strings = NoticeStrings.current
     val origin = rememberZoomOrigin(shape)
-    var menuOpen by remember { mutableStateOf(false) }
+    val menu = rememberPreviewMenu()
     val colors = DzhzTheme.colors
-    Box {
-        // 行的底色取自主题的卡片色，正在读的那条换成选中的底色
-        ProvideColors(if (open) colors.copy(card = LayerColors.tint()) else colors) {
-            NewsRow(
-                title = title,
-                note = note,
-                onClick = { onClick(origin) },
-                // 第一屏错峰淡入，之后的直接就位
-                modifier = Modifier.enterOnce().then(origin.modifier),
-                unread = unread,
-                onLongClick = { menuOpen = true },
-            )
-        }
-        io.github.dzhz.ui.overlay.AppDropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-            morph = io.github.dzhz.ui.overlay.MenuMorph.FromRow,
-        ) {
-            if (onAskAgent != null) option(strings.menuAskPidai) { onAskAgent() }
-            option(strings.menuBlockWords, onClick = onBlockWords)
-        }
+    val container = if (open) LayerColors.tint() else LayerColors.card
+    PreviewMenu(menu, containerColor = container) {
+        if (onAskAgent != null) option(strings.menuAskPidai) { onAskAgent() }
+        option(strings.menuBlockWords, onClick = onBlockWords)
+    }
+    // 行的底色取自主题的卡片色，正在读的那条换成选中的底色
+    ProvideColors(if (open) colors.copy(card = LayerColors.tint()) else colors) {
+        NewsRow(
+            title = title,
+            note = note,
+            onClick = { onClick(origin) },
+            // 第一屏错峰淡入，之后的直接就位
+            modifier = Modifier.previewMenuAnchor(menu).enterOnce().then(origin.modifier),
+            unread = unread,
+            onLongClick = menu::open,
+        )
     }
 }

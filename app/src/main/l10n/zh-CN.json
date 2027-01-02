@@ -214,7 +214,7 @@
   "profile_plugins_title": "插件",
   "profile_plugins_subtitle": "安装与管理功能扩展",
   "profile_logout": "退出登录",
-  "profile_logout_confirm_title": "确认退出",
+  "profile_logout_confirm_title": "退出当前账号？",
   "profile_logout_confirm_body": "账号和缓存会保留，之后可在「账号管理」一键切回。",
   "profile_save_failed_retry": "保存失败，请重试",
   "profile_grade_fmt": "{grade} 级",
