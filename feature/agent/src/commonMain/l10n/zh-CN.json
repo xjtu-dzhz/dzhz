@@ -1,4 +1,6 @@
 {
+  "resume_chat": "接着聊：{title}",
+  "resume_chat_untitled": "上次的对话",
   "setting_updates_path": "设置 → 关于 → 更新",
   "setting_preview_updates": "接收测试版更新",
   "setting_notification_permission": "系统通知权限",

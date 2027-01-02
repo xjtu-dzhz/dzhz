@@ -84,6 +84,12 @@ jobs:
           python3 .github/scripts/release_notes.py --self-test
           python3 -m unittest discover -s tools
 
+      - name: 合入 main 前更新日志要挑好重点
+        if: github.base_ref == 'main'
+        run: |
+          VERSION=$(grep "versionName" app/build.gradle.kts | head -1 | sed "s/.*\"\(.*\)\".*/\1/")
+          python3 .github/scripts/check_changelog.py --base "$VERSION" --release
+
       - name: 按改动决定要跑哪些 job 和 jvm 任务
         id: filter
         env:
