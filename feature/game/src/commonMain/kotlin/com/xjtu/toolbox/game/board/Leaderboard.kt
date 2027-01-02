@@ -196,11 +196,10 @@ object Leaderboard {
      * 挂在页面作用域上的协程会被取消。所以这里用榜单自己的作用域发出去，
      * 结果只影响盘上那笔账还在不在，不影响玩家看到的界面。
      */
-    fun submitQuietly(game: String, score: Int) {
+    fun submitQuietly(game: String, score: Int, name: String? = LeaderboardStore.identity(game)?.name) {
         if (!enabled || score <= 0) return
-        val identity = LeaderboardStore.identity(game)
         background.launch {
-            val error = runCatching { submit(game, identity?.name, score, keepName = true) }
+            val error = runCatching { submit(game, name, score, keepName = true) }
                 .onFailure { Log.w(TAG, "后台上报失败，留档待补：$game", it) }
                 .exceptionOrNull()
             if (error == null) {

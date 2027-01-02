@@ -78,9 +78,9 @@ class LeaderboardIdentityTest {
         assertNotNull(Leaderboard.report(GameIds.G2048, 800))
         assertEquals(Leaderboard.AnswerResult.OK, Leaderboard.answer(GameIds.G2048, 800, "小明", silent = true))
         val first = LeaderboardStore.uid(GameIds.G2048)
-        val feedback = AnonymousId.get()
 
         moveToAnotherDevice()
+        val feedback = AnonymousId.get()
         assertNotEquals(first, LeaderboardStore.uid(GameIds.G2048))
         // 勾过「不再提示」也要先问，不能悄悄多出一行
         val ask = assertNotNull(Leaderboard.report(GameIds.G2048, 900))
@@ -160,5 +160,44 @@ class LeaderboardIdentityTest {
         assertTrue(left)
         assertNull(asker.offer)
         assertEquals("aaaaaaaa", LeaderboardStore.uid(GameIds.G2048))
+    }
+
+    @Test
+    fun `原来的身份也在榜上时，沿用别的以后不再问回原来的`() = runTest {
+        games.putInt("best_2048", 500)
+        val own = LeaderboardStore.uid(GameIds.G2048)
+        assertEquals(AnonymousId.get(), own)
+        rows[own] = 500
+        rows["aaaaaaaa"] = 700
+        games.putString("board_uid|2048|another1", "u:aaaaaaaa")
+        val others = Leaderboard.otherRecords(GameIds.G2048)
+        Leaderboard.chooseIdentity(GameIds.G2048, others, others.single())
+        assertTrue(Leaderboard.otherRecords(GameIds.G2048).isEmpty())
+
+        // 另一台那边反过来换成了这台原来的：两台又不一样了，这时要问
+        games.putString("board_uid|2048|another1", "u:$own")
+        assertEquals(listOf(own), Leaderboard.otherRecords(GameIds.G2048).map { it.uid })
+    }
+
+    @Test
+    fun `旧版本存档里的身份可以沿用，不被本机的盖掉`() = runTest {
+        val own = LeaderboardStore.uid(GameIds.G2048)
+        AnonymousId.get()
+        keyValueStore("feedback").putString("anon_id", "aaaaaaaa")
+        rows["aaaaaaaa"] = 700
+        assertEquals(listOf("aaaaaaaa"), Leaderboard.otherRecords(GameIds.G2048).map { it.uid })
+        assertNotEquals("aaaaaaaa", own)
+    }
+
+    @Test
+    fun `没查到其他身份时留着这笔账，照常退出`() = runTest {
+        LeaderboardApi.install("https://example.test", MockEngine { respond("", HttpStatusCode.ServiceUnavailable) })
+        val asker = RunAsker(GameIds.G2048)
+        asker.resume()
+        var left = 0
+        asker.leave(800) { left++ }
+        asker.upload()
+        assertEquals(1, left)
+        assertEquals(RunOffer(GameIds.G2048, 800, RunEnd.UNSENT), LeaderboardRun.pending(GameIds.G2048))
     }
 }

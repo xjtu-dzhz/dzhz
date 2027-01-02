@@ -4,6 +4,7 @@ import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.platform.AnonymousId
 import com.xjtu.toolbox.platform.deviceInstallId
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.putStringOrKeep
 import com.xjtu.toolbox.platform.secureRandomInt
 import com.xjtu.toolbox.util.GameRecordKeys
 import com.xjtu.toolbox.util.UsageLog
@@ -23,7 +24,8 @@ object LeaderboardStore {
 
     private const val UID = "board_uid"
     private const val DECLINED = "board_declined|"
-    private const val NOT_RANKED = "board_not_ranked|"
+    /** 不用再从旧标识里找的：查过不在榜上，或者是沿用别的之前用的。 */
+    private const val EARLIER_DONE = "board_earlier_done|"
     /** 身份可能全是数字，存档会把它猜成整数，前面加个字母。 */
     private const val MARK = "u:"
 
@@ -43,18 +45,13 @@ object LeaderboardStore {
      * 写进同步的那份，别的设备看到了让用户选沿用哪个（[others]），不自己替用户换。
      */
     fun uid(game: String): String =
-        thisDevice.getString("$UID|$game") ?: thisDevice.getString(UID) ?: firstUid().also { save(UID, it) }
+        thisDevice.getString("$UID|$game") ?: thisDevice.getString(UID) ?: firstUid().also { thisDevice.putStringOrKeep(UID, it) }
 
     /** 以前玩过的接着用反馈那个 ID，榜上的记录才接得上；没玩过的新起一个。 */
     private fun firstUid(): String {
         val played = games.keys().any { it.startsWith("best_") || it.startsWith("board_") }
         return if (played) AnonymousId.get()
         else deviceInstallId("leaderboard") ?: List(16) { secureRandomInt(16).digitToChar(16) }.joinToString("")
-    }
-
-    /** 只读运行（数据目录被另一个实例占着）时写不了盘，先在内存里用着。 */
-    private fun save(key: String, value: String) {
-        runCatching { thisDevice.putStringDurably(key, value) }.onFailure { thisDevice.putString(key, value) }
     }
 
     /** 这台设备的身份已经在 [game] 的榜上了：记进同步的那份，别的设备才能沿用。 */
@@ -68,23 +65,25 @@ object LeaderboardStore {
     fun others(game: String): Set<String> {
         val store = games
         val published = store.keys().filter { it.startsWith("$UID|$game|") }.mapNotNull { store.getString(it)?.removePrefix(MARK) }
-        return (published + (earlier() - listed(NOT_RANKED, game))).toSet() - uid(game) - listed(DECLINED, game)
+        return (published + (earlier() - listed(EARLIER_DONE, game))).toSet() - uid(game) - listed(DECLINED, game)
     }
 
     /**
      * 没有单独记榜单身份的旧版本用的是反馈那个 ID：存档带来的别的设备的，和这台设备自己的
      * （重装过，或者同一台手机上还有另一个盒子）。
      */
-    private fun earlier(): Set<String> = setOfNotNull(AnonymousId.stored(), AnonymousId.get())
+    private fun earlier(): Set<String> = setOfNotNull(AnonymousId.fromOldVersion(), AnonymousId.get())
 
     /** 查过 [uid] 不在 [game] 的榜上。反馈那个 ID 查一次就够，不用每次开榜都多发一个请求。 */
     fun notRanked(game: String, uid: String) {
-        if (uid in earlier()) enlist(NOT_RANKED, game, listOf(uid))
+        if (uid in earlier()) enlist(EARLIER_DONE, game, listOf(uid))
     }
 
     /** 以后在 [game] 上沿用 [uid]。名字和「不再提示」不受影响。 */
     fun adopt(game: String, uid: String) {
-        save("$UID|$game", uid)
+        // 换下来的可能正是旧标识，不记下会马上又问要不要沿用它；别的设备还在用它的话，照样会问
+        enlist(EARLIER_DONE, game, listOf(uid(game)))
+        thisDevice.putStringOrKeep("$UID|$game", uid)
         publish(game)
     }
 
@@ -95,7 +94,7 @@ object LeaderboardStore {
         thisDevice.getString(list + game)?.split('|').orEmpty().toSet()
 
     private fun enlist(list: String, game: String, uids: Collection<String>) {
-        if (uids.isNotEmpty()) save(list + game, (listed(list, game) + uids).joinToString("|"))
+        if (uids.isNotEmpty()) thisDevice.putStringOrKeep(list + game, (listed(list, game) + uids).joinToString("|"))
     }
 
     /** 本机在这款游戏上选过的身份；从没选过返回 null（那就该弹一次询问）。 */

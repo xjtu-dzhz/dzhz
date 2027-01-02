@@ -5,6 +5,8 @@ import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -68,24 +70,41 @@ class RunAsker internal constructor(private val game: String) {
     /** 点了上传：可能有其他身份时先查清楚，不然榜上会多出一行；没查成就留着这笔账，下次再问。 */
     suspend fun upload() {
         val pending = offer ?: return
+        if (checking) return
         if (LeaderboardStore.others(game).isEmpty()) return answer(upload = true)
         checking = true
         try {
             val found = Leaderboard.otherRecords(game)
-            if (found.isEmpty()) answer(upload = true) else others = found
+            when {
+                offer !== pending -> Unit // 等的时候关掉了
+                found.isEmpty() -> answer(upload = true)
+                else -> others = found
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled // 页面已经没了，账还在盘上，别再执行退出
         } catch (_: Exception) {
-            LeaderboardRun.keepUnsent(game, pending.score)
-            close()
+            if (offer === pending) postpone()
         } finally {
             checking = false
         }
     }
 
+    /** 这次不传了，账留着下次进游戏再问，接着退出 / 重开。 */
+    private fun postpone() {
+        offer?.let { LeaderboardRun.keepUnsent(game, it.score) }
+        close()
+    }
+
+    /** 关掉弹窗：还在查的时候已经选了上传，留着账；否则等于不上传。 */
+    fun dismiss() = if (checking) postpone() else answer(upload = false)
+
     fun choose(chosen: Leaderboard.OtherRecord?) {
+        val pending = offer ?: return
         Leaderboard.chooseIdentity(game, others, chosen)
-        answer(upload = true)
+        // 名字跟着存档走，多半就是那条记录的，不沿用时会和它重名；先匿名上榜，可以再改名
+        val name = LeaderboardStore.identity(game)?.name
+        Leaderboard.submitQuietly(game, pending.score, name.takeUnless { chosen == null && others.any { it.row.name == name } })
+        close()
     }
 
     /** 上传沿用已有身份（没选过名字就匿名），失败留档下次补 —— 这里不弹名字框。 */
@@ -118,7 +137,7 @@ fun RunAskDialog(asker: RunAsker) {
     val scope = rememberCoroutineScope()
     RoundDialog(
         show = true,
-        onDismissRequest = { if (!asker.checking) asker.answer(upload = false) },
+        onDismissRequest = asker::dismiss,
         title = if (asker.others.isNotEmpty()) GameStrings.current.boardIdentityTitle else when (pending.end) {
             RunEnd.ABANDONED -> "本局还没上报"
             RunEnd.INTERRUPTED -> "检测到上次异常退出"
@@ -132,10 +151,10 @@ fun RunAskDialog(asker: RunAsker) {
             RunEnd.UNSENT -> "上一局 ${pending.score} 分当时没上传成功，要补传一次吗？"
         },
     ) {
-        if (asker.others.isNotEmpty()) IdentityChoice(asker.others, asker::choose)
+        if (asker.others.isNotEmpty()) Column(Modifier.verticalScroll(rememberScrollState())) { IdentityChoice(asker.others, asker::choose) }
         else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton(
-                text = "上传到全服榜",
+                text = if (asker.checking) GameStrings.current.boardIdentityChecking else "上传到全服榜",
                 onClick = { scope.launch { asker.upload() } },
                 primary = true,
                 enabled = !asker.checking,

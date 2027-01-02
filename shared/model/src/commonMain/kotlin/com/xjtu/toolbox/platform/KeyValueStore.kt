@@ -75,6 +75,11 @@ private const val BULK_REPLACE_FLUSH_KEY: String = "__replace_flush$WRITTEN_AT_S
 /** 建一个具名存储。同一 [name] 应始终使用相同的损坏文件处理策略。 */
 expect fun keyValueStore(name: String, retainCorruptCopy: Boolean = true): KeyValueStore
 
+/** 落盘。只读运行（数据目录被另一个实例占着）时写不了，先在内存里用着。 */
+fun KeyValueStore.putStringOrKeep(key: String, value: String) {
+    runCatching { putStringDurably(key, value) }.onFailure { putString(key, value) }
+}
+
 /** 可选接口：供私有快照可能被其他进程替换的后端实现。 */
 interface ProcessSnapshotStore : KeyValueStore {
     /** 简短的同步读/改/写操作；切勿在其中执行网络请求或用户交互。 */

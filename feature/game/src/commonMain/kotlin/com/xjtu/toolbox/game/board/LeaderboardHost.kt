@@ -20,6 +20,8 @@ import io.github.dzhz.ui.feedback.EmptyState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -105,10 +107,12 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
                 onDone()
             },
         ) {
-            IdentityChoice(others) { chosen ->
-                Leaderboard.chooseIdentity(pending.game, others, chosen)
-                if (chosen != null) name = chosen.row.name.takeIf { it != LeaderboardStore.ANONYMOUS }
-                others = emptyList()
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                IdentityChoice(others) { chosen ->
+                    Leaderboard.chooseIdentity(pending.game, others, chosen)
+                    if (chosen != null) name = chosen.row.name.takeIf { it != LeaderboardStore.ANONYMOUS }
+                    others = emptyList()
+                }
             }
         }
     }
