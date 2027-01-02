@@ -55,6 +55,9 @@ enum class SettingsRow {
     /** 常用校区：天气、小岱和空闲教室的默认校区。 */
     USUAL_CAMPUS,
 
+    /** 不弹出投票（接了应用内公告的端才列）。 */
+    POLL_POPUPS,
+
     /** 年度手账要用的使用记录，在「数据与隐私」里。 */
     YEAR_RECORDS,
 
@@ -174,4 +177,7 @@ interface SettingsHost {
 
     /** 「关于 → 岱宗盒子的故事」的正文（外壳与顶栏由设置页给）；没有项目数据的端为 null，整条不出现。 */
     val projectStoryPage: (@Composable () -> Unit)? get() = null
+
+    /** 「关于 → 加入我们」的申请表（外壳与顶栏由设置页给）；没有反馈后端的端、演示账号和没登录时为 null，整条不出现。 */
+    val joinUsPage: (@Composable () -> Unit)? get() = null
 }

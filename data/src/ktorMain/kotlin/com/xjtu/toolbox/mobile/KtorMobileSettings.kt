@@ -224,6 +224,7 @@ private class KtorSettingsHost(
         }
         com.xjtu.toolbox.termreport.ProjectStoryBody(installed, onOpenUrl)
     }
+    override val joinUsPage = com.xjtu.toolbox.feedback.joinUsPageOf(platform.profile.feedbackSource)
 
     override val updateSection: (@Composable () -> Unit)? = { KtorUpdateSection(workspace) }
 
