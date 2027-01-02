@@ -415,12 +415,17 @@ fun PidaiStageHost(
     val atHome = androidx.compose.runtime.rememberUpdatedState(home == PidaiHome.Bar)
     val orb = remember(stage) { OrbTravel({ stage.mainDepth() }, { stage.mainPulled() }, { atHome.value }) }
     LaunchedEffect(orb) { orb.follow() }
-    val atEdge = androidx.compose.runtime.rememberUpdatedState(homing.staysAtEdge)
-    val travel: () -> Float = remember(orb) { { if (atEdge.value) 1f else orb.value } }
+    val startsAtEdge = remember(orb) { mutableStateOf(homing.startsAtEdge) }
+    /** 撤走的那一刻停在哪就在哪消失；没撤是 null。 */
+    val leftAt = remember(orb) { mutableStateOf<Float?>(null) }
+    val travel: () -> Float = remember(orb) { { leftAt.value ?: if (startsAtEdge.value) 1f else orb.value } }
     val away by remember(orb) { androidx.compose.runtime.derivedStateOf { orb.value > 0.001f } }
     val shown by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.hoverShown } }
     // 卡片开着时边上那只还在，只是藏着（见下面的 edgeAnchor）：收起时要回到它那儿。键盘是卡片自己弹的，不算
     val visible = homing.floats(away = away && follow, panelShown = shown) && (!imeShown || shown)
+    // 先按换页前的算停在哪，再更新
+    leftAt.value = remember(visible) { if (visible) null else androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { travel() } }
+    startsAtEdge.value = homing.startsAtEdge
     // 和底栏那颗交接走元素锚点（同菜单、首页卡片放大）：它一离开底栏，悬浮球整颗不透明地接手、
     // 锚点把底栏那颗整颗藏起；走回底栏（两颗正好重合）那一帧换回去。
     // 「悬浮球在不在画」和「底栏那颗藏没藏」读的是同一个 covering，又画在同一个窗口里：只硬切一次，同一帧换手（#952）。
@@ -454,7 +459,9 @@ fun PidaiStageHost(
         }
         stage.giveWay()
     }
-    val lift: () -> Float = remember(covering) { { if (covering()) 1f else 0f } }
+    // 退回搜索时底栏那颗收着，不会重影，让它在边上淡完
+    val fading = androidx.compose.runtime.rememberUpdatedState(!visible && stage.barGone)
+    val lift: () -> Float = remember(covering) { { if (covering() || fading.value) 1f else 0f } }
     val rest = remember { OrbRest() }
     AnimatedVisibility(
         visible = visible,

@@ -56,10 +56,8 @@ internal class PidaiHoming(home: PidaiHome) {
         this.open = open
     }
 
-    /**
-     * 悬浮球就在边上出现、消失，不在底栏和边上之间走：这一页、或者来的那一页不放小岱，底栏上没有它可以接上。
-     */
-    val staysAtEdge: Boolean get() = page == PidaiHome.None || page == PidaiHome.Edge && from == PidaiHome.None
+    /** 来的那一页不放小岱，底栏上没有它可以接上：悬浮球直接出现在边上，不从底栏走过来。 */
+    val startsAtEdge: Boolean get() = page == PidaiHome.Edge && from == PidaiHome.None
 
     /** 悬浮球在不在。[away]：还没走回底栏；[panelShown]：半屏窗口还没收完。 */
     fun floats(away: Boolean, panelShown: Boolean): Boolean = when (page) {
