@@ -110,6 +110,7 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
             onOpen = { pendingRoute = it },
         )
         DesktopReminderService(auth, appScope).start()
+        DesktopStartupArchive.startIn(appScope)
         DesktopAutoSyncService(appScope)
     } else {
         null

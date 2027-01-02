@@ -40,6 +40,13 @@ Name: "autostart"; Description: "开机自启"; Flags: unchecked
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#UninstallerExe}"; DestDir: "{app}"; DestName: "uninstall.exe"; Flags: ignoreversion
 
+; 启动归档由应用自己生成，不在安装记录里：换版本后旧的用不了，卸载时也要带走
+[InstallDelete]
+Type: files; Name: "{app}\app\startup.jsa*"
+
+[UninstallDelete]
+Type: files; Name: "{app}\app\startup.jsa*"
+
 [Icons]
 ; 系统通知按 AppUserModelID 找到这条快捷方式，名字和图标都取自它
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"

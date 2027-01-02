@@ -55,6 +55,27 @@ Assert (-not (Test-Path $desktop)) '删掉的桌面快捷方式不补回来'
 Assert (-not (Test-Path "$dir\app\stale-0000.jar")) '清掉旧 jar'
 Assert ((Get-ItemProperty $uninstallKey).InstallLocation.TrimEnd('\') -eq $dir) '沿用原目录'
 
+Write-Host '启动归档'
+Assert (Test-Path "$dir\app\startup.classlist") '带了类清单'
+Start-Process "$dir\岱宗盒子.exe"
+$deadline = (Get-Date).AddMinutes(5)
+while (-not (Test-Path "$dir\app\startup.jsa.stamp") -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+Assert (Test-Path "$dir\app\startup.jsa") '第一次打开后在后台生成'
+Start-Process "$dir\岱宗盒子.exe" '--quit' -Wait
+Start-Sleep -Seconds 3
+# 生成了不等于用上了：路径、修改时间对不上时 JVM 会不声不响地弃用，要看主类到底从哪里加载
+$log = Join-Path $root 'classes.log'
+Push-Location $root
+$env:JAVA_TOOL_OPTIONS = '-Xlog:class+load:file=classes.log'
+Start-Process "$dir\岱宗盒子.exe" -WorkingDirectory $root
+$env:JAVA_TOOL_OPTIONS = $null
+Pop-Location
+Start-Sleep -Seconds 8
+Assert ([bool](Select-String -Path $log -Pattern 'com\.xjtu\.toolbox\.desktop\.MainKt source: shared objects file')) '再次打开时主类来自归档'
+Start-Process "$dir\岱宗盒子.exe" '--quit' -Wait
+Start-Sleep -Seconds 3
+Remove-Item $log -ErrorAction SilentlyContinue
+
 Write-Host '应用开着时覆盖安装'
 Start-Process "$dir\岱宗盒子.exe"
 Start-Sleep -Seconds 8
@@ -64,6 +85,7 @@ $registered = (Get-ItemProperty $uninstallKey).InstallLocation.TrimEnd('\')
 if ($running | Where-Object { (Split-Path $_.Path) -eq $registered }) { Write-Warning '登记路径与进程路径写法相同，本次没覆盖短路径场景' }
 Invoke-Setup $Setup @('/S')
 Assert (@($running | Where-Object { -not $_.HasExited }).Count -eq 0) '先关掉了正在运行的应用'
+Assert (-not (Test-Path "$dir\app\startup.jsa")) '换版本时清掉旧归档'
 
 Write-Host '卸载'
 Rename-Item "$dir\unins000.exe" 'unins000.bak'
