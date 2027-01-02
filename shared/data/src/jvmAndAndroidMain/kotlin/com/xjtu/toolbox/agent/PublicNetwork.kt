@@ -68,11 +68,11 @@ object PublicNetwork {
                 (a0 == 100 && a1 in 64..127)                // 100.64.0.0/10 运营商级 NAT
         }
         if (addr is Inet6Address) {
-            if ((b[0].toInt() and 0xfe) == 0xfc) return true // fc00::/7 ULA
+            if (b[0].toInt() and 0xfe == 0xfc) return true // fc00::/7 ULA
             // ::ffff:a.b.c.d（映射）与 ::a.b.c.d（兼容）：按里面的 IPv4 判
             val first10Zero = (0 until 10).all { b[it].toInt() == 0 }
             if (first10Zero) {
-                val mapped = (b[10].toInt() and 0xff) == 0xff && (b[11].toInt() and 0xff) == 0xff
+                val mapped = b[10].toInt() and 0xff == 0xff && b[11].toInt() and 0xff == 0xff
                 val compat = b[10].toInt() == 0 && b[11].toInt() == 0
                 if (mapped || compat) {
                     val v4 = InetAddress.getByAddress(b.copyOfRange(12, 16))
@@ -134,9 +134,9 @@ object PublicNetwork {
             .mapNotNull { it.address() as? InetSocketAddress }
             .any { proxy ->
                 proxy.port == endpoint.port &&
-                    (proxy.address?.let { it == addr }
+                    proxy.address?.let { it == addr }
                         ?: runCatching { InetAddress.getAllByName(proxy.hostString) }.getOrNull()
-                            .orEmpty().any { it == addr })
+                            .orEmpty().any { it == addr }
             }
     }
 

@@ -248,7 +248,7 @@ internal class WebAppCorePorts(
                 onBack = onBack,
                 onOpenCoupon = { onNavigate(AppRoute.Coupon) },
                 // 网页没有加餐券的本机摘要，入口照给，不带数字
-                couponStat = if (demo == null) ({ null }) else null,
+                couponStat = if (demo == null) { { null } } else null,
             )
             AppRoute.Venue -> WebVenueScreen(client = client, onBack = onBack)
             AppRoute.Library -> {
@@ -275,7 +275,7 @@ internal class WebAppCorePorts(
                     AttendanceScreen(
                         source = demo?.student?.attendance ?: remember(client) { CampusAttendanceApi(client, API_BASE) },
                         onBack = onBack,
-                        onOpenIclassface = if (demo == null) ({ onNavigate(AppRoute.Iclassface) }) else null,
+                        onOpenIclassface = if (demo == null) { { onNavigate(AppRoute.Iclassface) } } else null,
                     )
                 }
             }
@@ -337,7 +337,7 @@ internal class WebAppCorePorts(
                     JwappScoreScreen(
                         source = demo?.student?.scores ?: scoreSource,
                         onBack = onBack,
-                        onOpenTranscript = if (demo == null && accountType() == AccountType.UNDERGRADUATE) ({ onNavigate(AppRoute.Transcript) }) else null,
+                        onOpenTranscript = if (demo == null && accountType() == AccountType.UNDERGRADUATE) { { onNavigate(AppRoute.Transcript) } } else null,
                         jwxt = if (demo != null) remember(demo) { DemoScoreSupplement(demo.student) } else scoreSource,
                         sampleReport = demo != null,
                         cache = null,
