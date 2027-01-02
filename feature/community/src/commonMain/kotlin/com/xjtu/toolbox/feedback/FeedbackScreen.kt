@@ -5,7 +5,12 @@ import com.xjtu.toolbox.community.l10n.CommunityStringsTable
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 import io.github.dzhz.ui.feedback.ClosedState
+import io.github.dzhz.ui.background.pageBackgroundColor
+import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.page.PageLevelContent
+import io.github.dzhz.ui.page.rememberPageLevel
+import io.github.dzhz.ui.page.underPageLevel
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.controls.PictureChoices
 import androidx.compose.ui.unit.DpSize
@@ -278,10 +283,16 @@ fun FeedbackScreen(
     }
 
     val openDetail: (FeedbackDetail) -> Unit = { detail = it }
+    // 演示账号的反馈不真发，也就不收申请
+    var joining by rememberSaveable { mutableStateOf(false) }
+    val joinLevel = rememberPageLevel(joining)
+    val openJoin: (() -> Unit)? = if (store === FeedbackStore.demo) null else ({ joining = true })
     val openCommunity = { onOpenCommunity?.invoke() ?: onOpenUrl(FEEDBACK_DISCUSSIONS_URL) }
 
+    Box(Modifier.fillMaxSize()) {
     PageScaffold(
         title = strings.feedbackCenterTitle,
+        modifier = Modifier.underPageLevel(joinLevel),
         // 顶栏返回键与返回手势一致：从提反馈页跳到「大家在问」的，先回提反馈页
         onBack = {
             if (qaFromAsk && tabName == FeedbackTab.QA.name) backFromQa() else onBack()
@@ -344,6 +355,7 @@ fun FeedbackScreen(
                                     onOpenDetail = openDetail,
                                     onOpenAllQa = { qaQuery = ""; qaCategory = null; qaFromAsk = true; tabName = FeedbackTab.QA.name },
                                     onOpenMine = { tabName = FeedbackTab.MINE.name },
+                                    onJoinUs = openJoin,
                                     onAbout = { showAbout = true },
                                     onOpenCommunity = openCommunity,
                                     onOpenUrl = onOpenUrl,
@@ -379,8 +391,29 @@ fun FeedbackScreen(
         detail?.let { lastDetail = it }
         lastDetail?.let { DetailSheet(it, replies, publicQa, show = detail != null, onDismiss = { detail = null }) }
     }
+    // 申请也是一条工单：回来时「我的反馈」要有它
+    val closeJoin = { joining = false; tickets = store.tickets() }
+    PageLevelContent(joinLevel, onBack = closeJoin) { JoinUsPage(source, closeJoin) }
+    }
 
     if (showAbout) AboutDialog { showAbout = false }
+}
+
+/** 从反馈中心打开的「加入我们」。 */
+@Composable
+private fun JoinUsPage(source: FeedbackSource, onBack: () -> Unit) {
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
+    PageScaffold(title = CommunityStrings.current.joinUsTitle, onBack = onBack, scrollBehavior = scrollBehavior) { page ->
+        val list = rememberLazyListState()
+        ReportScrollPosition(list, scrollBehavior)
+        Box(Modifier.fillMaxSize().background(pageBackgroundColor), contentAlignment = Alignment.TopCenter) {
+            PageList(
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().padding(top = page.top),
+                state = list,
+                contentPadding = PaddingValues(bottom = 24.dp),
+            ) { item(key = "form") { JoinUsForm(source) } }
+        }
+    }
 }
 
 // ───────────────────────────────────────────── 提反馈
@@ -451,11 +484,12 @@ private fun LazyListScope.askTab(
     onOpenDetail: (FeedbackDetail) -> Unit,
     onOpenAllQa: () -> Unit,
     onOpenMine: () -> Unit,
+    onJoinUs: (() -> Unit)?,
     onAbout: () -> Unit,
     onOpenCommunity: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
-    item(key = "form") { AskForm(source, publicQa, onSubmitted, submission, submitScope, onOpenDetail, onOpenAllQa, onOpenMine) }
+    item(key = "form") { AskForm(source, publicQa, onSubmitted, submission, submitScope, onOpenDetail, onOpenAllQa, onOpenMine, onJoinUs) }
     item(key = "links") {
         val strings = CommunityStrings.current
         FooterLinks(
@@ -477,6 +511,8 @@ private fun AskForm(
     onOpenDetail: (FeedbackDetail) -> Unit,
     onOpenAllQa: () -> Unit,
     onOpenMine: () -> Unit,
+    /** 「加入我们」；null 就没有这一行。 */
+    onJoinUs: (() -> Unit)?,
 ) {
     val store = submission.store
     val strings = CommunityStrings.current
@@ -594,6 +630,12 @@ private fun AskForm(
             SentReceipt(shownTicket, onOpenMine = onOpenMine)
         }
         error?.let { Text(it, style = DzhzTheme.type.small, color = DzhzTheme.colors.danger, modifier = Modifier.padding(horizontal = 4.dp)) }
+        // 放在「大家在问」上面，第一屏就看得到；开始写反馈就收起，不夹在正文和相似问题中间
+        if (onJoinUs != null) AnimatedVisibility(submission.content.isBlank(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            SolidCard(Modifier.fillMaxWidth()) {
+                ArrowPreference(strings.joinUsTitle, onJoinUs, summary = strings.joinUsSummary, startAction = { CategoryIcon(FeedbackStore.JOIN_US, size = 32.dp) })
+            }
+        }
         // 边写边查重：已经有回答的，提交前就看到；还没开始写就给几条常问的。两处用的都是「大家在问」的那张卡
         val similar = remember(submission.content, publicQa) { searchQa(submission.content, publicQa, drafting = true) }
         val (title, shown) = when {

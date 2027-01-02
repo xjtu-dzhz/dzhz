@@ -25,8 +25,8 @@ class JoinUsFormTest {
     @Test
     fun `正文按标题分段，没填的不写`() {
         assertEquals(
-            "【想做什么】\n开发、社区管理\n\n【自我介绍】\n大二，想写安卓\n\n【GitHub】\noctocat",
-            joinUsContent(dev = true, mod = true, intro = " 大二，想写安卓\n", experience = " ", github = "@octocat "),
+            "【想做什么】\n开发、设计、测试与翻译\n\n【自我介绍】\n大二，想写安卓\n\n【GitHub】\noctocat",
+            joinUsContent(dev = true, mod = false, other = true, intro = " 大二，想写安卓\n", experience = " ", github = "@octocat "),
         )
     }
 
