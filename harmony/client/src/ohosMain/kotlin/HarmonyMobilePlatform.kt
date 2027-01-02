@@ -99,7 +99,6 @@ import com.xjtu.toolbox.mobile.KtorStudyHostHandle
 import com.xjtu.toolbox.mobile.KtorTextbooksBridge
 import com.xjtu.toolbox.mobile.KtorVoiceBridge
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.notification.DynamicScheduleNotice
 import com.xjtu.toolbox.notification.LmsNoticeAckState
 import com.xjtu.toolbox.notification.LmsNoticeHandoff
 import com.xjtu.toolbox.notification.NoticeWatchState
@@ -548,9 +547,6 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
                 override val access: String get() = delegate.access
                 override suspend fun refreshAccess(): Boolean = delegate.refreshAccess()
                 override suspend fun requestPermission(): Boolean? = delegate.requestPermission()
-                override suspend fun show(
-                    notice: DynamicScheduleNotice?, clickUri: String, current: (() -> Boolean)?,
-                ) = delegate.show(notice, clickUri, current)
                 override suspend fun openSettings() = delegate.openSettings()
                 override suspend fun openSceneSettings() = delegate.openSceneSettings()
                 override suspend fun syncExamReminders(

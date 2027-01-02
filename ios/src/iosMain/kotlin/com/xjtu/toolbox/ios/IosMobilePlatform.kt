@@ -128,7 +128,6 @@ import com.xjtu.toolbox.mobile.KtorStudyHostHandle
 import com.xjtu.toolbox.mobile.KtorTextbooksBridge
 import com.xjtu.toolbox.mobile.KtorVoiceBridge
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.notification.DynamicScheduleNotice
 import com.xjtu.toolbox.notification.LmsNoticeAckState
 import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.ReminderKind
@@ -623,7 +622,6 @@ internal object IosMobilePlatform : KtorMobilePlatform {
             override val access: String = "unsupported"
             override suspend fun refreshAccess(): Boolean = IosNotify.refreshStatus()
             override suspend fun requestPermission(): Boolean? = IosNotify.request()
-            override suspend fun show(notice: DynamicScheduleNotice?, clickUri: String, current: (() -> Boolean)?) = Unit
             override suspend fun openSettings() = openInSafari(platform.UIKit.UIApplicationOpenNotificationSettingsURLString)
             override suspend fun openSceneSettings() = openInSafari(platform.UIKit.UIApplicationOpenSettingsURLString)
             override suspend fun syncExamReminders(

@@ -66,7 +66,6 @@ import com.xjtu.toolbox.media.ExportedFileHistory
 import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.media.VideoPlayerHost
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.notification.DynamicScheduleNotice
 import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.platform.AlbumHandoff
@@ -339,7 +338,6 @@ internal interface KtorScheduleNotificationsHandle {
     val access: String
     suspend fun refreshAccess(): Boolean
     suspend fun requestPermission(): Boolean?
-    suspend fun show(notice: DynamicScheduleNotice?, clickUri: String, current: (() -> Boolean)?)
     suspend fun openSettings()
     suspend fun openSceneSettings()
     suspend fun syncExamReminders(
