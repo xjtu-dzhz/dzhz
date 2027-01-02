@@ -35,9 +35,15 @@ class AgentPanelState(isBar: () -> Boolean = { true }) {
     /** 设置页开着：卡片不能收到只剩输入栏。由对话页写。 */
     var pinned by mutableStateOf(false)
 
+    /** 这次打开先停在哪段对话。由舞台在打开那一刻定，对话页取走就清；null = 不用管（有别的话等着发）。 */
+    internal var opening by mutableStateOf<PanelOpening?>(null)
+
     /** 对话页要更多地方：[full] 铺满，否则展开到够看回答。由卡片接上。 */
     var expand: (full: Boolean) -> Unit = {}
 }
+
+/** [sessionId] 为 null 是开一段新的。 */
+internal class PanelOpening(val sessionId: String?)
 
 /** 不在卡片里（小岱页、桌面、浏览器）时为 null。 */
 val LocalAgentPanel = staticCompositionLocalOf<AgentPanelState?> { null }

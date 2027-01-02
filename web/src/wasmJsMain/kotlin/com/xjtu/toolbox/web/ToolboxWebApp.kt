@@ -237,6 +237,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                 proactiveSource = if (hasPidai) source else null,
                 proactiveAccount = serveIdentityGeneration,
                 runProactiveLoop = demo == null,
+                agentSessions = { agent.session.sessions },
                 agentOverlay = { open ->
                     WebAgentScreen(agent, onNavigate = { (it as? WebTarget.App)?.let { to -> open(to.route) } }, demo = demo != null)
                 },

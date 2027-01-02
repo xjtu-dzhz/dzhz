@@ -410,7 +410,7 @@ internal fun KtorMainShell(
                 },
                 pidai = {
                     if (agentEnabled) {
-                        PidaiStageHost(stage = pidai, home = pidaiHome(topRoute), open = router::open, demo = demo) { onNavigate, onBack ->
+                        PidaiStageHost(stage = pidai, home = pidaiHome(topRoute), open = router::open, demo = demo, sessions = { workspace.agent.host.sessions().list() }) { onNavigate, onBack ->
                             AgentRoutePage(onBack, inHoverPanel = true) { frame, header ->
                                 KtorAgentContent(workspace, onNavigate, frame, header)
                             }

@@ -23,6 +23,8 @@ object AgentPendingPrompt {
         /** [snapshot] 是用户正在看的那一页（页面气泡带进来的），模型据此理解「这页」「这个」。 */
         val fromPage: Boolean = false,
         val keepSession: Boolean = false,
+        /** 按住小岱说的话：正聊着就接着说，没在聊的按 [AgentPageSessions.resumable] 接上一段或开新的。 */
+        val followUp: Boolean = false,
         val isCurrent: () -> Boolean = { true },
         val abandon: () -> Unit = {},
     )
@@ -65,6 +67,9 @@ object AgentPendingPrompt {
 
     /** 有一句等着发（页面气泡、按住说话带来的）：这次打开小岱直接进对话，不先出面板。 */
     val waiting: Boolean get() = pending != null
+
+    /** 等着发的这句自带了要聊的事，要自己开一段。 */
+    internal val startsOwnChat: Boolean get() = pending?.followUp == false
 
     fun consume(): Pending? {
         val v = pending

@@ -65,6 +65,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.History
+import com.xjtu.toolbox.agent.l10n.AgentStrings
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -411,6 +413,19 @@ internal fun ChatPanel(
                 tone = NoticeTone.Info, title = "尚未配置模型", onClick = { onOpenConfig() })
         }
 
+        // 只剩输入栏时看不到主页上的「接着聊」，在输入栏上方留一颗
+        val recent = AgentPageSessions.latest(vm.sessions)
+        AnimatedVisibility(
+            visible = panel?.collapsed == true && home && recent != null && vm.draftContext == null,
+            enter = fadeIn(tween(180)) + androidx.compose.animation.expandVertically(tween(240, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(140)) + androidx.compose.animation.shrinkVertically(tween(220, easing = FastOutSlowInEasing)),
+        ) {
+            if (recent != null) ResumeChatButton(recent, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp)) {
+                vm.switchSession(recent.id)
+                onLeaveHome()
+                panel?.expand(false)
+            }
+        }
         // 「问小岱」带进来的页面内容：输入栏上方一颗标签，发送时随消息带给模型；叉掉就只发输入框里的话
         val draftContext = vm.draftContext
         var shownContextLabel by remember { mutableStateOf("") }
@@ -500,6 +515,17 @@ internal fun ChatPanel(
         }
     }
 }
+
+/** 回到最近那段对话。 */
+@Composable
+internal fun ResumeChatButton(session: AgentSession, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val strings = AgentStrings.current
+    PillButton(
+        strings.resumeChat(session.title.ifBlank { strings.resumeChatUntitled }), onClick, modifier,
+        tonal = true, small = true, icon = Icons.Outlined.History,
+    )
+}
+
 /** 此刻画的是哪一屏：小岱的主页，还是哪一段对话。 */
 private data class ChatView(val id: String?, val home: Boolean)
 

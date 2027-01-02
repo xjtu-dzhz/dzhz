@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.agent.AgentSession
 import com.xjtu.toolbox.agent.ProactiveSource
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import com.xjtu.toolbox.auth.AuthExpiryHandler
@@ -95,6 +96,8 @@ fun AdaptiveRailShell(
     proactiveSource: ProactiveSource? = null,
     proactiveAccount: Any? = null,
     runProactiveLoop: Boolean = !demo,
+    /** 小岱的全部对话，见 [ShellPidaiHost]。 */
+    agentSessions: () -> List<AgentSession> = { emptyList() },
     agentOverlay: (@Composable (onNavigate: (AppRoute) -> Unit) -> Unit)? = null,
     page: @Composable (ShellPage, ShellPageInsets) -> Unit,
 ) {
@@ -146,7 +149,7 @@ fun AdaptiveRailShell(
                 },
             )
             if (pidai != null && agentOverlay != null) {
-                ShellPidaiHost(pidai, nav, demo, open = onOpenRoute, chat = agentOverlay)
+                ShellPidaiHost(pidai, nav, demo, open = onOpenRoute, sessions = agentSessions, chat = agentOverlay)
             }
         }
     }

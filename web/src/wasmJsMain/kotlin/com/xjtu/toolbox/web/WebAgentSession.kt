@@ -8,6 +8,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.xjtu.toolbox.agent.AGENT_CONTEXT_EXHAUSTED_MESSAGE
 import com.xjtu.toolbox.agent.AgentChatSession
 import com.xjtu.toolbox.agent.AgentConfig
+import com.xjtu.toolbox.agent.AgentPageSessions
 import com.xjtu.toolbox.agent.AgentSession
 import com.xjtu.toolbox.agent.AgentSessionPersistence
 import com.xjtu.toolbox.agent.ChatMessage
@@ -93,7 +94,7 @@ internal class WebAgentSession(
 
     // ── 会话表 ──────────────────────────────────────────────────────────────
 
-    /** 屏进来时调一次（`AgentChatSession.bind` 的语义）：拉会话表，接上最近那一条（没有就新建一条）。 */
+    /** 屏进来时调一次（`AgentChatSession.bind` 的语义）：拉会话表，刚聊过的接上；隔久了的停在首屏，从「接着聊」回去（一条都没有就新建一条）。 */
     override fun bind(store: AgentSessionPersistence) {
         if (bound) return
         bound = true
@@ -102,8 +103,8 @@ internal class WebAgentSession(
                 .onSuccess { list ->
                     // 拉表期间用户已经发了第一条、或自己新开了一段，就不再切走
                     if (currentSessionId != null || queuedFirst != null || selecting?.isActive == true) return@onSuccess
-                    val first = list.firstOrNull()
-                    if (first != null) switchSession(first.id) else newSession()
+                    val recent = AgentPageSessions.resumable(list, kotlin.time.Clock.System.now().toEpochMilliseconds())
+                    if (recent != null) switchSession(recent) else if (list.isEmpty()) newSession()
                 }
                 .onFailure {
                     // 会话活得比屏幕久：这次没拉到，下次打开再拉
