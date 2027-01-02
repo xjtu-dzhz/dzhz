@@ -162,14 +162,34 @@ fun StudentInfoScreen(
                         ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    val profileRetryScope = key(accountId) { rememberCoroutineScope() }
+                    val currentRetryProfile by rememberUpdatedState(retryProfile)
+                    var profileRetrying by remember(accountId) { mutableStateOf(false) }
+                    val onRetryProfile: () -> Unit = {
+                        val retry = currentRetryProfile
+                        if (!profileRetrying && retry != null) {
+                            profileRetrying = true
+                            profileRetryScope.launch {
+                                try {
+                                    val loaded = retry()
+                                    ensureActive()
+                                    if (loaded != null) profile = loaded
+                                } finally {
+                                    profileRetrying = false
+                                }
+                            }
+                        }
+                    }
                     val hasPrimary = p != null || (profileChecked && retryProfile != null)
-                    val hasSecondary = sections != null || ss.loading || ss.error != null
+                    val hasSecondary = sections?.let {
+                        it.public.isNotEmpty() || it.personal.isNotEmpty()
+                    } == true || ss.loading || ss.error != null
                     val primaryColumn: @Composable ColumnScope.() -> Unit = {
                         if (p != null) {
                             IdentityCard(p, Modifier.enterOnce())
                             if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
                         } else if (profileChecked && retryProfile != null) {
-                            key(accountId) { ProfileRetryCard(retryProfile) { profile = it } }
+                            ProfileRetryCard(retrying = profileRetrying, onRetry = onRetryProfile)
                         }
                     }
                     val secondaryColumn: @Composable ColumnScope.() -> Unit = {
@@ -214,27 +234,12 @@ fun StudentInfoScreen(
 
 /** 仅此按钮可触发个人信息系统的交互认证，学工重试不联动。 */
 @Composable
-private fun ProfileRetryCard(retry: suspend () -> HelloProfile?, onLoaded: (HelloProfile) -> Unit) {
-    val scope = rememberCoroutineScope()
-    var retrying by remember { mutableStateOf(false) }
-    fun request() {
-        if (retrying) return
-        retrying = true
-        scope.launch {
-            try {
-                val loaded = retry()
-                ensureActive()
-                if (loaded != null) onLoaded(loaded)
-            } finally {
-                retrying = false
-            }
-        }
-    }
+private fun ProfileRetryCard(retrying: Boolean, onRetry: () -> Unit) {
     InfoCard(null) {
         ErrorState(
             title = AccountStrings.current.profileStudentInfoTitle,
             message = AccountStrings.current.profileFetchFailed,
-            onRetry = ::request,
+            onRetry = onRetry,
             retrying = retrying,
             compact = true,
         )

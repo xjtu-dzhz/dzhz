@@ -318,7 +318,7 @@ private fun FavoriteSeatRow(
         }
     }
     SolidCard(Modifier.fillMaxWidth()) {
-        SwipeRow(actions = swipeActions, state = swipeState) {
+        SwipeRow(actions = swipeActions, state = swipeState, modifier = Modifier.ownsHorizontalDrag()) {
             ListRow(
                 title = strings.favoriteSeatNumber(seat.seatId),
                 note = vm.favoriteNote(seat, strings),

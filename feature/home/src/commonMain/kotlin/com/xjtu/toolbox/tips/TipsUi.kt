@@ -252,7 +252,8 @@ private fun TipsList(
                     opened = items.indices.filter { items[it].id in openedSet }.toSet(),
                     onToggle = { i ->
                         val id = items[i].id
-                        val next = if (id in openedSet) openedSet - id else openedSet + id
+                        val current = if (openedRaw.isEmpty()) emptySet() else openedRaw.split(',').toSet()
+                        val next = if (id in current) current - id else current + id
                         openedRaw = next.joinToString(",")
                     },
                     modifier = Modifier.padding(horizontal = 16.dp),
