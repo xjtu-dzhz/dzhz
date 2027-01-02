@@ -13,7 +13,7 @@ import kotlinx.serialization.json.*
 
 private fun AgentConfig.endpoint(suffix: String): String {
     if (provider == AgentConfig.PROVIDER_CUSTOM) require(baseUrl.isNotBlank()) { SharedDataStrings.current.agentCustomUrlRequired }
-    val base = effectiveBaseUrl.trim().trimEnd('/').removeSuffix("/chat/completions").removeSuffix("/responses")
+    val base = endpointBase()
     require(base.startsWith("https://") && base.none { it.isWhitespace() || it in "@?#\\" }) {
         SharedDataStrings.current.agentHttpsUrlRequired
     }

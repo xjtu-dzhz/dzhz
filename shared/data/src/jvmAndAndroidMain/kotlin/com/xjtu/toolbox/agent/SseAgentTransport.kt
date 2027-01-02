@@ -111,14 +111,9 @@ class SseAgentTransport : AgentTransport {
     ): AgentStreamResult = withContext(Dispatchers.IO) {
         val responses = config.effectiveApiFormat == AgentConfig.API_RESPONSES
         val anthropic = config.effectiveApiFormat == AgentConfig.API_ANTHROPIC
-        val path = when {
-            anthropic -> "/anthropic/v1/messages"
-            responses -> "/responses"
-            else -> "/chat/completions"
-        }
         val call = httpClient.newCall(
             Request.Builder()
-                .url("${config.effectiveBaseUrl}$path")
+                .url(config.endpointBase() + config.streamPath())
                 .header("Authorization", "Bearer ${config.apiKey}")
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
