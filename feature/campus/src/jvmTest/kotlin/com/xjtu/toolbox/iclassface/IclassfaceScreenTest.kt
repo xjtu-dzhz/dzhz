@@ -165,7 +165,7 @@ class IclassfaceScreenTest {
             assertTrue(assertNotNull(calendarBtn.config.getOrNull(SemanticsActions.OnClick)?.action).invoke())
             settle()
             val dialogLabels = nodes().flatMap { it.texts() }
-            assertTrue("选择日期" in dialogLabels && "确定" in dialogLabels, "Date picker dialog did not open: $dialogLabels")
+            assertTrue("选择日期" in dialogLabels && nodes().any { "确定" in it.descs() }, "Date picker dialog did not open: $dialogLabels")
 
             val yesterdaySpokenPrefix = "${expectedYesterday.month.number}月${expectedYesterday.day}日"
             if (crossMonth) {
@@ -192,7 +192,7 @@ class IclassfaceScreenTest {
             assertTrue(assertNotNull(targetBtn.config.getOrNull(SemanticsActions.OnClick)?.action).invoke())
             settle()
             val confirmAction = assertNotNull(
-                nodes().filter { node -> tree(node).any { "确定" in it.texts() } }
+                nodes().filter { node -> tree(node).any { "确定" in it.descs() } }
                     .mapNotNull { it.config.getOrNull(SemanticsActions.OnClick)?.action }
                     .lastOrNull(),
                 "Confirm button action missing",
