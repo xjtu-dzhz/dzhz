@@ -8,6 +8,8 @@ import com.xjtu.toolbox.card.uniqueKey
 import com.xjtu.toolbox.card.categoryOf
 import com.xjtu.toolbox.card.countMeals
 import com.xjtu.toolbox.card.countVisits
+import com.xjtu.toolbox.card.covers
+import com.xjtu.toolbox.card.within
 import com.xjtu.toolbox.card.merchantOf
 import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
@@ -354,41 +356,35 @@ internal fun festivals(year: Int): List<Pair<String, LocalDate>> {
     return (fixed + lunar).sortedBy { it.second }
 }
 
-// ── 整年校园卡流水：生成前补一次（见 YearDataFill），存一份 ──
+// ── 整年校园卡流水：校园卡存着的那份够长就用它；存不进去时（见 YearDataFill）另存一份 ──
 
 /** [until]：流水**完整覆盖**到哪天（抓取当天还没过完，不算）。 */
 @Serializable
-internal data class YearCardCache(val until: String, val txs: List<Transaction>) {
-    /**
-     * 接着上次从哪天补起，往前多拉一周，免得那天下午的几笔漏掉。[until] 是照手机时间记的，调到年底看过一眼就会偏晚，
-     * 所以最多信到最后一笔流水。
-     */
-    fun resumeFrom(year: Int): LocalDate {
-        val first = LocalDate(year, 1, 1)
-        val last = txs.mapNotNull { dateOf(it.time) }.maxOrNull() ?: return first
-        val covered = runCatching { LocalDate.parse(until) }.getOrNull() ?: return first
-        return minOf(covered, last).minus(7, DateTimeUnit.DAY).coerceAtLeast(first)
-    }
-
-    /** 从年初到 [end] 都拉齐了，最多差最后两周。没拉齐时拼起来的流水中间可能缺几个月，说不了「再没去过」「去得最多」。 */
-    fun covers(end: LocalDate): Boolean = until >= end.minus(14, DateTimeUnit.DAY).toString()
-}
+internal data class YearCardCache(val until: String, val txs: List<Transaction>)
 
 internal fun yearCardKey(year: Int) = "year_report_card_$year"
 
-internal fun yearCardCache(env: TermReportEnv, account: String?, year: Int): YearCardCache? =
+/** 从年初到 [end] 完整的流水；没齐是 null，这时拼起来的中间可能缺几个月，说不了「再没去过」「去得最多」。 */
+internal suspend fun yearCardTransactions(env: TermReportEnv, account: String?, year: Int, end: LocalDate): List<Transaction>? {
+    val first = LocalDate(year, 1, 1)
+    runCatching { env.cardSnapshot(account) }.getOrNull()?.takeIf { it.covers(first, end) }?.let { return it.transactions.within(first, LocalDate(year, 12, 31)) }
+    return yearCardCache(env, account, year)?.takeIf { it.until >= end.toString() }?.txs
+}
+
+private fun yearCardCache(env: TermReportEnv, account: String?, year: Int): YearCardCache? =
     runCatching { env.cache(account).readStaleAs<YearCardCache>(yearCardKey(year)) }.getOrNull()
 
-/** 这一年本机能拼出来的全部流水：整年补齐的那份、各学期补齐的、校园卡页快照，按时间+金额+商户去重。 */
-private suspend fun yearTransactions(env: TermReportEnv, account: String?, year: Int, terms: List<KnownTerm>): List<Transaction> {
+internal suspend fun yearCardComplete(env: TermReportEnv, account: String?, year: Int, end: LocalDate): Boolean =
+    yearCardTransactions(env, account, year, end) != null
+
+/** 没齐时，这一年本机能拼出来的全部流水：早先补到一半的、各学期补齐的、校园卡页快照，按时间+金额+商户去重。 */
+private suspend fun yearPartialTransactions(env: TermReportEnv, account: String?, year: Int, terms: List<KnownTerm>): List<Transaction> {
     val all = buildList {
         yearCardCache(env, account, year)?.let { addAll(it.txs) }
-        terms.forEach { t -> termCardTransactions(env, account, t.code)?.let { addAll(it) } }
+        terms.forEach { t -> termCardTransactions(env, account, t.code, t.startDate, t.endDate)?.let { addAll(it) } }
         runCatching { env.cardSnapshot(account) }.getOrNull()?.let { addAll(it.transactions) }
     }
-    return all.distinctBy { it.uniqueKey() }
-        .filter { dateOf(it.time)?.year == year }
-        .sortedBy { it.time }
+    return all.distinctBy { it.uniqueKey() }.filter { dateOf(it.time)?.year == year }
 }
 
 suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: Boolean = true, today: LocalDate = JournalClock.today()): YearReport =
@@ -399,9 +395,11 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
         // 校历只给当前学年：今年 1—7 月那几个学期从内置的往年学期里找（见 knownTermsWithHistory）
         val terms = runCatching { knownTermsWithHistory() }.getOrDefault(emptyList())
             .filter { it.startDate <= until && it.endDate >= from }
-        val txs = runCatching { yearTransactions(env, account, year, terms) }.getOrDefault(emptyList())
+        // 差最后两周不算缺
+        val complete = yearCardTransactions(env, account, year, until.minus(14, DateTimeUnit.DAY))
+        val txs = (complete ?: runCatching { yearPartialTransactions(env, account, year, terms) }.getOrDefault(emptyList())).sortedBy { it.time }
         val courses = runCatching { yearCourses(env, account, terms, from, until) }.getOrNull()
-        val card = runCatching { yearCard(txs, terms, from, until, fullYear = yearCardCache(env, account, year) != null) }.getOrNull()
+        val card = runCatching { yearCard(txs, terms, from, until, fullYear = complete != null) }.getOrNull()
         val usageRows = runCatching { AppUsage.between(from, until) }.getOrDefault(emptyList())
         val agentRows = runCatching { AgentUsage.between(from, until) }.getOrDefault(emptyList())
         val libDays = libraryDays(account, from, until)
@@ -472,7 +470,7 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             rareMoments = listOfNotNull(runCatching { yearBirthday(env, account, terms, from, until, txs, libDays) }.getOrNull()) +
                 runCatching { rareMoments(txs, libDays) }.getOrDefault(emptyList()),
             note = YearNote.of(account, year),
-            meals = if (yearCardCache(env, account, year)?.covers(until) != true) null else runCatching {
+            meals = if (complete == null) null else runCatching {
                 mealStory(txs.filter { tx -> dateOf(tx.time)?.let { it in from..until } == true },
                     days = (until.toEpochDays() - from.toEpochDays() + 1).toInt(), split = LocalDate(year, 7, 1))
             }.getOrNull(),

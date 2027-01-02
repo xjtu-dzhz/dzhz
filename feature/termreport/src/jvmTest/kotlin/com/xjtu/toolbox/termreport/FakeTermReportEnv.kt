@@ -7,7 +7,7 @@ import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlinx.datetime.LocalDate
 
 /** 缓存放在内存里、联网取数一律取不到的环境。 */
-internal class FakeTermReportEnv(var home: HomeStat? = null) : TermReportEnv {
+internal class FakeTermReportEnv(var home: HomeStat? = null, var card: CampusCardSnapshot? = null) : TermReportEnv {
     private val store = object : ScheduleCacheStore {
         val map = HashMap<String, String>()
         override fun readJson(key: String, ttlMs: Long) = map[key]
@@ -23,7 +23,7 @@ internal class FakeTermReportEnv(var home: HomeStat? = null) : TermReportEnv {
     override fun saveFitness(stat: HomeStat, account: String?) { home = stat }
     override fun installDate(): LocalDate? = null
     override fun majorHistory(account: String?): List<TermMajorRecord> = emptyList()
-    override suspend fun cardSnapshot(account: String?): CampusCardSnapshot? = null
+    override suspend fun cardSnapshot(account: String?): CampusCardSnapshot? = card
     override suspend fun jwxt() = null
     override suspend fun cacheSchedule(jwxt: JwxtScheduleSource, cache: ScheduleCacheStore, termCode: String, isCurrent: () -> Boolean) = Unit
     override suspend fun attendance() = null

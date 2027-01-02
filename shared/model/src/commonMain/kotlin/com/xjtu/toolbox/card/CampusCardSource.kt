@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.card
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -158,6 +159,17 @@ suspend fun CampusCardSource.fetchLedger(start: LocalDate, end: LocalDate, accou
     }
     val older = if (start < heldStart) allTransactions(start, heldStart.minus(1, DateTimeUnit.DAY), maxPages = 400) else emptyList()
     return (recent + older).sortedByDescending { it.time } to start
+}
+
+/**
+ * 要用 [from] 到 [to] 的流水都走这里：存着的直接用，缺的从学校补上，也存回同一份。
+ * 本机没有存着的（电脑、网页、还没打开过校园卡）就只取这一段。
+ */
+suspend fun CampusCardSource.ledger(from: LocalDate, to: LocalDate, accountId: String?, today: LocalDate = todayOnCampus()): List<Transaction> {
+    if (snapshot(from, to, accountId)?.heldRange() == null) return allTransactions(from, to, maxPages = 400)
+    val (fetched, since) = fetchLedger(from, today, accountId)
+    persistTransactions(fetched, since, today, accountId)
+    return fetched.within(from, to)
 }
 
 /** 从第 1 页往后拉，拉到某页里出现 [isKnown] 的流水为止。[onTotal] 收到服务端说的这段总条数。 */

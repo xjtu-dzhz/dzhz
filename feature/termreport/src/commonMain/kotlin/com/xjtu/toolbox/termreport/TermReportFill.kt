@@ -8,8 +8,9 @@ import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.attendance.AttendanceRecordStore
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.card.Transaction
-import com.xjtu.toolbox.card.uniqueKey
-import com.xjtu.toolbox.card.allTransactions
+import com.xjtu.toolbox.card.covers
+import com.xjtu.toolbox.card.ledger
+import com.xjtu.toolbox.card.within
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.fitness.FitnessYear
 import com.xjtu.toolbox.fitness.hasResults
@@ -64,15 +65,16 @@ val MISSING_LABEL_KEYS = mapOf(
 
 data class FillStep(val key: String, val label: String, val state: FillState = FillState.WAITING, val note: String = "")
 
-/** 补到的整学期校园卡流水单独存一份：不动校园卡页那份快照（它还管首页余额和今日消费）。 */
+/** 整学期的校园卡流水，只在存不进校园卡那份时用（见 [termCardTransactions]）。 */
 private fun cardKey(code: String) = "term_report_card_$code"
 
 /** 按学期单独存一份匹配到该学期的体测摘要，避免把其他学年的体测错配进来。 */
 private fun fitnessKey(code: String) = "term_report_fitness_$code"
 
-/** 读补齐时存下的整学期流水；没补过就是 null。 */
-fun termCardTransactions(env: TermReportEnv, account: String?, code: String): List<Transaction>? =
-    runCatching { env.cache(account).readStaleAs<List<Transaction>>(cardKey(code)) }.getOrNull()
+/** 这学期完整的流水：校园卡存着的那份够长就用它，不然用早先单独补下的；都没有是 null。 */
+suspend fun termCardTransactions(env: TermReportEnv, account: String?, code: String, start: LocalDate, end: LocalDate): List<Transaction>? =
+    runCatching { env.cardSnapshot(account) }.getOrNull()?.takeIf { it.covers(start, end) }?.transactions?.within(start, end)
+        ?: runCatching { env.cache(account).readStaleAs<List<Transaction>>(cardKey(code)) }.getOrNull()
 
 /** 读按学期匹配的体测摘要；没补过就是 null。 */
 internal fun termFitnessSummary(env: TermReportEnv, account: String?, code: String): String? =
@@ -172,10 +174,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
     }
 
     private suspend fun cardCovered(): Boolean {
-        if (termCardTransactions(env, account, term.code) != null) return true
-        val snap = runCatching { env.cardSnapshot(account) }.getOrNull() ?: return false
-        return snap.transactionsComplete && snap.rangeStart.isNotBlank() &&
-            snap.rangeStart <= term.start && snap.rangeEnd >= term.end
+        return termCardTransactions(env, account, term.code, term.startDate, term.endDate) != null
     }
 
     /** 拉一项；返回完成后的状态说明。异常照常抛，由 [runStep] 统一兜。 */
@@ -219,9 +218,9 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
             }
             CARD -> {
                 val card = env.campusCard() ?: return@withContext notLoggedIn()
-                val txs = card.allTransactions(term.startDate, term.endDate, maxPages = 400, allowIncomplete = false)
+                val txs = card.ledger(term.startDate, term.endDate, account)
                 if (accountChanged()) return@withContext switchedAccount()
-                cache.writeAs(cardKey(term.code), txs)
+                if (!cardCovered()) cache.writeAs(cardKey(term.code), txs)
                 FillState.DONE to "${txs.size} 笔"
             }
             FITNESS -> fetchFitness()
@@ -324,8 +323,9 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
 
     suspend fun plan(): List<FillStep> = withContext(Dispatchers.IO) {
         buildList {
-            val card = yearCardCache(env, account, year)
-            if (card == null || card.until < until.toString()) add(FillStep(TermDataFill.CARD, "这一年的校园卡流水"))
+            // 当天还没过完，差今天的不算缺
+            val needed = minOf(until, today.minus(1, DateTimeUnit.DAY))
+            if (!yearCardComplete(env, account, year, needed)) add(FillStep(TermDataFill.CARD, "这一年的校园卡流水"))
             val gradeAge = cache.ageMsOfJson("score_all_terms")
             if (gradeAge == null || gradeAge > 12L * 60 * 60 * 1000) add(FillStep(TermDataFill.GRADES, "成绩"))
             // 「你和这些同学」要年级和学制：智慧社区档案平时就有，换包清了缓存才需要现拉
@@ -381,15 +381,12 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
             }
             TermDataFill.CARD -> {
                 val card = env.campusCard() ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
-                val old = yearCardCache(env, account, year)
-                val start = old?.resumeFrom(year) ?: LocalDate(year, 1, 1)
-                val fresh = card.allTransactions(start, until, maxPages = 800, allowIncomplete = false)
+                val txs = card.ledger(LocalDate(year, 1, 1), until, account)
                 if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
-                val merged = (old?.txs.orEmpty() + fresh).distinctBy { it.uniqueKey() }.sortedBy { it.time }
                 // 记「完整覆盖到哪天」，不是查询截止日：当天还没过完，下午的消费下次还得补
                 val covered = minOf(until, today.minus(1, DateTimeUnit.DAY))
-                cache.writeAs(yearCardKey(year), YearCardCache(covered.toString(), merged))
-                FillState.DONE to "${merged.size} 笔"
+                if (!yearCardComplete(env, account, year, covered)) cache.writeAs(yearCardKey(year), YearCardCache(covered.toString(), txs))
+                FillState.DONE to "${txs.size} 笔"
             }
             PROFILE -> {
                 if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"

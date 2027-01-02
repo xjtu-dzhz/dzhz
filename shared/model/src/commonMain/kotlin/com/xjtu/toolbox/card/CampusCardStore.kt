@@ -44,6 +44,12 @@ fun CampusCardSnapshot.heldRange(): ClosedRange<LocalDate>? {
     return if (start <= end) start..end else null
 }
 
+/** [from] 到 [to] 的流水都存着。 */
+fun CampusCardSnapshot.covers(from: LocalDate, to: LocalDate): Boolean = heldRange()?.let { it.start <= from && it.endInclusive >= to } == true
+
+/** 其中 [from] 到 [to] 的流水。 */
+fun List<Transaction>.within(from: LocalDate, to: LocalDate): List<Transaction> = filter { it.time.take(10) in from.toString()..to.toString() }
+
 /**
  * 已存的流水里，学校这次给的 [fetched]（查到 [to] 为止）管不到的。
  *
