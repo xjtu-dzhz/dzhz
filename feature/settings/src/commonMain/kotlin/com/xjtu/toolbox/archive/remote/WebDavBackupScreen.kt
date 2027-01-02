@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveImportDialog
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
 import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.adaptive.AdaptiveTwoColumns
+import io.github.dzhz.ui.adaptive.WideContentMaxWidth
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.feedback.overScrollVertical
 import io.github.dzhz.ui.background.pageBackgroundColor
@@ -86,19 +88,27 @@ fun WebDavBackupScreen(
                 .verticalScroll(rememberReportedScrollState(scrollBehavior)),
         ) {
             Spacer(Modifier.height(page.top + 8.dp))
+            val twoCol = controller.mode == WebDavScreenMode.CONFIGURED && controller.supportsSync
             Column(
-                modifier = Modifier.readableWidth().padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (controller.mode == WebDavScreenMode.CONFIGURED) {
                     WebDavConfiguredContent(controller)
                 } else {
-                    WebDavEditFormContent(controller)
+                    Column(
+                        modifier = Modifier.readableWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        WebDavEditFormContent(controller)
+                    }
                 }
-                WebDavBottomCaptions(
-                    platformNotice = host.platformNotice,
-                    persistCredentialsSupported = host.persistCredentialsSupported,
-                )
+                Box(if (twoCol) Modifier.readableWidth(WideContentMaxWidth) else Modifier.readableWidth()) {
+                    WebDavBottomCaptions(
+                        platformNotice = host.platformNotice,
+                        persistCredentialsSupported = host.persistCredentialsSupported,
+                    )
+                }
             }
             Spacer(Modifier.height(16.dp))
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -117,44 +127,60 @@ fun WebDavBackupScreen(
 @Composable
 private fun WebDavConfiguredContent(controller: WebDavBackupController) {
     val autoSyncState = controller.autoSyncState
-    WebDavConfigSummaryCard(
-        record = controller.savedRecord,
-        autoSyncState = autoSyncState,
-        hasSyncEngine = controller.supportsSync,
-        isBusy = controller.isBusy,
-        onEdit = controller::enterEdit,
-    )
-    WebDavStatusRow(
-        busy = controller.isBusy,
-        busyLabel = controller.busyLabel,
-        status = controller.status,
-        onCancel = controller::cancelActiveTask,
-    )
-    WebDavCoreActionsSection(
-        isProxy = controller.proxy != null,
-        hasSyncEngine = controller.host.syncEngine != null,
-        pendingConfirmReason = autoSyncState.pendingConfirmReason,
-        canOperate = controller.canOperate,
-        onUpload = controller::upload,
-        onSyncNow = controller::syncNow,
-        onPull = controller::pull,
-    )
-    if (controller.supportsSync) {
-        WebDavAutoSyncSection(
-            state = autoSyncState,
-            destinationTested = controller.destinationTested,
-            formFactor = controller.host.formFactor,
-            supportsWifiOnly = controller.host.supportsWifiOnlyConstraint,
-            supportsSessionSync = controller.host.supportsSessionSyncToggle,
-            defaultExpanded = controller.proxy != null,
-            canOperate = controller.canOperate,
+    val summaryAndActions: @Composable ColumnScope.() -> Unit = {
+        WebDavConfigSummaryCard(
+            record = controller.savedRecord,
+            autoSyncState = autoSyncState,
+            hasSyncEngine = controller.supportsSync,
             isBusy = controller.isBusy,
-            canUndo = controller.canUndo,
-            remoteProfiles = controller.remoteProfiles,
-            onOptionsChange = controller::updateAutoSyncOptions,
-            onTestConnection = controller::testConnection,
-            onUndoLastSync = controller::undoLastSync,
-            onCopyProfileFrom = controller::copyProfileFrom,
+            onEdit = controller::enterEdit,
+        )
+        WebDavStatusRow(
+            busy = controller.isBusy,
+            busyLabel = controller.busyLabel,
+            status = controller.status,
+            onCancel = controller::cancelActiveTask,
+        )
+        WebDavCoreActionsSection(
+            isProxy = controller.proxy != null,
+            hasSyncEngine = controller.host.syncEngine != null,
+            pendingConfirmReason = autoSyncState.pendingConfirmReason,
+            canOperate = controller.canOperate,
+            onUpload = controller::upload,
+            onSyncNow = controller::syncNow,
+            onPull = controller::pull,
+        )
+    }
+    if (controller.supportsSync) {
+        AdaptiveTwoColumns(
+            first = summaryAndActions,
+            second = {
+                WebDavAutoSyncSection(
+                    state = autoSyncState,
+                    destinationTested = controller.destinationTested,
+                    formFactor = controller.host.formFactor,
+                    supportsWifiOnly = controller.host.supportsWifiOnlyConstraint,
+                    supportsSessionSync = controller.host.supportsSessionSyncToggle,
+                    defaultExpanded = controller.proxy != null,
+                    canOperate = controller.canOperate,
+                    isBusy = controller.isBusy,
+                    canUndo = controller.canUndo,
+                    remoteProfiles = controller.remoteProfiles,
+                    onOptionsChange = controller::updateAutoSyncOptions,
+                    onTestConnection = controller::testConnection,
+                    onUndoLastSync = controller::undoLastSync,
+                    onCopyProfileFrom = controller::copyProfileFrom,
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+            spacing = 12.dp,
+            verticalSpacing = 12.dp,
+        )
+    } else {
+        Column(
+            modifier = Modifier.readableWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = summaryAndActions,
         )
     }
 }

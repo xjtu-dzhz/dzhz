@@ -36,6 +36,7 @@ import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.input.appCombinedClickable
+import io.github.dzhz.ui.motion.SoftSwap
 import io.github.dzhz.ui.motion.sharedText
 import androidx.compose.ui.graphics.Shape
 
@@ -256,7 +257,7 @@ internal fun ActivityListPage(
                             if (!selecting) picked.clear()
                         },
                     ) {
-                        androidx.compose.animation.Crossfade(selecting, label = "batchIcon") { on ->
+                        SoftSwap(selecting, blur = 4.dp) { on ->
                             Icon(
                                 if (on) Icons.Default.Close else Icons.Default.Download,
                                 contentDescription = if (on) strings.batchExitDesc else strings.batchDownloadDesc,
