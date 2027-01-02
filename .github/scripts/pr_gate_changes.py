@@ -7,6 +7,7 @@
 - 对不上模块的路径（根构建脚本、build-logic、版本目录、组件库子模块、多数工作流等）按全量跑。
 - 文档、模板、机器人工作流、iOS 工程和独立平台打包工作流不触发构建或 guard。
 - harmony/ 由独立的 HarmonyOS Packaging 构建，仍参加全仓库 guard 检查。
+- 签名文件放在哪个目录都跑 guard，由那里的检查拦下。
 - 其余改动都跑 guard：那里的检查扫的是整个仓库，与改了哪个模块无关。
 - 推送 dev、手动触发或带 ci/full 标签时全量。
 """
@@ -34,6 +35,9 @@ IRRELEVANT = re.compile(
     r"|^\.github/(ISSUE_TEMPLATE|DISCUSSION_TEMPLATE|scripts)/"
     r"|^\.github/workflows/(announce|discussion-commands|vote-tally|beta-sync|main-guard|issue-lifecycle|codeql|pr-preview|ios|harmonyos)\.yml$"
 )
+
+# 与 guard 的 SigningFilesGuardTest 一致
+SIGNING_FILE = re.compile(r"(^|/)([^/]+\.(jks|jks\.b64|keystore|p12|p7b|pfx)|keystore\.properties)$", re.IGNORECASE)
 
 INCLUDE = re.compile(r"\binclude\(([^)]*)\)")
 MODULE_NAME = re.compile(r'"(:[\w:-]+)"')
@@ -134,6 +138,11 @@ def is_relevant(path: str) -> bool:
     return bool(ALWAYS_RELEVANT.search(path)) or not IRRELEVANT.search(path)
 
 
+def is_guard_only(path: str) -> bool:
+    """只跑 guard、不触发构建：guard、harmony 是独立构建，不在根工程内；其余是混进无关目录的签名文件。"""
+    return path.startswith(("guard/", "harmony/")) or not is_relevant(path)
+
+
 def plan_for(affected: Iterable[str], modules: Mapping[str, Module], reason: str) -> Plan:
     affected = set(affected)
     return Plan(
@@ -150,12 +159,12 @@ def make_plan(changed_files: Iterable[str], modules: Mapping[str, Module], *, fu
     if full:
         return plan_for(modules, modules, "推送、手动触发或带 ci/full 标签，全量")
 
-    relevant = [path for path in changed_files if is_relevant(path)]
+    relevant = [path for path in changed_files if is_relevant(path) or SIGNING_FILE.search(path)]
     if not relevant:
         return Plan("只改了文档或与构建无关的配置，全部跳过")
 
-    # 这两个独立构建不在根工程内。它们的代码仍需跑 guard，且不能漏掉直接读取这些文件的模块。
-    owners = {path: owner_of(path, modules) for path in relevant if not path.startswith(("guard/", "harmony/"))}
+    # 只跑 guard 的文件也不能漏掉直接读取它们的模块。
+    owners = {path: owner_of(path, modules) for path in relevant if not is_guard_only(path)}
     unowned = [path for path, owner in owners.items() if owner is None]
     if unowned:
         return plan_for(modules, modules, f"{unowned[0]} 等 {len(unowned)} 个文件不属于单个模块，全量")

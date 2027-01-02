@@ -9,7 +9,7 @@ import com.xjtu.toolbox.util.safeLong
 import com.xjtu.toolbox.util.safeString
 import kotlinx.serialization.json.JsonObject
 
-/** `POST /api/agent/chat` 那条 SSE 流的一帧（`docs/api-contract.md`「屁岱」的事件 + 一类「认不出」）。 */
+/** `POST /api/agent/chat` 那条 SSE 流的一帧（`docs/api-contract.md`「小岱」的事件 + 一类「认不出」）。 */
 internal sealed interface AgentFrame {
 
     /** 模型正文增量，逐段。 */
