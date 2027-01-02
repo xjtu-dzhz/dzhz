@@ -14,6 +14,7 @@ import com.xjtu.toolbox.card.KtorCampusCard
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.card.TodaySpendSummary
+import com.xjtu.toolbox.card.uniqueKey
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.widget.BalanceCardStore
@@ -252,7 +253,9 @@ class KtorLmsAndCardTest {
         card.persistTransactions(ledger, widgetDay, widgetDay, accountId)
         staleHome.persistTransactions(emptyList(), widgetDay, widgetDay, accountId)
         card.persistTransactions(emptyList(), widgetDay, widgetDay, "other-account")
-        assertEquals(previous.copy(transactions = ledger), card.homeSnapshot(accountId))
+        val corrected = assertNotNull(card.homeSnapshot(accountId))
+        assertEquals(setOf(tx.uniqueKey()), corrected.replaced.keys, "更正前的那笔要记下，合并时好去掉")
+        assertEquals(previous.copy(transactions = ledger, replaced = corrected.replaced), corrected)
         assertEquals(3, widgetUpdates)
         val refreshed = BalanceCardStore(accountId).current(widgetDay)
         assertEquals(15f, refreshed.todaySpend)
@@ -461,7 +464,8 @@ class KtorLmsAndCardTest {
         val next = card.forRefresh()
         val newer = item.copy(amount = -8.0)
         next.persistTransactions(listOf(newer), widgetDay, widgetDay, accountId)
-        assertEquals(fresh.copy(transactions = listOf(newer)), card.homeSnapshot(accountId))
+        val latest = assertNotNull(card.homeSnapshot(accountId))
+        assertEquals(fresh.copy(transactions = listOf(newer), replaced = latest.replaced), latest)
         assertEquals(8f, BalanceCardStore(accountId).current(widgetDay).todaySpend)
     }
 
