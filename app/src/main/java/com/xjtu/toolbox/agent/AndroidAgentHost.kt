@@ -117,7 +117,7 @@ internal class AndroidAgentHost(
                 .also { com.xjtu.toolbox.auth.checkSessionGuard() }
         }
 
-    /** 「我的」学生资料工具：公开字段直接读，个人级每次确认，敏感级不返回（#721）。 */ // l10n-ignore
+    /** 「我的」学生资料工具：公开字段直接读，个人级每次确认（#721）。 */ // l10n-ignore
     override fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools =
         StudentInfoAgentTools(
             fetch = { if (demo != null) com.xjtu.toolbox.profile.StudentInfoSource.demo(demo.student) else com.xjtu.toolbox.profile.StudentInfoSource.fetch(loginState) },

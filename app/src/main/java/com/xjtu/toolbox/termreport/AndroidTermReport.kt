@@ -77,7 +77,7 @@ class AndroidTermReportEnv(context: Context) : SiteTermReportEnv() {
     override fun studentYears(account: String?): StudentYears? {
         com.xjtu.toolbox.hello.StudentEnrollment.held(account)?.let { return StudentYears(it.year, it.schoolingYears) }
         val fields = account?.let { com.xjtu.toolbox.profile.StudentInfoSource.cachedPublic(context, it) }
-            ?.parts?.flatMap { p -> p.rows.flatten() }.orEmpty()
+            ?.fields.orEmpty()
         fun num(caption: String) = fields.firstOrNull { caption in it.caption }?.value
             ?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() }
         val grade = num("年级")?.takeIf { it in 1990..2100 } ?: return null // l10n-ignore

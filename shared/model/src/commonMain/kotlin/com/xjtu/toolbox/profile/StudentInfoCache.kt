@@ -17,20 +17,16 @@ object StudentInfoCache {
     @kotlinx.serialization.Serializable
     private data class CachedField(val caption: String, val code: String, val value: String)
 
-    /** 上次存下的公开级字段（不论多久前），拼成只有一栏基本信息的文档；没有就是 null。 */
+    /** 上次存下的公开级字段（不论多久前）；没有就是 null。旧版多存的栏目（性别、邮编）读到时从盘上去掉。 */
     fun cachedPublic(cache: ScheduleCacheStore): StudentInfoDoc? {
-        val fields = cache.readStaleAs<List<CachedField>>(PUBLIC_CACHE)
-            ?.filter { StudentInfoPrivacy.levelOf(it.caption) == StudentFieldLevel.PUBLIC }
-            ?.map { StudentInfoField(it.caption, it.code, it.value, StudentFieldLevel.PUBLIC) }
-            ?.takeIf { it.isNotEmpty() } ?: return null
-        return StudentInfoDoc(listOf(StudentInfoPart("基本信息", listOf(fields), restricted = false)))
+        val stored = cache.readStaleAs<List<CachedField>>(PUBLIC_CACHE) ?: return null
+        val doc = StudentInfoDoc(StudentInfoDoc(stored.mapNotNull { StudentInfoField.of(it.caption, it.code, it.value) }).public)
+        if (doc.fields.size < stored.size) savePublic(cache, doc)
+        return doc.takeIf { it.fields.isNotEmpty() }
     }
 
-    /** 只存基本信息里的公开级；个人与敏感级、家庭成员与教育经历一律不写盘。 */
+    /** 只存公开级，个人级不写盘。 */
     fun savePublic(cache: ScheduleCacheStore, doc: StudentInfoDoc) {
-        val fields = doc.parts.filterNot { it.restricted }.flatMap { it.rows.flatten() }
-            .filter { it.level == StudentFieldLevel.PUBLIC && StudentInfoPrivacy.levelOf(it.caption) == StudentFieldLevel.PUBLIC }
-            .map { CachedField(it.caption, it.code, it.value) }
-        cache.writeAs(PUBLIC_CACHE, fields)
+        cache.writeAs(PUBLIC_CACHE, doc.public.map { CachedField(it.caption, it.code, it.value) })
     }
 }

@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.ComposeArkUIViewController
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.browser.browserBackSteps
-import com.xjtu.toolbox.profile.DeviceVerificationResult
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.internal.SynchronizedObject
@@ -430,13 +429,6 @@ private fun createController(env: napi_env, directory: CPointer<ByteVar>?, datab
         }
     }
 }
-
-internal suspend fun verifyDevice(title: String, description: String): DeviceVerificationResult =
-    when (Host.call("verifyDevice", "$title\n$description")) {
-        "verified" -> DeviceVerificationResult.VERIFIED
-        "missing" -> DeviceVerificationResult.MISSING
-        else -> DeviceVerificationResult.DENIED
-    }
 
 private object LibraryLogRowBackend : com.xjtu.toolbox.library.LibraryLog.MarkBackend {
     override fun last(store: String): com.xjtu.toolbox.library.LibraryMark? {

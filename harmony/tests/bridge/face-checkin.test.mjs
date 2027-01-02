@@ -157,7 +157,6 @@ function setup({ cameraGranted = true, sessionPayload = '' } = {}) {
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
     MicrophonePermission: class {},
-    DeviceVerification: class { cancel() {} },
     WindowCorners: undefined,
     deviceOperation: () => {},
     publishSystemLanguage: () => {},

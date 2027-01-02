@@ -224,7 +224,6 @@ class PluginRuntimeContractTest {
         val hello = HelloProfile(
             name = "张三",
             sno = "2201234567",
-            sex = 1,
             birthdate = "2004-05-06",
             grade = 2024,
             campusName = "兴庆校区",
