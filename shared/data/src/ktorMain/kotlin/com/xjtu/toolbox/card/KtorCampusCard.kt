@@ -252,7 +252,7 @@ private class KtorCardMemory(
             // An unavailable balance must not acquire a new timestamp from a successful ledger request.
             ledgerRevision = home ?: ++sequence
             ledgerAt = Clock.System.now().toEpochMilliseconds()
-            hold(previous.withTransactions(transactions.toList(), from, to, at = Clock.System.now().toEpochMilliseconds()))
+            hold(previous.withTransactions(transactions.toList(), from, to))
             updateSpending(transactions, from, to)
         }
     }
@@ -281,7 +281,7 @@ private class KtorCardMemory(
                 ) {
                     ledgerRevision = started
                     ledgerAt = at.takeIf { sameBalance(newer.cardInfo, card) }
-                    hold(newer.withTransactions(transactions.toList(), from, to, at))
+                    hold(newer.withTransactions(transactions.toList(), from, to))
                     updateSpending(transactions, from, to)
                 } else if (newer.cardInfo.account == card.account && !coversCurrentCardPeriod(to, today)) {
                     extendBack(transactions, from, to)
@@ -299,7 +299,7 @@ private class KtorCardMemory(
             ledgerAt = at
             hold(
                 (cached.value?.copy(cardInfo = card, savedAt = at) ?: CampusCardSnapshot(cardInfo = card, savedAt = at))
-                    .withTransactions(transactions.toList(), from, to, at),
+                    .withTransactions(transactions.toList(), from, to),
             )
             updateWidget(card, at, transactions.takeIf { today in from..to })
         }

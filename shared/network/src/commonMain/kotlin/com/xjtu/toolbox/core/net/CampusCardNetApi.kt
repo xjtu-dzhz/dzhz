@@ -6,6 +6,8 @@ import com.xjtu.toolbox.card.CampusCardSource
 import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.merchantFromResume
+import com.xjtu.toolbox.card.coversCurrentCardPeriod
+import com.xjtu.toolbox.card.extendedBack
 import com.xjtu.toolbox.card.withTransactions
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
@@ -112,7 +114,12 @@ class CampusCardNetApi(
         val held = session?.takeIf { sessionOwner == accountId }
         sessionOwner = accountId
         session = (held?.copy(cardInfo = card, savedAt = now) ?: CampusCardSnapshot(cardInfo = card, savedAt = now))
-            .withTransactions(transactions, from, to, at = now)
+            .withTransactions(transactions, from, to)
+    }
+
+    override suspend fun persistTransactions(transactions: List<Transaction>, from: LocalDate, to: LocalDate, accountId: String?) {
+        val held = session?.takeIf { sessionOwner == accountId } ?: return
+        session = if (coversCurrentCardPeriod(to)) held.withTransactions(transactions, from, to) else held.extendedBack(transactions, from, to) ?: held
     }
 
     /** 本次会话里最后落盘的那一份；刷新页面即失效。 */

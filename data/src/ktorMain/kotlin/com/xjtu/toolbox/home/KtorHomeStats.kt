@@ -12,7 +12,7 @@ import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.card.MealFacts
 import com.xjtu.toolbox.card.MealLog
 import com.xjtu.toolbox.card.Transaction
-import com.xjtu.toolbox.card.allTransactions
+import com.xjtu.toolbox.card.fetchLedger
 import com.xjtu.toolbox.degree.DegreeSource
 import com.xjtu.toolbox.fitness.FitnessSource
 import com.xjtu.toolbox.library.LibraryBookingTimer
@@ -170,8 +170,9 @@ internal class KtorHomeStatsHost(
         var transactions: List<Transaction>? = null
         try {
             if (workspace.card.needsHomeLedger(accountId, from, today, now)) {
-                transactions = source.allTransactions(from, today, maxPages = 10)
-                source.persistTransactions(transactions, from, today, accountId)
+                val (fetched, since) = source.fetchLedger(from, today, accountId)
+                transactions = fetched
+                source.persistTransactions(fetched, since, today, accountId)
             }
         } finally {
             // 流水没拉全，余额照样记一次

@@ -124,8 +124,8 @@ data class CampusCardSnapshot(
     val savedAt: Long = 0L,
     /** 旧版本可能缓存截断流水，缺少标记时必须完整重新拉取。 */
     val transactionsComplete: Boolean = false,
-    /** 近期流水最近一次从学校取到是什么时候；[savedAt] 是余额的，只刷余额也会变。旧版存的是 0。 */
-    val transactionsAt: Long = 0L,
+    /** 存过、后来被学校更正或撤销的那几笔（[uniqueKey]）：别的设备可能还存着，合并时要去掉。 */
+    val replaced: List<String> = emptyList(),
 )
 
 private val UTILITY_KEYS = listOf("电控", "水控", "能源", "电量", "电费", "水费")

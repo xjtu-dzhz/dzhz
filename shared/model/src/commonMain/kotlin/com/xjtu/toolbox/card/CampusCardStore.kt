@@ -55,8 +55,8 @@ fun List<Transaction>.notCoveredBy(fetched: List<Transaction>, to: LocalDate): L
 }
 
 /**
- * 把 [from]..[to] 的整段流水并进已存的一份，卡面和余额更新时间不变。已存的哪些留下见 [notCoveredBy]。
- * [at] 是这段取到的时刻，查到今天的才给，见 [CampusCardSnapshot.transactionsAt]。
+ * 把 [from]..[to] 的整段流水并进已存的一份，卡面和余额更新时间不变。已存的哪些留下见 [notCoveredBy]，
+ * 没留下的记进 [CampusCardSnapshot.replaced]。
  *
  * 两段接不上时只留新的：中间缺一截还当成整段都有，下次就不会去补。
  * 已存的最后一天当时还没过完，所以新的一段要从那天或更早取起才算接上。
@@ -65,7 +65,6 @@ fun CampusCardSnapshot.withTransactions(
     transactions: List<Transaction>,
     from: LocalDate,
     to: LocalDate,
-    at: Long = transactionsAt,
 ): CampusCardSnapshot {
     val held = heldRange()?.takeIf { from <= it.endInclusive && to >= it.start.minus(1, DateTimeUnit.DAY) }
         ?: return copy(
@@ -73,14 +72,16 @@ fun CampusCardSnapshot.withTransactions(
             rangeStart = from.toString(),
             rangeEnd = to.toString(),
             transactionsComplete = true,
-            transactionsAt = at,
         )
+    val fetched = transactions.mapTo(HashSet()) { it.uniqueKey() }
+    val kept = this.transactions.notCoveredBy(transactions, to)
+    val dropped = this.transactions.map { it.uniqueKey() } - kept.mapTo(HashSet()) { it.uniqueKey() }
     return copy(
         // 首页按「最新的在前」取最近几笔
-        transactions = (transactions + this.transactions.notCoveredBy(transactions, to)).sortedWith(NEWEST_FIRST),
+        transactions = (transactions + kept).sortedWith(NEWEST_FIRST),
         rangeStart = minOf(from, held.start).toString(),
         rangeEnd = maxOf(to, held.endInclusive).toString(),
-        transactionsAt = at,
+        replaced = (replaced + dropped).filter { it !in fetched }.latest(),
     )
 }
 
@@ -119,22 +120,21 @@ fun CampusCardSnapshot.mergedWith(other: CampusCardSnapshot): CampusCardSnapshot
                 transactions = early.unionWith(late),
                 rangeStart = minOf(lateRange.start, earlyRange.start).toString(),
                 rangeEnd = (if (lateRange.start <= earlyRange.endInclusive) lateRange else earlyRange).endInclusive.toString(),
-                transactionsAt = maxOf(early.transactionsAt, late.transactionsAt),
+                replaced = (early.replaced + late.replaced).latest(),
             )
         }
     }
     return ledger.copy(cardInfo = newer.cardInfo, savedAt = newer.savedAt)
 }
 
-/**
- * 两边的流水合在一起。同一秒两边都有的，整组取后从学校取到的那份：学校会更正金额和说明，按内容比会留成两笔。
- * 只有一边有的分不清是学校撤销了还是另一台没取到，留着。旧版没记取到的时刻，两份一样时都留，下次取到再以学校的为准。
- */
+/** 两边的流水合在一起，哪台见过学校换掉了的那几笔就去掉。只有一边有、没说换掉的，可能是另一台没取到，留着。 */
 private fun CampusCardSnapshot.unionWith(other: CampusCardSnapshot): List<Transaction> {
-    val (latest, earlier) = if (other.transactionsAt > transactionsAt) other to this else this to other
-    val known = if (latest.transactionsAt == earlier.transactionsAt) emptySet() else latest.transactions.mapTo(HashSet()) { it.time }
-    return (latest.transactions + earlier.transactions.filter { it.time !in known }).distinctBy { it.uniqueKey() }.sortedWith(NEWEST_FIRST)
+    val gone = (replaced + other.replaced).toHashSet()
+    return (transactions + other.transactions).filter { it.uniqueKey() !in gone }.distinctBy { it.uniqueKey() }.sortedWith(NEWEST_FIRST)
 }
+
+/** 键以时间开头，按它排就是按时间。只留最近几百笔，更早的各台早就同步过了。 */
+private fun List<String>.latest(): List<String> = distinct().sorted().takeLast(500)
 
 /** 旧区间不能用来算今日消费和近 30 天日均，也不能覆盖首页和下次进屏所读的近期流水。 */
 fun coversCurrentCardPeriod(to: LocalDate, today: LocalDate = com.xjtu.toolbox.util.todayOnCampus()) =

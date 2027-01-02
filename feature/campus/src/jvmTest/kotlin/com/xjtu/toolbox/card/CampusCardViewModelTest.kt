@@ -260,6 +260,19 @@ class CampusCardViewModelTest {
         assertEquals(source.between(vm.range.first, vm.range.second), vm.transactions, "中间缺的也要有")
     }
 
+    /** 首页只要近三十天的，也得从存着的最后一天接起，不然一存就把以前的换掉。 */
+    @Test
+    fun `首页很久没刷新过，取近三十天也不丢以前存的`() = runBlocking {
+        val source = LedgerSource()
+        val today = todayOnCampus()
+        val longAgo = today.minus(300, DateTimeUnit.DAY)
+        source.hold(longAgo, today.minus(70, DateTimeUnit.DAY))
+        val (fetched, since) = source.fetchLedger(today.minus(29, DateTimeUnit.DAY), today, null)
+        source.persist(CardInfo(), fetched, since, today, null)
+        assertEquals(longAgo.toString(), source.held?.rangeStart)
+        assertEquals(source.between(longAgo, today), source.held?.transactions)
+    }
+
     @Test
     fun `八月报到的新生，休学过的，流水都从更早存起`() {
         assertTrue(StudentEnrollment(2024, 4).keepCardSince <= LocalDate(2024, 8, 1))

@@ -100,14 +100,23 @@ class CampusCardSnapshotMergeTest {
 
     @Test
     fun correctionSurvivesSyncWithTheCopyFromBefore() {
-        val cloud = held.copy(transactionsAt = 1_000L)
+        val cloud = held
         val corrected = tx(day(20), amount = -5.0)
-        val mine = cloud.withTransactions(listOf(corrected), day(18), day(21), at = 2_000L)
+        val mine = cloud.withTransactions(listOf(corrected), day(18), day(21))
         // 余额是另一台后刷的，流水还是更正前的
         val merged = mine.mergedWith(cloud.copy(savedAt = 9_000L))
         assertEquals(listOf(corrected, tx(day(10))), merged.transactions, "更正前的那笔不能又回来")
         assertEquals(merged, cloud.copy(savedAt = 9_000L).mergedWith(mine))
         assertEquals(merged, merged.mergedWith(cloud))
+        // 更正过的这台之后只拉了最新几笔，另一台刚刷新过，旧的也不能赢
+        val later = merged.withTransactions(listOf(tx(day(25)), corrected), day(20), day(25))
+        assertEquals(1, later.mergedWith(cloud.copy(savedAt = 99_000L)).transactions.count { it.time == corrected.time })
+    }
+
+    @Test
+    fun revokedTransactionDoesNotComeBack() {
+        val mine = held.withTransactions(listOf(tx(day(19)), tx(day(10))), day(10), day(21))
+        assertEquals(listOf(tx(day(19)), tx(day(10))), mine.mergedWith(held).transactions, "20 日那笔学校撤销了")
     }
 
     @Test

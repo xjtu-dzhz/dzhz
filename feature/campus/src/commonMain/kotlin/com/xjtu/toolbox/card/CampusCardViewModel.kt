@@ -278,7 +278,7 @@ internal class CampusCardViewModel(
                 val request = source.forRefresh()
                 val (info, all) = coroutineScope {
                     // 阻塞式 IO 由端口实现自己包，这里只剩合并/去重/排序的纯计算。
-                    val txs = async(Dispatchers.Default) { attempt { request.fetchRange(start, end, accountId) } }
+                    val txs = async(Dispatchers.Default) { attempt { request.fetchLedger(start, end, accountId) } }
                     val info = attempt { request.card() }
                     info.onSuccess {
                         if (isCurrent && !switched()) {
@@ -339,40 +339,6 @@ internal class CampusCardViewModel(
             choose(kept.kind, kept.start, kept.end)
             eventChannel.send(CampusCardEvent.Message(strings.cardSwitchRangeFailed(wanted, message)))
         }
-    }
-
-    /**
-     * 只拉本机没有的：存着的那段从最新往回拉，接上为止；比存着的更早的那段另外拉全。
-     * 本机没有这段范围里的流水时整段拉；很久没打开、和存着的隔了一截时，从存着的最后一天拉起，
-     * 免得接不上、把以前存的丢掉。返回流水和实际从哪天拉起（可能早于 [start]）。
-     */
-    private suspend fun CampusCardSource.fetchRange(start: LocalDate, end: LocalDate, accountId: String?): Pair<List<Transaction>, LocalDate> {
-        // 旧版本最多缓存 12 页，却标记整段已覆盖；没标完整的（见 heldRange）整段重拉，修复这类旧缓存。
-        val cached = snapshot(start, end, accountId)
-        val held = cached?.heldRange()
-        if (held != null && held.endInclusive < start && coversCurrentCardPeriod(end)) {
-            return allTransactions(held.endInclusive, end, maxPages = 400) to held.endInclusive
-        }
-        if (cached == null || held == null || cached.transactions.isEmpty()) return allTransactions(start, end, maxPages = 400) to start
-        val heldStart = held.start
-        val from = maxOf(start, heldStart)
-        val kept = cached.transactions
-        // 两台设备的接不上时，存着的那段之后还有另一段，中间缺着：碰到它不能停，要一直拉到存着的那段
-        val known = kept.filter { it.time.take(10) <= held.endInclusive.toString() }.mapTo(HashSet()) { it.uniqueKey() }
-        var total = 0
-        val fresh = transactionsUntilKnown(from, end, maxPages = 400, pageSize = PAGE_SIZE, onTotal = { total = it }) { it.uniqueKey() in known }
-        val freshKeys = fresh.mapTo(HashSet()) { it.uniqueKey() }
-        val oldest = fresh.minOfOrNull { it.time }
-        var recent = fresh.distinctBy { it.uniqueKey() } + kept.filter { oldest == null || it.time < oldest }
-        // 取到的最后一秒和存着的对不上：可能学校更正了，也可能这一秒有几笔、只取到一部分
-        val unsure = kept.any { it.time == oldest && it.uniqueKey() !in freshKeys }
-        // 服务端的条数比手里的多：离线终端晚传的一笔排在很后面，没拉到。两种都整段重对一遍
-        if (unsure || recent.count { tx -> tx.date()?.let { it in from..end } == true } < total) {
-            val all = allTransactions(from, end, maxPages = 400)
-            recent = all + kept.notCoveredBy(all, end)
-        }
-        val older = if (start < heldStart) allTransactions(start, heldStart.minus(1, DateTimeUnit.DAY), maxPages = 400) else emptyList()
-        return (recent + older).sortedByDescending { it.time } to start
     }
 
     /**

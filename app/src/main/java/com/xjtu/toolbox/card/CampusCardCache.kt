@@ -123,7 +123,7 @@ object CampusCardCache {
             // 无卡面时仅保留已独立写入的消费统计，不能凭空创建零余额。
             held ?: return
         }
-        write(context, accountId, base.withTransactions(transactions, rangeStart, rangeEnd, at = System.currentTimeMillis()))
+        write(context, accountId, base.withTransactions(transactions, rangeStart, rangeEnd))
     }
 
     /** 不含今天的旧区间：能接在已存的流水前面才并进去。 */
