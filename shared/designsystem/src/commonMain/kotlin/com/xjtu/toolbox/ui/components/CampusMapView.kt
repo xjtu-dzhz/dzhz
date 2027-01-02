@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -106,7 +107,7 @@ fun CampusMapView(
         route = route,
         attribution = CampusMaps.ATTRIBUTION,
     ) {
-        Canvas(Modifier.matchParentSize().onSizeChanged { mapSize = it }) {
+        Canvas(Modifier.matchParentSize().clipToBounds().onSizeChanged { mapSize = it }) {
             val scale = bounds.scaleFor(size.width, size.height)
             fun pathOf(line: List<Pair<Double, Double>>, close: Boolean) = Path().apply {
                 line.forEachIndexed { i, (la, lo) ->
