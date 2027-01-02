@@ -59,7 +59,7 @@ internal class SessionLmsFiles(
         // 跨模块的公开属性不能智能转换，先取出来
         val upload = job.upload
         val url = if (upload != null) lmsUploadContentUrl(upload, allowPreview = false) else job.url
-        return sink.save(job) { out -> if (url == null) LmsDownloadResult.Failed else copy(url, out) }
+        return sink.save(job) { out -> if (url == null) LmsDownloadResult.Failed else copy(url, out, job.name, job.mimeType) }
     }
 
     /**
@@ -67,12 +67,17 @@ internal class SessionLmsFiles(
      * 活动未结束时 200 或 302 到 media.xjtu.edu.cn（带 timestamp/token）；
      * 已结束时学堂直接 403。不要再换别的 URL。
      */
-    internal suspend fun copy(url: String, out: OutputStream): LmsDownloadResult = fetch(url, LmsDownloadResult.Failed) { r ->
+    internal suspend fun copy(url: String, out: OutputStream, name: String, mime: String): LmsDownloadResult = fetch(url, LmsDownloadResult.Failed) { r ->
         when {
             r.code == 403 -> LmsDownloadResult.Forbidden
             !r.isSuccessful -> LmsDownloadResult.Failed
             else -> {
-                r.body.byteStream().use { it.copyTo(out) }
+                val source = r.body.source()
+                source.request(SNIFF_BYTES)
+                val prefix = source.peek().readByteArray(minOf(source.buffer.size, SNIFF_BYTES))
+                if (prefix.isEmpty()) return@fetch LmsDownloadResult.Failed
+                lmsAttachmentMime(name, mime, r.header("Content-Type"), prefix)
+                source.inputStream().use { it.copyTo(out) }
                 LmsDownloadResult.Ok
             }
         }
@@ -95,6 +100,7 @@ internal class SessionLmsFiles(
     }
 
     private companion object {
+        const val SNIFF_BYTES = 256L
         val externalImages: OkHttpClient by lazy { OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build() }
     }
 }

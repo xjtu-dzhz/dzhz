@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.zyxf
 
 import com.xjtu.toolbox.media.copyDownloadChunks
-import com.xjtu.toolbox.util.safeDocumentName
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
@@ -33,11 +32,7 @@ class ZyxfTransfer(private val client: HttpClient) {
         val link = fetch(ZyxfApi.fileQuery(fileId, forDownload = true))
         require(link.url.startsWith("https://dl.zyxf.top/") && link.url.none { it <= ' ' || it == '\\' })
         require(link.sizeBytes > 0 && link.name.isNotBlank())
-        val ext = link.ext.removePrefix(".")
-        val base = safeDocumentName(link.name)
-        val fileName = if (ext.matches(Regex("[a-zA-Z0-9]{1,12}")) && !base.endsWith(".$ext", true)) {
-            "$base.$ext"
-        } else base
+        val fileName = link.fileName()
         client.prepareGet(link.url) {
             timeout { requestTimeoutMillis = 240_000 }
         }.execute { response ->

@@ -52,7 +52,7 @@ fun ZyxfApi.download(saver: ZyxfSaver, fileId: Int): ZyxfDownloader.Saved? {
     return ZyxfDownloader.download(
         saver = saver,
         url = link.url,
-        fallbackName = link.name,
+        fallbackName = link.fileName(),
         userAgent = null,
         cookie = null,
         referer = null,
