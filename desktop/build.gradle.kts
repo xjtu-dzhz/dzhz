@@ -126,8 +126,14 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.xjtu.toolbox.desktop.MainKt"
-        // 只用轻量编译（C1）：界面程序多是短促的操作，省下 C2 的编译开销后启动和日常 CPU 占用都更低
-        jvmArgs("-XX:TieredStopAtLevel=1")
+        // 重编译（C2）的门槛提到默认的四倍：启动时先只用轻量编译（C1），CPU 占用低得多。
+        // 不能直接关掉 C2：没有它 AES-GCM 只有约 40 MB/s（有则 4 GB/s 以上），HTTPS 大文件下载会占满一个核
+        jvmArgs(
+            "-XX:Tier4InvocationThreshold=20000",
+            "-XX:Tier4MinInvocationThreshold=2400",
+            "-XX:Tier4CompileThreshold=60000",
+            "-XX:Tier4BackEdgeThreshold=160000",
+        )
         // macOS 拖动窗口边缘时跟着重画。默认是异步画，尺寸对不上的帧会被丢掉，旧画面停在左上角，其余露出底色
         jvmArgs("-Dskiko.rendering.macos.metalSynchronousLiveResize=true")
         buildTypes.release.proguard {
@@ -357,16 +363,16 @@ abstract class PrepareStartupImage : DefaultTask() {
         File(data, "demo_account.properties").writeText("selection=active\n")
         val noHosts = File(temporaryDir, "hosts").apply { writeText("") }
         val list = File(temporaryDir, "startup.classlist").apply { delete() }
-        fun launch(vararg args: String, options: String = "") = ProcessBuilder(listOf(launcher.path) + args).directory(image)
-            .redirectErrorStream(true).redirectOutput(File(temporaryDir, "run.log"))
+        fun launch(log: String, vararg args: String, options: String = "") = ProcessBuilder(listOf(launcher.path) + args).directory(image)
+            .redirectErrorStream(true).redirectOutput(File(temporaryDir, log))
             .apply { environment()["JAVA_TOOL_OPTIONS"] = "-Duser.home='$home' -Djdk.net.hosts.file='$noHosts' $options" }.start()
 
-        val main = launch(options = "-XX:DumpLoadedClassList='$list'")
+        val main = launch("run.log", options = "-XX:DumpLoadedClassList='$list'")
         try {
             Thread.sleep(TRAIN_MS)
             check(main.isAlive) { "试运行提前退出（${main.exitValue()}），见 ${File(temporaryDir, "run.log")}" }
             // 类清单在进程正常退出时才写完
-            launch("--quit").waitFor(30, TimeUnit.SECONDS)
+            launch("quit.log", "--quit").waitFor(30, TimeUnit.SECONDS)
             check(main.waitFor(60, TimeUnit.SECONDS)) { "试运行没有按要求退出" }
         } finally {
             (main.descendants().toList() + main.toHandle()).forEach { it.destroyForcibly() }
@@ -381,7 +387,8 @@ abstract class PrepareStartupImage : DefaultTask() {
     }
 
     private companion object {
-        const val TRAIN_MS = 20_000L
+        /** 留足 CI 机器冷启动、软件渲染的时间。 */
+        const val TRAIN_MS = 40_000L
     }
 }
 

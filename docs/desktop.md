@@ -45,7 +45,7 @@ jpackage 产物在 `desktop/build/compose/binaries/main-release/`（`.dmg` 在 `
 
 ## Windows 启动加速
 
-- 桌面端统一使用 `-XX:TieredStopAtLevel=1`，只用轻量编译。
+- 桌面端把 C2 编译的门槛提到默认的四倍（`Tier4*` 参数），启动时基本只用 C1。不使用 `-XX:TieredStopAtLevel=1`：关闭 C2 后 AES-GCM 解密约慢一百倍，影响大文件下载。
 - Windows 安装版另外使用 JVM 的类数据共享（CDS）归档。归档记录 jar 的绝对路径和修改时间，只能在用户电脑上生成：`prepareStartupImage` 在打包时试运行一次，得到类清单 `app/startup.classlist`；应用第一次打开 30 秒后，由 `DesktopStartupArchive` 在后台生成 `app/startup.jsa`（约 55 MB），从下一次启动起生效。
 - 更新、重装后自动重新生成。归档缺失、过期或损坏时照常启动，只是不加速。
 - `prepareStartupImage` 需要能打开窗口的桌面会话。
@@ -76,7 +76,7 @@ jpackage 产物在 `desktop/build/compose/binaries/main-release/`（`.dmg` 在 `
 
 ## CI
 
-`desktop-linux.yml`、`desktop-windows.yml`、`desktop-macos.yml` 在 PR 修改打包配置、图标、凭据存储或版本目录时构建安装包（macOS 还包括 `desktop/src/`）；发正式版时由 `build.yml` 调用，将安装包附到同一个 Release。
+`desktop-linux.yml`、`desktop-windows.yml`、`desktop-macos.yml` 在 PR 修改打包配置、图标、凭据存储或版本目录时构建安装包（macOS 还包括 `desktop/src/`，Windows 还包括 `desktop/src/main/`）；发正式版时由 `build.yml` 调用，将安装包附到同一个 Release。
 
 - **Windows**：运行 DPAPI 测试，并用 `smoke-test.ps1` 静默安装、卸载一遍。
 - **macOS**：运行钥匙串测试和 `:desktop:test`，核对 `.dmg` 的标识、版本、架构和签名，并启动一次。发正式版时用仓库密钥 `SPARKLE_ED_PRIVATE_KEY` 生成并上传 `appcast.xml`。

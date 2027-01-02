@@ -5,8 +5,10 @@ import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 
 class DesktopStartupArchiveTest {
     private val root = Files.createTempDirectory("startup-archive").toFile()
@@ -15,9 +17,11 @@ class DesktopStartupArchiveTest {
     private val archive = File(app, "startup.jsa")
     private var runs = 0
     private var exit: Int? = 0
+    private var quitting = false
 
     private fun refresh() = DesktopStartupArchive(app) { dir, _, output ->
         runs++
+        if (quitting) throw CancellationException()
         if (exit == 0) File(dir, output).writeText("archive $runs")
         exit
     }.refresh()
@@ -45,6 +49,15 @@ class DesktopStartupArchiveTest {
     }
 
     @Test
+    fun `应用退出造成的中断不算失败`() {
+        File(app, "startup.classlist").writeText("A")
+        quitting = true
+        repeat(5) { assertFailsWith<CancellationException> { refresh() } }
+        quitting = false
+        assertTrue(refresh())
+    }
+
+    @Test
     fun `归档被删掉后重新生成`() {
         File(app, "startup.classlist").writeText("A")
         refresh()
@@ -53,12 +66,11 @@ class DesktopStartupArchiveTest {
     }
 
     @Test
-    fun `生成失败不留半份，换版本之前不再试`() {
+    fun `生成失败不留半份，三次之后换版本之前不再试`() {
         File(app, "startup.classlist").writeText("A")
         exit = 1
-        assertFalse(refresh())
-        assertFalse(refresh())
-        assertEquals(1, runs)
+        repeat(5) { assertFalse(refresh()) }
+        assertEquals(3, runs)
         assertFalse(archive.exists())
         assertFalse(File(app, "startup.jsa.tmp").exists())
         jar.writeText("two!")

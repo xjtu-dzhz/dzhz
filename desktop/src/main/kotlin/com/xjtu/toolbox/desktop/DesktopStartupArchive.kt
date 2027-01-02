@@ -6,6 +6,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,18 +30,21 @@ internal class DesktopStartupArchive(
     private val stamp = File(appDir, "startup.jsa.stamp")
     private val temp = File(appDir, "startup.jsa.tmp")
 
-    /** 归档对不上现在装的这一版就重新生成一份。生成失败的也记下来，换版本之前不再试。返回这次有没有生成。 */
+    /**
+     * 归档对不上现在装的这一版就重新生成一份，返回这次有没有生成。失败满 [MAX_ATTEMPTS] 次后，换版本之前不再试；
+     * 只失败一次不算数，生成进程可能是被系统注销或安全软件结束的。应用自己退出造成的中断由 [dump] 抛取消异常，不计次数。
+     */
     fun refresh(): Boolean {
         if (!classList.isFile) return false
         val current = fingerprint()
         val known = if (stamp.isFile) stamp.readText() else ""
-        if (known == current && archive.isFile || known == FAILED + current) return false
-        // 先撤掉旧标记：中途退出时下次会重来
-        Files.deleteIfExists(stamp.toPath())
+        if (known == current && archive.isFile) return false
+        val failures = if (known.endsWith(FAILED + current)) known.substringBefore(FAILED).toIntOrNull() ?: 0 else 0
+        if (failures >= MAX_ATTEMPTS) return false
         val ok = dump(appDir, classList.name, temp.name) == 0 && temp.length() > 0
         if (ok) Files.move(temp.toPath(), archive.toPath(), StandardCopyOption.REPLACE_EXISTING)
         else Files.deleteIfExists(temp.toPath())
-        stamp.writeText(if (ok) current else FAILED + current)
+        stamp.writeText(if (ok) current else "${failures + 1}$FAILED$current")
         return ok
     }
 
@@ -57,7 +61,8 @@ internal class DesktopStartupArchive(
 
     companion object {
         private const val TAG = "StartupArchive"
-        private const val FAILED = "failed:"
+        private const val FAILED = " failed:"
+        private const val MAX_ATTEMPTS = 3
 
         /** 让启动时的取数和画面先跑完。 */
         private const val START_DELAY_MS = 30_000L
@@ -92,11 +97,15 @@ internal class DesktopStartupArchive(
                     environment()["_JAVA_OPTIONS"] = "-Xshare:dump -XX:SharedClassListFile=$classList -XX:SharedArchiveFile=$output"
                 }.start()
             // 启动器会再起一个子进程；应用先退出时一起结束，不留在后台
-            val stop = Thread { (process.descendants().toList() + process.toHandle()).forEach { it.destroyForcibly() } }
+            val exiting = AtomicBoolean()
+            fun kill() = (process.descendants().toList() + process.toHandle()).forEach { it.destroyForcibly() }
+            val stop = Thread { exiting.set(true); kill() }
             Runtime.getRuntime().addShutdownHook(stop)
             try {
-                if (process.waitFor(DUMP_TIMEOUT_MINUTES, TimeUnit.MINUTES)) return process.exitValue()
-                stop.run()
+                val finished = process.waitFor(DUMP_TIMEOUT_MINUTES, TimeUnit.MINUTES)
+                if (exiting.get()) throw CancellationException("应用正在退出") // l10n-ignore
+                if (finished) return process.exitValue()
+                kill()
                 return null
             } finally {
                 runCatching { Runtime.getRuntime().removeShutdownHook(stop) }
