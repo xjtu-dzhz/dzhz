@@ -16,6 +16,7 @@ pinned_checkout() {
     git -C "$path" diff --quiet HEAD
 }
 prepare_ui() {
+    [[ -d thirdparty/kmp-email/kmp-email-mime/src ]] || git submodule update --init --depth 1 thirdparty/kmp-email
     local sub=thirdparty/compose-dzhz-ui rev root
     rev=$(git rev-parse --verify "HEAD:$sub")
     [[ $rev =~ ^[0-9a-f]{40}$ ]]

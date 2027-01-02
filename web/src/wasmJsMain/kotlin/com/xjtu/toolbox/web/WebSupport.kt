@@ -20,6 +20,7 @@ import kotlin.reflect.KClass
  * - `StudentInfo`：学籍信息页在 `:app`（#857），学工档案的敏感字段靠系统锁屏验证，本端没有对应屏，落 `WebUnavailableScreen`；
  * - `NoticeDetail`：公告详情在 App 里是独立一屏（还带一镜到底），web 端在列表里内联展开，没有这一屏；
  * - `FaceCheckIn` 需要手机端隔离的考勤会话和按站点授权的相机，Web 只展示考勤记录。
+ * - `SchoolMail`：浏览器连不了邮箱服务器，serve 也还没有代连的接口，落 `NotPortedScreen`；
  * - `QrScan`：扫一扫要用相机，本端没有这一屏。
  * - `SsActivity`：活动报名的屏在 `:feature:campus`，但 serve 没有智慧社区的登录和接口，本端取不到数，落 `NotPortedScreen`；
  * - `TermReport`：学期总结在 `:app` 里按本机数据现算（课表、成绩、校园卡、小游戏时长），本端没有这些本地数据，也没有这一屏。

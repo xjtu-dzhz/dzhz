@@ -12,6 +12,7 @@ val repo = rootDir.parentFile
 val uiRoot = repo.resolve("thirdparty/compose-dzhz-ui").takeIf {
     it.resolve("ui/src/commonMain/kotlin").isDirectory
 } ?: rootProject.file(".deps/dzhz-ui")
+val emailRoot = repo.resolve("thirdparty/kmp-email")
 val projectArtwork = providers.environmentVariable("DZHZ_ARTWORK_AUTHORIZED").orNull == "true"
 
 // Use the same version as the APK and the generated HAP manifest for bulletin targeting.
@@ -159,6 +160,9 @@ kotlin {
     }
     phoneTargets.forEach { target ->
         target.compilations.getByName("main").cinterops.create("textbookCharset")
+        target.compilations.getByName("main").cinterops.create("kmpemail") {
+            defFile(emailRoot.resolve("ohos/src/nativeInterop/cinterop/kmpemail.def"))
+        }
         target.compilations.getByName("main").cinterops.create("snapshotLock") { includeDirs("src/nativeInterop/cinterop") }
         target.compilations.getByName("main").cinterops.create("replayRdb") { includeDirs("src/nativeInterop/cinterop") }
         target.compilations.getByName("main").cinterops.create("jsvm") { includeDirs("src/nativeInterop/cinterop") }
@@ -199,6 +203,7 @@ kotlin {
             kotlin.srcDir(uiRoot.resolve("markdown/src/ohosMain/kotlin"))
             modules.sources("commonMain").forEach { kotlin.srcDir(it) }
             kotlin.srcDir(rootProject.file(".deps/icons"))
+            for (module in listOf("mime", "client", "coremail")) kotlin.srcDir(emailRoot.resolve("kmp-email-$module/src/commonMain/kotlin"))
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
             // Coil 没有鸿蒙版，图片由 CommunityPictures.kt、MarkdownPicturesBinding.kt 加载
             kotlin.exclude("**/ui/markdown/GithubCoil.kt")
@@ -244,6 +249,7 @@ kotlin {
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("jvmMain") })
             kotlin.srcDir(uiRoot.resolve("ui/src/ohosMain/kotlin"))
             kotlin.srcDir(uiRoot.resolve("rive/src/ohosMain/kotlin"))
+            for (module in listOf("mime", "client")) kotlin.srcDir(emailRoot.resolve("kmp-email-$module/src/ohosMain/kotlin"))
             modules.sources("ktorMain").forEach { kotlin.srcDir(it) }
             dependencies {
                 implementation("org.jetbrains.kotlinx:atomicfu:0.33.0-0.1.0")

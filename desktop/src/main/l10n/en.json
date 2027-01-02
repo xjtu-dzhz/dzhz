@@ -204,5 +204,6 @@
   "plugin_desktop_web_failed": "Unable to open this web plugin",
   "plugin_desktop_web_invalid_url": "The web plugin URL is invalid or unsupported.",
   "plugin_desktop_page_unavailable_title": "Cannot run this plugin page on desktop",
-  "plugin_desktop_page_unavailable_body": "dex and js-v1 plugin pages require a mobile runtime; desktop currently supports browsing, subscribing, inspecting, and opening web plugins in the system browser."
+  "plugin_desktop_page_unavailable_body": "dex and js-v1 plugin pages require a mobile runtime; desktop currently supports browsing, subscribing, inspecting, and opening web plugins in the system browser.",
+  "route_school_mail": "School Mail"
 }

@@ -275,5 +275,7 @@
   "tip_pidai_cast_title": "小岱可以换角色",
   "tip_pidai_cast_body": "小岱页右上角设置 → 小岱形象：除了经典小岱，还有橙色小方块 Clawd 和鲸鱼娘大肥鱼。",
   "tip_pidai_nickname_title": "搜「屁岱」也行",
-  "tip_pidai_nickname_body": "全局搜索里输「屁岱」，一样能找到小岱。"
+  "tip_pidai_nickname_body": "全局搜索里输「屁岱」，一样能找到小岱。",
+  "app_service_school_mail_title": "学校邮箱",
+  "app_service_school_mail_subtitle": "收发学生邮箱的邮件"
 }

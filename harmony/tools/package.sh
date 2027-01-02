@@ -127,6 +127,8 @@ cp -R NOTICE/. "$notice/"
 cp ../LICENSE ../THIRD_PARTY_NOTICES.md "$notice/"
 cp ../thirdparty/pinyin/LICENSE "$notice/kmp-pinyin-LICENSE.txt"
 cp ../thirdparty/pinyin/NOTICE "$notice/kmp-pinyin-NOTICE.txt"
+cp ../thirdparty/kmp-email/LICENSE "$notice/kmp-email-LICENSE.txt"
+cp ../thirdparty/kmp-email/THIRD_PARTY_NOTICES.md "$notice/kmp-email-THIRD_PARTY_NOTICES.md"
 ui_notices=../thirdparty/compose-dzhz-ui/THIRD_PARTY_NOTICES.md
 if [[ ! -f $ui_notices ]]; then ui_notices=.deps/dzhz-ui/THIRD_PARTY_NOTICES.md; fi
 cp "$ui_notices" "$notice/compose-dzhz-ui-THIRD_PARTY_NOTICES.md"

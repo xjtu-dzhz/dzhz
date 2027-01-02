@@ -492,8 +492,8 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
         override fun mealReportExport(isCurrent: () -> Boolean): MealReportExport =
             harmonyMealReportExport(isCurrent)
         override fun transcriptSaver(
-            epoch: Long, accountId: String?, scope: CoroutineScope, files: ExportedFileHistory,
-        ): TranscriptSaveSink = HarmonyTranscriptSaver(epoch, accountId, scope, files)
+            epoch: Long, accountId: String?, scope: CoroutineScope, files: ExportedFileHistory, category: String,
+        ): TranscriptSaveSink = HarmonyTranscriptSaver(epoch, accountId, scope, files, category)
     }
 
     override val report: KtorReportBridge = object : KtorReportBridge {

@@ -25,6 +25,7 @@ internal suspend fun deleteIosAccountData(accountId: String) {
     cleanup.step { clearOfficialServicesCache(accountId) { iosCachesDirectory() } }
     cleanup.step { wipeSecureStore(iosPaymentStore(accountId)) }
     cleanup.step { deleteIosReports(accountId) }
+    cleanup.step { com.xjtu.toolbox.mail.SecureMailAccountStore.erase(accountId) }
     for (name in listOf(IOS_SCHEDULE_CACHE_STORE, IOS_LIBRARY_STORE, IOS_OFFICIAL_SERVICES_STORE, "score_report")) {
         cleanup.step { iosAccountStore(name, accountId).clear() }
     }

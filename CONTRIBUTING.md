@@ -63,7 +63,7 @@
 
 ## 4. 构建与测试
 
-需要 JDK 21、Android SDK 37。组件库是子模块，缺少时运行 `git submodule update --init`。
+需要 JDK 21、Android SDK 37。组件库和邮件库是子模块，缺少时运行 `git submodule update --init`。
 
 **构建**
 
@@ -123,6 +123,8 @@
 - `:feature:termreport` 依赖 `:shared:data` 和 `:feature:{agent,campus,game,home}`，没有网页端目标。
 
 **组件库**：通用控件、玻璃和转场在 [compose-dzhz-ui](https://github.com/xjtu-dzhz/compose-dzhz-ui)，以子模块引入。修改控件请先在组件库合入，再回到盒子更新子模块。需要同时改两边时，在 `local.properties` 写 `dzhz.ui.dir=本机的库目录`。
+
+**邮件库**：邮件解析和收发在 [kmp-email](https://github.com/xjtu-dzhz/kmp-email)，同样以子模块引入，本机目录写 `kmp.email.dir`。换个学校、换个应用也会遇到的问题在库里修，绑定、页面和提示在 `:feature:mail` 修。
 
 ### 数据
 

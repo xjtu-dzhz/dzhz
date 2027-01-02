@@ -217,6 +217,6 @@ interface TranscriptSaveSink {
     /** 界面上那一行「将保存到 X」的目标位置；空串 = 本端不显示这一行。 */
     val locationLabel: String
 
-    /** 存一份 PDF，写文件不占主线程。结果由实现方自己提示（`:core` 不管弹什么）。 */
-    suspend fun save(filename: String, bytes: ByteArray)
+    /** 存一份文件，写文件不占主线程。结果由实现方自己提示（`:core` 不管弹什么）。邮件附件也走这里。 */
+    suspend fun save(filename: String, bytes: ByteArray, mimeType: String = "application/pdf")
 }

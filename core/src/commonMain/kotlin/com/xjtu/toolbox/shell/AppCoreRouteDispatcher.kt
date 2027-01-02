@@ -90,6 +90,7 @@ fun AppCoreRouteContent(
             ) else ports.renderHostRoute(route, insets)
         }
         AppRoute.Coupon -> ports.renderHostRoute(route, insets)
+        AppRoute.SchoolMail -> ports.renderHostRoute(route, insets)
         AppRoute.Transcript -> ports.renderHostRoute(route, insets)
         AppRoute.Certificates -> ports.renderHostRoute(route, insets)
         AppRoute.StudentInfo -> ports.renderHostRoute(route, insets)

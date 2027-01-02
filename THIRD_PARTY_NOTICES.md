@@ -758,6 +758,13 @@ SOFTWARE.
 
 项目主页：<https://katex.org/>，仓库：<https://github.com/KaTeX/KaTeX>。
 
+## 邮件收发
+
+### xjtu-dzhz/kmp-email —— Mozilla Public License 2.0
+
+学校邮箱的邮件解析与收发来自子模块 [`thirdparty/kmp-email`](https://github.com/xjtu-dzhz/kmp-email)（本项目维护者另开的库，MPL-2.0）。
+它参考的项目与许可声明见子模块的 `THIRD_PARTY_NOTICES.md`。
+
 ## 拼音搜索
 
 ### xjtu-dzhz/kmp-pinyin 0.1.0 —— MIT License

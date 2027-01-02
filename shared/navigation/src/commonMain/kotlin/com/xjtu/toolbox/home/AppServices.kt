@@ -118,6 +118,7 @@ object AppServices {
                     listOf("学籍", "学院", "书院", "专业", "班级", "辅导员", "班主任", "学工档案", "个人信息", "校园卡号")), // l10n-ignore
                 AppService(AppRoute.Notification, s.appServiceNotificationTitle, s.appServiceNotificationSubtitle, ServiceCategory.LIFE, listOf("通知", "公告", "教务"), // l10n-ignore
                     features = listOf(s.appServiceNotificationFeature0, s.appServiceNotificationFeature1)),
+                AppService(AppRoute.SchoolMail, s.appServiceSchoolMailTitle, s.appServiceSchoolMailSubtitle, ServiceCategory.LIFE, listOf("邮箱", "邮件", "学生邮箱", "收信", "发信", "email", "mail", "coremail")), // l10n-ignore
                 AppService(AppRoute.Faculty, s.appServiceFacultyTitle, s.appServiceFacultySubtitle, ServiceCategory.STUDY, listOf("教师", "老师", "导师", "博导", "硕导", "研究方向", "teacher", "faculty")), // l10n-ignore
 
                 AppService(AppRoute.CampusCard, s.appServiceCampusCardTitle, s.appServiceCampusCardSubtitle, ServiceCategory.LIFE, listOf("一卡通", "余额"), // l10n-ignore

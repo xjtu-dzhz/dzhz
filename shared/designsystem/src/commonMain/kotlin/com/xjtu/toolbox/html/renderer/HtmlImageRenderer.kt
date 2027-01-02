@@ -31,7 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.lms.l10n.LmsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.platform.BitmapLruCache
 import io.github.dzhz.ui.platform.decodeImageForWidth
 import io.github.dzhz.ui.platform.imageMemoryCacheBudgetBytes
@@ -104,7 +104,7 @@ fun HtmlImage(
             HtmlImageViewer(viewing, resolved, it.bitmap, alt, imageLoader, anchor, onDismiss = { viewing = false })
         }
 
-        val strings = LmsStrings.current
+        val strings = CommonStrings.current
         when (val s = state) {
             ImageState.Failed -> Text(
                 text = "🖼 " + (alt ?: strings.imageLoadFailed),
@@ -150,7 +150,7 @@ private fun HtmlImageViewer(
     open: Boolean, url: String, preview: ImageBitmap, alt: String?, imageLoader: HtmlImageLoader?,
     anchor: ElementAnchor, onDismiss: () -> Unit,
 ) {
-    val strings = LmsStrings.current
+    val strings = CommonStrings.current
     val detailWidth = (LocalWindowInfo.current.containerSize.width * 2).coerceIn(1, 3200)
     PictureViewer(
         open, onDismiss, description = alt ?: strings.imageAlt,

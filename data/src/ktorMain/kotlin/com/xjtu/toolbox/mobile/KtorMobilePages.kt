@@ -301,6 +301,7 @@ internal fun PageEntries.ktorPageEntries(
     page<AppRoute.EmptyRoom>()
     page<AppRoute.CampusBus>()
     page<AppRoute.YellowPage>()
+    page<AppRoute.SchoolMail>()
     page<AppRoute.CampusMap>()
     page<AppRoute.Faculty>()
     page<AppRoute.Notification>()
@@ -408,6 +409,23 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
             },
         )
         AppRoute.YellowPage -> KtorYellowPagePage(context)
+        AppRoute.SchoolMail -> {
+            val workspace = context.workspace
+            val scope = rememberCoroutineScope()
+            val saver = remember(workspace) {
+                workspace.platform.media.transcriptSaver(
+                    workspace.epoch, workspace.accountId, scope, workspace.exportedFiles, com.xjtu.toolbox.media.DownloadedFile.CATEGORY_OTHER,
+                )
+            }
+            com.xjtu.toolbox.mail.MailScreen(
+                accountId = workspace.accountId,
+                isDemo = context.isDemo,
+                accountStore = { com.xjtu.toolbox.mail.SecureMailAccountStore(it) },
+                onBack = context.back,
+                onOpenUrl = context::openWeb,
+                saveAttachment = { name, type, bytes -> saver.save(name, bytes, type) },
+            )
+        }
         is AppRoute.CampusMap -> CampusMapScreen(
             initialPlace = route.place,
             onBack = context.back,

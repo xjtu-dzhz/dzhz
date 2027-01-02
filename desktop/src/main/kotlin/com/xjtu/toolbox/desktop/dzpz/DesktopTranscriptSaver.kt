@@ -16,10 +16,10 @@ object DesktopTranscriptSaver : TranscriptSaveSink {
     override val locationLabel: String get() = DesktopStrings.current.transcriptLocationLabel
 
     /** 和资料下载同一种存法：写完才出现在下载目录里，同名的加序号，不覆盖之前下的那一份。 */
-    override suspend fun save(filename: String, bytes: ByteArray) {
+    override suspend fun save(filename: String, bytes: ByteArray, mimeType: String) {
         val strings = DesktopStrings.current
         val path = withContext(Dispatchers.IO) {
-            DesktopZyxfSaver().save(filename.ifBlank { strings.transcriptDefaultFilename }, "application/pdf") { out ->
+            DesktopZyxfSaver().save(filename.ifBlank { strings.transcriptDefaultFilename }, mimeType) { out ->
                 out.write(bytes)
                 bytes.size.toLong()
             }

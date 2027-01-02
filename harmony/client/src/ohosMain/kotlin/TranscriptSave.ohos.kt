@@ -14,12 +14,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
-/** Hands the downloaded PDF to the existing system save picker. */
+/** Hands the downloaded file to the existing system save picker. */
 internal class HarmonyTranscriptSaver(
     private val epoch: Long,
     private val accountId: String?,
     private val scope: CoroutineScope,
     private val files: ExportedFileHistory,
+    private val category: String,
 ) : TranscriptSaveSink {
     override val actionLabel = "另存为"
     override val locationLabel = "所选位置"
@@ -29,7 +30,7 @@ internal class HarmonyTranscriptSaver(
     private fun isCurrent() = scope.isActive && accountId != null && files.accountId == accountId &&
         AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == accountId
 
-    override suspend fun save(filename: String, bytes: ByteArray) {
+    override suspend fun save(filename: String, bytes: ByteArray, mimeType: String) {
         if (saving || !isCurrent()) return
         saving = true
         try {
@@ -41,8 +42,8 @@ internal class HarmonyTranscriptSaver(
             try {
                 withContext(Dispatchers.IO) {
                     files.record(DownloadedFile(
-                        filename, "application/pdf", uri, Clock.System.now().toEpochMilliseconds(),
-                        DownloadedFile.CATEGORY_TRANSCRIPT, bytes.size.toLong(),
+                        filename, mimeType, uri, Clock.System.now().toEpochMilliseconds(),
+                        category, bytes.size.toLong(),
                     ), ::isCurrent)
                 }
             } catch (cancel: CancellationException) {

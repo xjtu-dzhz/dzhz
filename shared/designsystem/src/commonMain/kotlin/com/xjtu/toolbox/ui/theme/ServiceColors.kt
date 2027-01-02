@@ -36,7 +36,7 @@ internal fun serviceColor(key: String, darkTheme: Boolean): Color {
         key.startsWith("plugin-web/") -> ServiceAccent.Blue
         key.startsWith("plugin/") -> ServiceAccent.Amber
         else -> when (key) {
-            "schedule", "empty_room", "lms", "transcript", "yellow_page" -> ServiceAccent.Blue
+            "schedule", "empty_room", "lms", "transcript", "yellow_page", "school_mail" -> ServiceAccent.Blue
             "school_course", "iclassface", "payment_code", "school_calendar", "venue", "fitness", "agent" ->
                 ServiceAccent.Teal
             "campus_card" -> ServiceAccent.Green

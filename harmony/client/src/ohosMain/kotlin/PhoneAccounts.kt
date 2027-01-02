@@ -72,6 +72,7 @@ internal val mobileAccounts by lazy {
             cleanup.step { com.xjtu.toolbox.zyxf.clearDownloadHistory(account) }
             cleanup.step { clearReplayDownloads(account) }
             cleanup.step { com.xjtu.toolbox.library.LibraryLog.clearAccount(account) }
+            cleanup.step { com.xjtu.toolbox.mail.SecureMailAccountStore.erase(account) }
             cleanup.step { com.xjtu.toolbox.util.LmsSubmitLog.clearAccount(account) }
             cleanup.step { textbookDisk(account).clearPartition() }
             cleanup.step { com.xjtu.toolbox.officialservices.clearOfficialServicesCache(account, ::appCacheDirectory) }
