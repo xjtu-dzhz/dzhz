@@ -62,7 +62,10 @@ object Leaderboard {
     }
 
     /** 够上榜时该问玩家一次，[name] 是榜上现在的名字，先填进输入框。交给**发起这一局的那个游戏页面**自己持有并渲染，见 [report]。 */
-    data class PendingAsk(val game: String, val score: Int, val name: String? = null)
+    data class PendingAsk(val game: String, val score: Int, val name: String? = null, val others: List<OtherRecord> = emptyList())
+
+    /** 这款游戏的榜上，用户以前或在别的设备上留下的那一行。 */
+    data class OtherRecord(val uid: String, val row: BoardRow)
 
     /** 正在改名的现场。[score] 用榜单上那一行的分数——改名只换名字，分数不动。 */
     data class Renaming(val game: String, val current: String?, val score: Int)
@@ -91,6 +94,28 @@ object Leaderboard {
         renaming = null
     }
 
+    /** 拉榜。自己在榜上就把身份记进同步的那份。 */
+    suspend fun board(game: String): BoardSnapshot =
+        LeaderboardApi.board(game, LeaderboardStore.uid(game), LIMIT).also { if (it.me != null) LeaderboardStore.publish(game) }
+
+    /** 这款游戏的榜上有没有用户以前或在别的设备上留下的记录，有就该先问用哪个身份。查不到会抛。 */
+    suspend fun otherRecords(game: String): List<OtherRecord> = LeaderboardStore.others(game).mapNotNull { uid ->
+        val row = LeaderboardApi.board(game, uid, 1).me
+        if (row == null) LeaderboardStore.notRanked(game, uid)
+        row?.let { OtherRecord(uid, it) }
+    }
+
+    /** 用户选了身份：[chosen] 为 null 是都不沿用。 */
+    fun chooseIdentity(game: String, others: List<OtherRecord>, chosen: OtherRecord?) {
+        if (chosen != null) LeaderboardStore.adopt(game, chosen.uid)
+        LeaderboardStore.decline(game, others.map { it.uid } - setOfNotNull(chosen?.uid))
+    }
+
+    private suspend fun submit(game: String, name: String?, score: Int, keepName: Boolean = false) {
+        LeaderboardApi.submit(game, LeaderboardStore.uid(game), name, score, keepName)
+        LeaderboardStore.publish(game)
+    }
+
     /**
      * 执行改名。走的是和首次上榜同一条路（[answer]），所以三道闸（本地词表、云审核、昵称独占）
      * 一个不少；服务端按 `(game, uid)` 更新同一行，分数保留。
@@ -116,9 +141,8 @@ object Leaderboard {
         // 这一局正常走到结算了：先只打「已结束」的标，**账先留着**。下面要拉一次榜、
         // 可能还要等一次提交，这期间进程随时可能没；账在这里划掉，就正好丢在最需要它的时刻。
         LeaderboardRun.end(game, score)
-        val uid = LeaderboardStore.uid()
         // 先看一眼榜：分数够不着就闭嘴。这也是唯一一次「为了决定要不要说话」而发的请求。
-        val snapshot = runCatching { LeaderboardApi.board(game, uid, LIMIT) }
+        val snapshot = runCatching { board(game) }
             // 拉不到榜不等于没资格上榜：判不出分数线的时候按够格处理。宁可多问一句，
             // 也不能因为一次网络抖动就把人家一整局的分数丢掉（#602 的另一半）
             .onFailure { Log.w(TAG, "拉榜失败，按够格处理：$game", it) }
@@ -129,14 +153,20 @@ object Leaderboard {
             return null
         }
 
+        // 先问清用哪个身份再上传，不然榜上会多出一行；没查成就留着这笔账，下次再说
+        val others = runCatching { otherRecords(game) }.getOrElse {
+            Log.w(TAG, "没查到别的身份在不在榜上：$game", it)
+            LeaderboardRun.keepUnsent(game, score)
+            return null
+        }
         val identity = LeaderboardStore.identity(game)
-        return if (identity == null || !identity.silent) {
+        return if (identity == null || !identity.silent || others.isNotEmpty()) {
             // 账留到玩家答完：他可能直接按返回退出去，下次进这个游戏还得能问一句
             // 榜上已经是匿名的就留空，不拿本机记着的旧名字填回去
             val onBoard = snapshot?.me
-            PendingAsk(game, score, if (onBoard == null) identity?.name else onBoard.name.takeIf { it != LeaderboardStore.ANONYMOUS })
+            PendingAsk(game, score, if (onBoard == null) identity?.name else onBoard.name.takeIf { it != LeaderboardStore.ANONYMOUS }, others)
         } else {
-            val error = runCatching { LeaderboardApi.submit(game, uid, identity.name, score, keepName = true) }
+            val error = runCatching { submit(game, identity.name, score, keepName = true) }
                 .onFailure { Log.w(TAG, "静默上报失败：$game", it) }
                 .exceptionOrNull()
             when {
@@ -166,12 +196,10 @@ object Leaderboard {
      * 挂在页面作用域上的协程会被取消。所以这里用榜单自己的作用域发出去，
      * 结果只影响盘上那笔账还在不在，不影响玩家看到的界面。
      */
-    fun submitQuietly(game: String, score: Int) {
+    fun submitQuietly(game: String, score: Int, name: String? = LeaderboardStore.identity(game)?.name) {
         if (!enabled || score <= 0) return
-        val uid = LeaderboardStore.uid()
-        val identity = LeaderboardStore.identity(game)
         background.launch {
-            val error = runCatching { LeaderboardApi.submit(game, uid, identity?.name, score, keepName = true) }
+            val error = runCatching { submit(game, name, score, keepName = true) }
                 .onFailure { Log.w(TAG, "后台上报失败，留档待补：$game", it) }
                 .exceptionOrNull()
             if (error == null) {
@@ -204,9 +232,8 @@ object Leaderboard {
         name: String?,
         silent: Boolean,
     ): AnswerResult {
-        val uid = LeaderboardStore.uid()
         LeaderboardStore.remember(game, name, silent)
-        val error = runCatching { LeaderboardApi.submit(game, uid, name, score) }
+        val error = runCatching { submit(game, name, score) }
             .onFailure { Log.w(TAG, "上榜失败：$game", it) }
             .exceptionOrNull()
         return when {

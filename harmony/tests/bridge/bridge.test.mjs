@@ -172,6 +172,7 @@ function setup({
     OfflineSpeech: class { cancel() {} },
     publishSystemLanguage,
     RingerModeWatcher: class { start() {} stop() {} },
+    TouchExplorationWatcher: class { start() {} stop() {} },
     WebResourceResponse: class {
       setResponseCode(code) { this.code = code }
       setReasonMessage(reason) { this.reason = reason }
@@ -184,7 +185,6 @@ function setup({
     publishAgentAlarm: async () => JSON.stringify({ ok: false, reason: 'stub' }),
     capturePageSnapshot: async () => '',
     MicrophonePermission: class { ensure = microphone },
-    DeviceVerification: class { cancel() {} },
     ScheduleNotice: scheduleNotice,
     cleanShareCache,
     syncLocalReminders,
@@ -2081,28 +2081,6 @@ if (!baseline) {
     await host.flush()
     assert.deepEqual(calls, [['publish', notificationId], ['reset']])
     assert.deepEqual(host.replies, [[47, 1, '']])
-  })
-
-  test('verification result from a prior foreground window cannot unlock a new one', async () => {
-    const host = setup()
-    host.show()
-    const result = Promise.withResolvers()
-    const cancellations = []
-    host.page.verification = {
-      verify: () => result.promise,
-      cancel: id => cancellations.push(id),
-    }
-    host.enqueue({ id: 41, op: 'verifyDevice', value: 'synthetic' })
-    await host.flush()
-    assert.deepEqual(host.replies, [])
-    result.resolve('verified')
-    host.page.onPageHide()
-    host.page.onPageShow()
-    await host.flush()
-    assert.deepEqual(host.replies, [[41, 1, 'denied']])
-    host.enqueue({ id: 0, op: 'cancel', value: '41' })
-    await host.flush()
-    assert.deepEqual(cancellations, [undefined, 41])
   })
 }
 

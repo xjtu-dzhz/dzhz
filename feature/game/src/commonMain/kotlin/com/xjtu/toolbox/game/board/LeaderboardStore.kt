@@ -2,36 +2,100 @@ package com.xjtu.toolbox.game.board
 
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.platform.AnonymousId
+import com.xjtu.toolbox.platform.deviceInstallId
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.putStringOrKeep
+import com.xjtu.toolbox.platform.secureRandomInt
+import com.xjtu.toolbox.util.GameRecordKeys
+import com.xjtu.toolbox.util.UsageLog
 
 /**
- * 榜单的本地状态：这个设备在这款游戏上用什么名字上榜、以后还要不要再问。
+ * 榜单的本地状态：在每款游戏上用哪个身份、什么名字上榜，以后还要不要再问。
  *
- * 按游戏分开存：玩家可能想在 2048 上挂真名、在跳一跳上匿名，这是两次独立的选择。
+ * 都按游戏分开存：玩家可能想在 2048 上挂真名、在跳一跳上匿名，这是两次独立的选择；
+ * 在一款游戏上沿用别的设备的身份，也不该让这台设备在其他榜上的名次不见。
  *
- * 身份用反馈那套匿名 ID（`ANDROID_ID` 哈希，不含学号），一台设备一份——服务端按
- * 「游戏 + 这个 ID」去重，所以同一台设备在同一款游戏里只会有一行，改了名字也是改那一行。
+ * 服务端按「游戏 + 身份」去重，同一个身份在同一款游戏里只会有一行，改了名字也是改那一行。
  */
 object LeaderboardStore {
 
     /** 匿名上榜时上传的名字。玩家自定义的名字不允许等于它，见 [Leaderboard.sanitizeName]。 */
     const val ANONYMOUS = "匿名"
 
+    private const val UID = "board_uid"
+    private const val DECLINED = "board_declined|"
+    /** 不用再从旧标识里找的：查过不在榜上，或者是沿用别的之前用的。 */
+    private const val EARLIER_DONE = "board_earlier_done|"
+    /** 身份可能全是数字，存档会把它猜成整数，前面加个字母。 */
+    private const val MARK = "u:"
+
+    /** 这台设备自己的选择，不进存档：几台设备各选各的，同步时才不会互相盖掉。 */
+    private val thisDevice get() = keyValueStore("usage_device")
+    private val games get() = keyValueStore(GameRecordKeys.STORE)
+
     /**
-     * 榜单身份 = 一台设备一份的匿名指纹。
+     * 榜单身份：一台设备一份的匿名标识，和反馈用的分开；在某款游戏上沿用了别的，就用沿用的那个。
      *
      * **为什么不按账户做。** 「同一个账户只有一行」需要用学号派生一个稳定 ID，但学号是公开可枚举的
      * （校区分段 + 年份 + 院系 + 序号），而 App 是公开的、盐就在源码里：拿到榜单库的人把候选挨个
      * 算一遍就能反查出每行是谁，换什么哈希都一样——实测完整学号在一张消费级显卡上是秒级。
      * 加迭代只是把成本抬到"天级"，挡得住顺手而为，挡不住铁了心的人。姓名同理，而且姓名还会变。
-     * 要让"按账户"同时反推不出来，输入必须掺进一个**秘密**，而秘密只能靠数据迁移或第三方登录
-     * 跨设备——这两样对一个小游戏排行榜都不划算。
      *
-     * **所以定成设备级**：换设备就是新的一行，同一个人在两台设备上会有两条记录。
-     * 这是刻意的取舍——上榜这件事上，宁可少一点唯一性，也不引入任何可反查的标识。
-     *
-     * 榜上显示什么仍由玩家自己决定：昵称留空即匿名，那才是「隐藏我是谁」的那一层。
+     * 所以身份是设备级的，想在几台设备上用同一个，靠用户自己的存档带过去：上过榜的身份经 [publish]
+     * 写进同步的那份，别的设备看到了让用户选沿用哪个（[others]），不自己替用户换。
      */
-    fun uid(): String = AnonymousId.get()
+    fun uid(game: String): String =
+        thisDevice.getString("$UID|$game") ?: thisDevice.getString(UID) ?: firstUid().also { thisDevice.putStringOrKeep(UID, it) }
+
+    /** 以前玩过的接着用反馈那个 ID，榜上的记录才接得上；没玩过的新起一个。 */
+    private fun firstUid(): String {
+        val played = games.keys().any { it.startsWith("best_") || it.startsWith("board_") }
+        return if (played) AnonymousId.get()
+        else deviceInstallId("leaderboard") ?: List(16) { secureRandomInt(16).digitToChar(16) }.joinToString("")
+    }
+
+    /** 这台设备的身份已经在 [game] 的榜上了：记进同步的那份，别的设备才能沿用。 */
+    fun publish(game: String) {
+        val key = "$UID|$game|${UsageLog.deviceId()}"
+        val value = MARK + uid(game)
+        if (games.getString(key) != value) games.putString(key, value)
+    }
+
+    /** [game] 上可能是这个用户的其他身份，已经在用的、选过不沿用的除外。不一定在榜上，问之前先查。 */
+    fun others(game: String): Set<String> {
+        val store = games
+        val published = store.keys().filter { it.startsWith("$UID|$game|") }.mapNotNull { store.getString(it)?.removePrefix(MARK) }
+        return (published + (earlier() - listed(EARLIER_DONE, game))).toSet() - uid(game) - listed(DECLINED, game)
+    }
+
+    /**
+     * 没有单独记榜单身份的旧版本用的是反馈那个 ID：存档带来的别的设备的，和这台设备自己的
+     * （重装过，或者同一台手机上还有另一个盒子）。
+     */
+    private fun earlier(): Set<String> = setOfNotNull(AnonymousId.fromOldVersion(), AnonymousId.get())
+
+    /** 查过 [uid] 不在 [game] 的榜上。反馈那个 ID 查一次就够，不用每次开榜都多发一个请求。 */
+    fun notRanked(game: String, uid: String) {
+        if (uid in earlier()) enlist(EARLIER_DONE, game, listOf(uid))
+    }
+
+    /** 以后在 [game] 上沿用 [uid]。名字和「不再提示」不受影响。 */
+    fun adopt(game: String, uid: String) {
+        // 换下来的可能正是旧标识，不记下会马上又问要不要沿用它；别的设备还在用它的话，照样会问
+        enlist(EARLIER_DONE, game, listOf(uid(game)))
+        thisDevice.putStringOrKeep("$UID|$game", uid)
+        publish(game)
+    }
+
+    /** 在 [game] 上不沿用 [uids]，不再问。 */
+    fun decline(game: String, uids: Collection<String>) = enlist(DECLINED, game, uids)
+
+    private fun listed(list: String, game: String): Set<String> =
+        thisDevice.getString(list + game)?.split('|').orEmpty().toSet()
+
+    private fun enlist(list: String, game: String, uids: Collection<String>) {
+        if (uids.isNotEmpty()) thisDevice.putStringOrKeep(list + game, (listed(list, game) + uids).joinToString("|"))
+    }
 
     /** 本机在这款游戏上选过的身份；从没选过返回 null（那就该弹一次询问）。 */
     fun identity(game: String): Identity? {

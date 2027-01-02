@@ -9,7 +9,6 @@ import com.xjtu.toolbox.judge.*
 import com.xjtu.toolbox.iclassface.*
 import com.xjtu.toolbox.profile.*
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import com.xjtu.toolbox.ss.SsProfileApi
 import com.xjtu.toolbox.lms.LmsLogin
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.*
@@ -400,24 +399,19 @@ class CampusSessionTest {
             override fun dropJson(key: String) { stored = null }
             override fun ageMsOfJson(key: String) = null
         }
-        val base = listOf(
-            SsProfileApi.Field("school", "学院", "public_fixture"),
-            SsProfileApi.Field("mobile", "手机号", "personal_fixture"),
-            SsProfileApi.Field("unknown", "新字段", "unknown_fixture"),
-        )
-        val doc = assertNotNull(studentInfoDoc(mapOf(
-            SsProfileApi.Part.BASE to listOf(base),
-            SsProfileApi.Part.FAMILY to listOf(listOf(SsProfileApi.Field("name", "姓名", "family_fixture"))),
-        )))
-        assertEquals(listOf(StudentFieldLevel.PUBLIC, StudentFieldLevel.PERSONAL, StudentFieldLevel.SENSITIVE),
-            doc.parts.first().rows.single().map { it.level })
-        assertEquals(StudentFieldLevel.SENSITIVE, doc.parts.last().rows.single().single().level)
+        val doc = StudentInfoDoc(listOfNotNull(
+            StudentInfoField.of("学院", "school", "public_fixture"),
+            StudentInfoField.of("手机号", "mobile", "personal_fixture"),
+            StudentInfoField.of("新字段", "unknown", "unknown_fixture"),
+        ))
+        assertEquals(listOf(StudentFieldLevel.PUBLIC, StudentFieldLevel.PERSONAL), doc.fields.map { it.level })
         StudentInfoCache.savePublic(cache, doc)
         assertTrue("public_fixture" in stored.orEmpty())
-        for (prefix in listOf("family", "personal", "unknown")) assertFalse("${prefix}_fixture" in stored.orEmpty())
-        assertEquals("学院", StudentInfoCache.cachedPublic(cache)?.parts?.single()?.rows?.single()?.single()?.caption)
+        for (prefix in listOf("personal", "unknown")) assertFalse("${prefix}_fixture" in stored.orEmpty())
+        assertEquals("学院", StudentInfoCache.cachedPublic(cache)?.fields?.single()?.caption)
         stored = """[{"caption":"家庭住址","code":"address","value":"private_fixture"}]"""
         assertNull(StudentInfoCache.cachedPublic(cache))
+        assertFalse("private_fixture" in stored.orEmpty())
     }
 
     @Test fun helloProfileDropsIdNumberAndNeverFollowsRedirect() = runBlocking {

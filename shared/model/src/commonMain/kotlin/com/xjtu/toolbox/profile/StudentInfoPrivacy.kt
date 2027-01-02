@@ -1,69 +1,37 @@
 package com.xjtu.toolbox.profile
 
-/**
- * 个人档案页学生资料的字段分级（#721）。分级按字段名写死，默认从严：
- * 学校新增的、认不出的字段一律按「敏感」处理——宁可多藏一行，也不能把隐私漏出去。
- */
+/** 个人档案页学生资料的字段分级（#721）。 */
 enum class StudentFieldLevel {
     /** 公开：学院、专业、班级、年级、辅导员等，直接显示，小岱可读。 */
     PUBLIC,
 
-    /** 个人：手机号、邮箱、宿舍、生源地等，遮挡显示（138\*\*\*\*1234），点一下看完整。 */
+    /** 个人：本人手机号、邮箱、宿舍，遮挡显示（138\*\*\*\*1234），点一下看完整；小岱每次读取都要用户同意。 */
     PERSONAL,
-
-    /** 敏感：身份证号、家庭住址、父母姓名与电话等，默认不显示，系统验证后才看、60 秒自动隐藏。 */
-    SENSITIVE,
-}
-
-/** ss「基本信息」里分栏的口径：家庭成员、教育经历整栏从严。 */
-enum class StudentInfoPartScope {
-    /** 基本信息栏目：按字段名分级。 */
-    BASE,
-
-    /** 家庭成员、教育经历：整栏都按敏感处理（父母的姓名电话、就读经历都是家庭隐私）。 */
-    RESTRICTED,
 }
 
 /**
- * 字段名 → 分级的匹配表。匹配的是学校表单里配置的栏目名（caption）：
- * 先按敏感关键词从严（「父亲姓名」「家长电话」这类复合字段不管带什么字眼都算敏感），
- * 再放行「辅导员/班主任」这个公开例外（他们的名字与联系方式跟着头衔走），
- * 然后才是个人、公开；都没匹配上就落在默认的敏感。
+ * 应用收哪些学工资料。只收这里列出的栏目，其余的（证件、银行账户、家庭、户籍、健康、高考成绩等，以及学校新增的）
+ * 解析时就丢掉，不进内存、不显示、不给小岱。按学校表单里的栏目名（caption）整个匹配：「家庭电话」不能因为带「电话」收进来。
  */
 object StudentInfoPrivacy {
 
-    /** 公开字段：学籍结构与人。 */
-    private val publicKeywords = listOf(
-        "学院", "院系", "系别", "专业", "班级", "年级", "书院", "学制", "校区", "入学",
-        "辅导员", "班主任", "姓名", "学号", "培养方案",
-        "学籍", "类别", "层次", "性别", "邮政编码", "邮编",
+    val publicCaptions = setOf(
+        "姓名", "学号", "学院", "书院", "专业", "班级", "书院班级", "年级", "学制", "校区",
+        "入学年月", "入学类型", "学籍状态", "学生类别", "培养层次", "导师姓名",
     )
 
-    /** 个人字段：只定位到本人的联系方式与住处，值会先遮挡。 */
-    private val personalKeywords = listOf(
-        "手机", "电话", "邮箱", "信箱", "邮件", "email", "宿舍", "寝室", "公寓", "床位", "生源地", "qq", "微信",
-    )
+    val personalCaptions = setOf("手机号", "联系电话", "电子信箱", "住宿地址", "宿舍区", "宿舍楼")
 
-    /** 敏感字段：验证后才显示；导出直接不进。 */
-    private val sensitiveKeywords = listOf(
-        "身份证", "证件", "护照", "户口", "户籍", "籍贯", "出生", "住址", "地址",
-        "血型", "政治面貌", "民族", "宗教", "婚姻", "兵役", "家庭", "父母", "父亲", "母亲", "家长",
-        "病史", "健康", "残疾", "照片", "履历", "经历",
-    )
+    /** 学工表单里叫法不同的几栏，统一成迎新系统那份资料的名字。 */
+    private val renamed = mapOf("院系" to "学院", "专业班级" to "班级", "现在年级" to "年级")
 
-    /** [caption] 是学校返回的栏目名，[code] 是字段码（如 XSBH），认不出的一律敏感。 */
-    fun levelOf(caption: String, scope: StudentInfoPartScope = StudentInfoPartScope.BASE): StudentFieldLevel {
-        if (scope == StudentInfoPartScope.RESTRICTED) return StudentFieldLevel.SENSITIVE
-        val text = caption.trim()
-        if (text.isEmpty()) return StudentFieldLevel.SENSITIVE
-        val lower = text.lowercase()
-        // 敏感优先：「父亲姓名」不能因为带「姓名」漏成公开，「家庭联系电话」不能因为带「电话」漏成个人
-        if (sensitiveKeywords.any { text.contains(it, ignoreCase = true) || lower.contains(it) }) return StudentFieldLevel.SENSITIVE
-        // 公开例外：辅导员/班主任的名字与联系方式跟着头衔走
-        if ("辅导员" in text || "班主任" in text) return StudentFieldLevel.PUBLIC
-        if (personalKeywords.any { text.contains(it, ignoreCase = true) || lower.contains(it) }) return StudentFieldLevel.PERSONAL
-        if (publicKeywords.any { text.contains(it, ignoreCase = true) || lower.contains(it) }) return StudentFieldLevel.PUBLIC
-        return StudentFieldLevel.SENSITIVE
+    fun nameOf(caption: String): String = caption.trim().let { renamed[it] ?: it }
+
+    /** [caption] 这一栏属于哪一级；不收的栏目是 null。 */
+    fun levelOf(caption: String): StudentFieldLevel? = when (nameOf(caption)) {
+        in publicCaptions -> StudentFieldLevel.PUBLIC
+        in personalCaptions -> StudentFieldLevel.PERSONAL
+        else -> null
     }
 
     /**

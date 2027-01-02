@@ -5,6 +5,7 @@ import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.putStringOrKeep
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.venue.VenueLog
@@ -188,10 +189,7 @@ object UsageLog {
     @OptIn(ExperimentalUuidApi::class)
     fun deviceId(): String {
         val store = keyValueStore(DEVICE_STORE)
-        return store.getString(DEVICE_ID) ?: Uuid.random().toHexString().take(8).also { id ->
-            // 只读运行（数据目录被另一个实例占着）时写不了盘，先在内存里用着
-            runCatching { store.putStringDurably(DEVICE_ID, id) }.onFailure { store.putString(DEVICE_ID, id) }
-        }
+        return store.getString(DEVICE_ID) ?: Uuid.random().toHexString().take(8).also { store.putStringOrKeep(DEVICE_ID, it) }
     }
 
     private const val MONTH_LENGTH = 7

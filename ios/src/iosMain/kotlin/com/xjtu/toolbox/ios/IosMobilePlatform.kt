@@ -2,8 +2,6 @@ package com.xjtu.toolbox.ios
 
 import com.xjtu.toolbox.archive.ArchiveZip
 import platform.UIKit.UIScreen
-import platform.LocalAuthentication.LAPolicyDeviceOwnerAuthentication
-import platform.LocalAuthentication.LAContext
 import platform.Foundation.NSFileModificationDate
 import kotlinx.coroutines.coroutineScope
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -142,7 +140,6 @@ import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.plugin.MobilePluginHost
 import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.plugin.VerifiedWebUiScript
-import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
@@ -782,18 +779,6 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         screen.brightness = 1.0
         return { if (screen.brightness > 0.95) screen.brightness = before }
     }
-    override suspend fun verifyDevice(title: String, description: String): DeviceVerificationResult =
-        withContext(Dispatchers.Main) {
-            val context = LAContext()
-            // 没设锁屏密码时系统直接说不行
-            if (!context.canEvaluatePolicy(LAPolicyDeviceOwnerAuthentication, null)) return@withContext DeviceVerificationResult.MISSING
-            suspendCancellableCoroutine { waiting ->
-                context.evaluatePolicy(LAPolicyDeviceOwnerAuthentication, localizedReason = description.ifBlank { title }) { passed, _ ->
-                    if (waiting.isActive) waiting.resume(if (passed) DeviceVerificationResult.VERIFIED else DeviceVerificationResult.DENIED)
-                }
-                waiting.invokeOnCancellation { context.invalidate() }
-            }
-        }
     override suspend fun foregroundFix(radius: Int): Pair<Double, Double>? = IosLocation.current()
     override suspend fun pickSystemPhotos(maxCount: Int, maxEdge: Int): List<ByteArray> = pickIosPhotos(maxCount)
     override fun decodeCampusText(bytes: ByteArray): String = sharedDecodeCampusText(bytes)

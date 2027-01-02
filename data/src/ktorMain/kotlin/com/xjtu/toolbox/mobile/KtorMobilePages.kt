@@ -208,15 +208,11 @@ import com.xjtu.toolbox.platform.rememberShareLink
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.profile.CertificatesScreen
-import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.profile.StudentInfoCache
 import com.xjtu.toolbox.profile.StudentInfoDoc
 import com.xjtu.toolbox.profile.StudentInfoError
 import com.xjtu.toolbox.profile.StudentInfoField
-import com.xjtu.toolbox.profile.StudentInfoPart
-import com.xjtu.toolbox.profile.StudentInfoPrivacy
 import com.xjtu.toolbox.profile.StudentInfoScreen
-import com.xjtu.toolbox.profile.StudentInfoVerifyResult
 import com.xjtu.toolbox.auth.helloProfile
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
@@ -572,7 +568,6 @@ private suspend fun KtorWorkspace.loadHelloProfile(interactive: Boolean): HelloP
 private fun KtorStudentInfoPage(context: KtorPageContext) {
     val workspace = context.workspace
     val demo = context.demo?.student
-    val scope = rememberCoroutineScope()
     val accountId = workspace.accountId
     val publicCache = remember(accountId, demo) {
         if (demo == null && accountId.isNotBlank()) {
@@ -599,13 +594,11 @@ private fun KtorStudentInfoPage(context: KtorPageContext) {
     }
     val demoDoc = remember(demo) {
         demo?.let { student ->
-            val fields = listOf(
+            StudentInfoDoc(listOf(
                 "姓名" to student.name, "学号" to student.studentId, "学院" to student.department, // l10n-ignore
                 "专业" to student.major, "书院" to student.academy, "校区" to student.campus, // l10n-ignore
                 "年级" to "${student.grade}级", "学制" to "${student.schoolingYears}年", "班级" to student.className, // l10n-ignore
-                "校园卡号" to student.cardNumber, // l10n-ignore
-            ).map { (caption, value) -> StudentInfoField(caption, caption, value, StudentInfoPrivacy.levelOf(caption)) }
-            StudentInfoDoc(listOf(StudentInfoPart("基本信息", listOf(fields), false))) // l10n-ignore
+            ).mapNotNull { (caption, value) -> StudentInfoField.of(caption, caption, value) })
         }
     }
     StudentInfoScreen(
@@ -632,20 +625,6 @@ private fun KtorStudentInfoPage(context: KtorPageContext) {
                 else -> StudentInfoError.UNAVAILABLE
             }
         },
-        rememberAuthLauncher = { onResult ->
-            val verify: (String, String) -> Unit = { title, description ->
-                scope.launch {
-                    val mapped = when (workspace.platform.verifyDevice(title, description)) {
-                        DeviceVerificationResult.VERIFIED -> StudentInfoVerifyResult.VERIFIED
-                        DeviceVerificationResult.MISSING -> StudentInfoVerifyResult.MISSING
-                        DeviceVerificationResult.DENIED -> StudentInfoVerifyResult.DENIED
-                    }
-                    if (workspace.isCurrent()) onResult(mapped)
-                }
-            }
-            verify
-        },
-        onAcquirePrivacy = workspace.platform::acquireWindowPrivacy,
         onReportSnapshot = { p, publicFields ->
             ReportToPidai(
                 title = AccountStrings.current.profileStudentInfoTitle,
@@ -662,8 +641,8 @@ private fun KtorStudentInfoPage(context: KtorPageContext) {
                         if (it.counselorName.isNotBlank()) note("辅导员：${it.counselorName}") // l10n-ignore
                         if (it.classTeacherName.isNotBlank()) note("班主任：${it.classTeacherName}") // l10n-ignore
                     }
-                    publicFields.forEach { f -> filter(f.caption, f.value) }
-                    note("个人与敏感信息不在页面快照里") // l10n-ignore
+                    publicFields.forEach { (caption, value) -> filter(caption, value) }
+                    note("联系方式不在页面快照里") // l10n-ignore
                 }
             }
         },
@@ -2124,11 +2103,21 @@ private fun ktorDiagnosticsText(platform: KtorMobilePlatform): String {
 @Composable
 private fun KtorGamePage(context: KtorPageContext, route: AppRoute) {
     val back = context.back
-    if (route != AppRoute.Games) {
-        DisposableEffect(context.platform) {
-            context.platform.game.setAudioForeground(true)
-            onDispose { context.platform.game.setAudioForeground(false) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(context.platform) {
+        context.platform.game.acquireAudioPage()
+        onDispose { context.platform.game.releaseAudioPage() }
+    }
+    DisposableEffect(owner, context.platform) {
+        val update = {
+            context.platform.game.setAudioAppForeground(
+                owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+            )
         }
+        update()
+        val observer = LifecycleEventObserver { _, _ -> update() }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
     }
     when (route) {
         AppRoute.Games -> GamesScreen(
