@@ -143,6 +143,7 @@ class FakeCampusProxy(private val casEnabled: Boolean = true) : AutoCloseable {
             YwtbFakeUpstream.TRANSACTION_HOST -> ywtb.handleTodos(exchange)
             YwtbFakeUpstream.RESERVATION_HOST -> ywtb.handleBookings(exchange)
             YwtbFakeUpstream.BUS_HOST -> ywtb.handleBus(exchange)
+            YwtbFakeUpstream.PROFILE_HOST -> ywtb.handleProfile(exchange)
             DzpzFakeUpstream.HOST -> dzpz.handle(exchange)
             NotificationFakeUpstream.JWC_HOST -> notification.handleJwc(exchange)
             NotificationFakeUpstream.CLET_HOST -> notification.handleClet(exchange)
@@ -187,6 +188,7 @@ class FakeCampusProxy(private val casEnabled: Boolean = true) : AutoCloseable {
             YwtbFakeUpstream.TRANSACTION_HOST,
             YwtbFakeUpstream.RESERVATION_HOST,
             YwtbFakeUpstream.BUS_HOST,
+            YwtbFakeUpstream.PROFILE_HOST,
             // 体育场馆的登录入口那一跳（`org.xjtu.edu.cn` 的 OAuth 授权页）；业务那半台是**明文**
             // `202.117.17.144:8080`，不走隧道，所以不在这里。
             VenueFakeUpstream.OAUTH_HOST,

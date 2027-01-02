@@ -337,8 +337,12 @@ class KtorAccounts(
     suspend fun helloProfile(epoch: Long, interactive: Boolean = false): HelloProfile {
         val accountId = committed.value?.account?.accountId
         val profile = withAccount(epoch) { it.helloProfile(interactive) }
-        if (accountId != null && store.get(accountId)?.nickname != profile.name) {
-            change { if (ownsSession(epoch, accountId)) store.rememberRealName(accountId, profile.name) }
+        if (accountId != null) try {
+            if (store.get(accountId)?.nickname != profile.name) {
+                change { if (ownsSession(epoch, accountId)) store.rememberRealName(accountId, profile.name) }
+            }
+        } catch (_: SecureStoreUnavailable) {
+            // 账号表暂时写不了，档案照样给页面用，下次再记
         }
         return profile
     }

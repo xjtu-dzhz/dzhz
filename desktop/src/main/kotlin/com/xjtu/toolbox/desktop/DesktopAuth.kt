@@ -336,8 +336,10 @@ class DesktopAuth(
     internal val accountStore = AccountStore()
 
     /** 当前账号登记的姓名；没取到过是空串，取到后界面跟着变。 */
-    internal var fullName by mutableStateOf("")
-        private set
+    internal val fullName: String get() = named?.takeIf { it.first == activeAccountId }?.second.orEmpty()
+
+    /** 姓名和它属于哪个账号：后台取到时可能正在切账号，带着学号存就不会记到别人头上。 */
+    private var named by mutableStateOf<Pair<String, String>?>(null)
 
     private var nameJob: Job? = null
 
@@ -358,7 +360,7 @@ class DesktopAuth(
             // 途中换了账号，取到的可能是另一个人的
             if (AccountContext.switchEpoch != epoch || activeAccountId != id) return@launch
             accountStore.rememberRealName(id, name)
-            fullName = name
+            if (activeAccountId == id) named = id to name
         }
     }
 
@@ -398,7 +400,7 @@ class DesktopAuth(
         // 带进来的指纹与公钥省下两次往返（且指纹换了会被学校当成新设备、多一发短信）。
         sessionManager.fpVisitorId = account.fpVisitorId
         sessionManager.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
-        fullName = account.nickname.orEmpty().trim()
+        named = account.accountId to account.nickname.orEmpty().trim()
         username = ""
         password = ""
         loginState = LoginUiState.Idle
@@ -410,7 +412,6 @@ class DesktopAuth(
         cancelPrewarm()
         sessionManager.reconfigureForAnonymous()
         writeActiveAccountId(null)
-        fullName = ""
         username = ""
         password = ""
         loginState = LoginUiState.Idle

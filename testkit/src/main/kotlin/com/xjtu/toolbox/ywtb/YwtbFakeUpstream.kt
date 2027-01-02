@@ -20,6 +20,10 @@ class YwtbFakeUpstream {
         const val RESERVATION_HOST = "reservation.xjtu.edu.cn"
         const val BUS_HOST = "xjbus.xjtu.edu.cn"
 
+        /** 本人资料（姓名、身份）。 */
+        const val PROFILE_HOST = "authx-service.xjtu.edu.cn"
+        const val PROFILE_NAME = "夹具同学"
+
         /** 四条取数 URL，与 `SchoolInbox` 里那四个常量相同（有断言钉着）。 */
         const val MESSAGES_URL =
             "https://$MESSAGE_HOST/center/api/v1/instantMessage/getAppMessageList/new?pageIndex=0&pageSize=30"
@@ -196,6 +200,14 @@ class YwtbFakeUpstream {
         if (!matches(exchange, BUS_PATH_AND_QUERY)) return
         busCalls.incrementAndGet()
         respondJson(exchange, busJson())
+    }
+
+    /** 本人资料：只认带着令牌的请求。 */
+    fun handleProfile(exchange: HttpExchange) {
+        if (exchange.requestURI.path != "/personal/api/v1/personal/me/user" || exchange.requestHeaders.getFirst("x-id-token") != ID_TOKEN) {
+            return notFound(exchange)
+        }
+        respondJson(exchange, """{"data":{"attributes":{"userName":"$PROFILE_NAME","identityTypeName":"本科生"}}}""")
     }
 
     /** 业务请求检查：路径与查询串必须与生产代码完全相同，并记下 `x-id-token`。 */

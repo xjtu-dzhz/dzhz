@@ -59,7 +59,8 @@ class DesktopAccountsJvmTest {
     }
 
     private fun account(id: String, password: String = "p-$id") =
-        Account(accountId = id, password = password, accountType = AccountType.UNDERGRADUATE)
+        // 给了姓名就不会在后台去取：这里没开假上游，取就真连到学校了
+        Account(accountId = id, password = password, accountType = AccountType.UNDERGRADUATE, nickname = "夹具")
 
     @Test
     fun `切账号：换绑命名空间、恢复凭据、激活指针落盘，界面上不留学号`() = runBlocking {
