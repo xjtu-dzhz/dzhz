@@ -112,6 +112,17 @@ data class BarTab(
 /** 手机端的 tab 集合（顺序 = 底栏从左到右）。 */
 fun mobileShellTabs(bar: List<BarTab>): ShellTabs = ShellTabs(bar.map { it.shellTab() })
 
+/** 桌面和网页的一格：与手机同名同图标，只是页面都直接打开。[toolsTarget] 是「学辅」在这一端打开的页。认不得返回 null。 */
+fun wideShellTab(id: String, toolsTarget: ShellTarget = ShellTarget.App(AppRoute.Zyxf)): ShellTab? = BarTab.of(id)?.let { tab ->
+    val target = when (tab.core) {
+        BottomTab.HOME -> ShellTarget.App(AppRoute.Main)
+        BottomTab.PROFILE -> ShellTarget.Custom("profile")
+        BottomTab.TOOLS -> toolsTarget
+        else -> ShellTarget.App(tab.route ?: return null)
+    }
+    ShellTab(id = tab.id, label = tab.label, icon = tab.icon, target = target, iconSize = tab.iconSize)
+}
+
 /** 小岱那一格（共享壳只按 id 认；自绘由 [PidaiShellTabArt] 接）。 */
 val PIDAI_TAB: ShellTab get() = BarTab.of(BottomTab.PIDAI).shellTab()
 

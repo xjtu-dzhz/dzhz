@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -76,7 +77,7 @@ internal fun WebAgentScreen(
         WebUnavailableScreen(title = strings.agentScreenTitle, why = host.configError ?: strings.agentScreenLoading) {
             if (host.configError != null) {
                 PillButton(
-                    text = strings.agentScreenRetry,
+                    text = CommonStrings.current.retry,
                     onClick = { reloadNonce++ },
                     primary = true,
                 )
@@ -240,7 +241,7 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
                         Text(value, style = DzhzTheme.type.note, color = cs.muted)
                     }
                     io.github.dzhz.ui.controls.TextLink(
-                        text = strings.agentScreenMemoryDelete,
+                        text = CommonStrings.current.delete,
                         color = cs.danger,
                         onClick = {
                             scope.launch {
@@ -276,7 +277,7 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
 /** 「这一份部署的小岱能做什么」——页面说明与白名单同源。 */
 internal fun agentToolNote(allowlist: List<String>): String = buildString {
     val strings = WebStrings.current
-    val sep = strings.agentScreenListSeparator
+    val sep = CommonStrings.current.listSeparator
     append(strings.agentScreenToolNoteBase)
     if (allowlist.isEmpty()) append(strings.agentScreenToolNoteChatOnly)
     else append(strings.agentScreenToolNoteAvailable(allowlist.joinToString(sep) { agentToolLine(it) }))

@@ -1,4 +1,5 @@
 package com.xjtu.toolbox.web
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -61,7 +62,7 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSet
                 style = DzhzTheme.type.title,
                 textAlign = TextAlign.Center,
             )
-            PillButton(text = strings.connSettings, onClick = onOpenSettings)
+            PillButton(text = CommonStrings.current.settings, onClick = onOpenSettings)
             PillButton(text = strings.connAccounts, onClick = onOpenAccounts)
             if (failed) {
                 Text(
@@ -70,7 +71,7 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSet
                     style = DzhzTheme.type.small,
                     textAlign = TextAlign.Center,
                 )
-                PillButton(strings.connRetry, onClick = onRetry, primary = true)
+                PillButton(CommonStrings.current.retry, onClick = onRetry, primary = true)
             }
         }
     }

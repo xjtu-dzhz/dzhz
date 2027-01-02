@@ -16,11 +16,12 @@ fun MobileNotificationPreferences(
     subscribed: (CommunityActivityKind) -> Boolean,
     subscribe: (CommunityActivityKind, Boolean) -> Unit,
     labelsUseIdentity: Boolean,
+    supportsAiTags: Boolean = true,
     backgroundChecks: @Composable (@Composable ((Boolean) -> Unit) -> () -> Unit) -> Unit,
     /** 社区那一组下面说明多久查一次。 */
     communityNote: Boolean = true,
 ) {
-    NoticeWatchPreferenceContent(state, configured, onApply, labelsUseIdentity, permissionLauncher)
+    NoticeWatchPreferenceContent(state, configured, onApply, labelsUseIdentity, supportsAiTags, permissionLauncher)
     dynamicSchedule()
     calendar()
     backgroundChecks(permissionLauncher)

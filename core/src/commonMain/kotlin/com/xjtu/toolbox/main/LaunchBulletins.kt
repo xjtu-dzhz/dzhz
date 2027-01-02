@@ -41,7 +41,8 @@ interface LaunchUpdateHost {
 @Stable
 class LaunchBulletins(
     private val versionName: String,
-    private val versionCode: Int,
+    /** 内部版本号；没有这一项的端（桌面）为 null，只按版本名判断。 */
+    private val versionCode: Int?,
     private val scope: CoroutineScope,
     private val updates: LaunchUpdateHost,
     /** 从服务端取公告原文；取不到返回 null。 */
@@ -153,7 +154,7 @@ class LaunchBulletins(
         )
     }
 
-    private fun dismissDialog(bulletin: Bulletin) {
+    fun dismissDialog(bulletin: Bulletin) {
         // 只有「必须升级」那一条要记账（推迟到下次冷启动），判据在 `:feature:home` 的 `BulletinFeed`
         if (bulletin.level == BulletinLevel.FORCE_UPDATE) {
             BulletinFeed.dismissDialog(store, bulletin)
@@ -162,7 +163,7 @@ class LaunchBulletins(
         closeDialog()
     }
 
-    private fun confirmDialog(bulletin: Bulletin) {
+    fun confirmDialog(bulletin: Bulletin) {
         closeDialog()
         if (bulletin.level == BulletinLevel.FORCE_UPDATE) {
             updates.openUpdate(bulletin.url)

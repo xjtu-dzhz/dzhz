@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -67,10 +68,10 @@ internal class WebDownloadsHost(private val api: ServeDownloadsApi) : DownloadsH
 
     override suspend fun resumeDownload(taskId: Long) = action(WebStrings.current.downloadsResume, api.resume(taskId))
 
-    override suspend fun cancelDownload(taskId: Long) = action(WebStrings.current.downloadsCancel, api.cancel(taskId))
+    override suspend fun cancelDownload(taskId: Long) = action(CommonStrings.current.cancel, api.cancel(taskId))
 
     override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) =
-        action(WebStrings.current.downloadsDelete, api.delete(taskId, deleteFile))
+        action(CommonStrings.current.delete, api.delete(taskId, deleteFile))
 
     /**
      * 三个「全部」动作：serve 那一族**没有**批量端点（桌面那一屏是本机循环调的）⇒ 这里也循环。

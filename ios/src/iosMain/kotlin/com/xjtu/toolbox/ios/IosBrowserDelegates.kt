@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.attendance.FaceCheckInPolicy
 import com.xjtu.toolbox.browser.BrowserDownload
 import com.xjtu.toolbox.browser.browserDownload
 import com.xjtu.toolbox.browser.browserDownloadFileName
@@ -51,7 +52,7 @@ internal class IosBrowserNavigation(private val page: IosBrowserModel) : NSObjec
         val attachment = (response as? NSHTTPURLResponse)?.valueForHTTPHeaderField("Content-Disposition")
             ?.trimStart()?.startsWith("attachment", ignoreCase = true) == true
         if (page.faceCheckIn && (attachment || !decidePolicyForNavigationResponse.canShowMIMEType ||
-                !faceNavigationAllowed(response.URL?.absoluteString))) {
+                !FaceCheckInPolicy.isNavigationAllowed(response.URL?.absoluteString))) {
             if (decidePolicyForNavigationResponse.forMainFrame) page.faceResponseBlocked()
             decisionHandler(WKNavigationResponsePolicy.WKNavigationResponsePolicyCancel)
             return

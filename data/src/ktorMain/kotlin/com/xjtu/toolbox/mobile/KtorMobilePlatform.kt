@@ -400,6 +400,8 @@ internal interface KtorNotificationsBridge {
     fun librarySeat(owner: String): LibrarySeatFact?
     fun publishAttendancePartition(accountId: String, accountType: AccountType)
     suspend fun syncWebDavDeferredSchedule(accountId: String?, isCurrent: () -> Boolean)
+    /** 后台会不会跑小岱的任务（周报、通知标签）；不会的端不显示对应的开关。 */
+    val runsPidaiJobs: Boolean get() = true
     suspend fun syncPidaiDeferredSchedule(accountId: String, isCurrent: () -> Boolean)
     fun onLmsNoticeAcknowledged(route: AppRoute.Lms, owner: String, ids: List<String>)
     fun consumeLmsNoticeToken(uri: String, owner: String?): Pair<AppRoute.Lms, List<String>>?

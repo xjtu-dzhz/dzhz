@@ -67,7 +67,7 @@ internal fun KtorPidaiReminderContent(workspace: KtorWorkspace) {
             onPicked = ::syncSchedule,
         )
         val proactiveEnabled = ProactiveRules.proactiveLevel != ProactiveLevel.OFF
-        Row(
+        if (workspace.platform.notifications.runsPidaiJobs) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .alpha(if (proactiveEnabled) 1f else 0.45f)
