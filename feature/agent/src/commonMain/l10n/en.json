@@ -1,4 +1,6 @@
 {
+  "send_results_title": "Send these results to the model?",
+  "send_results_summary": "The following will be sent to {service} to answer this question. Declining stops this reply.",
   "resume_chat": "Continue: {title}",
   "resume_chat_untitled": "Last chat",
   "setting_updates_path": "Settings → About → Updates",

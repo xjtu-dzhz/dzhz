@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.util.AppJson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -12,6 +13,9 @@ import kotlinx.serialization.json.jsonPrimitive
 interface ToolResultReview {
     suspend fun beforeSend(history: List<JsonElement>)
 }
+
+/** 用户不同意把 [messages]（历史里的下标）这几条工具结果发给模型。这一轮停下，调度循环随即把它们从历史里换掉。 */
+class ResultsWithheld(val messages: Set<Int>) : CancellationException("results withheld by user")
 
 /**
  * 把几份工具层并成一份交给调度循环：工具清单首尾相接，执行按工具名找到报了它的那一份。

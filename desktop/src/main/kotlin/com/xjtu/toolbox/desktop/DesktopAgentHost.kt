@@ -105,18 +105,16 @@ internal class DesktopAgentHost(
             allowInteractiveLogin = interactive,
             ocrKey = config.webSearchKey,
         )
-        return CompositeAgentTools(campus, listOfNotNull(
-            com.xjtu.toolbox.agent.WeatherAgentTools(refresh = interactive),
-            com.xjtu.toolbox.inbox.SelfTodoAgentTools,
-            com.xjtu.toolbox.degree.DegreeAgentTools(
+        return CompositeAgentTools(campus, com.xjtu.toolbox.agent.sharedAgentTools(
+            refreshWeather = interactive,
+            bus = com.xjtu.toolbox.bus.BusApi(yellowPageClient),
+            degree = com.xjtu.toolbox.degree.DegreeAgentTools(
                 com.xjtu.toolbox.degree.AppDegreeSource(auth.sessionManager) {
                     com.xjtu.toolbox.degree.degreeCurrentCourses(auth.sessionManager, desktopAccountCache(accountId))
                 },
             ),
-            com.xjtu.toolbox.campusmap.CampusMapAgentTools(),
-            com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.BusApi(yellowPageClient)),
-            com.xjtu.toolbox.venue.venueAgentTools(auth.sessionManager, interactive),
-            config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, own = campus::ownIdentity) },
+            venue = com.xjtu.toolbox.venue.venueAgentTools(auth.sessionManager, interactive),
+            web = config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, own = campus::ownIdentity) },
         ))
     }
 

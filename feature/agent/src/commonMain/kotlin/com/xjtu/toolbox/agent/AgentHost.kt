@@ -81,6 +81,12 @@ interface AgentHost {
      */
     fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools = AgentTools.None
 
+    /**
+     * 结果每次发给模型前都要用户看过内容、点头的查询：[confirm] 收到的是要发出去的原文。
+     * 不需要这一步的端把查询放在 [interactiveTools] 里，这里保持 None。
+     */
+    fun reviewedTools(config: AgentConfig, confirm: suspend (results: String) -> Boolean): AgentTools = AgentTools.None
+
     /** 这一端的「发一次请求」：`:app` 与桌面都交 `:data` 的 `SseAgentTransport`。 */
     fun transport(): AgentTransport = AgentTransport.None
 

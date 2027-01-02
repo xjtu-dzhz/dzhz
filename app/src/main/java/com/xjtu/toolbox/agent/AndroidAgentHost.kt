@@ -88,17 +88,16 @@ internal class AndroidAgentHost(
         )
         return CompositeAgentTools(
             primary = campus,
-            // 各 feature 自带的工具（只实现 :shared:model 的 AgentTools），在入口这里并进来
-            extras = listOfNotNull(
-                WeatherAgentTools(refresh = interactiveLogin),
-                com.xjtu.toolbox.inbox.SelfTodoAgentTools,
-                com.xjtu.toolbox.campusmap.CampusMapAgentTools(locate = { AgentLocation.current(context) }),
+            extras = sharedAgentTools(
+                refreshWeather = interactiveLogin,
+                bus = com.xjtu.toolbox.bus.appBusApi,
+                locate = { AgentLocation.current(context) },
+                degree = loginState.sessionManager?.let { com.xjtu.toolbox.degree.DegreeAgentTools(com.xjtu.toolbox.degree.appDegreeSource(context, it)) },
+                venue = loginState.sessionManager?.let { com.xjtu.toolbox.venue.venueAgentTools(it, interactiveLogin) },
+                web = config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, localFetch = wechat::readArticle, own = campus::ownIdentity) },
+            ) + listOf(
                 PidaiTaskAgentTools,
                 CommunityPostAgentTools(captureSession()),
-                com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.appBusApi),
-                loginState.sessionManager?.let { com.xjtu.toolbox.degree.DegreeAgentTools(com.xjtu.toolbox.degree.appDegreeSource(context, it)) },
-                loginState.sessionManager?.let { com.xjtu.toolbox.venue.venueAgentTools(it, interactiveLogin) },
-                config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, localFetch = wechat::readArticle, own = campus::ownIdentity) },
                 wechat,
                 // 已启用且允许小岱调用的插件工具；定义来自 plugin.json，不加载 dex
                 com.xjtu.toolbox.plugin.PluginAgentTools(

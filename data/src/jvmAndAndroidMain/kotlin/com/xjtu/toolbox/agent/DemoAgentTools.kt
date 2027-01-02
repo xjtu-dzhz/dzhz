@@ -4,7 +4,6 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.demo.DemoBusSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.isAvailableInDemo
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -56,5 +55,5 @@ fun demoAgentTools(
             allowInteractiveLogin = interactive,
             demo = demo,
         ),
-        extras = listOf(com.xjtu.toolbox.bus.BusAgentTools(DemoBusSource), com.xjtu.toolbox.degree.DegreeAgentTools(demo.degree)),
+        extras = demoSharedAgentTools(demo),
     )

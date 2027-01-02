@@ -597,13 +597,13 @@ class ServeAgent(
                             yellowPage = yellowPage,
                             faculty = faculty,
                         ),
-                        extras = listOfNotNull(
-                            com.xjtu.toolbox.campusmap.CampusMapAgentTools(),
-                            com.xjtu.toolbox.agent.WeatherAgentTools(refresh = true),
-                            com.xjtu.toolbox.bus.BusAgentTools(bus),
-                            com.xjtu.toolbox.degree.DegreeAgentTools(session.degreeSource()),
-                            com.xjtu.toolbox.venue.venueAgentTools(session.sessionManager),
-                            config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
+                        extras = com.xjtu.toolbox.agent.sharedAgentTools(
+                            refreshWeather = true,
+                            bus = bus,
+                            todos = false, // 待办存在用户自己的设备上
+                            degree = com.xjtu.toolbox.degree.DegreeAgentTools(session.degreeSource()),
+                            venue = com.xjtu.toolbox.venue.venueAgentTools(session.sessionManager),
+                            web = config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
                                 // 网页对话不把姓名写给模型，只比学号
                                 DeepSeekWebTools(key) { com.xjtu.toolbox.agent.OwnIdentity.of(com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty(), "") }
                             },
