@@ -102,7 +102,7 @@
   "version_title": "Version",
   "changelog_title": "Changelog",
   "changelog_known_issue": "⚠️ Known issue: {issue}",
-  "changelog_item_count": "{count} items",
+  "changelog_item_count": "{count, plural, one {# item} other {# items}}",
   "changelog_dialog_title": "[?Daizong Box?] v{version}",
   "changelog_version_count": " · {count} releases",
   "changelog_all_changes": "All changes",

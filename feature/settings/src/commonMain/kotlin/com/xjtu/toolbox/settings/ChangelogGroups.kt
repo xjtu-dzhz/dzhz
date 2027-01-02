@@ -38,4 +38,4 @@ fun ChangelogGroups(groups: List<ChangelogGroup>, modifier: Modifier = Modifier,
 /** 折叠行箭头前的「N 条」。 */
 @Composable
 fun ChangelogCount(count: Int) =
-    Text(SettingsStrings.current.changelogItemCount(count.toString()), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+    Text(SettingsStrings.current.changelogItemCount(count), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)

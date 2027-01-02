@@ -51,6 +51,15 @@ class CheckChangelogTests(unittest.TestCase):
         for entries in ([entry(version="8.0.0")], [entry([])]):
             self.assertIn("缺少", find_error(entries, "9.0.0"))
 
+    def test_release_requires_highlights(self):
+        for items in ([], [["🪶", "引言"]]):
+            entries = [entry(items, groups=[group()])]
+            self.assertIsNone(find_error(entries, "9.0.0"))
+            self.assertIn("重点", find_error(entries, "9.0.0", release=True) or "")
+        self.assertIsNone(find_error([entry(groups=[group()])], "9.0.0", release=True))
+        # 热修复可以不分组
+        self.assertIsNone(find_error([entry()], "9.0.0", release=True))
+
 
 class ReleaseNotesTests(unittest.TestCase):
     def render(self, value):

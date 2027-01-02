@@ -102,7 +102,7 @@
   "version_title": "版本号",
   "changelog_title": "更新日志",
   "changelog_known_issue": "⚠️ 已知问题：{issue}",
-  "changelog_item_count": "{count} 条",
+  "changelog_item_count": "{count, plural, other {# 条}}",
   "changelog_dialog_title": "岱宗盒子 v{version}",
   "changelog_version_count": " · 含 {count} 个版本",
   "changelog_all_changes": "全部更新",

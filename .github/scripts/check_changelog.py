@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """校验 changelog.json。结构不合法或缺当前版本时，构建照样成功，但装上的人一打开就崩。
 
-PR 门禁由 test_check_changelog.py 校验仓库里的文件；发预览包、开发包前由 prerelease_version.sh 带 --base 再核对当前版本。
+PR 门禁由 test_check_changelog.py 校验仓库里的文件；发预览包、开发包前由 prerelease_version.sh 带 --base 再核对当前版本；
+合入 main 的 PR 和发正式版前另加 --release，要求已经挑好重点。
 """
 
 import argparse
@@ -36,6 +37,10 @@ def _items_error(items, name: str) -> str | None:
     return None
 
 
+def _highlights(entry) -> int:
+    return sum(emoji != "🪶" for emoji, _ in entry["items"])
+
+
 def _entry_error(entry, name: str) -> str | None:
     if not isinstance(entry, dict):
         return f"{name} 必须是对象"
@@ -65,14 +70,14 @@ def _entry_error(entry, name: str) -> str | None:
     order = [GROUPS.index(group["title"]) for group in groups]
     if order != sorted(set(order)):
         return f"{name}.groups 有重复的组，或顺序与分组名单不一致"
-    highlights = sum(emoji != "🪶" for emoji, _ in entry["items"])
+    highlights = _highlights(entry)
     if highlights > MAX_HIGHLIGHTS:
         return f"{name}.items 是发版时挑的重点，最多 {MAX_HIGHLIGHTS} 条，现在有 {highlights} 条；普通改动请写进 groups"
     return None
 
 
-def find_error(entries, base: str | None = None) -> str | None:
-    """返回第一处问题，没有问题返回 None。给了 [base] 时，还要求有这一版且不是空的。"""
+def find_error(entries, base: str | None = None, release: bool = False) -> str | None:
+    """返回第一处问题，没有问题返回 None。给了 [base] 时，还要求有这一版且不是空的；[release] 再要求它有重点。"""
     if not isinstance(entries, list) or not entries:
         return "根节点必须是非空数组"
     seen = set()
@@ -82,8 +87,13 @@ def find_error(entries, base: str | None = None) -> str | None:
         if entry["version"] in seen:
             return f"changelog[{idx}].version 重复: {entry['version']!r}"
         seen.add(entry["version"])
-    if base is not None and not any(e["version"] == base and (e["items"] or e.get("groups")) for e in entries):
+    if base is None:
+        return None
+    current = next((e for e in entries if e["version"] == base), None)
+    if current is None or not (current["items"] or current.get("groups")):
         return f'缺少 "{base}" 条目（或没有内容），升版本号时请同时在数组顶部加一个条目（可先占位）'
+    if release and not _highlights(current):
+        return f'"{base}" 还没有挑选重点（items 为空或只有引言），发正式版前请按 docs/release.md 补上'
     return None
 
 
@@ -91,10 +101,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Validate changelog.json")
     parser.add_argument("--base", help="Version that must be present, e.g. 6.7.0")
     parser.add_argument("--changelog", default=DEFAULT_CHANGELOG, help="Path to changelog.json")
+    parser.add_argument("--release", action="store_true", help="Also require highlights for --base")
     args = parser.parse_args()
+    if args.release and not args.base:
+        parser.error("--release requires --base")
     try:
         with open(args.changelog, encoding="utf-8") as f:
-            error = find_error(json.load(f), args.base)
+            error = find_error(json.load(f), args.base, args.release)
     except (OSError, json.JSONDecodeError) as exc:
         error = f"读取或解析 JSON 失败: {exc}"
     if error:
