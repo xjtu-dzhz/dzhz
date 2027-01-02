@@ -68,7 +68,7 @@ internal fun rememberKtorOnlineLobby(platform: KtorMobilePlatform): OnlineLobby 
     }
     DisposableEffect(bleHandle, nearLinkHandle) {
         onDispose {
-            nearLinkHandle.close()
+            nearLinkHandle?.close()
             bleHandle.close()
         }
     }
@@ -78,11 +78,11 @@ internal fun rememberKtorOnlineLobby(platform: KtorMobilePlatform): OnlineLobby 
 private class KtorOnlineLobby(
     private val qrCamera: QrCamera,
     private val bleHandle: KtorBleTransportHandle,
-    private val nearLinkHandle: KtorBleTransportHandle,
+    private val nearLinkHandle: KtorBleTransportHandle?,
 ) : OnlineLobby {
     override val host: OnlineLobbyHost = MobileBleLobbyHost(
         ble = bleHandle.gatt,
-        nearLink = { nearLinkHandle.gatt },
+        nearLink = nearLinkHandle?.let { handle -> { handle.gatt } },
     )
 
     @Composable
@@ -115,7 +115,7 @@ private fun KtorOnlineLobbyContent(
     ruleParam: String?,
     qrCamera: QrCamera,
     bleHandle: KtorBleTransportHandle,
-    nearLinkHandle: KtorBleTransportHandle,
+    nearLinkHandle: KtorBleTransportHandle?,
     onSessionReady: (session: OnlineGameSession, amHost: Boolean, hostFirst: Boolean, ruleParam: String?) -> Unit,
     onCancel: () -> Unit,
     hostOptions: (@Composable () -> Unit)?,
@@ -142,7 +142,7 @@ private fun KtorOnlineLobbyContent(
             try {
                 // 单次授权租约会在 advertise/connect 时消费，开房前现场申请。
                 requestPermissionSafe(bleHandle)
-                requestPermissionSafe(nearLinkHandle)
+                nearLinkHandle?.let { requestPermissionSafe(it) }
                 startHost()
             } finally {
                 pendingAction = false
@@ -171,7 +171,7 @@ private fun KtorOnlineLobbyContent(
                 // 扫码耗时较长，连接前重新刷新一次蓝牙（及可选星闪）租约。
                 requestPermissionSafe(bleHandle)
                 if (payload.nearLinkRevision != null) {
-                    requestPermissionSafe(nearLinkHandle)
+                    nearLinkHandle?.let { requestPermissionSafe(it) }
                 }
                 if (state.stage == LobbyStage.JOIN_SCANNING) {
                     onScanned(scanned)
@@ -205,7 +205,11 @@ private fun KtorOnlineLobbyContent(
         kind = kind,
         ruleParam = ruleParam,
         onSessionReady = onSessionReady,
-        onCancel = onCancel,
+        onCancel = {
+            nearLinkHandle?.close()
+            bleHandle.close()
+            onCancel()
+        },
         copy = copy,
         hostOptions = hostOptions,
         onRequestHost = ::requestHost,

@@ -4,7 +4,7 @@ import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlin.time.Clock
 
 /** 只在内存里的缓存，给不往本机写教室数据的端用；跟着数据源走，换账号就没了。 */
-internal class MemoryRoomStore(
+class MemoryRoomStore(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : EmptyRoomStore {
     private class Entry(val value: Any, val at: Long)

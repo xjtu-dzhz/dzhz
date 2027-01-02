@@ -14,7 +14,7 @@ import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
 /** 禁用重定向的匿名客户端；教师主页无需学生会话。 */
-internal class FacultyKtor(engine: HttpClientEngine) : FacultyDirectTransport {
+class FacultyKtor(engine: HttpClientEngine) : FacultyDirectTransport {
     // 仅复用底层引擎，不共享其他服务的 Cookie、默认鉴权或重定向策略。
     private val client = HttpClient(engine) {
         followRedirects = false

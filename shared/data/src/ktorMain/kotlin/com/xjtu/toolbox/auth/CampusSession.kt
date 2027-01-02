@@ -63,7 +63,7 @@ internal interface CampusSiteExtension {
  *
  * 各站点经网关时 cookie 互相隔离（见 [IsolatedOrigins]），能去哪些地址只在 [CasClient] 逐跳核对，这里不再重复检查。
  */
-internal class CampusSession(
+class CampusSession internal constructor(
     val account: Account,
     internal val mfa: MfaCoordinator,
     internal val client: CasClient,
@@ -107,7 +107,7 @@ internal class CampusSession(
     internal val readySites = ready.asStateFlow()
     private val webSso = Mutex()
     internal val lmsWebSso = Mutex()
-    internal val lmsIdentity = KtorLmsIdentity()
+    val lmsIdentity = KtorLmsIdentity()
     internal val pluginCasLock = Mutex()
     internal val pluginWebVpnLock = Mutex()
     internal val pluginCasSessions = mutableMapOf<String, PluginCasBinding>()
@@ -340,7 +340,7 @@ internal class CampusSession(
     }
 
     /** 前台打开校内网页或服务目录前预热一网通办单点登录态。 */
-    internal suspend fun prepareBrowserSso(): Unit = inSession {
+    suspend fun prepareBrowserSso(): Unit = inSession {
         ensureWebSso(forBrowser = true)
     }
 
@@ -594,7 +594,7 @@ internal class CampusSession(
             )
 
     // ── 校内外 ───────────────────────────────────────────
-    internal fun cachedOnCampus(afterSwitchOnly: Boolean = false): Boolean? {
+    fun cachedOnCampus(afterSwitchOnly: Boolean = false): Boolean? {
         CampusNetworkCheck.forcedOnCampus(networkMode())?.let { return it }
         val last = verdicts.read(afterSwitchOnly) ?: return null
         if (last.revision != networkChanges.revision()) return null
@@ -604,13 +604,13 @@ internal class CampusSession(
     }
 
     /** 仅复用已有会话判定是否处于校外，探测过程绝不触发登录或跟随跳转。 */
-    internal suspend fun directoryOffCampus(mode: String, online: () -> Boolean?): Boolean? = inSession {
+    suspend fun directoryOffCampus(mode: String, online: () -> Boolean?): Boolean? = inSession {
         CampusNetworkCheck.forcedOnCampus(mode)?.let { return@inSession !it }
         if (online() == false) return@inSession null
         probeOnCampus()?.not()
     }
 
-    internal suspend fun isOnCampus(mode: String, online: Boolean?, force: Boolean = false): Boolean? = inSession {
+    suspend fun isOnCampus(mode: String, online: Boolean?, force: Boolean = false): Boolean? = inSession {
         if (online == false) {
             verdicts.clear()
             return@inSession null

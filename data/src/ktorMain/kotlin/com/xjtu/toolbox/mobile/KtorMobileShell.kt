@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.platform.Log
+import io.github.dzhz.ui.page.VisiblePageEffect
+import com.xjtu.toolbox.weather.CampusWeatherStore
+import com.xjtu.toolbox.venue.VenueOrderCache
+import com.xjtu.toolbox.home.NoteLateNight
+import com.xjtu.toolbox.bus.BusTrips
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +39,7 @@ import androidx.compose.runtime.snapshotFlow
 import com.xjtu.toolbox.agent.AgentInsightEngine
 import com.xjtu.toolbox.agent.AgentInsightHub
 import com.xjtu.toolbox.agent.AgentInsights
+import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.ChatterFactsLoader
 import com.xjtu.toolbox.agent.MobileAgentVoice
 import com.xjtu.toolbox.agent.PidaiStage
@@ -261,7 +268,7 @@ internal fun KtorMainShell(
     }
     LaunchedEffect(workspace) { ExpandOrigins.clear() }
     val backStack = remember(workspace) { pageStackOf(AppRoute.Main) }
-    val navigator = remember(backStack) { AppNavigator(backStack) }
+    val navigator = remember(backStack) { AppNavigator(backStack) { workspace.platform.onBeforeNavigateBack() } }
     val tabs = rememberMainTabs({ ktorDefaultTab(type) }, { ktorBarIds(type) }, demo)
     val host = remember(workspace) { KtorPageHost(workspace) }
     val router = remember(navigator, tabs) { AppRouter(navigator, tabs, host, demo) }
@@ -313,6 +320,31 @@ internal fun KtorMainShell(
         LaunchedEffect(workspace, lifecycle) {
             workspace.platform.notifications.bindLocalReminders(lifecycle, workspace.epoch, workspace.accountId)
         }
+        val scheduleRev by KtorSignals.scheduleRevision.collectAsState()
+        val weather by CampusWeatherStore.snapshots.collectAsState()
+        val venueOrders by VenueOrderCache.revision.collectAsState()
+        LaunchedEffect(workspace, scheduleRev, weather, venueOrders) {
+            runCatching { workspace.platform.onWorkspaceSync(workspace.epoch, workspace.accountId, false) }
+        }
+        LaunchedEffect(workspace, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                runCatching { workspace.platform.onWorkspaceResumed(workspace.epoch, workspace.accountId, false) }
+            }
+        }
+        // 每周重复的校车，每天第一次打开时核对时刻表
+        LaunchedEffect(workspace, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                try {
+                    BusTrips.checkNearDays(workspace.accountId, checkNotNull(workspace.ktorSchedule).publicFeeds.bus)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w("KtorBus", "校车时刻表没查到", failure) // l10n-ignore
+                }
+            }
+        }
+        NoteLateNight(workspace.accountId)
+        VisiblePageEffect { CampusWeatherStore.refresh() }
         KtorMainSessionPrewarm(workspace, bar, agentEnabled)
         KtorCampusCardResumeRefresh(workspace, lifecycle, { topRoute }, { router.showPaymentCode })
         ProactiveReminderLoop(proactive, workspace.accountId)
@@ -320,6 +352,26 @@ internal fun KtorMainShell(
     }
     if (!demo && (loggedIn || workspace.isGuest)) {
         KtorLaunchIntentEffect(workspace, router, closePidai = pidai::giveWay)
+    } else if (demo) {
+        LaunchedEffect(workspace) {
+            runCatching { workspace.platform.onWorkspaceSync(workspace.epoch, workspace.accountId, true) }
+        }
+    }
+    workspace.platform.externalPendingLinks?.let { linksFlow ->
+        val pendingUrl by linksFlow.collectAsState()
+        LaunchedEffect(pendingUrl) {
+            val url = pendingUrl ?: return@LaunchedEffect
+            workspace.platform.consumeExternalLink(url)
+            val link = XjtuDeepLink.parse(url)
+            if (link == null) {
+                showFailure(DataStrings.current.ktorUnknownLink)
+                return@LaunchedEffect
+            }
+            if (link.route == AppRoute.Agent && !agentEnabled) return@LaunchedEffect
+            link.prompt?.let { AgentPendingPrompt.set(it, draftOnly = true) }
+            pidai.giveWay()
+            router.open(link.route)
+        }
     }
 
     expiry.Reopen()
@@ -412,7 +464,7 @@ private fun KtorMainTabs(
         screenCornerPx = corner,
         isRestoring = false,
         restoreStep = "",
-        canExit = true,
+        canExit = workspace.platform.canExitApp,
         sheets = {
             if (!demo && workspace.isLoggedIn) {
                 FeedbackOnReturn(
@@ -604,7 +656,7 @@ internal fun rememberKtorMobileAgentVoice(workspace: KtorWorkspace): MobileAgent
             notify = ::showBriefMessage,
             autoSendTranscript = false,
             offlineRecognizer = {
-                if (workspace.agent.loadConfig().offlineVoice) bridge::transcribeOffline else null
+                if (bridge.prefersSystemRecognition || workspace.agent.loadConfig().offlineVoice) bridge::transcribeOffline else null
             },
         )
     }

@@ -6,7 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** `:shared:model` 的 [Jiaocai1Source] 在 `:data` 里的实现（各端共用） */
-class AppJiaocai1Source internal constructor(
+class AppJiaocai1Source(
     site: SiteChannel,
     disk: Jiaocai1PageDisk,
 ) : Jiaocai1Source {

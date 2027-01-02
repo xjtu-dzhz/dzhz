@@ -119,6 +119,10 @@ jobs:
       - name: 全仓库规则检查
         run: ./gradlew -p guard test
 
+      - name: 平台壳 @Composable 棘轮检查
+        if: ${{ !cancelled() }}
+        run: python3 tools/check_platform_shells.py
+
       - name: 构建插件的测试
         if: ${{ !cancelled() }}
         run: ./gradlew -p build-logic test

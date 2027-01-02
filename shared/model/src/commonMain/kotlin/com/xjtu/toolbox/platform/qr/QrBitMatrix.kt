@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.platform.qr
 
 /** 一个可改的位矩阵 —— zxing 3.5.4 `com.google.zxing.common.BitMatrix` 的移植。 */
-internal class QrBitMatrix(val width: Int, val height: Int) {
+class QrBitMatrix(val width: Int, val height: Int) {
 
     private val rowSize: Int = (width + 31) / 32
     private val bits: IntArray = IntArray(rowSize * height)

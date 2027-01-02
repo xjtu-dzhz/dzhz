@@ -18,7 +18,7 @@ import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
 /** No cookie storage or redirects. Account requests use an isolated CAS client. */
-internal val ktorCampusPublicClient by lazy {
+val ktorCampusPublicClient by lazy {
     HttpClient(toolboxEngine()) {
         followRedirects = false
         install(HttpTimeout) {
@@ -46,7 +46,7 @@ internal suspend fun HttpClient.publicText(url: String, form: String?): String {
 }
 
 /** 仅通过匿名且不跟随重定向的客户端拉取校内域名图标。 */
-internal suspend fun HttpClient.campusIcon(raw: String): ByteArray? {
+suspend fun HttpClient.campusIcon(raw: String): ByteArray? {
     val target = Url(raw)
     if (!target.isCasOrigin()) return null
     return prepareGet(target).execute { response ->

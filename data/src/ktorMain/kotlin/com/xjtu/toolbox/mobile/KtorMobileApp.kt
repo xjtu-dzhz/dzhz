@@ -1,11 +1,7 @@
 package com.xjtu.toolbox.mobile
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -24,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -96,7 +91,7 @@ import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.main.LaunchBulletins
 import com.xjtu.toolbox.main.LaunchUpdateHost
 import com.xjtu.toolbox.media.ExportedFileHistory
-import com.xjtu.toolbox.home.MobileHomeSummaries
+import com.xjtu.toolbox.home.HomeStatStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.officialservices.KtorDirectory
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -106,7 +101,6 @@ import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.KtorScheduleHost
 import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.profile.UsualCampus
-import com.xjtu.toolbox.schedule.PrivateScheduleStorage
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleHost
@@ -161,6 +155,10 @@ internal fun KtorMobileApp(
     DisposableEffect(bindBack) {
         bindBack { rootBackAction?.invoke() == true }
         onDispose { bindBack { false } }
+    }
+
+    LaunchedEffect(look.darkMode) {
+        platform.onAppearanceApplied(look.darkMode)
     }
 
     CompositionLocalProvider(LocalViewModelStoreOwner provides owner, LocalUriHandler provides links) {
@@ -370,7 +368,7 @@ internal class KtorWorkspace(
 
     internal val privateStorage by lazy {
         check(!isGuest) { "Guest workspace has no private storage" }
-        PrivateScheduleStorage(accountId, ::isCurrent)
+        platform.scheduleStorage(accountId, ::isCurrent)
     }
     val cache: ScheduleCacheStore by lazy {
         when {
@@ -593,11 +591,9 @@ internal class KtorWorkspace(
             epoch = epoch,
             accountId = if (isGuest) "" else accountId,
             accountType = accountType,
+            files = if (isGuest) null else privateStorage,
             lms = lms,
             online = { platform.isOnline() != false },
-            noticesSummary = { cards, current ->
-                if (isGuest) null else noticeDelivery.refreshHomeNotices(accountId, cards, current)
-            },
             onShareIcs = platform.calendar::shareIcs,
             onScheduleChanged = {
                 if (!isGuest) {
@@ -640,7 +636,7 @@ internal class KtorWorkspace(
             },
             invalidateHome = {
                 try {
-                    cache.dropJson(MobileHomeSummaries.summaryKey(AppRoute.Library.id))
+                    HomeStatStore(cache).push(AppRoute.Library, null)
                 } catch (cancel: kotlinx.coroutines.CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
@@ -677,14 +673,6 @@ internal class KtorWorkspace(
 
     val scheduleNotifications: KtorScheduleNotificationsHandle by lazy {
         platform.notifications.createScheduleNotifications()
-    }
-
-    val reportArchives: KtorReportArchivesHandle by lazy {
-        platform.report.createArchives(
-            accountId = if (demo != null || isGuest) null else accountId,
-            calendarSource = demo?.schoolCalendar ?: checkNotNull(ktorSchedule).publicFeeds.calendar,
-            isCurrent = ::isCurrent,
-        )
     }
 }
 
@@ -744,6 +732,7 @@ private fun KtorAccountRoot(
         scope.launch { runCatching { KtorTelemetryReporter.onForeground(platform) } }
     }
     LaunchedEffect(options.demo) {
+        platform.onDemoModeChanged(options.demo)
         if (!options.demo) bulletins.check()
     }
 
@@ -781,6 +770,7 @@ private fun KtorAccountRoot(
             AccountPageScope(session, demo != null) {
                 val accountScope = rememberCoroutineScope()
                 val workspace = remember(session, demo != null) {
+                    platform.onWorkspaceCreated(epoch, id, demo != null, refreshAppearance)
                     KtorWorkspace(
                         platform = platform,
                         accounts = accounts,
@@ -806,12 +796,9 @@ private fun KtorAccountRoot(
         }
     }
 
-    if (demo == null) KtorDialogs(accounts, bulletins, showBulletins = !(topRoute == AppRoute.Accounts && !isLoggedIn))
-}
-
-@Composable
-private fun KtorDialogs(accounts: KtorAccounts, bulletins: KtorBulletins, showBulletins: Boolean) {
-    MfaDialogHost(accounts.mfa)
-    LeaderboardHost()
-    if (showBulletins) bulletins.launch.Dialog()
+    if (demo == null) {
+        MfaDialogHost(accounts.mfa)
+        LeaderboardHost()
+        if (!(topRoute == AppRoute.Accounts && !isLoggedIn)) bulletins.launch.Dialog()
+    }
 }
