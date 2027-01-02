@@ -357,7 +357,7 @@ private fun ScheduleUnifiedDetailSheets(
                 },
                 textbooks = vm.books.items,
                 textbooksProblem = vm.books.backgroundError,
-                credits = vm.credits,
+                credits = vm.extras.credits,
                 termCode = vm.selectedTermCode,
                 occurrence = entry.item.occurrence,
                 onRequestTextbooks = vm::requestTextbooksInBackground,
@@ -1107,7 +1107,7 @@ private fun ScheduleMainContent(
     val showStale = vm.showingStaleData && !vm.isLoading
     val showSwitching = ready && s.currentContent == "week" && vm.isSwitching
     val examBanner = d.nextExam?.takeIf { ready }
-    val unscheduled = vm.pendingUnscheduled.takeIf { ready && it.isNotEmpty() }
+    val unscheduled = vm.extras.pendingUnscheduled.takeIf { ready && it.isNotEmpty() }
     // 人不在学校那个时区时的一句提示
     val timeHint = campusTimeHint()
     // 钉在顶栏下面的只剩切周进度条。其余提示与入口是每一栏内容的第一段，跟着内容滚走
@@ -1142,11 +1142,11 @@ private fun ScheduleMainContent(
             )
         }
         var showExamSheet by remember { mutableStateOf(false) }
-        LaunchedEffect(vm.selectedTermCode, vm.isLoading) { if (!vm.isLoading) vm.loadUnscheduled() }
+        LaunchedEffect(vm.selectedTermCode, vm.isLoading) { if (!vm.isLoading) vm.extras.loadUnscheduled() }
         // 学分跟着课程列表走：切到没缓存的学期时课表是后到的，后台刷新也可能多出新课
         // 加载状态也算进去：先显示缓存课表时教务数据源可能还没就绪，联网刷完（课表没变也一样）再补查一次
-        LaunchedEffect(vm.selectedTermCode, vm.courses, vm.pendingUnscheduled, vm.isLoading) {
-            if (!vm.isLoading && (vm.courses.isNotEmpty() || vm.pendingUnscheduled.isNotEmpty())) vm.loadCredits()
+        LaunchedEffect(vm.selectedTermCode, vm.courses, vm.extras.pendingUnscheduled, vm.isLoading) {
+            if (!vm.isLoading && (vm.courses.isNotEmpty() || vm.extras.pendingUnscheduled.isNotEmpty())) vm.extras.loadCredits()
         }
         // 每一栏内容最上面的那一段；什么都没有时不占位
         val pageHeader: (@Composable () -> Unit)? = if (timeHint == null && dndPrompt == null && !showStale &&
@@ -1242,13 +1242,13 @@ private fun SchedulePageHeader(
             UnscheduledBanner(
                 pending,
                 onIgnore = {
-                    vm.ignoreUnscheduled(it.id)
+                    vm.extras.ignoreUnscheduled(it.id)
                     showBriefMessage(ScheduleStrings.current.unscheduledIgnoredToast)
                 },
                 onFill = if (ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored) {
                     { vm.own.draftFromUnscheduled(it); s.showAddCourseDialog = true }
                 } else null,
-                credits = vm.credits,
+                credits = vm.extras.credits,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
@@ -1305,7 +1305,7 @@ private fun WeekPage(
             header = pageHeader,
             textbooks = vm.books.items,
             textbooksProblem = vm.books.backgroundError,
-            credits = vm.credits,
+            credits = vm.extras.credits,
             onRequestTextbooks = vm::requestTextbooksInBackground,
             onNavigate = onNavigate,
             calendarRevision = vm.calendarRevision,
@@ -1396,8 +1396,8 @@ private fun SemesterPage(
             courses = d.courses,
             term = term,
             changes = changes,
-            ignored = vm.ignoredUnscheduled,
-            onRestore = { vm.restoreUnscheduled(it.id) },
+            ignored = vm.extras.ignoredUnscheduled,
+            onRestore = { vm.extras.restoreUnscheduled(it.id) },
             focus = s.changeFocus == term && s.currentContent == "semester",
             onFocused = { s.changeFocus = null },
             textbooks = vm.books.items,
@@ -1472,7 +1472,7 @@ private fun ScheduleSidePane(
                     allCourseNames = d.allCourseNames,
                     textbooks = vm.books.items,
                     textbooksProblem = vm.books.backgroundError,
-                    credits = vm.credits,
+                    credits = vm.extras.credits,
                     termCode = vm.selectedTermCode,
                     occurrence = if (todayFocus != null) {
                         Occurrence(campusNow.date, vm.realCurrentWeek)

@@ -26,13 +26,11 @@ import com.xjtu.toolbox.venue.VenueOrderCache
 import com.xjtu.toolbox.venue.bookings
 import com.xjtu.toolbox.venue.toCalendarEvent
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -47,9 +45,6 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.plus
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.nowOnCampus
 
@@ -112,6 +107,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     }
     val books = ScheduleTextbooks(shared)
     val own = OwnSchedule(shared)
+    val extras = TermCourseExtras(shared, own)
     private var examsRefreshing = false
     var isLoading by mutableStateOf(true); private set
     /** 所选学期的课表已经上过屏，空课表也算。只看 [courses] 空不空的话，没课的学期每次重新加载都会闪一下骨架屏。 */
@@ -149,150 +145,6 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     var holidayDates by mutableStateOf<Map<LocalDate, String>>(emptyMap()); private set
     /** 仅在教务课表/节假日/开学日期/学期切换落稳时递增；绝不因系统日历变动递增，避免监听回环。 */
     var teachingSyncRevision by mutableIntStateOf(0); private set
-
-    // 选上了但没排时间地点的课（#360）
-    private var unscheduledAll by mutableStateOf<List<UnscheduledCourse>>(emptyList())
-    private var unscheduledDismissed by mutableStateOf<Set<String>>(emptySet())
-    private var unscheduledJob: Job? = null
-
-    /** 还要用户处理的未排课：没点忽略，也没照课名填过自定义日程。 */
-    val pendingUnscheduled: List<UnscheduledCourse> get() = unfilledUnscheduled.filter { it.id !in unscheduledDismissed }
-
-    /** 点过忽略的，学期页可以恢复。 */
-    val ignoredUnscheduled: List<UnscheduledCourse> get() = unfilledUnscheduled.filter { it.id in unscheduledDismissed }
-
-    private val unfilledUnscheduled: List<UnscheduledCourse>
-        get() = unscheduledAll.filter { u -> own.customCourses.none { it.termCode == selectedTermCode && it.courseName.trim() == u.name } }
-
-    /** 本学期课程号 → 学分（课表接口不给，按课程号去全校课程查；学分不变，查到的长期缓存）。 */
-    var credits by mutableStateOf<Map<String, Double>>(emptyMap()); private set
-    private var creditsJob: Job? = null
-    private var creditsJobScopeKey = ""
-    private var creditsJobValid: (() -> Boolean)? = null
-    private var creditsInFlight: Set<String> = emptySet()
-    /** 本次进程里确认全校课程里查不到的课程号：不在每次刷新时重复去问（请求失败的不记，下次再查）。 */
-    private val creditsTried = HashSet<String>()
-
-    private fun missingCreditCodes(term: String, existing: Map<String, Double>): List<String> =
-        (courses.asSequence().filter { !it.isUserCreated }.map { it.courseCode } +
-            unscheduledAll.asSequence().map { it.courseCode })
-            .filter { it.isNotBlank() }
-            .distinct()
-            .filter { it !in existing && "$term/$it" !in creditsTried }
-            .toList()
-
-    private suspend fun fetchCreditsForTerm(
-        source: JwxtScheduleSource,
-        sessionCache: ScheduleCacheStore,
-        term: String,
-        wanted: List<String>,
-        current: () -> Boolean,
-    ) {
-        if (!current()) return
-        val cached = ScheduleCache.readCredits(sessionCache, term)
-        val stillWanted = wanted.filter { it !in cached && "$term/$it" !in creditsTried }
-        if (stillWanted.isEmpty()) return
-        val fresh = try {
-            withContext(host.io) { withSessionGuard(current) { source.courseCredits(term, stillWanted) } }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "course credits failed: ${e.message}")
-            return
-        }
-        // 换了账号的结果不要；同一账号换了学期的照样写进原学期的缓存，只是不刷新界面
-        if (!current()) return
-        fresh.notFound.forEach { creditsTried += "$term/$it" }
-        if (fresh.credits.isEmpty()) return
-        val merged = ScheduleCache.readCredits(sessionCache, term) + fresh.credits
-        ScheduleCache.writeCredits(sessionCache, term, merged)
-        if (term == selectedTermCode) credits = merged
-    }
-
-    /** 先上缓存，缺的再按课程号查一次（同时覆盖已排课与未排课）。 */
-    fun loadCredits() {
-        val term = selectedTermCode.takeIf { it.isNotEmpty() } ?: return
-        val sessionCache = cache
-        credits = ScheduleCache.readCredits(sessionCache, term)
-        val wanted = missingCreditCodes(term, credits)
-        if (wanted.isEmpty()) return
-        val source = activeSource ?: return
-        val scopeKey = "$accountId/$term"
-        val previous = creditsJob?.takeIf { it.isActive }
-        val sameScope = creditsJobScopeKey == scopeKey && previous != null && creditsJobValid?.invoke() == true
-        if (sameScope && wanted.all { it in creditsInFlight }) return
-        if (!sameScope) {
-            previous?.cancel()
-            creditsInFlight = emptySet()
-        }
-        val current = captureScheduleSession()
-        creditsJobScopeKey = scopeKey
-        creditsJobValid = current
-        creditsInFlight = creditsInFlight + wanted
-        val chainedJob = if (sameScope) previous else null
-        val launchedJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
-            val self = coroutineContext[Job]
-            try {
-                if (chainedJob != null) {
-                    try {
-                        chainedJob.join()
-                    } catch (e: CancellationException) {
-                        chainedJob.cancel()
-                        throw e
-                    }
-                }
-                fetchCreditsForTerm(source, sessionCache, term, wanted, current)
-            } finally {
-                if (creditsJob === self) {
-                    creditsJob = null
-                    creditsJobValid = null
-                    creditsInFlight = emptySet()
-                }
-            }
-        }
-        creditsJob = launchedJob
-        launchedJob.start()
-    }
-
-    /** 先上缓存，再从教务拉一次；拉不到保留缓存。 */
-    fun loadUnscheduled() {
-        val term = selectedTermCode.takeIf { it.isNotEmpty() } ?: return
-        val sessionCache = cache
-        unscheduledAll = ScheduleCache.readUnscheduled(sessionCache, term)
-        unscheduledDismissed = unscheduledStore().getStringSet(dismissedKey(term)).orEmpty()
-        if (unscheduledAll.any { it.courseCode.isNotBlank() }) loadCredits()
-        val source = activeSource ?: return
-        unscheduledJob?.cancel()
-        val current = captureScheduleSession()
-        unscheduledJob = viewModelScope.launch {
-            val fresh = try {
-                withContext(host.io) { withSessionGuard(current) { source.unscheduled(term) } }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "unscheduled courses failed: ${e.message}")
-                return@launch
-            }
-            if (!current() || term != selectedTermCode) return@launch
-            unscheduledAll = fresh
-            ScheduleCache.writeUnscheduled(sessionCache, term, fresh)
-            if (fresh.any { it.courseCode.isNotBlank() }) loadCredits()
-        }
-    }
-
-    fun ignoreUnscheduled(id: String) = saveIgnored(unscheduledDismissed + id)
-
-    fun restoreUnscheduled(id: String) = saveIgnored(unscheduledDismissed - id)
-
-    private fun saveIgnored(ids: Set<String>) {
-        val term = selectedTermCode.takeIf { it.isNotEmpty() } ?: return
-        unscheduledDismissed = ids
-        unscheduledStore().putStringSet(dismissedKey(term), unscheduledDismissed)
-    }
-
-    // 忽略记录是用户的选择，不放 DataCache：那份缓存每次升级都会清空（#844）
-    private fun unscheduledStore() = com.xjtu.toolbox.platform.keyValueStore("schedule_unscheduled" + AccountContext.safeSuffix())
-    private fun dismissedKey(term: String) = "dismissed_$term"
 
     /** 教务给的当前所选学期总周数（含考试周），随开学日期一起查到；0 为不知道。 */
     private var termWeeks by mutableIntStateOf(0)
@@ -432,16 +284,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         courses = emptyList()
         exams = emptyList()
         own.reset()
-        unscheduledJob?.cancel()
-        unscheduledJob = null
-        unscheduledAll = emptyList()
-        unscheduledDismissed = emptySet()
-        creditsJob?.cancel()
-        creditsJob = null
-        creditsJobScopeKey = ""
-        creditsJobValid = null
-        creditsInFlight = emptySet()
-        credits = emptyMap()
+        extras.reset()
         homeworkDue = emptyList()
         books.reset()
         termList = emptyList()
