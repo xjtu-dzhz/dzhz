@@ -3,7 +3,8 @@ package com.xjtu.toolbox.notification
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
-import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.surface.OnSheet
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.lists.ListRow
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddTask
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,6 +96,8 @@ internal fun NoticePicksPanel(scope: PidaiPanelScope, onOpen: (String) -> Unit) 
     }
     val spec = remember(strings) { noticePicksSpec(strings) }
     val state = rememberInsight(spec, input)
+    /** 记过待办的通知标题。重新生成后可能换到别的组，放在这里才不会丢。 */
+    val noted = remember { mutableStateListOf<String>() }
     PidaiInsightPanel(
         title = strings.picksTitle,
         state = state,
@@ -120,7 +124,7 @@ internal fun NoticePicksPanel(scope: PidaiPanelScope, onOpen: (String) -> Unit) 
         InsightSummary(json["summary"].safeStringOrNull())
         val picks = (json["picks"] as? JsonArray).orEmpty().mapNotNull { runCatching { it.jsonObject }.getOrNull() }
             .filter { !it["title"].safeStringOrNull().isNullOrBlank() }
-        picksByLevel(picks).forEach { (level, group) -> PickGroup(level, group, onOpen) }
+        picksByLevel(picks).forEach { (level, group) -> PickGroup(level, group, noted, onOpen) }
     }
 }
 
@@ -131,7 +135,7 @@ internal fun picksByLevel(picks: List<JsonObject>): List<Pair<Int, List<JsonObje
 
 /** 一档：组名下面一张卡。一条占好几行，条与条之间靠留白分开，不画线。 */
 @Composable
-private fun PickGroup(level: Int, picks: List<JsonObject>, onOpen: (String) -> Unit) {
+private fun PickGroup(level: Int, picks: List<JsonObject>, noted: MutableList<String>, onOpen: (String) -> Unit) {
     val strings = NoticeStrings.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -145,8 +149,11 @@ private fun PickGroup(level: Int, picks: List<JsonObject>, onOpen: (String) -> U
             fontWeight = FontWeight.Medium,
             color = if (level == 3) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
         )
-        SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block) {
-            picks.forEach { PickRow(it, onOpen) }
+        // 卡片直接放在面板上，不是嵌在另一张卡里：用嵌套那种淡底，浅色下看不出来
+        OnSheet {
+            SolidCard(Modifier.fillMaxWidth(), color = AppCardColor, corner = Corners.Block) {
+                picks.forEach { PickRow(it, noted, onOpen) }
+            }
         }
     }
 }
@@ -202,12 +209,12 @@ private fun SourcePicker(selected: Set<NotificationSource>, onChange: (Set<Notif
 }
 
 @Composable
-private fun PickRow(pick: JsonObject, onOpen: (String) -> Unit) {
+private fun PickRow(pick: JsonObject, noted: MutableList<String>, onOpen: (String) -> Unit) {
     val strings = NoticeStrings.current
     val title = pick["title"].safeStringOrNull().orEmpty()
     val link = pick["link"].safeStringOrNull().orEmpty()
     val due = pick["due"].safeStringOrNull()?.takeIf { it.isNotBlank() && it != "null" }
-    var added by remember(title) { mutableStateOf(false) }
+    val added = title in noted
     val parsed = due?.let { SelfTodoRules.parseDue(it) }
     val today = remember { todayOnCampus() }
     val (dueText, urgent) = due?.let { dueLabel(it, today, strings) } ?: ("" to false)
@@ -227,8 +234,9 @@ private fun PickRow(pick: JsonObject, onOpen: (String) -> Unit) {
         // 每条都能记待办：有截止时间的带上截止和提醒，没有的记成不限期
         trailing = {
             InsightIconAction(Icons.Filled.AddTask, if (added) strings.picksTodoAdded else strings.picksAddTodo, emphasized = true, done = added, onClick = {
-                added = SelfTodoStore.create(title = title, content = link, dueDate = parsed?.first,
+                val made = SelfTodoStore.create(title = title, content = link, dueDate = parsed?.first,
                     source = "agent", allDay = parsed?.second ?: false, remind = parsed != null) != null
+                if (made) noted += title
             })
         },
     )
