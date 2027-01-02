@@ -32,6 +32,7 @@ class MailTextTest {
         assertTrue(hasRemoteImages("""<p><img width="1" src="https://example.com/a.png"></p>"""))
         assertTrue(hasRemoteImages("<img src=//example.com/a.png>"))
         assertFalse(hasRemoteImages("""<img src="cid:a"> https://example.com/a.png"""))
+        assertEquals("""<p>一<img src="cid:a">二</p>""", withoutRemoteImages("""<p>一<img src="cid:a"><IMG alt=x src='http://example.com/a.png'/>二</p>"""))
     }
 
     @Test fun `链接只放行网页，mailto 不带预填内容`() {

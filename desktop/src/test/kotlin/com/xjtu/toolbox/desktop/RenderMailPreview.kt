@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.xjtu.toolbox.l10n.AppLanguage
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.mail.MailAccount
 import com.xjtu.toolbox.mail.MailAccountStore
 import com.xjtu.toolbox.mail.MailScreen
@@ -27,6 +29,7 @@ import kotlin.system.exitProcess
 /** 学校邮箱离线预览：绑定、列表、正文、写信，手机、平板和深色。邮件是编的，不联网。 */
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
+    AppLocale.setPreference(AppLanguage.ZH_CN, persist = false)
     val output = File(args.firstOrNull() ?: "build/mail-preview").apply { mkdirs() }
     val unbound = object : MailAccountStore {
         override fun load(): MailAccount? = null

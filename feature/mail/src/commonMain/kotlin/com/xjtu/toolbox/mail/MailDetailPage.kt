@@ -32,7 +32,6 @@ import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.motion.SkeletonList
@@ -67,12 +66,11 @@ internal fun MailDetailPage(
             else -> onCompose(MailComposeState(to = address))
         }
     }
-    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
+    // 主题可能很长，写在正文里；顶栏用一行的小标题，不再占一大块
     PageScaffold(
         title = strings.detailTitle,
         onBack = onBack,
-        scrollBehavior = scrollBehavior,
         actions = {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (message != null) GlassToolbarActionButton(onClick = { onCompose(replyTo(message, vm.address, all = false)) }) {
@@ -152,16 +150,17 @@ private fun MailBody(message: MailMessage, scope: String, onLink: (String) -> Un
         SelectionContainer { Text(message.text.orEmpty().ifBlank { strings.emptyBody }, Modifier.fillMaxWidth(), style = DzhzTheme.type.body) }
         return
     }
-    val body = remember(html, scope) { scopeInlineImages(html, scope) }
     val hasRemote = remember(html) { hasRemoteImages(html) }
     var showRemote by remember(scope) { mutableStateOf(false) }
+    // 没取的图不留位置，否则会写成「加载失败」
+    val body = remember(html, scope, showRemote) { scopeInlineImages(if (showRemote) html else withoutRemoteImages(html), scope) }
     val remote = rememberRemoteImages()
     val loader: HtmlImageLoader = remember(message, showRemote) {
         { url ->
             if (url.startsWith("cid:", ignoreCase = true)) {
                 val id = url.substringAfter("$scope/").replace("%40", "@")
                 message.inlineImages.firstOrNull { it.contentId == id }?.content
-            } else if (showRemote) remote(url) else null
+            } else remote(url)
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

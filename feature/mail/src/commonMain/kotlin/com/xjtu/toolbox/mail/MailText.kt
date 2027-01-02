@@ -69,7 +69,9 @@ internal fun scopeInlineImages(html: String, scope: String): String = CID_SOURCE
 /** 正文里有没有要联网才能看的图片。 */
 internal fun hasRemoteImages(html: String): Boolean = REMOTE_IMAGE.containsMatchIn(html)
 
-private val REMOTE_IMAGE = Regex("""<img\b[^>]*\bsrc\s*=\s*["']?\s*(https?:)?//""", RegexOption.IGNORE_CASE)
+internal fun withoutRemoteImages(html: String): String = REMOTE_IMAGE.replace(html, "")
+
+private val REMOTE_IMAGE = Regex("""<img\b[^>]*\bsrc\s*=\s*["']?\s*(https?:)?//[^>]*>""", RegexOption.IGNORE_CASE)
 
 /** 按文件头认图片类型，认不出返回 null。 */
 internal fun imageType(bytes: ByteArray): Pair<String, String>? {
