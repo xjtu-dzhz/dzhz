@@ -544,6 +544,10 @@ private class PageEnv(
                     source = remember(site) { CouponApi(site) },
                     onBack = back,
                     onSummary = HomeStats.store(couponContext)::publishCoupons,
+                    onLoaded = { filter, records ->
+                        com.xjtu.toolbox.home.CouponStatus.publish(filter, records, loginState.accountId.ifEmpty { null })
+                        if (filter == com.xjtu.toolbox.coupon.CouponFilter.AVAILABLE && records.isEmpty()) com.xjtu.toolbox.home.HomeSignals.couponAlert = null
+                    },
                 )
             }
         }

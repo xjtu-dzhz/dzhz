@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.nav.OnPageSpot
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import io.github.dzhz.ui.surface.solidSurface
 import io.github.dzhz.ui.surface.touchable
@@ -130,6 +131,9 @@ private class TermReportViewerState : ViewModel() {
  * 学期总结（#282）。
  * - 所有已结束的学期均支持生成、归档与随时刷新重算（晚出成绩或被小学期挤进往期也能补上）；
  */
+/** 提醒说的是年度那份，见 [ReportReminder.spot]。 */
+internal const val YEAR_SPOT = "year"
+
 @Composable
 fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
     val env = host.env
@@ -433,6 +437,21 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
     fun closeReport() {
         cancelShow()
         display(null)
+    }
+
+    // 从提醒点进来：直接打开说的那一份
+    var wanted by remember { mutableStateOf<String?>(null) }
+    OnPageSpot(AppRoute.TermReport) { wanted = it }
+    LaunchedEffect(wanted, status, busy) {
+        val spot = wanted ?: return@LaunchedEffect
+        if (busy) return@LaunchedEffect
+        if (spot == YEAR_SPOT) {
+            wanted = null
+            if (settings.yearRecords) if (reportYear in savedYears) openYear(reportYear) else showYear(reportYear)
+        } else status?.let { known ->
+            wanted = null
+            known.allEnded.firstOrNull { it.code == spot }?.let { show(it) }
+        }
     }
 
     BackHandler(enabled = viewing != null || fillSteps != null || viewedCode != null) {

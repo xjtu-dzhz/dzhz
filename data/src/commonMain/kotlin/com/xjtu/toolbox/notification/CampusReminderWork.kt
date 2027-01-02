@@ -248,7 +248,7 @@ internal fun deliveryBatch(
                                 )
                             }.getOrNull()?.also { handoffs[index] = it.removePrefix(LmsNoticeHandoff.URI) }
                         } else null
-                        put("clickUri", clickUri ?: XjtuDeepLink.linkFor(message.route)
+                        put("clickUri", clickUri ?: XjtuDeepLink.linkFor(if (message.route is com.xjtu.toolbox.nav.AppRoute.Lms) com.xjtu.toolbox.nav.AppRoute.Lms() else message.route, message.spot)
                             ?: XjtuDeepLink.linkFor(com.xjtu.toolbox.nav.AppRoute.Inbox)!!)
                     })
                 })

@@ -93,10 +93,12 @@ class LmsReminder(
         val fresh = ReminderRules.lmsFresh(items.filterNot { it.exam }, clock()) { it in seen }
         if (fresh.isEmpty()) return null
         val lines = fresh.map { it.second }
+        // 只有一项就直接打开它
+        val only = fresh.singleOrNull()?.first?.let { id -> items.firstOrNull { id.startsWith("${it.courseId}-${it.activityId}-") } }
         return Batch(ReminderMessage(
             tag = ReminderMessage.LMS,
             title = DataStrings.current.lmsReminderDueTitle(lines.size),
-            text = lines.first(), route = AppRoute.Lms(), lines = lines,
+            text = lines.first(), route = AppRoute.Lms(only?.courseId, only?.activityId), lines = lines,
         ), fresh.map { it.first })
     }
 

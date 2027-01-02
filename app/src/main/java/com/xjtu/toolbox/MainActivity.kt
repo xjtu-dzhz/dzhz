@@ -233,6 +233,7 @@ class MainActivity : AppWindowActivity() {
         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()
         val extras = intent?.takeIf(::isInternalLaunchIntent)
         val route = deepLink?.route ?: target
+        com.xjtu.toolbox.nav.PageSpot.request(if (deepLink == null) internalRoute else null)
         launchRequest.value = LaunchRequest(route = route, recipient = recipient, hold = hold)
         // 从系统通知点进来：收纳里同一件事一并算看过，不然通知点了、收纳的红点还在
         // 学堂消息等登录恢复并核实收件人后再确认收纳。

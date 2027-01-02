@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.schedule.ScheduleSpot
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.l10n.L10nFormat
 import com.xjtu.toolbox.nav.AppRoute
@@ -151,10 +152,10 @@ object ExamReminderPlan {
         // 当天也写日期：通知可能隔天才看到
         val title = strings.examReminderTitle(listOfNotNull(L10nFormat.monthDay(first.date), first.clock).joinToString(" "), first.name)
         if (exams.size == 1) {
-            return ReminderMessage(ReminderMessage.EXAM, title, detail(L10nFormat.monthDay(first.date), first, now), AppRoute.Schedule)
+            return ReminderMessage(ReminderMessage.EXAM, title, detail(L10nFormat.monthDay(first.date), first, now), AppRoute.Schedule, spot = ScheduleSpot.exam(first.date))
         }
         val lines = exams.map { detail(listOfNotNull(L10nFormat.monthDay(it.date), it.clock, it.name).joinToString(" "), it, now) }
-        return ReminderMessage(ReminderMessage.EXAM, strings.examReminderMultiTitle(title, exams.size), lines.first(), AppRoute.Schedule, lines = lines)
+        return ReminderMessage(ReminderMessage.EXAM, strings.examReminderMultiTitle(title, exams.size), lines.first(), AppRoute.Schedule, lines = lines, spot = ScheduleSpot.exam(first.date))
     }
 
     private fun detail(head: String, exam: Exam, now: Long): String = listOfNotNull(
