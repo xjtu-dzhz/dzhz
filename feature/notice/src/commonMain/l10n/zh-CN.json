@@ -205,6 +205,7 @@
   "picks_title": "通知盘点",
   "picks_ask_prompt": "这几条里哪些要马上处理？",
   "picks_busy_hint": "在翻通知…",
+  "picks_changed_hint": "条件已更改，刷新后生效",
   "picks_source_auto_short": "按身份",
   "picks_source_count": "{count, plural, one {# 个来源} other {# 个来源}}",
   "picks_topics_any": " · 不限主题",

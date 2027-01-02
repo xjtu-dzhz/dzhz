@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,26 +37,39 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
-/** 一块小岱卡的状态：先画缓存，再按需调模型；跑的时候 [progress] 报小岱在做什么。 */
+/**
+ * 一块小岱卡的状态：先画缓存，再按需调模型；跑的时候 [progress] 报小岱在做什么。
+ * 每调一次模型都花用户的钱，只有打开面板和用户自己点了才调（[run]），[input] 变了不调。
+ */
 @Stable
 class InsightState internal constructor(
     internal var spec: InsightSpec,
     private val scope: CoroutineScope,
 ) {
     var outcome by mutableStateOf<InsightOutcome?>(null)
-        internal set
+        private set
     var loading by mutableStateOf(false)
         private set
     var progress by mutableStateOf("")
         private set
 
-    /** 这次交给小岱的输入（追问时一并带过去）。 */
+    /** 面板上现在的条件和数据，下一次 [run] 用它。 */
     var input: String? by mutableStateOf(null)
         internal set
 
-    fun refresh(force: Boolean = true) {
-        val data = input ?: return
-        if (loading) return
+    /** [outcome] 是按哪份输入得出的（追问时一并带过去）。 */
+    var answered: String? by mutableStateOf(null)
+        private set
+
+    internal fun accept(result: InsightOutcome, data: String) {
+        outcome = result
+        answered = data
+    }
+
+    /** 交给小岱跑一次。和手上结果的输入相同就是要重新生成，不同的先看有没有没过期的缓存。 */
+    fun run(data: String? = input, force: Boolean = data == answered) {
+        if (data == null || loading) return
+        input = data
         loading = true
         val started = Clock.System.now().toEpochMilliseconds()
         var step = 0
@@ -74,7 +88,7 @@ class InsightState internal constructor(
             // 每秒刷新一次已用时间：慢的时候让人知道它还在干活
             val ticker = launch { while (true) { kotlinx.coroutines.delay(1000); show() } }
             try {
-                outcome = AgentInsightHub.insights.run(spec, data, force) { label ->
+                val result = AgentInsightHub.insights.run(spec, data, force) { label ->
                     // 工具调用算一步；「思考中 / 整理结果」只换说法不加步数
                     val strings = CommonStrings.current
                     val zh = CommonStrings.of(ResolvedLanguage.ZH_CN)
@@ -89,6 +103,7 @@ class InsightState internal constructor(
                         show()
                     }
                 }
+                accept(result, data)
             } finally {
                 ticker.cancel()
                 loading = false
@@ -98,8 +113,8 @@ class InsightState internal constructor(
 }
 
 /**
- * [input] 为 null 表示页面数据还没好，先不动；变了就（在 TTL 允许时用缓存）重算。
- * [auto] 为 false 时只画缓存，等用户点了才调模型（花钱或要用户先说话的面板用）。
+ * [input] 为 null 表示页面数据还没好，先不动。第一次有了就画缓存，没有或过期了再调一次模型；
+ * 之后再变只记下来，等用户点刷新。[auto] 为 false 时第一次也不调（要用户先说话的面板用）。
  */
 @Composable
 fun rememberInsight(spec: InsightSpec, input: String?, auto: Boolean = true): InsightState {
@@ -107,20 +122,17 @@ fun rememberInsight(spec: InsightSpec, input: String?, auto: Boolean = true): In
     // 缓存在第一帧就画上：等副作用再读的话面板先画一帧空壳、下一帧才撑开
     val state = remember(spec.id) {
         InsightState(spec, scope).also {
-            if (input != null) {
-                it.input = input
-                it.outcome = AgentInsightHub.insights.cached(spec, input)
-            }
+            it.input = input
+            if (input != null) AgentInsightHub.insights.cached(spec, input)?.let { hit -> it.accept(hit, input) }
         }
     }
     state.spec = spec
-    LaunchedEffect(spec.id, input) {
-        state.input = input
-        if (input == null) return@LaunchedEffect
-        val hit = AgentInsightHub.insights.cached(spec, input)
-        state.outcome = hit
-        val fresh = hit != null && Clock.System.now().toEpochMilliseconds() - hit.at < spec.ttlMs
-        if (auto && !fresh) state.refresh(force = false)
+    SideEffect { state.input = input }
+    LaunchedEffect(state, input != null) {
+        if (!auto || input == null) return@LaunchedEffect
+        val hit = state.outcome as? InsightOutcome.Ok
+        val fresh = hit != null && state.answered == input && Clock.System.now().toEpochMilliseconds() - hit.at < spec.ttlMs
+        if (!fresh) state.run(force = false)
     }
     return state
 }
@@ -139,6 +151,8 @@ fun PidaiInsightPanel(
     hint: String = "",
     /** 还没生成时的按钮（点了才调模型）。 */
     idleAction: String? = null,
+    /** 条件改了、结果还是按原来的条件得出时，标题下面那行小字；留空就照常写多久前。 */
+    changedHint: String = "",
     /** 头部最右边（大半屏放「直接聊」）。 */
     trailing: (@Composable () -> Unit)? = null,
     controls: (@Composable ColumnScope.() -> Unit)? = null,
@@ -149,7 +163,7 @@ fun PidaiInsightPanel(
     val ok = state.outcome as? InsightOutcome.Ok
     val latestOk by androidx.compose.runtime.rememberUpdatedState(ok)
     DisposableEffect(state) {
-        val mine: () -> String? = { latestOk?.let { insightSnapshot(title, state.input, it) } }
+        val mine: () -> String? = { latestOk?.let { insightSnapshot(title, state.answered, it) } }
         PidaiPageContext.panelChat = mine
         // 只清自己登的那份：另一个面板（换页、另一个窗口）已经接手时别把它的数据清掉
         onDispose { if (PidaiPageContext.panelChat === mine) PidaiPageContext.panelChat = { null } }
@@ -164,9 +178,14 @@ fun PidaiInsightPanel(
     val failed = state.outcome as? InsightOutcome.Failed
     InsightPanel(
         title, modifier,
-        status = if (state.loading) state.progress else if (ok != null) insightAge(ok.at, now) else "",
+        status = when {
+            state.loading -> state.progress
+            ok == null -> ""
+            changedHint.isNotEmpty() && state.input != state.answered -> changedHint
+            else -> insightAge(ok.at, now)
+        },
         busy = state.loading,
-        onRefresh = if (ok != null || failed != null) ({ state.refresh() }) else null,
+        onRefresh = if (ok != null || failed != null) ({ state.run() }) else null,
         trailing = trailing,
         controls = controls,
         primary = if (ok != null && primary != null) ({ primary(ok.json) }) else null,
@@ -188,11 +207,11 @@ private fun InsightFallback(state: InsightState, hint: String, idleAction: Strin
         state.outcome is InsightOutcome.Unavailable -> PidaiSetupHint()
         failed != null -> {
             InsightHint(strings.insightFailed(failed.message))
-            PillButton(strings.insightRetry, icon = Icons.Filled.Refresh, onClick = { state.refresh() }, small = true, tonal = true)
+            PillButton(strings.insightRetry, icon = Icons.Filled.Refresh, onClick = { state.run() }, small = true, tonal = true)
         }
         else -> {
             if (hint.isNotBlank()) InsightHint(hint)
-            if (idleAction != null) PillButton(idleAction, icon = Icons.Filled.AutoAwesome, onClick = { state.refresh(force = false) }, small = true, primary = true)
+            if (idleAction != null) PillButton(idleAction, icon = Icons.Filled.AutoAwesome, onClick = { state.run(force = false) }, small = true, primary = true)
         }
     }
 }

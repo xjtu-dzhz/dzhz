@@ -205,6 +205,7 @@
   "picks_title": "[?Notice Picks?]",
   "picks_ask_prompt": "Which of these need immediate attention?",
   "picks_busy_hint": "Scanning notices…",
+  "picks_changed_hint": "Filters changed. Refresh to apply",
   "picks_source_auto_short": "Auto",
   "picks_source_count": "{count, plural, one {# source} other {# sources}}",
   "picks_topics_any": " · All topics",
