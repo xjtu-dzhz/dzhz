@@ -4,39 +4,15 @@ import android.webkit.PermissionRequest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import java.net.URI
 
-internal const val FACE_HOST = "bk-kq.xjtu.edu.cn"
-internal val faceLoginHosts = setOf("login.xjtu.edu.cn", "cas.xjtu.edu.cn")
+internal const val FACE_HOST = FaceCheckInPolicy.HOST
+internal val faceLoginHosts get() = FaceCheckInPolicy.LOGIN_HOSTS
 
-private fun secureUri(url: String?): URI? {
-    val uri = url?.let { runCatching { URI(it) }.getOrNull() } ?: return null
-    val host = uri.host?.lowercase() ?: return null
-    if (uri.scheme != "https" || uri.rawAuthority.lowercase() !in setOf(host, "$host:443")) return null
-    return uri
-}
-
-/** 主框架还需经过学校统一认证。既不将网关当成本科站，也不把非网页链接交给外部应用。 */
-internal fun faceNavigationAllowed(url: String?): Boolean {
-    val uri = secureUri(url) ?: return false
-    return when (uri.host.lowercase()) {
-        // AttendanceLogin.Terminal.STUDENT_H5 的认证落地页和学生应用的路径不同。
-        FACE_HOST -> uri.rawPath == "/student-h5" || uri.rawPath == "/studenth5" ||
-            uri.rawPath.startsWith("/studenth5/") || uri.rawPath.startsWith("/sa/auth/cas/")
-        else -> uri.host.lowercase() in faceLoginHosts
-    }
-}
+internal fun faceNavigationAllowed(url: String?): Boolean = FaceCheckInPolicy.isNavigationAllowed(url)
 
 /** 相机的范围比主框架更窄。登录页和同站的其他业务也不能申请。 */
-internal fun faceCameraAllowed(origin: String?, page: String?): Boolean {
-    val requester = secureUri(origin) ?: return false
-    if (requester.host.lowercase() != FACE_HOST || requester.rawPath !in listOf("", "/") ||
-        requester.rawQuery != null || requester.rawFragment != null
-    ) return false
-    val top = secureUri(page) ?: return false
-    return top.host.lowercase() == FACE_HOST && top.rawPath.startsWith("/studenth5/student/") &&
-        top.rawPath == top.normalize().rawPath && '%' !in top.rawPath
-}
+internal fun faceCameraAllowed(origin: String?, page: String?): Boolean =
+    FaceCheckInPolicy.isExactFaceOrigin(origin) && FaceCheckInPolicy.isStudentPage(page)
 
 /**
  * 一次网页请求对应一次用户确认。系统权限框打开期间网页可能跳走，迟到的结果不能交给下一次申请。
