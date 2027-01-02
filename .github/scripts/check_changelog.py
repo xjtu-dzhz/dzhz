@@ -91,7 +91,7 @@ def find_error(entries, base: str | None = None, release: bool = False) -> str |
         return None
     current = next((e for e in entries if e["version"] == base), None)
     if current is None or not (current["items"] or current.get("groups")):
-        return f'缺少 "{base}" 条目（或没有内容），升版本号时请同时在数组顶部加一个条目（可先占位）'
+        return f'缺少 "{base}" 条目（或没有内容），升版本号时请同时在数组顶部加一个条目，可先在 groups 里写一条，items 留空数组'
     if release and not _highlights(current):
         return f'"{base}" 还没有挑选重点（items 为空或只有引言），发正式版前请按 docs/release.md 补上'
     return None
