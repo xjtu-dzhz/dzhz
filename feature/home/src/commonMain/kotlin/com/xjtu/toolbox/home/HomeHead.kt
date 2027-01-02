@@ -6,6 +6,7 @@ import com.xjtu.toolbox.nav.PageSpot
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.inbox.InboxItem
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import io.github.dzhz.ui.overlay.ElementAnchor
@@ -329,7 +330,11 @@ private fun rememberHeadline(host: HomeHost, holdsNameLine: Boolean): Headline {
     (head.line as? HeadItem.Hint)?.care?.let { kind ->
         VisiblePageEffect(Triple(account, now.date, kind)) { HomeCare.said(account, now.date, kind) }
     }
-    if ((head.line as? HeadItem.Hint)?.asksPhone == true) VisiblePageEffect(account to now.date) { HomeCare.phoneAsked(account, now.date) }
+    // 天气、公告晚到会把这句换下去，停够几秒才算问过
+    if ((head.line as? HeadItem.Hint)?.asksPhone == true) VisiblePageEffect(account to now.date) {
+        delay(3_000)
+        HomeCare.phoneAsked(account, now.date)
+    }
     if (head.line is HeadItem.AskName && !holdsNameLine) VisiblePageEffect(account to now.date) { CallNames.asked(account, now.date) }
     return Headline(head, tip, now)
 }
@@ -415,7 +420,7 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
                     is HeadItem.AskName -> editName
                     // 公告、小贴士要看正文、要能关掉，都在弹层里做
                     is HeadItem.Notice, HeadItem.Tip -> openSheet
-                    is HeadItem.Hint, HeadItem.Empty -> if (line is HeadItem.Hint && line.asksPhone) ({ state.askPhone(anchor) }) else if (solo) ({ host.onRoute(AppRoute.Schedule) }) else null
+                    is HeadItem.Hint, HeadItem.Empty -> if (line is HeadItem.Hint && line.asksPhone) ({ HomeCare.phoneAsked(host.studySeatAccount, now.date); state.askPhone(anchor) }) else if (solo) ({ host.onRoute(AppRoute.Schedule) }) else null
                 },
                 onMore = openSheet,
                 onLongClick = configure.takeIf { solo }, onLongClickLabel = strings.headConfigureHero,
