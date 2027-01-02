@@ -9,15 +9,19 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.plus
 
 class EmptyRoomViewModelTest {
     private val main = UnconfinedTestDispatcher()
@@ -111,5 +115,82 @@ class EmptyRoomViewModelTest {
     @Test
     fun `一栋查不到不影响下一栋`() {
         assertEquals(listOf("甲楼", "乙楼"), askedInCombinedMode(RuntimeException("超时")))
+    }
+
+    /** 直查一栋要发十几个请求：每栋等 [gates] 放行才查完。 */
+    private inner class SlowDirectSource : EmptyRoomSource {
+        val asked = mutableListOf<String>()
+        val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
+        private val today = todayOnCampus()
+        override val availableSources = listOf(RoomSource.DIRECT)
+        override fun availableDates() = listOf(today, today.plus(1, DateTimeUnit.DAY)).map { it.toString() }
+        override suspend fun liveSnapshot(campus: String, force: Boolean): LiveSnapshot = error("不走实时状态")
+        override fun readStaleLive(campus: String): LiveSnapshot? = null
+        override suspend fun rooms(
+            campus: String, buildings: Set<String>, date: String, direct: Boolean, force: Boolean, onProgress: (Int, Int) -> Unit,
+        ): List<RoomInfo> {
+            val building = buildings.single()
+            asked += building
+            gates[building]?.await()
+            return listOf(RoomInfo("$building-101", 90, List(11) { 0 }))
+        }
+        override fun readStaleRooms(campus: String, buildings: Set<String>, date: String, direct: Boolean): Pair<List<RoomInfo>, Long>? = null
+        override suspend fun seatCount(roomName: String): Int? = null
+    }
+
+    @Test
+    fun `加选楼不打断正在直查的那栋`() {
+        val source = SlowDirectSource()
+        val vm = EmptyRoomViewModel(source, AccountType.UNDERGRADUATE)
+        val (a, b) = vm.buildings
+        val gate = CompletableDeferred<Unit>()
+        source.gates[a] = gate
+        vm.setSheetSelected(setOf(a))
+        settle()
+        vm.setSheetSelected(setOf(a, b))
+        settle()
+        assertEquals(listOf(a), source.asked, "这栋还没查完，不能从头再来")
+        assertTrue(vm.isLoading)
+
+        gate.complete(Unit)
+        settle()
+        assertEquals(listOf(a, b), source.asked)
+        assertEquals(setOf("$a-101", "$b-101"), vm.rooms.map { it.name }.toSet())
+        assertFalse(vm.isLoading)
+    }
+
+    @Test
+    fun `去掉正在直查的那栋就不等它，查完的留着`() {
+        val source = SlowDirectSource()
+        val vm = EmptyRoomViewModel(source, AccountType.UNDERGRADUATE)
+        val (a, b, c) = vm.buildings
+        source.gates[b] = CompletableDeferred()
+        vm.setSheetSelected(linkedSetOf(a, b))
+        settle()
+        assertEquals(listOf(a, b), source.asked)
+
+        vm.setSheetSelected(linkedSetOf(a, c))
+        settle()
+        assertEquals(listOf(a, b, c), source.asked, "查完的那栋不重查")
+        assertEquals(setOf("$a-101", "$c-101"), vm.rooms.map { it.name }.toSet())
+    }
+
+    @Test
+    fun `换日期再换回来不重查，下拉刷新才重查`() {
+        val source = SlowDirectSource()
+        val vm = EmptyRoomViewModel(source, AccountType.UNDERGRADUATE)
+        val a = vm.buildings.first()
+        vm.setSheetSelected(setOf(a))
+        settle()
+        val (today, tomorrow) = vm.availableDates
+        vm.selectDate(tomorrow)
+        settle()
+        vm.selectDate(today)
+        settle()
+        assertEquals(listOf(a, a), source.asked)
+
+        vm.refresh()
+        settle()
+        assertEquals(listOf(a, a, a), source.asked)
     }
 }

@@ -101,6 +101,7 @@ internal fun NoticePicksPanel(scope: PidaiPanelScope, onOpen: (String) -> Unit) 
     PidaiInsightPanel(
         title = strings.picksTitle,
         state = state,
+        changedHint = strings.picksChangedHint,
         trailing = scope.trailing,
         controls = {
             InsightContextLine(
