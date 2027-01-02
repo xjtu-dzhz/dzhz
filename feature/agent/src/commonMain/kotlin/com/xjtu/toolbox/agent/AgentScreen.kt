@@ -142,10 +142,12 @@ fun AgentScreen(
         // 停在一段对话上就展开，不把它藏在输入栏后面
         LaunchedEffect(panel, home) { if (!atHome && vm.messages.isNotEmpty()) panel.expand(false) }
         DisposableEffect(panel) {
-            onDispose {
+            panel.recordClose = {
                 val id = vm.currentSessionId.takeIf { !atHome && vm.messages.isNotEmpty() }
-                AgentPageSessions.closed(id, kotlin.time.Clock.System.now().toEpochMilliseconds())
+                // 只是看了眼推送记录的不算，原来聊着的那段还接得上
+                if (id != AgentPushFocus.SESSION_ID) AgentPageSessions.closed(id, kotlin.time.Clock.System.now().toEpochMilliseconds())
             }
+            onDispose { panel.recordClose = null }
         }
     }
 

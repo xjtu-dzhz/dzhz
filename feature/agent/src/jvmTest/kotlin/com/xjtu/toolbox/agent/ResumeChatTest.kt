@@ -136,6 +136,29 @@ class ResumeChatTest {
         assertTrue(expanded)
     }
 
+    @Test fun closingRemembersTheChatRightAway() = onCard {
+        panel.opening = PanelOpening("a")
+        run()
+        // 收起动画还没播完就再点开，也要接着这段
+        assertNotNull(panel.recordClose).invoke()
+        assertEquals("a", AgentPageSessions.resumable(vm.sessions, System.currentTimeMillis()))
+    }
+
+    @Test fun aChatContinuedInAnotherWindowIsReadAgain() {
+        var saved = StoredConversation(listOf(StoredMessage("user", "第一句", timestamp = 1)))
+        val store = object : AgentSessionPersistence by AgentSessionPersistence.None {
+            override fun pinned() = this
+            override fun list() = listOf(AgentSession("a", "a"))
+            override fun load(id: String) = saved
+        }
+        val vm = AgentViewModel(AgentHost.None)
+        vm.bind(store)
+        vm.switchSession("a")
+        saved = saved.copy(messages = saved.messages + StoredMessage("assistant", "另一个窗口里的回答", timestamp = 2))
+        vm.switchSession("a")
+        assertEquals(listOf("第一句", "另一个窗口里的回答"), vm.messages.map { it.content })
+    }
+
     @Test fun speakingInsideAChatStaysInIt() = onCard {
         panel.opening = PanelOpening("a")
         run()

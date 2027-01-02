@@ -94,7 +94,7 @@ internal class WebAgentSession(
 
     // ── 会话表 ──────────────────────────────────────────────────────────────
 
-    /** 屏进来时调一次（`AgentChatSession.bind` 的语义）：拉会话表，刚聊过的接上；隔久了的停在首屏，从「接着聊」回去（一条都没有就新建一条）。 */
+    /** 屏进来时调一次（`AgentChatSession.bind` 的语义）：拉会话表，刚聊过的接上；隔久了的停在首屏，从「接着聊」回去。 */
     override fun bind(store: AgentSessionPersistence) {
         if (bound) return
         bound = true
@@ -104,7 +104,7 @@ internal class WebAgentSession(
                     // 拉表期间用户已经发了第一条、或自己新开了一段，就不再切走
                     if (currentSessionId != null || queuedFirst != null || selecting?.isActive == true) return@onSuccess
                     val recent = AgentPageSessions.resumable(list, kotlin.time.Clock.System.now().toEpochMilliseconds())
-                    if (recent != null) switchSession(recent) else if (list.isEmpty()) newSession()
+                    if (recent != null) switchSession(recent)
                 }
                 .onFailure {
                     // 会话活得比屏幕久：这次没拉到，下次打开再拉
@@ -120,21 +120,14 @@ internal class WebAgentSession(
     /** 换过几次会话：接连换两次时，先点的那次后回来也不算数。 */
     private var selection = 0
 
+    /** 只把屏幕换成空的，发第一句时才在服务端建会话（见 [ensureSession]），不留下一串空会话。 */
     override fun newSession() {
         cancelTurn()
-        val mine = ++selection
-        selecting = scope.async {
-            val made = agentCall(AGENT_SESSIONS_PATH, "{}")
-            if (mine != selection) return@async false
-            made
-                .onSuccess { data ->
-                    currentSessionId = sessionOf(data["session"])?.id
-                    state.clear()
-                    refreshSessions()
-                }
-                .onFailure { errorMessage = it.message }
-                .isSuccess
-        }
+        // 还在换的那次作废
+        selection++
+        selecting = null
+        currentSessionId = null
+        state.clear()
     }
 
     override fun switchSession(id: String) {
@@ -390,7 +383,7 @@ internal class WebAgentSession(
         runningKey = null
     }
 
-    /** 手里没有会话（还没 `bind` 完 / 刚删掉）就现建一条 —— 与 `AgentViewModel` 的 `newSession()` 同义。 */
+    /** 手里没有会话（新对话 / 还没 `bind` 完 / 刚删掉）就现建一条。 */
     private suspend fun ensureSession(): Result<String> {
         currentSessionId?.let { return Result.success(it) }
         return agentCall(AGENT_SESSIONS_PATH, "{}").map { data ->
@@ -556,6 +549,7 @@ private fun sessionOf(element: kotlinx.serialization.json.JsonElement?): AgentSe
         createdAt = o["createdAt"].safeLong(),
         updatedAt = o["updatedAt"].safeLong(),
         locked = o["locked"].safeBoolean(),
+        empty = o["empty"].safeBoolean(),
     )
 }
 
