@@ -238,6 +238,7 @@
   "score_term_summary": "{count, plural, one {# course} other {# courses}} · {credits} cr",
   "score_report_button": "Report",
   "score_tag_from_report": "From Report",
+  "score_tag_new": "New",
   "score_tag_hidden": "Hidden",
   "score_report_no_detail": "Official grade is hidden (likely pending course evaluation). Shown from Grade Report without breakdown.",
   "score_no_detail": "No grade breakdown for this course",

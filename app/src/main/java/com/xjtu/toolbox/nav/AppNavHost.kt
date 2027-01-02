@@ -430,6 +430,9 @@ private class PageEnv(
                 cache = if (demo == null) remember(scoreContext, loginState.accountId) {
                     appJwappScoreCache(scoreContext, loginState.accountId)
                 } else null,
+                newGrades = if (demo == null) remember(loginState.accountId) {
+                    com.xjtu.toolbox.notification.CursorNewGradeMarks(loginState.accountId)
+                } else null,
             )
         }
         page<AppRoute.Judge> {

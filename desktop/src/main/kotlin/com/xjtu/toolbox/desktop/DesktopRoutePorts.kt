@@ -684,6 +684,7 @@ private fun DesktopJwappScorePage(auth: DesktopAuth, demo: DemoScheduleHost?, ba
             } else null,
             jwxt = source,
             cache = remember(auth.activeAccountId) { StoreJwappScoreCache(desktopAccountCache(auth.activeAccountId), Dispatchers.IO) },
+            newGrades = remember(auth.activeAccountId) { com.xjtu.toolbox.notification.CursorNewGradeMarks(auth.activeAccountId) },
         )
     }
 
