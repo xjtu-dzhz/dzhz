@@ -275,7 +275,7 @@ internal fun createHarmonyRemoteBackupHost(
         override val syncEngine: UnifiedSyncEngine get() = sharedHarmonySyncEngine(syncStore)
         override val formFactor: DeviceFormFactor
             get() = resolveCurrentHarmonyFormFactor() ?: DeviceFormFactor.MOBILE_COMPACT
-        override val supportsWifiOnlyConstraint: Boolean = false
+        override val supportsWifiOnlyConstraint: Boolean = true
 
         override suspend fun exportArchiveZip(): Result<ByteArray> = withContext(Dispatchers.IO) {
             try {
@@ -409,7 +409,8 @@ private fun harmonySyncSnapshotProvider(
         )
     }
 
-    override fun isNetworkAllowed(wifiOnly: Boolean): Boolean = defaultNetworkOnline() == true
+    override fun isNetworkAllowed(wifiOnly: Boolean): Boolean =
+        if (wifiOnly) defaultNetworkIsWifi() == true else defaultNetworkOnline() == true
 }
 
 internal suspend fun syncWebDavDeferredSchedule(accountId: String?, isCurrent: () -> Boolean): Boolean {
@@ -436,6 +437,7 @@ internal suspend fun syncWebDavDeferredSchedule(accountId: String?, isCurrent: (
                 pausedAuth = autoState.pausedAuth,
                 intervalMinutes = autoState.options.intervalMinutes,
                 hasCredentials = record != null && record.username.isNotBlank() && record.password.isNotEmpty(),
+                wifiOnly = autoState.options.wifiOnly,
             )
         }
     }
@@ -473,6 +475,7 @@ internal suspend fun syncWebDavOnOpen() = withContext(Dispatchers.IO) {
     try {
         val state = attemptUnlessCancelled { createHarmonyWebDavSyncStore().loadAutoSyncState() }.getOrNull()
         if (state?.isDueOnOpen(Clock.System.now().toEpochMilliseconds()) == true) {
+            if (state.options.wifiOnly && defaultNetworkIsWifi() != true) return@withContext
             // 和手动同步用同一个引擎，不会同时跑两次
             autoSyncWebDav(SyncTrigger.AUTO_APP_START) { sharedHarmonySyncEngine() }
         }
@@ -489,6 +492,7 @@ private suspend fun autoSyncWebDav(trigger: SyncTrigger, shared: (() -> UnifiedS
     fun current() = accounts.activeAccountId() == owner
     val syncStore = attemptUnlessCancelled { createHarmonyWebDavSyncStore() }.getOrNull() ?: return@withContext
     val autoState = attemptUnlessCancelled { syncStore.loadAutoSyncState() }.getOrNull() ?: return@withContext
+    if (autoState.options.wifiOnly && defaultNetworkIsWifi() != true) return@withContext
     val record = attemptUnlessCancelled { syncStore.load() }.getOrNull() ?: return@withContext
     val allowed = WebDavAutoSyncWork.shouldRun(
         activeAccountId = owner,

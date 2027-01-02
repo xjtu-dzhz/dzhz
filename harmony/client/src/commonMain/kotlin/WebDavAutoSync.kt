@@ -43,6 +43,7 @@ internal object WebDavAutoSyncWork {
         pausedAuth: Boolean,
         intervalMinutes: Int,
         hasCredentials: Boolean = true,
+        wifiOnly: Boolean = false,
     ): DeferredTask {
         val active = shouldRun(
             activeAccountId = activeAccountId,
@@ -56,6 +57,7 @@ internal object WebDavAutoSyncWork {
             name = WORK_NAME,
             intervalMs = if (active) intervalMs(intervalMinutes) else 0L,
             enabled = active,
+            wifiOnly = active && wifiOnly,
         )
     }
 }

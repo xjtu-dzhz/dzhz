@@ -458,15 +458,16 @@ actual class CasClient internal constructor(
     private val caller: MutableStateFlow<Job?> = MutableStateFlow(null),
     internal val isolatedOrigins: IsolatedOrigins? = null,
     internal val hooks: CasClientHooks = CasClientHooks(),
+    private val freshEngine: (() -> HttpClientEngine)? = null,
 ) {
     internal fun forSite(isLanding: (CasUrl) -> Boolean) =
-        CasClient(http, lifetime, cookies, isLanding, caller, isolatedOrigins, hooks)
+        CasClient(http, lifetime, cookies, isLanding, caller, isolatedOrigins, hooks, freshEngine)
 
     internal fun guardedBy(access: ReminderAccess) =
         withHooks(CasClientHooks(hooks.officialCookieName, hooks.isHttpLanding, hooks.isPdfDownload, access::checkActive))
 
     internal fun withHooks(newHooks: CasClientHooks) =
-        CasClient(http, lifetime, cookies, landing, caller, isolatedOrigins, newHooks)
+        CasClient(http, lifetime, cookies, landing, caller, isolatedOrigins, newHooks, freshEngine)
 
     internal val callContext: Job get() = caller.value ?: lifetime
 
@@ -732,10 +733,38 @@ actual class CasClient internal constructor(
         if (landing(logical)) {
             return HopOutcome.Done(CasResponse(logical, 200, byteArrayOf(), Headers.Empty, route, target))
         }
-        val response = http.prepareRequest(target) {
-            applyHopRequest(request, state, bodyMethod, policy)
-        }.execute { raw ->
-            buildHopResponse(request, state.forwardBody, logical, target, route, raw, policy, streamHook)
+        val useFresh = !followRedirects && freshEngine != null &&
+            request.headers.entries.any {
+                it.key.equals(HttpHeaders.Connection, true) && it.value.equals("close", true)
+            }
+        val response = if (useFresh) {
+            // Single-use engine guarantees zero pooled keep-alive reuse (e.g. libcurl lacks per-request CURLOPT_FRESH_CONNECT).
+            val oneShotEngine = freshEngine()
+            val nonClosingCookies = object : CookiesStorage by cookies {
+                override fun close() = Unit
+            }
+            val oneShot = HttpClient(oneShotEngine) {
+                expectSuccess = false
+                this.followRedirects = false
+                install(HttpTimeout) { requestTimeoutMillis = 30_000 }
+                install(HttpCookies) { storage = nonClosingCookies }
+            }
+            try {
+                oneShot.prepareRequest(target) {
+                    applyHopRequest(request, state, bodyMethod, policy)
+                }.execute { raw ->
+                    buildHopResponse(request, state.forwardBody, logical, target, route, raw, policy, streamHook)
+                }
+            } finally {
+                oneShot.close()
+                oneShotEngine.close()
+            }
+        } else {
+            http.prepareRequest(target) {
+                applyHopRequest(request, state, bodyMethod, policy)
+            }.execute { raw ->
+                buildHopResponse(request, state.forwardBody, logical, target, route, raw, policy, streamHook)
+            }
         }
         if (!followRedirects || response.code !in redirectStatuses) return HopOutcome.Done(response)
         return resolveNextHop(response, logical, target, state, sameOriginOnly, policy)
@@ -868,12 +897,14 @@ actual class CasClient internal constructor(
     companion object {
         internal fun create(
             cookies: CookiesStorage = AcceptAllCookiesStorage(),
-            engine: HttpClientEngine = toolboxEngine(),
+            engine: HttpClientEngine? = null,
             isolatedOrigins: IsolatedOrigins? = null,
             hooks: CasClientHooks = CasClientHooks(),
+            freshEngine: (() -> HttpClientEngine)? = if (engine == null) ::toolboxEngine else null,
         ): CasClient {
+            val activeEngine = engine ?: toolboxEngine()
             val scopedCookies = CasCookies(cookies, hooks.officialCookieName)
-            val client = HttpClient(engine) {
+            val client = HttpClient(activeEngine) {
                 expectSuccess = false
                 followRedirects = false
                 install(HttpTimeout) { requestTimeoutMillis = 30_000 }
@@ -885,8 +916,15 @@ actual class CasClient internal constructor(
                 val cookie = name?.let { browserSessionCookie(subject.headers, it) }
                 if (cookie != null) withContext(BrowserSessionCookie(cookie)) { proceed() }
             }
-            client.coroutineContext[Job]?.invokeOnCompletion { engine.close() }
-            return CasClient(client, SupervisorJob(), scopedCookies, isolatedOrigins = isolatedOrigins, hooks = hooks)
+            client.coroutineContext[Job]?.invokeOnCompletion { activeEngine.close() }
+            return CasClient(
+                client,
+                SupervisorJob(),
+                scopedCookies,
+                isolatedOrigins = isolatedOrigins,
+                hooks = hooks,
+                freshEngine = freshEngine,
+            )
         }
     }
 }

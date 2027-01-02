@@ -76,8 +76,10 @@ export async function readRows(context: common.Context, value: string, alive: ()
     const events = await calendar.queryEventInstances(window.from, window.to, undefined,
       ['id', 'title', 'startTime', 'endTime', 'instanceStartTime', 'instanceEndTime', 'isAllDay', 'location', 'identifier'])
     for (const event of events) {
-      if (ownedCalendar(calendar) && event.identifier?.startsWith(
-        'dzhz/schedule/v2/self-created/' + window.accountNamespace + '/')) continue
+      if (ownedCalendar(calendar) && (
+        event.identifier?.startsWith('dzhz/schedule/v2/self-created/' + window.accountNamespace + '/') ||
+        event.identifier?.startsWith('dzhz/schedule/v2/timetable/' + window.accountNamespace + '/')
+      )) continue
       const beginMillis = event.instanceStartTime ?? event.startTime
       const endMillis = event.instanceEndTime ?? event.endTime
       if (!Number.isSafeInteger(beginMillis) || !Number.isSafeInteger(endMillis) ||
