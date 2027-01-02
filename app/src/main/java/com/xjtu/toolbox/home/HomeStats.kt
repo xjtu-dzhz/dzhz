@@ -179,7 +179,7 @@ private class AndroidHomeStatsHost(
 
     /** 抓取、去重、系统通知和小组件都在 [NoticeWatchSync]，卡片读小组件那份缓存。 */
     private suspend fun latestNotice(): HomeStat? {
-        if (!NoticeWatchStore.isEnabled()) return NoticeWatchStore.lastTitles(context).firstOrNull()?.let { HomeStat(it) }
+        if (!NoticeWatchStore.isEnabled()) return NoticeWatchStore.state().cachedTitles().firstOrNull()?.let { HomeStat(it) }
         val result = NoticeWatchSync.sync(context, notify = true)
         return (result.newestTitle ?: result.titles.firstOrNull())?.let { HomeStat(it) }
     }

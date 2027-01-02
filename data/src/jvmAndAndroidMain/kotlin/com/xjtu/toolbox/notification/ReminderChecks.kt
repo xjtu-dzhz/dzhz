@@ -23,7 +23,6 @@ import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleSourceRouter
-import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -245,22 +244,29 @@ class ReminderChecks(
         }
     }
 
-    /** 教务通知有新的一条（桌面用；Android 走自己带小组件的同步）。 */
+    /**
+     * 教务通知有新的一条（桌面用；安卓还要写小组件，走 `NoticeWatchSync`）。流程在公共的 [NoticeWatchRefresh]；
+     * 什么时候跑由计时器定，所以每次都真查。
+     */
     suspend fun notice(watch: NoticeWatchState = NoticeWatchState()) {
-        if (!watch.enabled) return
-        val selected = watch.sources().takeIf { it.isNotEmpty() } ?: return
-        val poll = watch.poll(NotificationApi(), selected, todayOnCampus()) { source, e -> Log.w(TAG, "Notice source ${source.displayName} failed: ${e.message}") } ?: return
-        InboxStore.post(poll.fresh.map(OwnInbox::notice))
-        // 收件箱写完再推游标：中途被取消时这批公告还算新的
-        watch.commit(poll)
-        if (poll.toPush.isEmpty()) return
-        val lines = poll.toPush.take(MAX_NOTICE_LINES).map { noticeShortTitle(it.title, source = it.source) }
-        host.deliver(
-            ReminderMessage(
-                ReminderMessage.NOTICE,
-                DataStrings.current.reminderNoticeTitle(poll.toPush.size),
-                lines.first(), AppRoute.Notification, lines = lines,
-            ),
+        if (!NoticeWatchSchedule.enabled(watch)) return
+        val api = NotificationApi()
+        NoticeWatchRefresh(watch).refresh(
+            force = true,
+            publishIfCurrent = host::publishIfCurrent,
+            post = { fresh -> InboxStore.post(fresh.map(OwnInbox::notice)) },
+            published = { poll, _ ->
+                NoticePresentation.from(poll?.toPush.orEmpty())?.let { batch ->
+                    host.deliver(
+                        ReminderMessage(
+                            ReminderMessage.NOTICE, DataStrings.current.reminderNoticeTitle(batch.count),
+                            batch.text, AppRoute.Notification, lines = batch.lines,
+                        ),
+                    )
+                }
+            },
+            onFailure = { source, e -> Log.w(TAG, "Notice source ${source.displayName} failed: ${e.message}") },
+            read = { source -> api.getNotificationPage(source, 1) },
         )
     }
 
@@ -276,6 +282,5 @@ class ReminderChecks(
 
     private companion object {
         const val TAG = "ReminderChecks"
-        const val MAX_NOTICE_LINES = 5
     }
 }

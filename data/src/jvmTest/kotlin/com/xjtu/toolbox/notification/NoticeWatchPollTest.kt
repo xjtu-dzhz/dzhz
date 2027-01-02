@@ -44,7 +44,7 @@ class NoticeWatchPollTest {
         val before = LocalDate(2026, 10, 1)
         state.setLatestDates(mapOf(NotificationSource.JWC to before))
         val failures = mutableListOf<NotificationSource>()
-        val poll = state.poll(api, setOf(NotificationSource.JWC), LocalDate(2026, 10, 21)) { s, _ -> failures += s }
+        val poll = state.pollPages(setOf(NotificationSource.JWC), LocalDate(2026, 10, 21), { s, _ -> failures += s }) { api.getNotificationPage(it, 1) }
 
         assertNull(poll)
         assertEquals(listOf(NotificationSource.JWC), failures)

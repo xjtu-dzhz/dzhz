@@ -38,9 +38,15 @@ class LibraryReminderPlanTest {
         val restore = decide(RESTORE, 1, RETURN, CHECK_IN)
         assertEquals(CHECK_IN, restore.action)
         assertNull(restore.next)
-        assertEquals("图书馆座位要中途返回", LibraryReminderPlan.title(RETURN))
-        assertEquals("座位 A101 · 还没返座，记得回去签一下", LibraryReminderPlan.text(RETURN, "A101"))
-        assertEquals("超时没签到今天就不能再线上预约了", LibraryReminderPlan.text(CHECK_IN, " "))
+    }
+
+    /** 到点不能先查预约的端：签到两次与到点再查的端同一时刻，返座只响第一次。 */
+    @Test fun ringsHandedOverInAdvanceMatchTheCheckedOnes() {
+        val minute = 60_000L
+        assertEquals(listOf(15 * minute, 25 * minute), LibraryReminderPlan.ringsFrom(CHECK_IN, 1, 15 * minute))
+        assertEquals(listOf(25 * minute), LibraryReminderPlan.ringsFrom(CHECK_IN, 2, 25 * minute))
+        assertEquals(listOf(50 * minute), LibraryReminderPlan.ringsFrom(RETURN, 1, 50 * minute))
+        assertNull(LibraryReminderPlan.followUp(RESTORE, 1))
     }
 
     @Test fun lookupFailureAndRevocationNeverMasqueradeAsCancellationOfABooking() = runTest {

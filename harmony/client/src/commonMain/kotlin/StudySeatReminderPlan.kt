@@ -88,11 +88,7 @@ internal object StudySeatReminderPlan {
         val at = (until - StudySeatRules.LEAD_MIN).coerceAtLeast(0)
         val fireAt = LocalDateTime(LocalDate.parse(seat.date), LocalTime(at / 60, at % 60))
         val deadlineMs = campusEpochMsOf(fireAt)
-        val nowMs = campusEpochMsOf(now)
-        // Use the scheduled fire time while waiting so the countdown text reads "还有 10 分钟"
-        // when the OS timer fires and stays stable across unrelated SelfTodo snapshot syncs.
-        val textNow = if (nowMs < deadlineMs) fireAt else now
-        val (title, text) = StudySeatRules.reminderText(seat, textNow)
+        val (title, text) = StudySeatRules.reminderText(seat)
         val slot = allocateSlot(reservedIds) ?: return null
         return Entry(
             id = slot,

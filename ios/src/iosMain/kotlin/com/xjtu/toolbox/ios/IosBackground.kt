@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalUuidApi::class)
+
 package com.xjtu.toolbox.ios
 
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.bus.BusTrips
 import com.xjtu.toolbox.campus.IosCampusSession
@@ -17,13 +21,12 @@ import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.XjtuDeepLink
-import com.xjtu.toolbox.notification.CampusCardReminder
+import com.xjtu.toolbox.notification.CampusReminderWork
 import com.xjtu.toolbox.notification.CampusWatch
 import com.xjtu.toolbox.notification.CommunityWatch
 import com.xjtu.toolbox.notification.ExamReminders
-import com.xjtu.toolbox.notification.GradeCursorStore
-import com.xjtu.toolbox.notification.GradeReminder
-import com.xjtu.toolbox.notification.LmsReminder
+import com.xjtu.toolbox.notification.NoticeActions
+import com.xjtu.toolbox.notification.NoticeHandoff
 import com.xjtu.toolbox.notification.NoticePresentation
 import com.xjtu.toolbox.notification.NoticeWatchRefresh
 import com.xjtu.toolbox.notification.NoticeWatchSchedule
@@ -33,7 +36,7 @@ import com.xjtu.toolbox.notification.ReminderMessage
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.notification.ReportReminders
 import com.xjtu.toolbox.notification.ScheduleReminder
-import com.xjtu.toolbox.notification.optionalReminderRead
+import com.xjtu.toolbox.schedule.TermCalendarAutoSync
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
@@ -41,6 +44,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
@@ -136,7 +140,6 @@ internal fun IosWorkspace.reportReminders() = ReportReminders(
  */
 internal object IosRefreshRound {
     private const val TAG = "IosRefresh"
-    private const val NOTICE_SYNCED = "last_sync_at"
 
     /** 收尾只读写本机，给个上限，免得日历库卡住时拖过系统的时限。 */
     const val SETTLE_MS = 3_000L
@@ -266,80 +269,53 @@ internal object IosRefreshRound {
             session.publishIfCurrent { if (!IosSystem.inDemo()) block() }
         }
 
+        private val work = CampusReminderWork(state)
+        private fun owns() = !IosSystem.inDemo() && session.isCurrent()
+
         private suspend fun timetable(reader: IosReminderReader) {
-            val reading = ScheduleReminder.read(reader.timetable) { term -> reader.schedule(term) }
-            val reminder = ScheduleReminder(state)
-            val messages = reminder.check(
-                reading, owner, workspace.cache,
-                current = { current(ReminderKind.SCHEDULE) },
-                holidays = { workspace.schedule.holidays.peekCached(workspace.cache) },
+            work.scheduleBatch(
+                owner, ::owns, cache = { workspace.cache },
+                holidays = { workspace.holidays.peekCached(it) },
                 scheduleChanged = { changed = true },
                 examsChanged = { changed = true },
                 // 临考提醒按时刻提前排给系统，这里只更新依据，结束时重排
-                planExams = { exams ->
-                    ExamReminders(owner, state).observe(reading.term, exams, reader.timetable.isConfirmedTerm(reading.term), iosNowMs())
+                planExams = { reading, exams ->
+                    ExamReminders(owner, state).observe(reading.term, exams, reading.confirmed, iosNowMs())
                     changed = true
                     true
                 },
-            )
-            for (message in messages) {
-                if (send(message)) reminder.delivered(message)
-                else reminder.undelivered(message, owner)
-            }
-            check(reading.schedule != null || reading.exams != null) { IosStrings.current.bgScheduleExamsMissing }
+            ) {
+                ScheduleReminder.read(reader.timetable) { term -> reader.schedule(term) }.also {
+                    check(it.schedule != null || it.exams != null) { IosStrings.current.bgScheduleExamsMissing }
+                }
+            }?.deliver(::send)
+            // 开了自动同步的，不用等打开日程页，系统日历跟着改。没变化时不写；每轮都核对，上次写到一半断了的这次补上
+            TermCalendarAutoSync.run(owner, workspace.cache, IosCalendar.source, Dispatchers.IO, ::owns)
         }
 
         private suspend fun grades(reader: IosReminderReader) {
             val terms = reader.grades()
+            work.collectBatch(CampusWatch.GRADES, owner, ::owns, { terms }, { null })?.deliver(::send)
             if (!current(ReminderKind.GRADE)) return
-            var fresh = 0
-            val message = GradeReminder(state).check(terms, owner) { fresh = it }
-            // 没发出去就记着门数，下次打开由小岱说
-            if (message != null && !send(message) && fresh > 0) GradeCursorStore.addPending(fresh, owner)
             // iPhone 原先没有札记提醒，升级前就结束了的学期不补发
             workspace.reportReminders().afterGrades(terms, skipEnded = true) { reader.timetable }
         }
 
         private suspend fun learning(reader: IosReminderReader) {
-            val reminders = LmsReminder(state)
-            val dueGeneration = state.generation(ReminderKind.LMS)
-            val messageGeneration = state.generation(ReminderKind.LMS_MESSAGE)
-            fun fresh(kind: ReminderKind) = !IosSystem.inDemo() && session.isCurrent() &&
-                state.lmsCurrent(kind, dueGeneration, messageGeneration)
-            val wantDue = current(ReminderKind.LMS)
-            val wantMessages = current(ReminderKind.LMS_MESSAGE)
-            val todos = if (wantDue) optionalReminderRead("作业") { reader.lmsTodos() } else null // l10n-ignore
-            val inbox = if (!wantMessages) null else optionalReminderRead("学堂消息") { // l10n-ignore
-                val enabled = { fresh(ReminderKind.LMS_MESSAGE) }
-                reminders.recentNotifications(enabled) { offset -> reader.lmsNotifications(offset, enabled) }
-            }
-            val visible = inbox?.let {
-                reminders.visibleMessages(it, wantDue, { fresh(ReminderKind.LMS_MESSAGE) }, reader::completedHomework)
-            }
-            val messages = buildList {
-                if (todos != null && fresh(ReminderKind.LMS)) {
-                    addAll(reminders.checkFilteredDue(todos, owner, dueGeneration,
-                        { fresh(ReminderKind.LMS) }, inbox.orEmpty(), reader::completedHomework))
-                }
-                if (visible != null && fresh(ReminderKind.LMS_MESSAGE)) addAll(reminders.checkMessages(visible, owner, messageGeneration))
-            }
-            for (message in messages) {
-                val kind = if (message.tag == ReminderMessage.LMS) ReminderKind.LMS else ReminderKind.LMS_MESSAGE
-                val delivered = IosNotify.post(message.toNotice()) { submit ->
-                    session.publishIfCurrent {
-                        if (!IosSystem.inDemo() && state.lmsCurrent(kind, dueGeneration, messageGeneration)) submit()
-                    }
-                }
-                reminders.onDelivery(message, delivered)
-            }
-            check(todos != null || inbox != null) { IosStrings.current.bgLmsNoResponse }
+            work.learningBatch(owner, ::owns) { _, due, messages, reminders ->
+                work.readLearning(
+                    owner, reminders, due, messages, reader::lmsTodos,
+                    { offset -> reader.lmsNotifications(offset, messages) }, reader::completedHomework,
+                ).also { check(it.todos != null || it.messages != null) { IosStrings.current.bgLmsNoResponse } }
+            }?.deliver(::send)
         }
 
         private suspend fun balance(reader: IosReminderReader) {
-            val (card, transactions) = reader.balance()
-            if (!current(ReminderKind.CAMPUS_CARD)) return
-            IosSystem.onCardBalance(workspace, card.balance, transactions)
-            CampusCardReminder(state).check(card.balance, card.pendingAmount, transactions, owner)?.let { send(it) }
+            work.collectBatch(CampusWatch.BALANCE, owner, ::owns, { null }, {
+                reader.balance().also { (card, transactions) ->
+                    if (current(ReminderKind.CAMPUS_CARD)) IosSystem.onCardBalance(workspace, card.balance, transactions)
+                }
+            })?.deliver(::send)
         }
 
         /** 已经在闸机签过、返过座的，把排好的提醒撤掉。 */
@@ -359,8 +335,7 @@ internal object IosRefreshRound {
     // ── 不用登录学校的两项 ──
 
     suspend fun schoolNotices(session: IosCampusSession?) {
-        val store = keyValueStore(NoticeWatchState.PREFS)
-        val state = NoticeWatchState(store)
+        val state = NoticeWatchState()
         if (!NoticeWatchSchedule.enabled(state)) return
         val publish: (() -> Unit) -> Unit = { block ->
             val unlessDemo = { if (!IosSystem.inDemo()) block() }
@@ -368,8 +343,6 @@ internal object IosRefreshRound {
         }
         NoticeWatchRefresh(
             state,
-            lastSync = { store.getLong(NOTICE_SYNCED, 0L) },
-            saveSync = { store.putLong(NOTICE_SYNCED, it) },
             // 首页的通知卡读这一份
             cardRevision = { iosNowMs().toString() },
         ).refresh(
@@ -378,8 +351,11 @@ internal object IosRefreshRound {
             post = { items -> InboxStore.post(items.map(OwnInbox::notice), session?.accountId) },
             published = { poll, _ ->
                 NoticePresentation.from(poll?.toPush.orEmpty())?.let { batch ->
+                    // 通知里不放网址，只放一次性的凭据；点开时按它取出原文，取不到就进通知列表
+                    val target = NoticeActions { Uuid.random().toString() }.prepare("xjtu://notification", batch)
+                    val saved = runCatching { NoticeHandoff.forOwner(session?.accountId).save(target) }.isSuccess
                     IosNotify.post(
-                        IosNotice("now:notice", batch.title, batch.lines.joinToString("\n"), "xjtu://notification", thread = "notice"),
+                        IosNotice("now:notice", batch.title, batch.lines.joinToString("\n"), if (saved) target.click else "xjtu://notification", thread = "notice"),
                         publish,
                     )
                 }

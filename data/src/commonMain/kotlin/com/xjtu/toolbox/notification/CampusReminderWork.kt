@@ -11,6 +11,7 @@ import com.xjtu.toolbox.lms.LmsNotificationGroups
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsTodo
 import com.xjtu.toolbox.lms.LmsNotification
+import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.card.CardInfo
@@ -23,7 +24,32 @@ import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.serialization.json.put
 import kotlin.time.Clock
 
-/** The network callback must finish and release its session before publication. */
+/**
+ * 一轮检查判出来、等着送出去的消息。各端逐条交给系统，再用 [settle] 回报结果：
+ * 送到了才推进「已提醒」，没送到的下次还有机会。
+ */
+class ReminderBatch internal constructor(
+    val messages: List<ReminderMessage>,
+    /** 账号、开关都还是检查开始时的样子。 */
+    internal val current: () -> Boolean,
+    /** 一轮里有几类提醒时，这一类的开关还开着。 */
+    internal val eligible: (ReminderMessage) -> Boolean = { true },
+    private val onResult: (ReminderMessage, Boolean) -> Unit,
+) {
+    fun settle(message: ReminderMessage, delivered: Boolean) = onResult(message, delivered)
+
+    /** 逐条发的端用它；编码成一包交给系统的见 [deliveryBatch]。 */
+    suspend fun deliver(send: suspend (ReminderMessage) -> Boolean) {
+        for (message in messages) if (current() && eligible(message)) settle(message, send(message))
+    }
+}
+
+/**
+ * 教务、学堂、成绩、余额四类后台检查的流程，鸿蒙和 iPhone 共用；什么时候跑、怎么登录、怎么弹通知归各端。
+ * 安卓和桌面的 `ReminderChecks` 在同步的发布锁里逐条投递、失败要抛给 WorkManager 重试，另走一条，判定规则是同一份。
+ *
+ * The network callback must finish and release its session before publication.
+ */
 class CampusReminderWork(private val state: ReminderState = ReminderState()) {
     fun plan(owner: String?) = CampusWatch.entries.map { it.registration(owner, state.enabledGenerations(it).isNotEmpty()) }
 
@@ -61,20 +87,7 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
                         page: suspend (Int, () -> Boolean) -> List<LmsNotification>,
                         lookup: suspend (Int) -> Set<Int>,
                     ): LearningReading {
-                        val observedAt = Clock.System.now()
-                        val rows = if (due()) optionalReminderRead { todos() } else null
-                        val notices = if (messages()) optionalReminderRead {
-                            val recent = reminders.recentNotifications(messages) { offset -> page(offset, messages) }
-                            reminders.visibleMessages(recent, due(), messages, lookup)
-                        } else null
-                        // 网络补查仍在这次会话内完成。发布时只使用结果，绝不跨会话保留查询对象。
-                        val items = if (rows != null && due()) {
-                            reminders.mergeDue(rows, owner, notices.orEmpty(), observedAt)
-                        } else null
-                        val completed = if (items != null && state.filterCompletedLms) {
-                            reminders.completedDue(items, due, lookup)
-                        } else emptySet()
-                        return LearningReading(rows, notices, completed, items)
+                        return readLearning(owner, reminders, due, messages, todos, { offset -> page(offset, messages) }, lookup)
                     }
                 })
             }
@@ -93,19 +106,46 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         quietDeadline: (ReminderMessage) -> Long? = { null },
         read: suspend (enabled: () -> Boolean) -> ScheduleReminderReading?,
     ): String {
-        val watch = CampusWatch.TIMETABLE
-        val generation = expectedGeneration ?: return ""
-        fun enabled() = state.enabledGeneration(watch.kind) == generation
-        fun current() = owns() && enabled()
-        if (!current()) return ""
+        // 开着应用时考试提醒已经按时刻交给系统，这里只补没交出去的：改了期、或者太久没打开过
+        val exams = ExamReminders(owner, state)
+        var due: ExamReminders.Due? = null
+        val batch = scheduleBatch(owner, owns, cache, holidays, expectedGeneration, planExams = { reading, items ->
+            val now = Clock.System.now().toEpochMilliseconds()
+            exams.observe(reading.term, items, reading.confirmed, now)
+            due = exams.due(now)
+            true
+        }, read = read) ?: return ""
+        val exam = due ?: return batch.encode(CampusWatch.TIMETABLE, attach, quietDeadline)
+        return ReminderBatch(batch.messages + exam.message, batch.current) { message, delivered ->
+            if (message !== exam.message) batch.settle(message, delivered)
+            else if (delivered) exams.delivered(exam, Clock.System.now().toEpochMilliseconds())
+        }.encode(CampusWatch.TIMETABLE, attach, quietDeadline)
+    }
+
+    /** [planExams] 收下刚取到的考试表并返回 true 时，临考提醒由那一端按时刻安排，这里不再判。 */
+    suspend fun scheduleBatch(
+        owner: String, owns: () -> Boolean,
+        cache: (() -> Boolean) -> ScheduleCacheStore,
+        holidays: (ScheduleCacheStore) -> Map<LocalDate, String>,
+        expectedGeneration: Int? = state.enabledGeneration(ReminderKind.SCHEDULE),
+        scheduleChanged: () -> Unit = {},
+        examsChanged: () -> Unit = {},
+        planExams: (ScheduleReminderReading, List<ExamItem>) -> Boolean = { _, _ -> false },
+        read: suspend (enabled: () -> Boolean) -> ScheduleReminderReading?,
+    ): ReminderBatch? {
+        val generation = expectedGeneration ?: return null
+        fun current() = owns() && state.enabledGeneration(ReminderKind.SCHEDULE) == generation
+        if (!current()) return null
         // 会话创建前也要验证派发时的激活时间，避免切出又切回同一账号后旧任务重新登录。
-        val reading = read(::current) ?: return ""
+        val reading = read(::current) ?: return null
         currentCoroutineContext().ensureActive()
-        if (!current()) return ""
+        if (!current()) return null
         val store = cache(::current)
         val reminders = ScheduleReminder(state)
-        val messages = reminders.check(reading, owner, store, ::current, { holidays(store) })
-        return deliveryBatch(watch, messages, ::current, attach, quietDeadline = quietDeadline) { message, delivered ->
+        val messages = reminders.check(reading, owner, store, ::current, { holidays(store) }, scheduleChanged, examsChanged) {
+            planExams(reading, it)
+        }
+        return ReminderBatch(messages, ::current) { message, delivered ->
             if (delivered) reminders.delivered(message) else reminders.undelivered(message, owner)
         }
     }
@@ -123,7 +163,39 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         subscriptions: Map<ReminderKind, Int> = state.enabledGenerations(CampusWatch.LEARNING),
         quietDeadline: (ReminderMessage) -> Long? = { null },
         read: suspend (enabled: () -> Boolean, due: () -> Boolean, messages: () -> Boolean, reminders: LmsReminder) -> LearningReading?,
-    ): String {
+    ): String = learningBatch(owner, owns, subscriptions, read)?.encode(CampusWatch.LEARNING, attach, quietDeadline).orEmpty()
+
+    /** 学堂待办和消息读一轮：各听各的开关，一项失败不影响另一项。 */
+    suspend fun readLearning(
+        owner: String,
+        reminders: LmsReminder,
+        due: () -> Boolean,
+        messages: () -> Boolean,
+        todos: suspend () -> List<LmsTodo>,
+        page: suspend (offset: Int) -> List<LmsNotification>,
+        lookup: suspend (Int) -> Set<Int>,
+    ): LearningReading {
+        val observedAt = Clock.System.now()
+        val rows = if (due()) optionalReminderRead { todos() } else null
+        val notices = if (messages()) optionalReminderRead {
+            val recent = reminders.recentNotifications(messages, page)
+            reminders.visibleMessages(recent, due(), messages, lookup)
+        } else null
+        // 网络补查仍在这次会话内完成。发布时只使用结果，绝不跨会话保留查询对象。
+        val items = if (rows != null && due()) {
+            reminders.mergeDue(rows, owner, notices.orEmpty(), observedAt)
+        } else null
+        val completed = if (items != null && state.filterCompletedLms) {
+            reminders.completedDue(items, due, lookup)
+        } else emptySet()
+        return LearningReading(rows, notices, completed, items)
+    }
+
+    suspend fun learningBatch(
+        owner: String, owns: () -> Boolean,
+        subscriptions: Map<ReminderKind, Int> = state.enabledGenerations(CampusWatch.LEARNING),
+        read: suspend (enabled: () -> Boolean, due: () -> Boolean, messages: () -> Boolean, reminders: LmsReminder) -> LearningReading?,
+    ): ReminderBatch? {
         val due = subscriptions[ReminderKind.LMS]
         val messages = subscriptions[ReminderKind.LMS_MESSAGE]
         fun dueEnabled() = due != null && state.enabledGeneration(ReminderKind.LMS) == due
@@ -131,9 +203,10 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         fun current() = owns() && (dueEnabled() || messagesEnabled())
         fun canReadDue() = due != null && owns() && dueEnabled()
         fun canReadMessages() = messages != null && owns() && messagesEnabled()
-        if (!current()) return ""
+        if (!current()) return null
         val reminders = LmsReminder(state)
-        val reading = read(::current, ::canReadDue, ::canReadMessages, reminders) ?: return ""
+        val dueAtStart = canReadDue()
+        val reading = read(::current, ::canReadDue, ::canReadMessages, reminders) ?: return null
         currentCoroutineContext().ensureActive()
         val output = buildList {
             if (reading.todos != null && canReadDue()) {
@@ -141,17 +214,20 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
                 val items = reading.dueItems ?: reminders.mergeDue(reading.todos, owner, reading.messages.orEmpty())
                 addAll(reminders.publishDue(items, owner, due, reading.completed))
             }
-            if (reading.messages != null && canReadMessages())
-                addAll(reminders.checkMessages(reading.messages, owner, messages))
+            if (reading.messages != null && canReadMessages()) {
+                // 读的时候截止提醒还开着，学校的截止消息没查过交没交；中途关掉的，这几条留到下一轮查过再说
+                val checked = if (dueAtStart && !dueEnabled()) reading.messages.filter { it.type != "homework_expiring" } else reading.messages
+                addAll(reminders.checkMessages(checked, owner, messages))
+            }
         }
         // 共用一次登录，但某类提醒关闭或重新开启只会使该类原有回执失效。
-        return deliveryBatch(CampusWatch.LEARNING, output, ::current, attach, eligible = {
+        return ReminderBatch(output, ::current, eligible = {
             when (it.tag) {
                 ReminderMessage.LMS -> dueEnabled()
                 ReminderMessage.LMS_MESSAGE -> messagesEnabled()
                 else -> false
             }
-        }, quietDeadline = quietDeadline, onResult = reminders::onDelivery)
+        }, onResult = reminders::onDelivery)
     }
 
     suspend fun collect(
@@ -163,11 +239,21 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         attach: (((Int, Boolean?) -> Boolean) -> Unit)? = null,
         expectedGeneration: Int? = state.enabledGeneration(watch.kind),
         quietDeadline: (ReminderMessage) -> Long? = { null },
-    ): String {
-        val generation = expectedGeneration ?: return ""
+    ): String = collectBatch(watch, owner, ownsAccount, grades, balance, expectedGeneration)?.encode(watch, attach, quietDeadline).orEmpty()
+
+    /** 成绩或余额一轮；没有要提醒的是 null。 */
+    suspend fun collectBatch(
+        watch: CampusWatch,
+        owner: String,
+        ownsAccount: () -> Boolean,
+        grades: suspend (enabled: () -> Boolean) -> List<TermScore>?,
+        balance: suspend (enabled: () -> Boolean) -> Pair<CardInfo, List<Transaction>>?,
+        expectedGeneration: Int? = state.enabledGeneration(watch.kind),
+    ): ReminderBatch? {
+        val generation = expectedGeneration ?: return null
         fun enabled() = state.enabledGeneration(watch.kind) == generation
         fun current() = ownsAccount() && enabled()
-        if (!watch.registration(owner, enabled()).enabled) return ""
+        if (!watch.registration(owner, enabled()).enabled) return null
         var freshCount = 0
         val message = when (watch) {
             CampusWatch.GRADES -> watch.check(::current, { grades(::current) }) { terms ->
@@ -178,9 +264,9 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
                     CampusCardReminder(state).check(card.balance, card.pendingAmount, transactions, owner, generation)
                 }
             }
-            else -> return ""
-        } ?: return ""
-        return deliveryBatch(watch, listOf(message), ::current, attach, quietDeadline = quietDeadline) { _, delivered ->
+            else -> return null
+        } ?: return null
+        return ReminderBatch(listOf(message), ::current) { _, delivered ->
             if (!delivered && freshCount > 0) GradeCursorStore.addPending(freshCount, owner)
         }
     }
@@ -200,6 +286,10 @@ private fun CampusWatch.topicId(message: ReminderMessage) = when (message.tag) {
     ReminderMessage.LMS_MESSAGE -> noticeId + 1 + LmsNotificationGroups.ALL.indexOfFirst { it.key == message.key }
     else -> noticeId
 }
+
+private fun ReminderBatch.encode(
+    watch: CampusWatch, attach: (((Int, Boolean?) -> Boolean) -> Unit)?, quietDeadline: (ReminderMessage) -> Long?,
+): String = deliveryBatch(watch, messages, current, attach, eligible, quietDeadline = quietDeadline, onResult = ::settle)
 
 /** A receipt is one-use and scoped to this invocation and owner. */
 internal fun deliveryBatch(

@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ScheduleProxyReminderPlanTest {
@@ -100,5 +101,16 @@ class ScheduleProxyReminderPlanTest {
         assertTrue(rings.all { it.triggerAtMs <= early + ScheduleProxyReminderPlan.HORIZON_MS })
         val acrossRefreshes = (rings.map { it.triggerAtMs } + planned.map { it.deadlineMs }).distinct()
         assertEquals(listOf(firstAlert) + planned.map { it.deadlineMs }, acrossRefreshes)
+    }
+
+    @Test fun onlyDeadlinesLiveInTheSystemCountAsHandedOver() {
+        assertEquals(setOf(1_800_000_060_000L), ScheduleProxyReminderPlan.liveDeadlines(
+            """{"scheduled":1,"cancelled":0,"limited":true,"retry":false,"live":[1800000060000]}""",
+        ))
+        assertEquals(emptySet(), ScheduleProxyReminderPlan.liveDeadlines(
+            """{"scheduled":0,"cancelled":1,"limited":true,"retry":false,"live":[]}""",
+        ))
+        for (reply in listOf("", "unsupported", "{}", """{"scheduled":0,"cancelled":0,"limited":false,"retry":true}"""))
+            assertNull(ScheduleProxyReminderPlan.liveDeadlines(reply), reply)
     }
 }
