@@ -120,14 +120,6 @@ internal fun <V> KeyValueStore.syncSnapshot(decode: (String, String) -> V): Map<
         }
     }
 
-/** Only infer a numeric type when writing it back reproduces the exact stored text. */
-internal fun syncScalar(raw: String): Any =
-    raw.toBooleanStrictOrNull()
-        ?: raw.toIntOrNull()?.takeIf { it.toString() == raw }
-        ?: raw.toLongOrNull()?.takeIf { it.toString() == raw }
-        ?: raw.toFloatOrNull()?.takeIf { it.isFinite() && it.toString() == raw }
-        ?: raw
-
 internal inline fun <T> attemptUnlessCancelled(block: () -> T): Result<T> = try {
     Result.success(block())
 } catch (cancelled: CancellationException) {
