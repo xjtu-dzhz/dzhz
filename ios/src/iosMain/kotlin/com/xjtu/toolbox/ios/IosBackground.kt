@@ -273,11 +273,10 @@ internal object IosRefreshRound {
         private fun owns() = !IosSystem.inDemo() && session.isCurrent()
 
         private suspend fun timetable(reader: IosReminderReader) {
-            var timetableChanged = false
             work.scheduleBatch(
                 owner, ::owns, cache = { workspace.cache },
                 holidays = { workspace.holidays.peekCached(it) },
-                scheduleChanged = { changed = true; timetableChanged = true },
+                scheduleChanged = { changed = true },
                 examsChanged = { changed = true },
                 // 临考提醒按时刻提前排给系统，这里只更新依据，结束时重排
                 planExams = { reading, exams ->
@@ -290,8 +289,8 @@ internal object IosRefreshRound {
                     check(it.schedule != null || it.exams != null) { IosStrings.current.bgScheduleExamsMissing }
                 }
             }?.deliver(::send)
-            // 开了自动同步的，不用等他打开日程页，系统日历跟着改
-            if (timetableChanged) TermCalendarAutoSync.run(owner, workspace.cache, IosCalendar.source, Dispatchers.IO, ::owns)
+            // 开了自动同步的，不用等打开日程页，系统日历跟着改。没变化时不写；每轮都核对，上次写到一半断了的这次补上
+            TermCalendarAutoSync.run(owner, workspace.cache, IosCalendar.source, Dispatchers.IO, ::owns)
         }
 
         private suspend fun grades(reader: IosReminderReader) {
@@ -354,9 +353,9 @@ internal object IosRefreshRound {
                 NoticePresentation.from(poll?.toPush.orEmpty())?.let { batch ->
                     // 通知里不放网址，只放一次性的凭据；点开时按它取出原文，取不到就进通知列表
                     val target = NoticeActions { Uuid.random().toString() }.prepare("xjtu://notification", batch)
-                    NoticeHandoff.forOwner(session?.accountId).save(target)
+                    val saved = runCatching { NoticeHandoff.forOwner(session?.accountId).save(target) }.isSuccess
                     IosNotify.post(
-                        IosNotice("now:notice", batch.title, batch.lines.joinToString("\n"), target.click, thread = "notice"),
+                        IosNotice("now:notice", batch.title, batch.lines.joinToString("\n"), if (saved) target.click else "xjtu://notification", thread = "notice"),
                         publish,
                     )
                 }

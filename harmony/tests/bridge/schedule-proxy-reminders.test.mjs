@@ -124,7 +124,7 @@ test('cancels live proxy reminders when notifications are disabled and skips pas
     reminderReq: { notificationId: 0x810000, groupId: 'sched-proxy-' + keyOf(1) + '-' + (now + 60_000), title: 'T', content: 'C' },
   }
   const disabled = setup({ now, allowed: false, initialRows: [existing] })
-  assert.deepEqual(await disabled.sync([makeItem(0, now)]), { scheduled: 0, cancelled: 1, limited: false, retry: false })
+  assert.deepEqual(await disabled.sync([makeItem(0, now)]), { scheduled: 0, cancelled: 1, limited: true, retry: false })
   assert.equal(disabled.published.length, 0)
 
   const pastHost = setup({ now })

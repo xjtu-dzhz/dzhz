@@ -245,6 +245,7 @@ class ExamReminderPlanTest {
         val reminders = ExamReminders("handed", state)
         val opened = at("2026-12-19T10:00")
         reminders.observe("2026-2027-1", listOf(math), confirmed = true, now = opened)
+        reminders.delivered(assertNotNull(reminders.due(opened)), opened)
         reminders.handedOver(setOf(at("2026-12-21T20:00")), opened)
         assertNull(reminders.due(at("2026-12-21T20:10")))
         // 开考前一小时那次没交出去
@@ -258,5 +259,29 @@ class ExamReminderPlanTest {
         val moved = exam("高等数学", "2026-12-23", "09:00-11:00")
         reminders.observe("2026-2027-1", listOf(moved), confirmed = true, now = last)
         assertNotNull(reminders.due(last))
+    }
+
+    @Test
+    fun `交出去又被撤掉的由后台补 已经响过的不补`() {
+        val math = exam("高等数学", "2026-12-22", "09:00-11:00")
+        val reminders = ExamReminders("revoked", state)
+        val opened = at("2026-12-19T08:00")
+        val rings = setOf(at("2026-12-19T09:00"), at("2026-12-21T20:00"))
+        reminders.observe("2026-2027-1", listOf(math), confirmed = true, now = opened)
+        reminders.handedOver(rings, opened)
+        // 第一次响过以后，重新登记没成功
+        reminders.handedOver(emptySet(), at("2026-12-20T10:00"))
+        assertNull(reminders.due(at("2026-12-20T10:10")))
+        assertNotNull(reminders.due(at("2026-12-21T20:10")))
+    }
+
+    @Test
+    fun `没交给系统就过去的那次由后台补`() {
+        val math = exam("高等数学", "2026-12-22", "09:00-11:00")
+        val reminders = ExamReminders("missed", state)
+        val opened = at("2026-12-19T09:30")
+        reminders.observe("2026-2027-1", listOf(math), confirmed = true, now = opened)
+        reminders.handedOver(setOf(at("2026-12-21T20:00")), opened)
+        assertNotNull(reminders.due(opened))
     }
 }

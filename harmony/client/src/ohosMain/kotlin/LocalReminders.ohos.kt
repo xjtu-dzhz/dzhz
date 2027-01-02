@@ -100,6 +100,10 @@ internal fun revokeLocalReminders() {
     Host.post("scheduleNoticeCancel", com.xjtu.toolbox.notification.LibraryReminderDeadline.NOTICE_ID.toString())
     Host.post("localReminderSync", "", "[]")
     Host.post("scheduleProxyReminderSync", "", "[]")
+    // 此时还是换之前的账号：它交给系统的考试提醒撤掉了，换回来以后由后台补
+    mobileAccounts.state.value.active?.accountId?.let { previous ->
+        com.xjtu.toolbox.notification.ExamReminders(previous).handedOver(emptySet(), kotlin.time.Clock.System.now().toEpochMilliseconds())
+    }
     com.xjtu.toolbox.notification.CampusWatch.entries.flatMap { watch -> watch.kinds.flatMap(watch::notificationIds) }.forEach {
         Host.post("scheduleNoticeCancel", it.toString())
     }

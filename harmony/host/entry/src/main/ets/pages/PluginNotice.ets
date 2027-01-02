@@ -681,6 +681,8 @@ async function replaceScheduleProxy(
       return result
     }
   }
+  // 通知关着就一条都排不上，不能当作已收下
+  if (snapshot.size > 0 && !allowed) result.limited = true
   const activeSnapshot = allowed ? snapshot : new Map<number, ScheduleProxyReminder>()
   let quota = false
   try {

@@ -206,8 +206,8 @@ private suspend fun syncExamReminders(workspace: KtorWorkspace) {
     val handed = workspace.scheduleNotifications.syncExamReminders(
         exams = plan.second, nowMs = now, enabled = plan.first, current = workspace::isCurrent,
     )
-    // 系统到点自己响，后台检查就不再发一遍
-    if (handed.isNotEmpty()) withContext(Dispatchers.IO) {
+    // 系统到点自己响，后台检查就不再发一遍；没收下的也要记，之前交出去的可能已被撤掉
+    withContext(Dispatchers.IO) {
         workspace.publishIfCurrent { ExamReminders(workspace.accountId).handedOver(handed, now) }
     }
 }

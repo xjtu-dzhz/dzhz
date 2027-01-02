@@ -8,7 +8,7 @@ import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
-import com.xjtu.toolbox.notification.LibraryReminderWorker
+import com.xjtu.toolbox.notification.LibraryReminderPlan
 import com.xjtu.toolbox.notification.ReminderNotifier
 import com.xjtu.toolbox.notification.libraryActionVerb
 import com.xjtu.toolbox.platform.showBriefMessage

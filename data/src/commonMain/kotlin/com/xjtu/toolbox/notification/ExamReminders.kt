@@ -6,13 +6,14 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlinx.serialization.Serializable
 
-/** 一个账号的考试提醒依据。[rung] 是响过的编号；[withdrawn] 是教务切过去又退回来的学期，页面缓存里可能还留着它的空表。 */
+/** 一个账号的考试提醒依据。[rung] 是响过的编号；[handed] 是已交给系统、到点由它响的编号和时刻；[withdrawn] 是教务切过去又退回来的学期，页面缓存里可能还留着它的空表。 */
 @Serializable
 internal data class ExamPlanRecord(
     val term: String = "",
     val exams: List<ExamItem> = emptyList(),
     val rung: Set<String> = emptySet(),
     val withdrawn: String = "",
+    val handed: Map<String, Long> = emptyMap(),
 ) {
     /**
      * 教务刚给的 [newTerm] 考试表。学校接口偶尔返回空表，同学期的空表不顶掉已有的：宁可多提醒，不能漏。
@@ -62,7 +63,7 @@ class ExamReminders(private val account: String, private val state: ReminderStat
     val exams: List<ExamItem> get() = state.examPlan(account).exams
 
     fun notices(now: Long): List<ExamReminderPlan.Notice> =
-        state.examPlan(account).let { ExamReminderPlan.notices(it.exams, it.rung, now) }
+        state.examPlan(account).let { ExamReminderPlan.notices(it.exams, it.rung + it.handed.keys, now) }
 
     /** 下次该醒的时刻；到点没发出去的隔 [retryMs] 再试。 */
     fun nextAt(now: Long, retryMs: Long = ExamReminderPlan.RETRY_MS): Long? =
@@ -85,9 +86,15 @@ class ExamReminders(private val account: String, private val state: ReminderStat
 
     fun delivered(due: Due, now: Long) = update(now) { it.copy(rung = it.rung + due.keys) }
 
-    /** 系统已经收下 [rings] 这几个时刻的提醒，到点它自己响：连同已经过去的都算响过，后台不再补发。 */
+    /**
+     * 系统里现在排着的只有 [rings] 这几个时刻，到点它自己响，后台不再补发；没收下、被撤掉的传空，留给后台补。
+     * 上次交出去、时刻已过的算响过。
+     */
     fun handedOver(rings: Set<Long>, now: Long) = update(now) { plan ->
-        plan.copy(rung = plan.rung + ExamReminderPlan.rings(plan.exams).filter { it.at <= now || it.at in rings }.flatMap { it.keys })
+        plan.copy(
+            rung = plan.rung + plan.handed.filterValues { it <= now }.keys,
+            handed = ExamReminderPlan.rings(plan.exams).filter { it.at in rings }.flatMap { ring -> ring.keys.map { it to ring.at } }.toMap(),
+        )
     }
 
     private fun update(now: Long, change: (ExamPlanRecord) -> ExamPlanRecord) = state.updateExamPlan(account) { old, seen ->
