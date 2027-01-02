@@ -786,7 +786,7 @@ fun SettingsScreen(
                     CHANGELOG_PAGE -> SettingsSubPage(title = strings.changelogTitle, onBack = close) { ChangelogBody(host.changelog) }
                     EULA_PAGE -> SettingsSubPage(title = strings.eulaTitle, onBack = close) {
                         BuildNotice(LocalBuildNotices.current.eula, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                        com.xjtu.toolbox.legal.Eula.Body(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                        com.xjtu.toolbox.legal.LegalSummary(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                     STORY_PAGE -> SettingsSubPage(title = strings.storyTitle, onBack = close) { host.projectStoryPage?.invoke() }
                     JOIN_US_PAGE -> SettingsSubPage(title = strings.joinUsTitle, onBack = close) { host.joinUsPage?.invoke() }

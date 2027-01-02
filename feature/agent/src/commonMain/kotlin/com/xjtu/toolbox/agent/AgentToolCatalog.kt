@@ -104,7 +104,7 @@ fun agentToolDefinitions(
             "limit" to agentIntProp("条数，默认 10，上限 20。"),
         )))
     arr.add(agentTool("advisor_contact",
-        "我的辅导员、班主任的电话和办公室（来自学籍档案）。",
+        "我的辅导员、班主任的姓名、电话和办公室（来自学籍档案）。",
         agentParams()))
     arr.add(agentTool("preference",
         "本机长期记住的用户偏好与个人信息：列出、写入、改名或删除，返回改后的完整清单。" +

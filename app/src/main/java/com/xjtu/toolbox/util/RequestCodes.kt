@@ -15,9 +15,11 @@ object RequestCodes {
     const val NOTICE_WIDGET = 1200
     /** + 行号（< WidgetScale.MAX_ROWS = 10）。 */
     const val NOTICE_WIDGET_ROW = 1210
+    const val NOTICE_WIDGET_SCROLL = 1230
     const val TODO_WIDGET = 1300
     /** + 行号（< WidgetScale.MAX_ROWS = 10）。 */
     const val TODO_WIDGET_ROW = 1310
+    const val TODO_WIDGET_SCROLL = 1330
     const val STACK_WIDGET_OPEN = 1400
     const val STACK_WIDGET_CONFIG = 1401
     /**

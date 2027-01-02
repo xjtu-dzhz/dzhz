@@ -184,6 +184,8 @@ class MainActivity : AppWindowActivity() {
 
     /** 外部深链与阅读入口一律只填草稿；内部路由 extra 仅信任不导出的 [INTERNAL_LAUNCH_ALIAS]。 */
     private fun consumeLaunchIntent(intent: Intent?) {
+        // 小组件列表里点的一行：桌面填进来的别的参数一概不要，按查到的地址重新走一遍
+        com.xjtu.toolbox.widget.WidgetRowList.routeOf(this, intent)?.let { return consumeLaunchIntent(internalLaunchIntent(this, it)) }
         if (handleExternalBrowserBounce(intent)) return
         com.xjtu.toolbox.main.ExternalBrowserReturnBar.clear()
         incomingImages?.cancel()

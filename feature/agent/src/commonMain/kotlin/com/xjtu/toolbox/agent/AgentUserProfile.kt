@@ -6,7 +6,7 @@ import com.xjtu.toolbox.hello.HelloProfile
 
 /**
  * 首条系统提示里的用户画像，各端共用。每段新对话都会发给模型服务商：
- * 不写真实姓名和学号，[studentId] 只在本机用来算入学年和生源地；辅导员、班主任只写名字，电话和办公室用工具查。
+ * 不写真实姓名和学号，[studentId] 只在本机用来算入学年和生源地；辅导员、班主任用 `advisor_contact` 查。
  *
  * @param callName 用户选的称呼，空串不写
  * @param campus 常用校区
@@ -37,8 +37,6 @@ fun agentUserProfile(
     line("专业", profile?.professionName)
     line("班级", profile?.className)
     line("常用校区", campus)
-    line("辅导员", profile?.counselorName)
-    line("班主任", profile?.classTeacherName)
 }.joinToString("\n")
 
 /** 年级和学期算好再写，模型自己从入学年推最容易错在跨年和春季学期。算不出年级时只写学期。 */

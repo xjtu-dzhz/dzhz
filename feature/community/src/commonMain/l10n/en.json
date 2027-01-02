@@ -208,7 +208,7 @@
   "list_separator": ", ",
   "prompt_version_title": "How's v{version} working for you?",
   "prompt_received_toast": "Received — thanks for your feedback!",
-  "feedback_public_warning": "Feedback is shown publicly; avoid sharing personal info.",
+  "feedback_public_warning": "Selected feedback is public; omit personal info.",
   "prompt_need_detail_label": "Which page & what happened",
   "prompt_note_optional_label": "Note (optional)",
   "prompt_need_detail_error": "Please describe the page and action",

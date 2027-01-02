@@ -340,7 +340,7 @@ class GuestSmokeTest(unittest.TestCase):
     def test_first_launch_never_accepts_agreement(self):
         for platform in ('android', 'harmony'):
             with self.subTest(platform=platform):
-                eula = ('用户协议与免责声明', '我已阅读并同意')
+                eula = ('用户协议与隐私政策', '我已阅读并同意')
                 emulator = self.exercise(platform, {'home': eula}, launch_flag='--first-launch')
                 self.assertEqual(emulator.actions, [])
 
