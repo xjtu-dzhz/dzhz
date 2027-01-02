@@ -77,7 +77,7 @@ fun CampusCardSnapshot.withTransactions(
         )
     val fetched = transactions.mapTo(HashSet()) { it.uniqueKey() }
     val kept = this.transactions.notCoveredBy(transactions, to)
-    val dropped = this.transactions.map { it.uniqueKey() } - kept.mapTo(HashSet()) { it.uniqueKey() }
+    val dropped = this.transactions.map { it.uniqueKey() } - kept.mapTo(HashSet()) { it.uniqueKey() } - fetched
     return copy(
         // 首页按「最新的在前」取最近几笔
         transactions = (transactions + kept).sortedWith(NEWEST_FIRST),

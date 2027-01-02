@@ -25,6 +25,7 @@ class CampusCardSnapshotMergeTest {
             merged.transactions.map { it.time },
             "最新的在前，不重复",
         )
+        assertEquals(emptyMap(), merged.replaced, "学校照样给的不算换掉")
         assertEquals(held.cardInfo, merged.cardInfo)
         assertEquals(1_000L, merged.savedAt)
     }
