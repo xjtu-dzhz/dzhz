@@ -42,7 +42,6 @@ import com.xjtu.toolbox.jwapp.AppJwappScoreSource
 import com.xjtu.toolbox.pay.PaymentCodeApi
 import com.xjtu.toolbox.pay.PaymentCodeSource
 import com.xjtu.toolbox.profile.StudentInfoDoc
-import com.xjtu.toolbox.profile.studentInfoDoc
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.CourseLinkAccess
@@ -249,7 +248,7 @@ internal fun KtorAccounts.emptyRooms(
 )
 
 internal suspend fun CampusSession.studentInfo(interactive: Boolean = false): StudentInfoDoc? =
-    studentInfoDoc(SsProfileApi(channel(LoginType.SS, interactive = interactive)).load(SsProfileApi.Part.entries))
+    SsProfileApi(channel(LoginType.SS, interactive = interactive)).load()
 
 internal suspend fun KtorAccounts.studentInfo(epoch: Long): StudentInfoDoc? =
     withAccount(epoch) { it.studentInfo() }

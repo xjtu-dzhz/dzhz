@@ -1,9 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.hello.HelloProfile
-import com.xjtu.toolbox.profile.StudentFieldLevel
 import com.xjtu.toolbox.profile.StudentInfoDoc
-import com.xjtu.toolbox.profile.StudentInfoPrivacy
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,7 +21,7 @@ internal object PublicStudentInfoQuery {
         "校区" to { it.campusName },
         "年级" to { it.grade.takeIf { year -> year > 0 }?.toString().orEmpty() },
         "学制" to { it.schoolingLen.takeIf { years -> years > 0 }?.let { years -> "${years}年" }.orEmpty() },
-    ).filterKeys { StudentInfoPrivacy.levelOf(it) == StudentFieldLevel.PUBLIC }
+    )
 
     val definition = agentTool(
         NAME, "从当前账号的本机缓存读取指定的公开学籍字段：${fields.keys.joinToString("、")}。不联网刷新。",
@@ -46,12 +44,11 @@ internal object PublicStudentInfoQuery {
         // Never combine two snapshots. The public cache also includes names, IDs and advisor contacts.
         val basic = if (profile != null) emptyList() else {
             val doc = fallback?.invoke() ?: return ToolReply.failed(NAME, "profile_unavailable")
-            doc.parts.filterNot { it.restricted }.flatMap { it.rows.flatten() }
-                .filter { it.level == StudentFieldLevel.PUBLIC && it.caption.trim() in names }
+            doc.public.filter { it.caption in names }
         }
         return names.mapNotNull { name ->
             val value = if (profile != null) fields.getValue(name)(profile)
-                else basic.firstOrNull { it.caption.trim() == name && it.value.isNotBlank() }?.value
+                else basic.firstOrNull { it.caption == name && it.value.isNotBlank() }?.value
             value?.trim()?.takeIf { it.isNotEmpty() }?.let { "$name：$it" }
         }.joinToString("\n").ifEmpty { ToolReply.empty(NAME) }
     }

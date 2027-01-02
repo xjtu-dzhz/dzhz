@@ -75,7 +75,6 @@ import com.xjtu.toolbox.plugin.MobilePluginHost
 import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.plugin.PluginWebTarget
 import com.xjtu.toolbox.plugin.VerifiedWebUiScript
-import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
@@ -240,6 +239,9 @@ internal interface KtorGameSurfaceHandle {
 
 internal interface KtorGameBridge {
     fun setAudioForeground(active: Boolean)
+    fun acquireAudioPage() = setAudioForeground(true)
+    fun releaseAudioPage() = setAudioForeground(false)
+    fun setAudioAppForeground(foreground: Boolean) {}
     /** 见 [com.xjtu.toolbox.game.net.MobileOnlineLobby] 的 `grantOnce`。 */
     val bluetoothGrantOnce: Boolean get() = false
     fun createBleGatt(): KtorBleTransportHandle
@@ -519,8 +521,6 @@ internal interface KtorMobilePlatform {
     fun currentLaunchGeneration(): Long
     fun markLaunchRestored(epoch: Long)
     fun acquireWindowBrightness(): () -> Unit
-    fun acquireWindowPrivacy(): () -> Unit = {}
-    suspend fun verifyDevice(title: String, description: String): DeviceVerificationResult
     suspend fun foregroundFix(radius: Int): Pair<Double, Double>?
     suspend fun pickSystemPhotos(maxCount: Int, maxEdge: Int = 0): List<ByteArray>
     fun decodeCampusText(bytes: ByteArray): String

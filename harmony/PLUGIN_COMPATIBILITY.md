@@ -240,7 +240,7 @@ ZIP 只读取单磁盘 ZIP32 中未加密的存储和 Deflate 条目。读取使
 
 以下通用桥已存在于 `Index.ets` / `ohosMain`，因涉及隐私、系统配额、高危硬件或主应用专属体验，**禁止直接暴露给第三方 JS/DEX 插件**（仅限宿主内置功能或 L3 原生壳按需承接）：
 
-- **账号与安全类**：`verifyDevice`（生物识别）、`deviceInstallId` / `AnonymousId`、主应用 `KeyValueStore` / `FileSyncStorage`（WebDAV 全库同步）、`marketCheck` / `marketUpdate`。
+- **账号与安全类**：`deviceInstallId` / `AnonymousId`、主应用 `KeyValueStore` / `FileSyncStorage`（WebDAV 全库同步）、`marketCheck` / `marketUpdate`。
 - **高敏权限与后台类**：`calendarRead*` / `calendarSyncWrite`（读全量日历/批量写日历）、`cameraStream`（实时相机流）、`foregroundFix` / `WebLocationLease` / `SportsBgLocation`（定位与后台定位长时任务）、`ble*` / `nearLink*`（蓝牙/星闪）、`deferredSchedule`（2 小时周期后台进程）。
 - **宿主专属界面与系统入口**：`updateForms`（7 个桌面服务卡片）、`shortcutsSync`（动态快捷方式）、`WindowSnapshot` / `PageSnapshot`（整页截屏）、`gameSurface` / `video*` / `report*`（小游戏/回放/学期报告专用通道）、`web*` 宿主级免密浏览器会话。
 

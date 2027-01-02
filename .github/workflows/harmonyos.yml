@@ -23,12 +23,19 @@ on:
         default: true
   workflow_call:
     inputs:
+      # Releases pass both. Empty means a build that is not published, such as the cache warm-up.
       app_version:
-        required: true
+        required: false
         type: string
+        default: ''
       app_version_code:
-        required: true
+        required: false
         type: string
+        default: ''
+      build_mode:
+        required: false
+        type: string
+        default: release
       publish_hapstore:
         required: false
         type: boolean
@@ -152,16 +159,32 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
-      - name: Cache Kotlin/Native toolchain
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          # The pinned plugins are cached below under one key. Saving the whole Gradle home too would store them twice.
+          cache-disabled: true
+      # A PR can read its base branch's caches, but not another PR's. harmonyos-cache.yml fills them on dev,
+      # so PRs build without the CPF Maven repository, which GitHub runners often cannot reach.
+      # PRs do not save the large ones: a few 2 GB copies used to evict everything else from the 10 GB quota.
+      - name: Restore Kotlin/Native toolchain
+        id: konan
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/dzhz-cpf/*.tar.gz
             ~/.konan/dependencies
           key: harmony-konan-${{ hashFiles('harmony/tools/ui-deps.sh') }}
-      - name: Cache pinned JARs and team Maven dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Gradle plugins and modules
+        id: modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-2.1
+            ~/.gradle/caches/modules-2/metadata-*
+          key: harmony-modules-${{ hashFiles('harmony/**/*.gradle.kts', 'harmony/gradle.properties', 'harmony/tools/ui-deps.sh') }}
+          restore-keys: |
+            harmony-modules-
+      - name: Restore pinned JARs and team Maven dependencies
+        id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             harmony/.deps/*.jar
@@ -184,7 +207,7 @@ jobs:
         run: bash harmony/tools/sdk.sh
       # Save before build.sh runs packaging tools that may write into the SDK directory.
       - name: Save HarmonyOS SDK cache
-        if: steps.sdk.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.sdk.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/dzhz-sdk
@@ -192,7 +215,7 @@ jobs:
       - name: Select ARM64 build mode
         id: mode
         run: |
-          if [[ "${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_mode == 'debug' && inputs.publish_hapstore != true) }}" == "true" ]]; then
+          if [[ "${{ github.event_name == 'pull_request' || (inputs.build_mode == 'debug' && !inputs.app_version && inputs.publish_hapstore != true) }}" == "true" ]]; then
             echo "build_type=debug" >> "$GITHUB_OUTPUT"
             echo "hvigor_mode=debug" >> "$GITHUB_OUTPUT"
           else
@@ -204,6 +227,50 @@ jobs:
           DZHZ_BUILD_TYPE: ${{ steps.mode.outputs.build_type }}
           DZHZ_HVIGOR_MODE: ${{ steps.mode.outputs.hvigor_mode }}
         run: harmony/tools/build.sh --skip-tests "$ABI"
+      # These take the longest to rebuild and are complete before the app is compiled, so keep them even if it fails.
+      # The first team library is published only after the compiler has fetched its whole toolchain, LLVM included.
+      - name: Check which dependencies are complete
+        id: built
+        if: always()
+        run: |
+          if grep -q 'PASS Team Maven dependencies' "harmony/build/logs/$ABI.log"; then echo "deps=true" >> "$GITHUB_OUTPUT"; fi
+          if compgen -G 'harmony/.deps/team-maven/io/github/xjtu-dzhz/material-color-utilities-ohosarm64/*/*.pom' >/dev/null; then
+            echo "toolchain=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save pinned JARs and team Maven dependencies
+        if: always() && steps.deps.outputs.cache-hit != 'true' && steps.built.outputs.deps == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            harmony/.deps/*.jar
+            harmony/.deps/team-maven
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      # If the team libraries came from the cache, only a finished build proves that the toolchain is complete.
+      - name: Save Kotlin/Native toolchain
+        if: github.event_name != 'pull_request' && steps.konan.outputs.cache-hit != 'true' && (success() || (failure() && steps.deps.outputs.cache-hit != 'true' && steps.built.outputs.toolchain == 'true'))
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/dzhz-cpf/*.tar.gz
+            ~/.konan/dependencies
+          key: ${{ steps.konan.outputs.cache-primary-key }}
+      - name: Save Gradle plugins and modules
+        if: github.event_name != 'pull_request' && steps.modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-2.1
+            ~/.gradle/caches/modules-2/metadata-*
+          key: ${{ steps.modules.outputs.cache-primary-key }}
+      # CPF Maven often drops out midway. The next run restores this by prefix and only downloads the rest.
+      - name: Keep modules downloaded before a failure
+        if: github.event_name != 'pull_request' && steps.modules.outputs.cache-hit != 'true' && failure()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-2.1
+            ~/.gradle/caches/modules-2/metadata-*
+          key: harmony-modules-partial-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Build unsigned AppGallery App Pack from the verified HAP
         if: steps.mode.outputs.hvigor_mode == 'release'
         run: |

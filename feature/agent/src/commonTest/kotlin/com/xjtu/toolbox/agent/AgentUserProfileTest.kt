@@ -21,7 +21,7 @@ class AgentUserProfileTest {
     fun theRecordComesBeforeTheStudentNumber() {
         assertEquals(
             listOf(
-                "- 称呼：「小张」", "- 身份：本科生", "- 年级：2024 级，当前 大三上（2026-2027-1 学期）", "- 生源地：陕西", "- 学院：物理学院",
+                "- 称呼：「小张」", "- 身份：本科生", "- 年级：2024 级，当前 大三上（2026-2027-1 学期）", "- 学院：物理学院",
                 "- 书院：彭康书院", "- 专业：应用物理学", "- 班级：物理41", "- 常用校区：兴庆校区",
             ),
             lines(callName = "小张"),
