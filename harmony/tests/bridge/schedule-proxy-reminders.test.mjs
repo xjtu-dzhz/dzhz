@@ -66,14 +66,14 @@ test('schedules up to 12 items strictly inside 0x810000..0x81000f and rejects in
   const host = setup({ now })
   const items = Array.from({ length: 12 }, (_, i) => makeItem(i, now))
   const res = await host.sync(items)
-  assert.deepEqual(res, { scheduled: 12, cancelled: 0, limited: false, retry: false })
+  assert.deepEqual(res, { scheduled: 12, cancelled: 0, limited: false, retry: false, live: items.map(item => item.deadlineMs) })
   assert.equal(host.published.length, 12)
   assert.equal(host.published[0].groupId, `sched-proxy-${items[0].key}-${items[0].deadlineMs}`)
   assert.equal(host.published[0].wantAgent.parameters.dzhzShortcut, 'xjtu://schedule')
 
   // Second sync retains identical live reminders without republishing
   const res2 = await host.sync(items)
-  assert.deepEqual(res2, { scheduled: 0, cancelled: 0, limited: false, retry: false })
+  assert.deepEqual(res2, { scheduled: 0, cancelled: 0, limited: false, retry: false, live: items.map(item => item.deadlineMs) })
 
   // Reject 13 items and out-of-range IDs
   await assert.rejects(() => host.sync(Array.from({ length: 13 }, (_, i) => makeItem(i, now))), /无效/)
@@ -98,14 +98,14 @@ test('never touches plugin, local, or agent alarm reminder ranges when reconcili
   const host = setup({ now, initialRows: [...foreign, staleProxy] })
 
   const item0 = makeItem(0, now)
-  assert.deepEqual(await host.sync([item0]), { scheduled: 1, cancelled: 1, limited: false, retry: false })
+  assert.deepEqual(await host.sync([item0]), { scheduled: 1, cancelled: 1, limited: false, retry: false, live: [item0.deadlineMs] })
   assert.deepEqual(host.cancelled, [4])
   assert.equal(host.rows.has(1), true)
   assert.equal(host.rows.has(2), true)
   assert.equal(host.rows.has(3), true)
 
   // Empty snapshot wipes only 0x810000..0x81000f
-  assert.deepEqual(await host.sync([]), { scheduled: 0, cancelled: 1, limited: false, retry: false })
+  assert.deepEqual(await host.sync([]), { scheduled: 0, cancelled: 1, limited: false, retry: false, live: [] })
   assert.deepEqual([...host.rows.keys()].sort((a, b) => a - b), [1, 2, 3])
 })
 
@@ -114,7 +114,7 @@ test('handles 1700002 quota cleanly without throwing or retrying endlessly', asy
   const host = setup({ now, quotaAt: 2 })
   const items = Array.from({ length: 5 }, (_, i) => makeItem(i, now))
   const res = await host.sync(items)
-  assert.deepEqual(res, { scheduled: 2, cancelled: 0, limited: true, retry: false })
+  assert.deepEqual(res, { scheduled: 2, cancelled: 0, limited: true, retry: false, live: items.slice(0, 2).map(item => item.deadlineMs) })
 })
 
 test('cancels live proxy reminders when notifications are disabled and skips past deadlines', async () => {
@@ -124,12 +124,21 @@ test('cancels live proxy reminders when notifications are disabled and skips pas
     reminderReq: { notificationId: 0x810000, groupId: 'sched-proxy-' + keyOf(1) + '-' + (now + 60_000), title: 'T', content: 'C' },
   }
   const disabled = setup({ now, allowed: false, initialRows: [existing] })
-  assert.deepEqual(await disabled.sync([makeItem(0, now)]), { scheduled: 0, cancelled: 1, limited: true, retry: false })
+  assert.deepEqual(await disabled.sync([makeItem(0, now)]), { scheduled: 0, cancelled: 1, limited: true, retry: false, live: [] })
   assert.equal(disabled.published.length, 0)
 
   const pastHost = setup({ now })
   assert.deepEqual(await pastHost.sync([makeItem(0, now, { deadlineMs: now - 1000 })]), {
-    scheduled: 0, cancelled: 0, limited: false, retry: false,
+    scheduled: 0, cancelled: 0, limited: false, retry: false, live: [],
   })
   assert.equal(pastHost.published.length, 0)
+})
+
+test('omits live deadlines when permission cannot be checked, leaving existing reminders alone', async () => {
+  const now = 1_800_000_000_000
+  const host = setup({ now })
+  await host.sync([makeItem(0, now)])
+  host.notifications.isNotificationEnabled = async () => { throw new Error('unavailable') }
+  assert.deepEqual(await host.sync([makeItem(0, now)]), { scheduled: 0, cancelled: 0, limited: false, retry: true })
+  assert.equal(host.rows.size, 1)
 })

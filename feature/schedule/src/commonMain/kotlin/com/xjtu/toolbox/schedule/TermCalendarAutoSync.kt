@@ -59,7 +59,8 @@ internal suspend fun syncTermCalendar(
     val fingerprint = termSyncFingerprint(term, finalDest.calendarId, desired)
     val unchanged = !plan.hasMutations && prefs.lastSyncedFingerprint == fingerprint &&
         prefs.lastSyncTerm == term && prefs.lastSyncStatus == CalendarSyncRunStatus.SUCCESS
-    val saved = if (unchanged) prefs else CalendarSyncStateStore.updatePreferences(account) {
+    // 途中可能改过日历颜色，没变化时也读最新的
+    val saved = if (unchanged) CalendarSyncStateStore.readPreferences(account) else CalendarSyncStateStore.updatePreferences(account) {
         it.copy(
             lastSyncTerm = term,
             lastSyncAtMs = Clock.System.now().toEpochMilliseconds(),

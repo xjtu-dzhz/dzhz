@@ -14,7 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ScheduleProxyReminderPlanTest {
@@ -103,12 +103,14 @@ class ScheduleProxyReminderPlanTest {
         assertEquals(listOf(firstAlert) + planned.map { it.deadlineMs }, acrossRefreshes)
     }
 
-    @Test fun onlyAFullyAcceptedSyncCountsAsHandedOver() {
-        assertTrue(ScheduleProxyReminderPlan.acceptedAll("""{"scheduled":0,"cancelled":0,"limited":false,"retry":false}"""))
-        for (reply in listOf(
-            "", "unsupported", "{}",
-            """{"scheduled":2,"cancelled":0,"limited":true,"retry":false}""",
-            """{"scheduled":1,"cancelled":0,"limited":false,"retry":true}""",
-        )) assertFalse(ScheduleProxyReminderPlan.acceptedAll(reply), reply)
+    @Test fun onlyDeadlinesLiveInTheSystemCountAsHandedOver() {
+        assertEquals(setOf(1_800_000_060_000L), ScheduleProxyReminderPlan.liveDeadlines(
+            """{"scheduled":1,"cancelled":0,"limited":true,"retry":false,"live":[1800000060000]}""",
+        ))
+        assertEquals(emptySet(), ScheduleProxyReminderPlan.liveDeadlines(
+            """{"scheduled":0,"cancelled":1,"limited":true,"retry":false,"live":[]}""",
+        ))
+        for (reply in listOf("", "unsupported", "{}", """{"scheduled":0,"cancelled":0,"limited":false,"retry":true}"""))
+            assertNull(ScheduleProxyReminderPlan.liveDeadlines(reply), reply)
     }
 }

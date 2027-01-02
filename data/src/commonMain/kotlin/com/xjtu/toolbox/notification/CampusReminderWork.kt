@@ -205,6 +205,7 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         fun canReadMessages() = messages != null && owns() && messagesEnabled()
         if (!current()) return null
         val reminders = LmsReminder(state)
+        val dueAtStart = canReadDue()
         val reading = read(::current, ::canReadDue, ::canReadMessages, reminders) ?: return null
         currentCoroutineContext().ensureActive()
         val output = buildList {
@@ -213,8 +214,11 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
                 val items = reading.dueItems ?: reminders.mergeDue(reading.todos, owner, reading.messages.orEmpty())
                 addAll(reminders.publishDue(items, owner, due, reading.completed))
             }
-            if (reading.messages != null && canReadMessages())
-                addAll(reminders.checkMessages(reading.messages, owner, messages))
+            if (reading.messages != null && canReadMessages()) {
+                // 读的时候截止提醒还开着，学校的截止消息没查过交没交；中途关掉的，这几条留到下一轮查过再说
+                val checked = if (dueAtStart && !dueEnabled()) reading.messages.filter { it.type != "homework_expiring" } else reading.messages
+                addAll(reminders.checkMessages(checked, owner, messages))
+            }
         }
         // 共用一次登录，但某类提醒关闭或重新开启只会使该类原有回执失效。
         return ReminderBatch(output, ::current, eligible = {

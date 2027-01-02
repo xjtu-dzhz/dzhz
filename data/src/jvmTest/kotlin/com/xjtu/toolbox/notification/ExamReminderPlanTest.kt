@@ -246,7 +246,7 @@ class ExamReminderPlanTest {
         val opened = at("2026-12-19T10:00")
         reminders.observe("2026-2027-1", listOf(math), confirmed = true, now = opened)
         reminders.delivered(assertNotNull(reminders.due(opened)), opened)
-        reminders.handedOver(setOf(at("2026-12-21T20:00")), opened)
+        reminders.handedOver(setOf(at("2026-12-21T20:00")), listOf(math), opened)
         assertNull(reminders.due(at("2026-12-21T20:10")))
         // 开考前一小时那次没交出去
         val last = at("2026-12-22T08:00")
@@ -268,10 +268,22 @@ class ExamReminderPlanTest {
         val opened = at("2026-12-19T08:00")
         val rings = setOf(at("2026-12-19T09:00"), at("2026-12-21T20:00"))
         reminders.observe("2026-2027-1", listOf(math), confirmed = true, now = opened)
-        reminders.handedOver(rings, opened)
+        reminders.handedOver(rings, listOf(math), opened)
         // 第一次响过以后，重新登记没成功
-        reminders.handedOver(emptySet(), at("2026-12-20T10:00"))
+        reminders.handedOver(emptySet(), listOf(math), at("2026-12-20T10:00"))
         assertNull(reminders.due(at("2026-12-20T10:10")))
+        assertNotNull(reminders.due(at("2026-12-21T20:10")))
+    }
+
+    @Test
+    fun `等系统答复时新加的考试不算交出去`() {
+        val math = exam("高等数学", "2026-12-22", "09:00-11:00")
+        val physics = exam("大学物理", "2026-12-22", "14:00-16:00")
+        val reminders = ExamReminders("added", state)
+        val opened = at("2026-12-20T10:00")
+        reminders.observe("2026-2027-1", listOf(math, physics), confirmed = true, now = opened)
+        reminders.handedOver(setOf(at("2026-12-21T20:00")), listOf(math), opened)
+        reminders.delivered(assertNotNull(reminders.due(opened)), opened)
         assertNotNull(reminders.due(at("2026-12-21T20:10")))
     }
 
@@ -281,7 +293,7 @@ class ExamReminderPlanTest {
         val reminders = ExamReminders("missed", state)
         val opened = at("2026-12-19T09:30")
         reminders.observe("2026-2027-1", listOf(math), confirmed = true, now = opened)
-        reminders.handedOver(setOf(at("2026-12-21T20:00")), opened)
+        reminders.handedOver(setOf(at("2026-12-21T20:00")), listOf(math), opened)
         assertNotNull(reminders.due(opened))
     }
 }

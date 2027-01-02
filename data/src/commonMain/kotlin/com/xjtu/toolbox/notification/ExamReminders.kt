@@ -88,12 +88,13 @@ class ExamReminders(private val account: String, private val state: ReminderStat
 
     /**
      * 系统里现在排着的只有 [rings] 这几个时刻，到点它自己响，后台不再补发；没收下、被撤掉的传空，留给后台补。
+     * [exams] 是排这些提醒时用的那份考试表：等系统答复期间新加的考试不在里面，不能算交出去了。
      * 上次交出去、时刻已过的算响过。
      */
-    fun handedOver(rings: Set<Long>, now: Long) = update(now) { plan ->
+    fun handedOver(rings: Set<Long>, exams: List<ExamItem>, now: Long) = update(now) { plan ->
         plan.copy(
             rung = plan.rung + plan.handed.filterValues { it <= now }.keys,
-            handed = ExamReminderPlan.rings(plan.exams).filter { it.at in rings }.flatMap { ring -> ring.keys.map { it to ring.at } }.toMap(),
+            handed = ExamReminderPlan.rings(exams).filter { it.at in rings }.flatMap { ring -> ring.keys.map { it to ring.at } }.toMap(),
         )
     }
 

@@ -32,14 +32,16 @@ suspend fun CampusSession.readReminderSchedule(
     userInitiated = false, isCurrent = { false }, readOnlyOwner = owner,
 )
 
+fun CampusSession.reminderLms() = LmsApi(channel(LoginType.LMS, interactive = false))
+
 suspend fun CampusSession.reminderLmsTodos(): List<LmsTodo> =
-    LmsApi(channel(LoginType.LMS, interactive = false)).getTodos()
+    reminderLms().getTodos()
 
 suspend fun CampusSession.reminderLmsNotifications(offset: Int, enabled: () -> Boolean): List<LmsNotification> =
-    LmsApi(channel(LoginType.LMS, interactive = false)).getNotifications(offset, enabled = enabled)
+    reminderLms().getNotifications(offset, enabled = enabled)
 
 suspend fun CampusSession.reminderCompletedHomework(courseId: Int): Set<Int> =
-    LmsApi(channel(LoginType.LMS, interactive = false)).completedHomework(courseId)
+    reminderLms().completedHomework(courseId)
 
 suspend fun CampusSession.reminderGrades(): List<TermScore> =
     JwappApi(channel(LoginType.JWAPP, interactive = false)).getGrade()

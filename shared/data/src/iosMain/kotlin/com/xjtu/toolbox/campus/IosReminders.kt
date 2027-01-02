@@ -2,10 +2,8 @@ package com.xjtu.toolbox.campus
 
 import com.xjtu.toolbox.account.readReminderSchedule
 import com.xjtu.toolbox.account.reminderBalance
-import com.xjtu.toolbox.account.reminderCompletedHomework
 import com.xjtu.toolbox.account.reminderGrades
-import com.xjtu.toolbox.account.reminderLmsNotifications
-import com.xjtu.toolbox.account.reminderLmsTodos
+import com.xjtu.toolbox.account.reminderLms
 import com.xjtu.toolbox.account.reminderTimetable
 import com.xjtu.toolbox.auth.CampusSession
 import com.xjtu.toolbox.auth.ReminderSessions
@@ -33,6 +31,9 @@ class IosReminderReader internal constructor(
 ) {
     val timetable: JwxtScheduleSource by lazy { session.reminderTimetable() }
 
+    /** 一轮里只用一个：它记着本人的学堂编号，翻页时不用每页再查。 */
+    private val lms by lazy { session.reminderLms() }
+
     suspend fun schedule(term: String): ServedSchedule = session.readReminderSchedule(owner, timetable, term)
 
     suspend fun grades(): List<TermScore> = session.reminderGrades()
@@ -40,12 +41,12 @@ class IosReminderReader internal constructor(
     /** 余额和近期流水。 */
     suspend fun balance(): Pair<CardInfo, List<Transaction>> = session.reminderBalance()
 
-    suspend fun lmsTodos(): List<LmsTodo> = session.reminderLmsTodos()
+    suspend fun lmsTodos(): List<LmsTodo> = lms.getTodos()
 
-    suspend fun completedHomework(courseId: Int): Set<Int> = session.reminderCompletedHomework(courseId)
+    suspend fun completedHomework(courseId: Int): Set<Int> = lms.completedHomework(courseId)
 
     suspend fun lmsNotifications(offset: Int, enabled: () -> Boolean): List<LmsNotification> =
-        session.reminderLmsNotifications(offset, enabled)
+        lms.getNotifications(offset, enabled = enabled)
 
     /** 图书馆的「我的预约」；成功但没有预约时是 `Result.success(null)`。 */
     suspend fun libraryBooking(): Result<MyBookingInfo?> = session.readReminderBooking()
