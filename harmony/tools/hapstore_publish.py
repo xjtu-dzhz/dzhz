@@ -64,22 +64,17 @@ def render_harmony_notes(
     if entry is None:
         body_lines.append("本次更新见应用内「设置 → 关于 → 更新日志」。")
     else:
-        items = [item for item in entry.get("items") or [] if not OTHER_PLATFORMS.search(item[1])]
-        issues = [issue for issue in entry.get("issues") or [] if not OTHER_PLATFORMS.search(issue)]
-        if items:
-            body_lines.append("### 更新内容")
-            body_lines.append("")
-            for item in items:
-                emoji, text = item
-                body_lines.append(f"- {emoji} {text}")
-            body_lines.append("")
-        if issues:
-            body_lines.append("### 已知问题")
-            body_lines.append("")
-            for issue in issues:
-                body_lines.append(f"- {issue}")
-            body_lines.append("")
-        if not items and not issues:
+        # 超长时从末尾截断，所以重点和已知问题在前，各组接在后面；商店不一定支持折叠，直接列出
+        applicable = lambda items: [f"{emoji} {text}" for emoji, text in items if not OTHER_PLATFORMS.search(text)]
+        sections = [
+            ("更新内容", applicable(entry.get("items") or [])),
+            ("已知问题", [issue for issue in entry.get("issues") or [] if not OTHER_PLATFORMS.search(issue)]),
+        ]
+        sections += [(group["title"], applicable(group["items"])) for group in entry.get("groups") or []]
+        sections = [(title, lines) for title, lines in sections if lines]
+        for title, lines in sections:
+            body_lines += [f"### {title}", "", *(f"- {line}" for line in lines), ""]
+        if not sections:
             body_lines.append("本次更新见应用内「设置 → 关于 → 更新日志」。")
 
     body = "\n".join(body_lines).rstrip()
