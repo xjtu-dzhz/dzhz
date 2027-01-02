@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.util.GameRecordKeys
+
 /** store 名 → 分类表。 */
 object ArchiveRegistry {
 
@@ -256,6 +258,8 @@ object ArchiveRegistry {
             }
         }
         if (base == "feedback" && key in feedbackDeviceLocalKeys) return SyncClass.DEVICE_LOCAL
+        // 没打完的一局：同步过去，别的设备打开这款游戏会以为是自己上次异常退出
+        if (isPendingRun(base, key)) return SyncClass.DEVICE_LOCAL
         // 本机什么时候查过回复、哪几门新成绩还没看，各台各算
         if (base == "feedback" && key == "replies_checked_at" || base == "score_cursor" && key == "new_grade_keys") return SyncClass.DEVICE_LOCAL
         return entryFor(base).syncClass
@@ -263,7 +267,9 @@ object ArchiveRegistry {
 
     /** 现在只留本机、旧版本还在同步的键：云端那份要原样留着，拿掉的话旧版本会当成被删。 */
     fun isStillSyncedByOldVersions(base: String, key: String): Boolean =
-        base in usageCounters || base == "feedback" && key in feedbackDeviceLocalKeys
+        base in usageCounters || base == "feedback" && key in feedbackDeviceLocalKeys || isPendingRun(base, key)
+
+    private fun isPendingRun(base: String, key: String) = base == GameRecordKeys.STORE && key.startsWith(GameRecordKeys.RUN_PENDING)
 
     /** 是否凭据族：默认不进档案，除非显式开关。 */
     fun isCredential(base: String): Boolean =

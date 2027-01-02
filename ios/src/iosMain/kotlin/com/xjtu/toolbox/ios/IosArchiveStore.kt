@@ -13,6 +13,7 @@ import com.xjtu.toolbox.archive.ArchiveScoreReport
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.archiveStoreBackend
+import com.xjtu.toolbox.archive.inferNulSeparated
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
@@ -111,22 +112,12 @@ internal object IosArchiveSnapshot {
             source.getString(key)?.let { raw ->
                 val value = if (ArchiveRegistry.isStringSet(base, key)) {
                     StoreValue.SetValue(raw.split('\u0000').filter { it.isNotEmpty() })
-                } else typed(raw)
+                } else inferNulSeparated(raw)
                 key to value
             }
         }
         if (values.isEmpty()) return null
         return ArchiveCodec.normalizeWrittenAt(rawName, values.toMap())
-    }
-
-    /** 落盘只有文本，类型靠内容认。要能原样写回去才算数字，否则 `3.10`、`007` 会被改掉。 */
-    private fun typed(raw: String): StoreValue {
-        if ('\u0000' in raw) return StoreValue.SetValue(raw.split('\u0000').filter { it.isNotEmpty() })
-        raw.toBooleanStrictOrNull()?.let { return StoreValue.B(it) }
-        raw.toIntOrNull()?.takeIf { it.toString() == raw }?.let { return StoreValue.I(it) }
-        raw.toLongOrNull()?.takeIf { it.toString() == raw }?.let { return StoreValue.L(it) }
-        raw.toFloatOrNull()?.takeIf { it.isFinite() && it.toString() == raw }?.let { return StoreValue.F(it) }
-        return StoreValue.S(raw)
     }
 
     fun files(accounts: List<ArchiveAccount>): List<ArchiveFile> = buildList {

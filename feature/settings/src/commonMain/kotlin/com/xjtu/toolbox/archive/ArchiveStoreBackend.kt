@@ -15,6 +15,23 @@ interface ArchiveStoreBackend {
     fun excludedNames(): List<String> = emptyList()
 }
 
+/**
+ * 落盘只有文本的端（桌面、网页、iOS、鸿蒙）按内容认类型；集合各端分隔方式不同，先自己认出来。
+ *
+ * 写回去和原文一样才算数字，否则 `007`、`3.10`、`1234567f` 会被改掉，同步到别的设备就真的变了。
+ * 各端用同一份：认得不一样的话，同一个值会被来回改写。
+ */
+fun inferStoreValue(raw: String): StoreValue =
+    raw.toBooleanStrictOrNull()?.let { StoreValue.B(it) }
+        ?: raw.toIntOrNull()?.takeIf { it.toString() == raw }?.let { StoreValue.I(it) }
+        ?: raw.toLongOrNull()?.takeIf { it.toString() == raw }?.let { StoreValue.L(it) }
+        ?: raw.toFloatOrNull()?.takeIf { it.isFinite() && it.toString() == raw }?.let { StoreValue.F(it) }
+        ?: StoreValue.S(raw)
+
+/** 桌面和 iOS 的 [inferStoreValue]：集合以 `\u0000` 分隔。 */
+fun inferNulSeparated(raw: String): StoreValue =
+    if ('\u0000' in raw) StoreValue.SetValue(raw.split('\u0000').filter { it.isNotEmpty() }) else inferStoreValue(raw)
+
 /** 本端的 store 投影（三个 actual）。 */
 expect fun archiveStoreBackend(): ArchiveStoreBackend
 

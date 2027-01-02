@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.game.board
 
 import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.util.GameRecordKeys
 
 /**
  * 一局成绩「还挂在账上」的原因。都只在**这局超过开局前本地最高分**时才会被记下来——
@@ -191,7 +192,7 @@ class RunLedger(
         write(key(game), "$score|$base|${end.name}")
     }
 
-    private fun key(game: String) = "run_pending_$game"
+    private fun key(game: String) = GameRecordKeys.RUN_PENDING + game
 
     /** 盘上那笔账的样子。`base` 只在内部用来判断这笔账还作不作数，不往外传。 */
     private data class Record(val score: Int, val base: Int, val end: RunEnd)

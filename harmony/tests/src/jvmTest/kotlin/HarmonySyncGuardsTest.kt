@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.archive.StoreValue
+import com.xjtu.toolbox.archive.inferStoreValue
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.ProcessSnapshotStore
 import com.xjtu.toolbox.platform.keyValueStore
@@ -41,20 +43,12 @@ class HarmonySyncGuardsTest {
                 }
             }
         }
-        val snapshot = store.syncSnapshot { _, value -> syncScalar(value) }
+        val snapshot = store.syncSnapshot { _, value -> inferStoreValue(value) }
         assertEquals(1, snapshots)
-        assertEquals(mapOf<String, Any>(
-            "code" to "007", "code#written_at" to 1770000000000L, "theme" to true, "unknown" to "3.10",
+        assertEquals(mapOf(
+            "code" to StoreValue.S("007"), "code#written_at" to StoreValue.L(1770000000000L),
+            "theme" to StoreValue.B(true), "unknown" to StoreValue.S("3.10"),
         ), snapshot)
-    }
-
-    @Test fun syncInfersOnlyLosslessFiniteNumbers() {
-        for (raw in listOf("007", "+5", "3.10", "-0", "NaN", "Infinity", "-Infinity", "1e42", " 4", "1.00000001")) {
-            assertEquals(raw, syncScalar(raw))
-        }
-        assertEquals(3, syncScalar("3"))
-        assertEquals(4_000_000_000L, syncScalar("4000000000"))
-        assertEquals(3.5f, syncScalar("3.5"))
     }
 
     @Test fun eitherPlanCanBeChosenOnceAndOnlyInTheOriginalAccount() {

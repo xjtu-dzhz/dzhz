@@ -8,6 +8,8 @@ import io.github.dzhz.ui.surface.bleed
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.ExpandItem
+import io.github.dzhz.ui.lists.ExpandList
 import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.AppIconButton
@@ -234,19 +236,28 @@ private fun TipsList(
                 }
                 if (items.isEmpty()) return@forEach
                 SmallTitle(kind.label)
-                SettingsCard {
-                    Column {
-                        items.forEach { tip ->
-                            var open by rememberSaveable(tip.id) { mutableStateOf(false) }
-                            ExpandRow(tip.title, open, { open = !open }) {
-                                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-                                    Text(tip.body, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
-                                    tip.route?.let { route -> TipAction(strings.tipsTryIt) { tip.open(route, onRoute) } }
-                                }
+                var openedRaw by rememberSaveable(kind.name) { mutableStateOf("") }
+                val openedSet = remember(openedRaw) {
+                    if (openedRaw.isEmpty()) emptySet() else openedRaw.split(',').toSet()
+                }
+                ExpandList(
+                    items = items.map { tip ->
+                        ExpandItem(tip.title) {
+                            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                                Text(tip.body, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
+                                tip.route?.let { route -> TipAction(strings.tipsTryIt) { tip.open(route, onRoute) } }
                             }
                         }
-                    }
-                }
+                    },
+                    opened = items.indices.filter { items[it].id in openedSet }.toSet(),
+                    onToggle = { i ->
+                        val id = items[i].id
+                        val current = if (openedRaw.isEmpty()) emptySet() else openedRaw.split(',').toSet()
+                        val next = if (id in current) current - id else current + id
+                        openedRaw = next.joinToString(",")
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
             Spacer(Modifier.height(24.dp))
         }
