@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.judge
 
-import org.jsoup.Jsoup
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -103,7 +102,7 @@ class GraduateJudgeApiTest {
 
     @Test
     fun `parses gmis lesson detail and degree courses`() {
-        val lesson = GraduateJudgeApi.parseLessonInfo(Jsoup.parse("""
+        val lesson = GraduateJudgeApi.parseLessonInfo(("""
             <table><tr><td class="tdCaption">授课语言：</td><td> 全英文授课 </td></tr></table>
             <table id="jcxx"><thead><tr><th>教材编号</th><th>教程名称</th></tr></thead>
             <tbody><tr><td>10004683</td><td>数值传热学</td></tr></tbody></table>
@@ -111,12 +110,12 @@ class GraduateJudgeApiTest {
         assertEquals("全英文授课", lesson.teachingLanguage)
         assertEquals("数值传热学", lesson.textbook)
 
-        val empty = GraduateJudgeApi.parseLessonInfo(Jsoup.parse("""
+        val empty = GraduateJudgeApi.parseLessonInfo(("""
             <table id="jcxx"><thead><tr><th>教程名称</th></tr></thead><tbody><tr><td>没有相关数据</td></tr></tbody></table>
         """.trimIndent()))
         assertNull(empty.textbook)
 
-        val names = GraduateJudgeApi.parseDegreeCourseNames(Jsoup.parse("""
+        val names = GraduateJudgeApi.parseDegreeCourseNames(("""
             <table id="sample-table-1"><tr><th>课程</th></tr><tr><td>自然辩证法概论</td><td>1</td></tr></table>
             <table id="sample-table-1"><tr><th>课程</th></tr><tr><td>数值传热学</td></tr></table>
         """.trimIndent()))
