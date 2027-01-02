@@ -289,7 +289,7 @@ private fun DesktopShellPage(
             val accountId = demoStudent?.studentId ?: auth.activeAccountId.orEmpty()
             val account = remember(accountId) { if (demoStudent == null) auth.accountStore.get(accountId) else null }
             val accountCount = remember(accountId, demoStudent) { auth.accountStore.list().size + if (demoStudent != null) 1 else 0 }
-            val name = demoStudent?.name ?: account?.nickname?.takeIf { it.isNotBlank() } ?: accountId
+            val name = demoStudent?.name ?: auth.fullName.ifEmpty { accountId }
             val strings = DesktopStrings.current
             val common = CommonStrings.current
             ShellProfilePage(

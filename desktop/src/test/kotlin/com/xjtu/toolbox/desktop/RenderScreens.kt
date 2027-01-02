@@ -759,6 +759,7 @@ fun main(args: Array<String>) {
             Account(
                 accountId = secondAccountId,
                 password = "fixture-password-2",
+                nickname = "李四",
                 accountType = com.xjtu.toolbox.auth.AccountType.POSTGRADUATE,
                 lastUsedAt = System.currentTimeMillis(),
             ),

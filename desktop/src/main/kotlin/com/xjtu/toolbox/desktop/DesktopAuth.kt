@@ -38,6 +38,13 @@ import com.xjtu.toolbox.auth.SsSession
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.VenueSession
 import com.xjtu.toolbox.auth.YwtbSession
+import com.xjtu.toolbox.auth.AccessMode
+import com.xjtu.toolbox.auth.HelloSession
+import com.xjtu.toolbox.auth.SilentReAuth
+import com.xjtu.toolbox.account.firstRealName
+import com.xjtu.toolbox.account.rememberRealName
+import com.xjtu.toolbox.hello.HelloApi
+import com.xjtu.toolbox.ywtb.YwtbApi
 import com.xjtu.toolbox.auth.AttendanceSession
 import com.xjtu.toolbox.auth.CampusProbe
 import com.xjtu.toolbox.auth.LmsSession
@@ -83,6 +90,8 @@ class DesktopAuth(
             ::JsSession,
             ::VenueSession,
             ::YwtbSession,
+            // 学工档案：一网通办给不出姓名时用，见 [fetchFullName]
+            ::HelloSession,
             ::CouponSession,
             ::DzpzSession,
             // 考勤会话有自己的独立登录入口（`AttendanceLogin`），登录页只尽力预热。
@@ -218,6 +227,7 @@ class DesktopAuth(
             )
             transactions.login(account) {}
             prewarmSites()
+            fetchFullName()
             true
         } catch (e: CancellationException) {
             loginState = LoginUiState.Idle
@@ -292,6 +302,8 @@ class DesktopAuth(
     internal fun cancelPrewarm() {
         prewarmJob?.cancel()
         prewarmJob = null
+        nameJob?.cancel()
+        nameJob = null
         siteLogins.clear()
     }
 
@@ -299,6 +311,7 @@ class DesktopAuth(
     internal suspend fun awaitPrewarm() {
         networkJob?.join()
         prewarmJob?.join()
+        nameJob?.join()
     }
 
     /**
@@ -323,8 +336,41 @@ class DesktopAuth(
     /** 账号表。 */
     internal val accountStore = AccountStore()
 
-    /** 当前账号登记的姓名，只读本机；没取到过是空串。 */
-    internal fun savedFullName(): String = activeAccountId?.let { accountStore.get(it)?.nickname }.orEmpty().trim()
+    /** 当前账号登记的姓名；没取到过是空串，取到后界面跟着变。 */
+    internal val fullName: String get() = named?.takeIf { it.first == activeAccountId }?.second.orEmpty()
+
+    /** 姓名和它属于哪个账号：后台取到时可能正在切账号，带着学号存就不会记到别人头上。 */
+    private var named by mutableStateOf<Pair<String, String>?>(null)
+
+    private var nameJob: Job? = null
+
+    /**
+     * 账号上还没有姓名时在后台取一次：先问一网通办，取不到再看学工档案。
+     * 只静默登录，不弹短信验证；没取到就等下次打开应用或切账号。
+     *
+     * 学工档案的服务器会把 https 转回 http，直连时令牌和整份档案都是明文，所以只在经 WebVPN 时才问它。
+     */
+    internal fun fetchFullName() {
+        val id = activeAccountId ?: return
+        if (fullName.isNotEmpty()) return
+        val epoch = AccountContext.switchEpoch
+        nameJob?.cancel()
+        nameJob = prewarmScope.launch(SilentReAuth()) {
+            val name = firstRealName(
+                { YwtbApi(sessionManager.ensureSite(YWTB_SITE_KEY, silent = true)).getUserInfo().userName },
+                {
+                    networkJob?.join() // 先等校内外判定落定
+                    if (sessionManager.currentAccessMode.value != AccessMode.WEBVPN) null
+                    else HelloApi(sessionManager.ensureSite(HelloSession.SITE_KEY, silent = true)).getProfile()
+                        .takeIf { it.sno.isBlank() || it.sno == id }?.name
+                },
+            ) ?: return@launch
+            // 途中换了账号，取到的可能是另一个人的
+            if (AccountContext.switchEpoch != epoch || activeAccountId != id) return@launch
+            accountStore.rememberRealName(id, name)
+            if (activeAccountId == id) named = id to name
+        }
+    }
 
     internal val accountTransactionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val accountSwitchLock = kotlinx.coroutines.sync.Mutex()
@@ -351,6 +397,7 @@ class DesktopAuth(
         AccountContext.activeAccountType = account.accountType
         loadAccount(account)
         detectAccessMode()
+        fetchFullName()
     }
 
     /** 会话已经换到这个账号名下：填上凭据、指纹、公钥，界面转为已登录。 */
@@ -361,6 +408,7 @@ class DesktopAuth(
         // 带进来的指纹与公钥省下两次往返（且指纹换了会被学校当成新设备、多一发短信）。
         sessionManager.fpVisitorId = account.fpVisitorId
         sessionManager.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
+        named = account.accountId to account.nickname.orEmpty().trim()
         username = ""
         password = ""
         loginState = LoginUiState.Idle

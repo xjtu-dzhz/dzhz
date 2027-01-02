@@ -13,7 +13,6 @@ import com.xjtu.toolbox.auth.MfaDialogSource
 import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.SiteLoginGateResult
 import com.xjtu.toolbox.auth.channel
-import com.xjtu.toolbox.auth.helloProfile
 import com.xjtu.toolbox.auth.webVpnAesCfb128
 import com.xjtu.toolbox.community.GithubAuthClient
 import com.xjtu.toolbox.community.communityClient
@@ -194,7 +193,7 @@ class IosCampusSession internal constructor(
 
     val profile: Flow<HelloProfile?> get() = campus.cachedHello
 
-    suspend fun refreshProfile(): HelloProfile = call { it.helloProfile() }
+    suspend fun refreshProfile(): HelloProfile = accounts.helloProfile(epoch)
 
     /** 更新昵称与本科 / 研究生身份，失败不吭声。 */
     suspend fun refreshIdentity() = accounts.refreshProfile(epoch)

@@ -14,8 +14,6 @@
   "main_share_image_partial_failed": "已接收 {count} 张图片，其余图片读取失败",
   "auth_account_switched": "账号已切换",
   "auth_relogin_failed": "重新登录后仍然无法访问，请稍后再试",
-  "auth_hello_site_name": "个人信息",
-  "auth_hello_missing_token": "个人信息系统没有返回访问令牌",
   "card_save_and_share": "存图分享",
   "card_share_meal_report": "分享干饭人账单",
   "card_save_image_failed": "图片保存失败，再试一次",

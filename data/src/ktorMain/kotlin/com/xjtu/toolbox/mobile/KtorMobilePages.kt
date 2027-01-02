@@ -213,7 +213,6 @@ import com.xjtu.toolbox.profile.StudentInfoDoc
 import com.xjtu.toolbox.profile.StudentInfoError
 import com.xjtu.toolbox.profile.StudentInfoField
 import com.xjtu.toolbox.profile.StudentInfoScreen
-import com.xjtu.toolbox.auth.helloProfile
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleScreen
@@ -575,7 +574,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
 private suspend fun KtorWorkspace.loadHelloProfile(interactive: Boolean): HelloProfile? {
     if (isDemo || isGuest || !isCurrent()) return null
     return try {
-        accounts.withAccount(epoch) { it.helloProfile(interactive) }.takeIf { isCurrent() }
+        accounts.helloProfile(epoch, interactive).takeIf { isCurrent() }
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (_: Exception) {

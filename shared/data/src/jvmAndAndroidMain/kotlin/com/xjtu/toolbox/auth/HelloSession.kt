@@ -3,44 +3,34 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.intValue
 import com.xjtu.toolbox.util.isNull
-import android.util.Log
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.safeParseJsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import com.xjtu.toolbox.app.l10n.AppStrings
-
-// ─────────────────────────────────────────────────────────────────────
-//  :app 侧的 SiteSession 实现（其余站点在 :shared:data，同包同名）。
-//
-//  - 每个子类用一个 *Login 实例完成 CAS 登录与局部 token 抽取。
-//  - 局部 token / 标识在 onLoginSuccess 钩子里写入 SiteSession.localToken 供业务层读取。
-//  - 业务 API 类只接 SiteSession，不持有 *Login。
-// ─────────────────────────────────────────────────────────────────────
-
-// ── HELLO 迎新/个人信息 ────────────────────────────────────────────────
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 
 /**
  * hello.xjtu.edu.cn。凭据是登录落地 URL 上的 JWT，不是 cookie，所以必须在
  * [onLoginSuccess] 里把它转存到 localToken 供 [com.xjtu.toolbox.hello.HelloApi] 取用。
  */
-class HelloSession : CasSiteSession("hello", AppStrings.current.authHelloSiteName, mustUseWebVpn = true) {
+class HelloSession : CasSiteSession(SITE_KEY, SharedDataStrings.current.authHelloSiteName, mustUseWebVpn = true) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         com.xjtu.toolbox.hello.HelloLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 
     override fun onLoginSuccess(login: XJTULogin) {
         val hello = login as? com.xjtu.toolbox.hello.HelloLogin
         if (hello == null) {
-            android.util.Log.w("HelloSession", "onLoginSuccess: unexpected login type ${login.javaClass.name}")
+            Log.w("HelloSession", "onLoginSuccess: unexpected login type ${login.javaClass.name}")
             return
         }
         // 没拿到令牌就不算登上：否则站点被记成已登录，HelloApi 每次都在发请求前报「缺少访问令牌」，
         // 连重登的机会都没有
         val token = hello.accessToken.takeIf { it.isNotBlank() }
-            ?: throw java.io.IOException(AppStrings.current.authHelloMissingToken)
+            ?: throw java.io.IOException(SharedDataStrings.current.authHelloMissingToken)
         localToken["access_token"] = token
         localToken["system_type"] = hello.systemType
-        android.util.Log.d(
+        Log.d(
             "HelloSession",
             "onLoginSuccess: tokenLen=${hello.accessToken.length} stored=${localToken.containsKey("access_token")} keys=${localToken.keys}"
         )
@@ -97,12 +87,11 @@ class HelloSession : CasSiteSession("hello", AppStrings.current.authHelloSiteNam
             message.contains("过期") || // l10n-ignore
             message.contains("token", ignoreCase = true)
     }
+
+    companion object {
+        const val SITE_KEY = "hello"
+    }
 }
-
-
-// ─────────────────────────────────────────────────────────────────────
-//  辅助
-// ─────────────────────────────────────────────────────────────────────
 
 private suspend inline fun <T> withIo(crossinline block: () -> T): T =
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { block() }

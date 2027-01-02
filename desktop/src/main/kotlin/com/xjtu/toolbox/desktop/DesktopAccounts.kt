@@ -57,10 +57,12 @@ internal class DesktopAccountHost(private val auth: DesktopAuth) : AccountTransa
     override fun loadIdentityFromAccount(account: Account) = auth.loadAccount(account)
     override fun clearCurrentAuth() = auth.sessionManager.clearCredentials()
     override suspend fun ensureCampusDetected() = auth.detectAccessMode()
+    override suspend fun onActivated(account: Account, added: Boolean) = auth.fetchFullName()
 
     override fun updateActivePassword(accountId: String, newPassword: String) {
         // 用户亲手填的：哪怕和原来一样也解除密码熔断，让统一认证实际验一次
         auth.sessionManager.setCredentials(accountId, newPassword, userConfirmed = true)
+        auth.fetchFullName() // 旧密码失效时取不到，换了密码再试
     }
 
     override suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean) = withContext(Dispatchers.IO) {
@@ -77,7 +79,10 @@ internal class DesktopAccountHost(private val auth: DesktopAuth) : AccountTransa
     }
 
     // 换身份期间账号页已经卸载，失败由窗口提示
-    override fun onAddFailure(error: Throwable) = showFailure(FriendlyError.of(error, DesktopStrings.current.actionAddAccount))
+    override fun onAddFailure(error: Throwable) {
+        showFailure(FriendlyError.of(error, DesktopStrings.current.actionAddAccount))
+        auth.fetchFullName() // 验证新账号前停掉了当前账号正在取的
+    }
     override fun onRemoveFailure(error: Throwable) = showFailure(FriendlyError.of(error, DesktopStrings.current.actionDeleteAccount))
 
     /** 删掉这个账号在本端的本地缓存（`deleteCache = true` 那一档）。 */
