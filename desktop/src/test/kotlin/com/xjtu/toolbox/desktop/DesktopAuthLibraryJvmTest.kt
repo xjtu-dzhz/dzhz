@@ -489,6 +489,8 @@ class DesktopAuthLibraryJvmTest {
     fun `真登录之后：消息收纳自己登上一网通办，四路取数都读得出夹具样本`() = withFakeCampus {
         val (auth, _) = newAuth()
         assertTrue(login(auth), "用假下游的账号密码应当登得上：${auth.loginState}")
+        // 同一个进程里先跑的公告测试可能往这个账号的收纳里写过东西
+        InboxStore.clearAccount(AccountContext.activeAccountId)
 
         // 夹具与生产必须指同一个门户（登录入口的 service 参数就是它）
         assertTrue(
