@@ -168,3 +168,22 @@ class PhonePackageTest(unittest.TestCase):
                             hap.writestr(name, data)
                     with self.assertRaisesRegex(ValueError, f'missing bundled asset {missing}'):
                         verify_bundled_assets(hap, check_source=False)
+
+    def test_harmonyos_workflow_splits_caches_and_uses_debug_for_prs(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/harmonyos.yml').read_text(encoding='utf-8')
+        # Caches are split so lockfile or SDK tweaks do not invalidate everything.
+        for key_prefix in ('harmony-konan-', 'harmony-deps-', 'harmony-ohpm-', 'harmony-sdk-'):
+            self.assertIn(key_prefix, workflow)
+        # SDK cache must be saved before build.sh runs packaging tools that may write into it.
+        save_idx = workflow.index('Save HarmonyOS SDK cache')
+        build_idx = workflow.index('harmony/tools/build.sh --skip-tests "$ABI"')
+        self.assertLess(save_idx, build_idx)
+        # PRs use ARM64 debug; publishing forces release and app_pack only runs for release.
+        self.assertIn("github.event_name == 'pull_request'", workflow)
+        self.assertIn('inputs.publish_hapstore != true', workflow)
+        self.assertIn('DZHZ_BUILD_TYPE: ${{ steps.mode.outputs.build_type }}', workflow)
+        self.assertIn('DZHZ_HVIGOR_MODE: ${{ steps.mode.outputs.hvigor_mode }}', workflow)
+        app_pack_step = workflow.split('- name: Build unsigned AppGallery App Pack from the verified HAP\n')[1].split('\n      - name: ')[0]
+        self.assertIn("if: steps.mode.outputs.hvigor_mode == 'release'", app_pack_step)
+        upload_pack_step = workflow.split('- name: Upload unsigned App Pack separately\n')[1].split('\n      - name: ')[0]
+        self.assertIn("if: steps.mode.outputs.hvigor_mode == 'release'", upload_pack_step)
