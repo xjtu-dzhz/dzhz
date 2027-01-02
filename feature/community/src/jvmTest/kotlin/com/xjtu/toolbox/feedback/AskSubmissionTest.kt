@@ -17,6 +17,18 @@ class AskSubmissionTest {
         return checkNotNull(saver.restore(saved))
     }
 
+    @Test fun pageChangeReportIsAppendedOnceAndKeepsTheUnfinishedDraft() {
+        PageChangeReport.request(com.xjtu.toolbox.error.SchoolPage.VENUE_SLOTS)
+        val report = checkNotNull(PageChangeReport.take())
+        assertNull(PageChangeReport.take())
+        assertTrue("体育场馆" in report && "读取场馆时段" in report)
+        store.draft = "写了一半"
+        val state = AskSubmission(store)
+        repeat(2) { state.append(report) }
+        assertEquals("写了一半\n\n$report", state.content)
+        assertEquals(state.content, store.draft)
+    }
+
     @Test fun cancellingAfterPreviewSurvivesFormAndPageRecreation() {
         val state = AskSubmission(store)
         var reads = 0

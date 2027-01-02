@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.ui.components.pageChangeAction
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.controls.StripDay
 import io.github.dzhz.ui.controls.DayStrip
@@ -574,7 +575,7 @@ private fun VenueListContent(
     ) {
     when {
         isLoading && venues.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { SkeletonList(Modifier.fillMaxSize(), rowHeight = 112.dp) }
-        error != null && venues.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { ErrorState(message = error, onRetry = onRetry, modifier = Modifier.fillMaxSize()) }
+        error != null && venues.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { ErrorState(message = error, onRetry = onRetry, modifier = Modifier.fillMaxSize(), secondaryAction = pageChangeAction(error)) }
         sortedVenues.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = strings.venueEmptyVenues, modifier = Modifier.fillMaxSize()) }
         // 宽屏场馆卡分两三列（见 AdaptiveCardGrid）
         else -> AdaptiveCardGrid(
@@ -677,7 +678,7 @@ private fun SlotSelectionContent(
         ) {
         when {
             isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { LoadingState(message = strings.venueSlotsLoading, modifier = Modifier.fillMaxSize()) }
-            error != null && availableSlots.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { ErrorState(message = error, onRetry = onRetry, modifier = Modifier.fillMaxSize()) }
+            error != null && availableSlots.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { ErrorState(message = error, onRetry = onRetry, modifier = Modifier.fillMaxSize(), secondaryAction = pageChangeAction(error)) }
             availableSlots.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = strings.venueSlotsEmptyTitle, subtitle = strings.venueSlotsEmptySubtitle, modifier = Modifier.fillMaxSize()) }
             else -> {
                 // 按时段分组（同一时段可能有多个场地）

@@ -25,7 +25,8 @@ object NoticeResults {
                 if (page.hasMore) page.items.lastOrNull { it.dated }?.let { reached[source] = it.date }
             }
         }
-        return MergedNotificationPage(items.sortedByDescending { it.date }, skipped, more, reached)
+        val unrecognized = results.filter { it.second.getOrNull()?.unrecognized == true }.map { it.first }.toSet()
+        return MergedNotificationPage(items.sortedByDescending { it.date }, skipped, more, reached, unrecognized)
     }
 
     fun filterTitles(items: List<Notification>, keyword: String): List<Notification> {

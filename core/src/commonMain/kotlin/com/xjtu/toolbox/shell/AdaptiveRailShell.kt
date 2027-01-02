@@ -18,10 +18,12 @@ import com.xjtu.toolbox.agent.ProactiveSource
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import com.xjtu.toolbox.auth.AuthExpiryHandler
 import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.feedback.PageChangeReport
 import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.nav.AgentSettingsRequest
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.LocalOpenAgentSettings
+import com.xjtu.toolbox.nav.LocalReportPageChange
 import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.ui.show
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
@@ -104,6 +106,12 @@ fun AdaptiveRailShell(
             LocalOpenAgentSettings provides {
                 if (requestAgentSettings) AgentSettingsRequest.request()
                 onOpenRoute(AppRoute.Agent)
+            },
+        )
+        add(
+            LocalReportPageChange provides { page, detail ->
+                PageChangeReport.request(page, detail)
+                onOpenRoute(AppRoute.Feedback)
             },
         )
         addAll(extraLocals)
