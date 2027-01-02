@@ -16,6 +16,7 @@ suspend fun LmsDueCollector.requeryForUser(account: String, manager: SessionMana
             account,
             todos = { LmsApi(manager.ensureSite(LoginType.LMS, userInitiated = interactive, silent = !interactive)).getTodos() },
             ttl = Duration.ZERO,
+            afterSubmit = !interactive,
             isCurrent = { AccountContext.activeAccountId == account && AccountContext.switchEpoch == epoch },
         )
     }

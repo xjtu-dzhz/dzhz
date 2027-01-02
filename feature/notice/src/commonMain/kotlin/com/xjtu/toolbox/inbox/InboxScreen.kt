@@ -164,8 +164,6 @@ fun InboxScreen(
         }
     }
     var refreshing by remember { mutableStateOf(false) }
-    /** 点开的待办属于哪一类，回来时重查它，见 [InboxSource.recheck]。 */
-    var openedCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<UiText?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
@@ -262,7 +260,7 @@ fun InboxScreen(
             shownDetail = item
         } else {
             rowTap.take()
-            openedCategory = item.category
+            OpenedTodo.category = item.category
             if (item.category == InboxCategories.SCHEDULE && item.id.startsWith("schedule:")) {
                 com.xjtu.toolbox.schedule.ScheduleChangeFocus.request(item.id)
             }
@@ -286,11 +284,9 @@ fun InboxScreen(
     }
 
     fun recheckOpened() {
-        val category = openedCategory ?: return
-        openedCategory = null
         scope.launch {
             try {
-                source.recheck(category, account)
+                OpenedTodo.recheck(source, account)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

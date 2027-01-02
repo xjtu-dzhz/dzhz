@@ -13,6 +13,8 @@ class InboxRefreshTest {
         var localRequeries = 0
         override suspend fun refresh(account: String?) { failure?.let { throw it } }
         override fun isDue(account: String?, now: Long) = true
+        val rechecked = mutableListOf<String>()
+        override suspend fun recheck(category: String, account: String?) { rechecked += category }
         override suspend fun afterRefresh(data: InboxData) { localRequeries++ }
     }
 
@@ -25,5 +27,15 @@ class InboxRefreshTest {
         val cancelled = Source(Cancelled())
         assertFailsWith<Cancelled> { cancelled.refreshWithLocal("a", InboxData()) }
         assertEquals(0, cancelled.localRequeries)
+    }
+
+    /** 回来时的页面可能是新建的，用的也是另一个来源对象。 */
+    @Test
+    fun `点开待办再回来，重查那一类，只查一次`() = runTest {
+        OpenedTodo.category = InboxCategories.LMS
+        val back = Source(null)
+        OpenedTodo.recheck(back, "a")
+        OpenedTodo.recheck(back, "a")
+        assertEquals(listOf(InboxCategories.LMS), back.rechecked)
     }
 }

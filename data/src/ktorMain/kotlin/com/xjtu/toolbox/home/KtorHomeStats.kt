@@ -123,6 +123,7 @@ internal suspend fun KtorWorkspace.requeryHomework(interactive: Boolean) {
         todos = { accounts.withAccount(epoch) { it.loginSite(LoginType.LMS, interactive); it.reminderLmsTodos() } },
         ttl = kotlin.time.Duration.ZERO,
         publish = ::publishIfCurrent,
+        afterSubmit = !interactive,
         isCurrent = ::isCurrent,
     )
     if (changed) HomeStatStore(cache).invalidate(AppRoute.Lms())
