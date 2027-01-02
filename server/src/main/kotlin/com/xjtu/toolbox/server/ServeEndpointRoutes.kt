@@ -572,6 +572,8 @@ internal data class InboxItemDto(
     val time: String?,
     val route: String?,
     val expiresAt: String?,
+    /** 办完以后改叫什么；空串 = 沿用 `title`。 */
+    val doneTitle: String,
 )
 
 /** [FinishedTodo] 的线上形状。 */
@@ -587,6 +589,7 @@ private fun InboxItem.toDto() = InboxItemDto(
     time = isoTime(time),
     route = route,
     expiresAt = isoTime(expiresAt),
+    doneTitle = doneTitle,
 )
 
 private fun FinishedTodo.toDto() = FinishedTodoDto(item.toDto(), isoTime(at) ?: "", ignored)

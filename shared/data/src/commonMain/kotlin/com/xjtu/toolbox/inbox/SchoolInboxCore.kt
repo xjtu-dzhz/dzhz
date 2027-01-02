@@ -255,6 +255,7 @@ class SchoolInboxCore internal constructor(
             category = InboxCategories.BOOKING,
             source = name,
             title = "$name 有 $total 个待使用的预约",
+            doneTitle = "$name 已没有待使用的预约",
             time = clock.now().toEpochMilliseconds(),
             route = null,
         )

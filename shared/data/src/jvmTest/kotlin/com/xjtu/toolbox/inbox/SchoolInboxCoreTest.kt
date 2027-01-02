@@ -50,6 +50,10 @@ class SchoolInboxCoreTest {
             listOf("预约中心 有 2 个待使用的预约", "校车 有 1 个待使用的预约"),
             publishes[2].todos.getValue(InboxCategories.BOOKING).map { it.title },
         )
+        assertEquals(
+            listOf("预约中心 已没有待使用的预约", "校车 已没有待使用的预约"),
+            publishes[2].todos.getValue(InboxCategories.BOOKING).map { it.doneTitle },
+        )
         assertEquals(30L * 60 * 1000, SchoolInboxCore.TTL_MS)
         assertFalse(core.isDue(account, messages.schoolFetchedAt + SchoolInboxCore.TTL_MS - 1))
         assertTrue(core.isDue(account, messages.schoolFetchedAt + SchoolInboxCore.TTL_MS))
@@ -162,7 +166,7 @@ class SchoolInboxCoreTest {
         val oldMessage = InboxItem("lms-message:fixture", InboxCategories.school("思源学堂"), "思源学堂", "历史消息")
         val readAt = mapOf(oldMessage.id to 123L)
         store[account] = InboxData(messages = listOf(oldMessage), readAt = readAt)
-        source(false, false).refreshSchoolTodos(account)
+        source(false, false).recheck(InboxCategories.SCHOOL_TODO, account)
         assertTrue(store[account].todos.isEmpty())
         assertEquals(listOf(TODOS), calls)
         source(true, true).refresh(account)

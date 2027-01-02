@@ -124,6 +124,7 @@ object OwnInbox {
     fun libraryUrgentAction(booking: MyBookingInfo?): String? =
         booking?.actionUrls?.keys?.firstOrNull { it in URGENT_BOOKING_ACTIONS }
 
+    /** 座位待办由这里一处写，返回要马上做的那件事，没有是 null。 */
     fun publishLibrary(booking: MyBookingInfo?, account: String?): String? {
         val action = libraryUrgentAction(booking)
         InboxStore.setTodos(InboxCategories.LIBRARY, listOfNotNull(action?.let { library(it, booking) }), account)
@@ -133,12 +134,13 @@ object OwnInbox {
     /** 图书馆座位要马上做的事（入馆签到 / 中途返回），随每次查到的预约整块替换。 */
     fun library(action: String, b: MyBookingInfo?): InboxItem {
         val s = NoticeStrings.current
+        fun titled(text: String) =
+            listOfNotNull(b?.seatId?.takeIf { it.isNotBlank() }?.let { s.ownLibrarySeat(it) }, text).joinToString(" ")
         return InboxItem(
             id = "library:$action", category = InboxCategories.LIBRARY, source = s.ownLibrarySource,
-            title = listOfNotNull(
-                b?.seatId?.takeIf { it.isNotBlank() }?.let { s.ownLibrarySeat(it) },
-                s.ownLibraryPendingAction(action),
-            ).joinToString(" "),
+            title = titled(s.ownLibraryPendingAction(action)),
+            // 签了到、取消、超时释放都会走到这里，不说「已签到」
+            doneTitle = titled(s.ownLibraryActionDone(action)),
             body = listOfNotNull(b?.area?.takeIf { it.isNotBlank() }, b?.statusText?.takeIf { it.isNotBlank() }).joinToString(" · "),
             time = Clock.System.now().toEpochMilliseconds(), route = AppRoute.Library.id,
         )

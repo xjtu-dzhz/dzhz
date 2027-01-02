@@ -9,7 +9,7 @@ import kotlinx.coroutines.Dispatchers
 class AppInboxSource(
     sessionManager: SessionManager?,
     requeryLibraryBooking: (suspend () -> Unit)? = null,
-    requeryHomework: (suspend () -> Unit)? = null,
+    requeryHomework: (suspend (interactive: Boolean) -> Unit)? = null,
     silent: Boolean = false,
     publishIfCurrent: (() -> Unit) -> Unit = { it() },
     online: () -> Boolean = { true },

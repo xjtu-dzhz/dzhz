@@ -56,6 +56,7 @@ class CampusInboxApi(
                 time = isoEpochMs(item["time"].safeString()),
                 route = item["route"].safeString().takeIf { it.isNotBlank() },
                 expiresAt = isoEpochMs(item["expiresAt"].safeString()),
+                doneTitle = item["doneTitle"].safeString(),
             )
         }
 

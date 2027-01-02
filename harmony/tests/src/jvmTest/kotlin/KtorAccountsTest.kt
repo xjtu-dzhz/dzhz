@@ -635,7 +635,7 @@ class KtorAccountsTest {
         accounts.switchTo(secondId)
         val before = calls
         assertFailsWith<AccountSwitchedException> { previous.refresh(firstId) }
-        assertFailsWith<AccountSwitchedException> { previous.refreshSchoolTodos(firstId) }
+        assertFailsWith<AccountSwitchedException> { previous.recheck(InboxCategories.SCHOOL_TODO, firstId) }
         assertEquals(before, calls)
     }
 

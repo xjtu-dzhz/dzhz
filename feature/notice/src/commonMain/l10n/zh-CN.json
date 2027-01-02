@@ -150,6 +150,7 @@
   "own_library_source": "图书馆",
   "own_library_seat": "座位 {seat}",
   "own_library_pending_action": "待{action}",
+  "own_library_action_done": "已无需{action}",
   "own_lms_exam_title": "测试 · {title}",
   "notice_title": "通知公告",
   "notice_pidai_hint": "要我帮你挑出和你有关的通知吗？",
