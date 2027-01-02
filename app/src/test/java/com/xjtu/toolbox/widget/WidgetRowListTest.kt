@@ -33,7 +33,9 @@ class WidgetRowListTest {
 
     @Test
     fun `放得下直接排开，放不下才换成能滑的列表`() {
-        val view = build(2).apply(context, AppWidgetHostView(context))
+        val host = AppWidgetHostView(context)
+        // reapply 从父容器认出是桌面，才给列表装内容
+        val view = build(2).apply(context, host).also(host::addView)
         val fixed = view.findViewById<ViewGroup>(R.id.widget_todo_list)
         val scroll = view.findViewById<ListView>(R.id.widget_todo_scroll)
         assertEquals(View.VISIBLE to View.GONE, fixed.visibility to scroll.visibility)
