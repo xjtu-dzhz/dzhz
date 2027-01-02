@@ -8,6 +8,8 @@ import com.xjtu.toolbox.auth.JwxtSite
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.casPlainUrl
 import com.xjtu.toolbox.auth.casUrlOrNull
+import com.xjtu.toolbox.error.PageUnrecognizedException
+import com.xjtu.toolbox.error.SchoolPage
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.html.dom.HtmlElement
 import kotlin.time.Clock
@@ -33,14 +35,21 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
             html = transport.send(url, hidden, headers)
         }
         checkInitPage(html)
-        val inline = parseTextbookTable(html)
-        if (inline.isNotEmpty()) return inline
+        parseTextbookTable(html)?.takeIf { it.isNotEmpty() }?.let { return it }
         val id = extractFrSessionId(html) ?: error("教材报表初始化失败（未获取到会话ID），请重试")
         val first = page(id, 1)
         val total = extractTotalPages(first)
-        val result = parseTextbookTable(first).toMutableList()
-        for (number in 2..total) result.addAll(parseTextbookTable(page(id, number)))
+        val firstBooks = parseTextbookTable(first)
+        val result = firstBooks.orEmpty().toMutableList()
+        for (number in 2..total) result.addAll(parseTextbookTable(page(id, number)).orEmpty())
+        if (result.isEmpty() && firstBooks == null && !saysEmpty(first)) throw PageUnrecognizedException(SchoolPage.TEXTBOOKS)
         return result
+    }
+
+    /** 报表里一个字都没有，或者写明了没有数据。 */
+    private fun saysEmpty(html: String): Boolean {
+        val text = HtmlDom.parseBody(html).text()
+        return text.isBlank() || "暂无" in text || "没有数据" in text
     }
 
     /** 页面让交到哪就交到哪，只要还是教务系统；经网关改写过的先还原，明文的升到 https。 */
@@ -129,20 +138,12 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
         return pattern.find(html)?.groupValues?.get(1)?.toIntOrNull() ?: 1
     }
 
-    private fun parseTextbookTable(html: String): List<TextbookItem> {
+    /** 找到了表头、下面没有教材时给空表；连表头都找不到时为 null。 */
+    private fun parseTextbookTable(html: String): List<TextbookItem>? {
         val doc = HtmlDom.parseDocument(html)
-        val tables = doc.tags("table")
-
         // ── 策略1: 标准 <table> 解析 ──
-        if (tables.isNotEmpty()) {
-            val dataTable = tables.maxByOrNull { it.tags("tr").size } ?: return emptyList()
-            val rows = dataTable.tags("tr")
-
-            if (rows.size >= 2) {
-                val result = parseTableRows(rows)
-                if (result.isNotEmpty()) return result
-            }
-        }
+        val fromTable = doc.tags("table").maxByOrNull { it.tags("tr").size }?.let { parseTableRows(it.tags("tr")) }
+        if (!fromTable.isNullOrEmpty()) return fromTable
 
         // ── 策略2: FineReport div 绝对定位解析 ──
         // FineReport 新版用 <div style="position:absolute;..."> 渲染单元格
@@ -156,17 +157,13 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
                 if (left != null && top != null && text.isNotBlank()) Triple(left, top, text) else null
             }
 
-        if (textDivs.isNotEmpty()) {
-            val result = parseDivBasedReport(textDivs)
-            if (result.isNotEmpty()) return result
-        }
-
-        return emptyList()
+        return parseDivBasedReport(textDivs) ?: fromTable
     }
 
     /** 从 <tr> 行列表中解析教材（原有逻辑） */
-    private fun parseTableRows(rows: List<HtmlElement>): List<TextbookItem> {
+    private fun parseTableRows(rows: List<HtmlElement>): List<TextbookItem>? {
         var headerRowIndex = -1
+        var guessed = false
         val colMap = mutableMapOf<String, Int>()
 
         for (ri in rows.indices) {
@@ -185,6 +182,7 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
                 val cells = rows[ri].tags("td", "th").map { it.text().trim() }
                 if (cells.size >= 4 && cells.count { it.isNotBlank() } >= 4) {
                     headerRowIndex = ri
+                    guessed = true
                     if (cells.size >= 8) {
                         colMap["course"] = 1; colMap["textbook"] = 3; colMap["isbn"] = 4
                         colMap["author"] = 5; colMap["edition"] = 6; colMap["publisher"] = 7
@@ -199,21 +197,17 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
             }
         }
 
-        if (headerRowIndex == -1) {
-            return emptyList()
-        }
-
-        return extractTextbooksFromRows(rows, headerRowIndex, colMap)
+        if (headerRowIndex == -1) return null
+        // 猜出来的表头下面没有教材，说明猜错了
+        return extractTextbooksFromRows(rows, headerRowIndex, colMap).takeUnless { guessed && it.isEmpty() }
     }
 
     /** 从 div 绝对定位渲染的单元格中解析教材 */
-    private fun parseDivBasedReport(cells: List<Triple<Float, Float, String>>): List<TextbookItem> {
+    private fun parseDivBasedReport(cells: List<Triple<Float, Float, String>>): List<TextbookItem>? {
         val rows = groupDivCellsByRow(cells)
-        if (rows.size < 2) return emptyList()
-
         val colMap = mutableMapOf<String, Int>()
         val headerRowIndex = findDivHeaderRow(rows, colMap)
-        if (headerRowIndex == -1) return emptyList()
+        if (headerRowIndex == -1) return null
 
         return rows.drop(headerRowIndex + 1).mapNotNull { textbookFromRow(it, colMap) }
     }

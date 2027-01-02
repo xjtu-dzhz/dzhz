@@ -28,6 +28,8 @@ import com.xjtu.toolbox.auth.VenueLogin
 import com.xjtu.toolbox.auth.VenueEndpoint
 import com.xjtu.toolbox.auth.VenueBrowserLinks
 import com.xjtu.toolbox.auth.XJTULogin
+import com.xjtu.toolbox.error.PageUnrecognizedException
+import com.xjtu.toolbox.error.SchoolPage
 import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.error.isClosedNotice
 import com.xjtu.toolbox.html.dom.HtmlDom
@@ -130,13 +132,14 @@ class VenueApi(private val site: SiteChannel) {
     /** 场馆列表。分页拉到返回不足一页为止。 */
     suspend fun fetchVenueList(): List<Venue> {
         val venues = mutableListOf<Venue>()
+        var rows = 0
         var page = 1
         while (page <= 20) {
             val url = VenueEndpoint.products(page)
             val body = fetchJson(ajaxRequest(url, VenueBrowserLinks.HOME))
             val array = runCatching { AppJson.parseToJsonElement(body) }
                 .getOrNull()?.takeIf { it.isArray }?.jsonArray
-                ?: break
+                ?: if (page == 1) throw PageUnrecognizedException(SchoolPage.VENUES) else break
             if (array.size == 0) break
             array.forEach { element ->
                 val item = element.takeIf { it.isObject }?.jsonObject ?: return@forEach
@@ -151,9 +154,11 @@ class VenueApi(private val site: SiteChannel) {
                     advanceNum = readInt(item, "advancenum").takeIf { it > 0 } ?: 8,
                 )
             }
+            rows += array.size
             if (array.size < VenueEndpoint.PAGE_SIZE) break
             page++
         }
+        if (rows > 0 && venues.isEmpty()) throw PageUnrecognizedException(SchoolPage.VENUES)
         Log.d(TAG, "fetchVenueList: ${venues.size} 个场馆")
         return venues
     }
@@ -163,27 +168,42 @@ class VenueApi(private val site: SiteChannel) {
      * 两者合并后 UI 才能把「满了」和「没有这个时段」区分开。
      */
     suspend fun fetchAvailableSlots(serviceid: Int, date: String): List<AreaSlot> {
-        val ok = fetchSlots(VenueEndpoint.AVAILABLE, serviceid, date)
+        var unrecognized: PageUnrecognizedException? = null
+        val ok = try {
+            fetchSlots(VenueEndpoint.AVAILABLE, serviceid, date)
+        } catch (e: PageUnrecognizedException) {
+            unrecognized = e
+            emptyList()
+        }
         val locked = runCatching { fetchSlots(VenueEndpoint.OCCUPIED, serviceid, date) }
             .getOrElse {
                 if (it is CancellationException || it is AuthExpiredException) throw it
                 emptyList()
             }
+        // 另一路有数据就照给
+        if (locked.isEmpty()) unrecognized?.let { throw it }
         return (ok + locked).sortedWith(compareBy({ it.timeSlot }, { it.areaName }))
     }
 
     private suspend fun fetchSlots(endpoint: VenueEndpoint, serviceid: Int, date: String): List<AreaSlot> {
         val url = "${endpoint.url}?s_date=$date&serviceid=$serviceid"
         val body = fetchJson(ajaxRequest(url, "$BASE/product/show.html?id=$serviceid"))
-        val root = runCatching { AppJson.parseToJsonElement(body) }.getOrNull() ?: return emptyList()
-        val reply = root.takeIf { it.isObject }?.jsonObject ?: return emptyList()
+        if (body.isBlank()) return emptyList()
+        val reply = runCatching { AppJson.parseToJsonElement(body) }.getOrNull()?.takeIf { it.isObject }?.jsonObject
+            ?: throw PageUnrecognizedException(SchoolPage.VENUE_SLOTS)
         val items = reply["object"]?.takeIf { it.isArray }?.jsonArray?.takeIf { it.isNotEmpty() }
         if (items == null) {
-            readString(reply, "message", "msg")?.fixGbk()?.takeIf(::isClosedNotice)?.let { throw VenueClosedException(it) }
-            return emptyList()
+            val message = readString(reply, "message", "msg")?.fixGbk()
+            message?.takeIf(::isClosedNotice)?.let { throw VenueClosedException(it) }
+            // 没有时段时 object 是空数组或 null，或者只带一句说明；两样都没有就不是原来的格式了
+            val saysEmpty = when (val list = reply["object"]) {
+                null -> !message.isNullOrBlank()
+                else -> list.isNull || list.isArray
+            }
+            return if (saysEmpty) emptyList() else throw PageUnrecognizedException(SchoolPage.VENUE_SLOTS)
         }
 
-        return items.mapNotNull { element ->
+        val slots = items.mapNotNull { element ->
             val item = element.takeIf { it.isObject }?.jsonObject ?: return@mapNotNull null
             val stock = item.get("stock")?.asObjectOrNull()
             val allCount = readInt(stock, "all_count")
@@ -203,6 +223,8 @@ class VenueApi(private val site: SiteChannel) {
                 serviceid = serviceid.toString(),
             )
         }
+        if (slots.all { it.areaDetailId <= 0 && it.timeSlot.isBlank() }) throw PageUnrecognizedException(SchoolPage.VENUE_SLOTS)
+        return slots
     }
 
     /** 滑块验证码。注意在站点根路径，不带 `/web/`。 */

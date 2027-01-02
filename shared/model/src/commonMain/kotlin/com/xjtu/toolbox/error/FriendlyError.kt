@@ -51,6 +51,7 @@ object FriendlyError {
         if (e is CancellationException) throw e
         when (e) {
             is SessionExpiredFailure -> return sessionExpired(language)
+            is PageUnrecognizedException -> return e.page.changedMessage(language)
             // 这几类异常的消息是应用自己写的中文提示，直接可用
             is UserFacingFailure ->
                 return e.message?.takeIf { it.isNotBlank() } ?: genericFailure(defaultAction, networkFailure = false, language)

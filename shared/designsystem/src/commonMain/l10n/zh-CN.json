@@ -193,5 +193,6 @@
   "list_separator": "、",
   "open_settings": "打开设置",
   "allow_again": "重新授权",
-  "text_file_too_large": "文件超过 {limit} MB，无法读取"
+  "text_file_too_large": "文件超过 {limit} MB，无法读取",
+  "report_page_change": "反馈此问题"
 }

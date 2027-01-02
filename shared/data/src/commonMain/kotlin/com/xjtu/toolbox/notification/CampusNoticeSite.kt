@@ -153,6 +153,8 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         private val DIGITS_RE = Regex("""\d+""")
         private val DATE_CLASS_RE = Regex("date|time", RegexOption.IGNORE_CASE)
         private val HEADINGS = setOf("h3", "h4", "h5")
+        /** 页面自己说了没有内容。 */
+        private val EMPTY_LIST_RE = Regex("""暂无|共\s*0\s*条""")
         /** CMS 详情、相对路径 info/栏/文.htm，以及书院站点外链的微信稿。 */
         private val ARTICLE_HREF_RE = Regex(
             """(?:^|/)info/\d+/|content\.jsp|mp\.weixin\.qq\.com/s/""",
@@ -230,6 +232,10 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         val notices = items.mapNotNull { parseListItem(it, url) }.distinctBy { Triple(it.title, it.link, it.source) }
             .settleUndated()
         val next = findNextAbsUrl(doc, url)
+        // 到这里备选路径都试过了。还能往下翻的照常翻；翻到后面才空的是翻完了
+        if (page == 1 && notices.isEmpty() && next == null && !EMPTY_LIST_RE.containsMatchIn(doc.text())) {
+            return NotificationPage(emptyList(), hasMore = false, failed = true, unrecognized = true)
+        }
         cursor.value = Cursor(page, next, first)
         return NotificationPage(notices, next != null)
     }

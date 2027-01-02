@@ -49,7 +49,10 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.error.SchoolPage
 import com.xjtu.toolbox.l10n.L10nFormat
+import com.xjtu.toolbox.nav.LocalReportPageChange
+import io.github.dzhz.ui.controls.TextLink
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notice.l10n.NoticeStrings
 import com.xjtu.toolbox.notice.l10n.NoticeStringsTable
@@ -240,7 +243,7 @@ private fun NoticeListPage(
             val bannerText = (if (searching) vm.searchNotice else vm.skippedSourceNotice)?.resolve()
             if (!listShown) {
                 NoticeSearchBar(vm, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                bannerText?.let { SkippedNoticeBanner(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
+                bannerText?.let { SkippedNoticeBanner(vm, it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
             }
 
             // ═══ 内容区 ═══
@@ -320,12 +323,21 @@ private fun NoticeSearchBar(vm: NotificationViewModel, modifier: Modifier) {
 
 /** 通知源静默跳过提示：让用户知道"不是没通知，是某些源被静默"。 */
 @Composable
-private fun SkippedNoticeBanner(msg: String, modifier: Modifier) {
+private fun SkippedNoticeBanner(vm: NotificationViewModel, msg: String, modifier: Modifier) {
     val desc = NoticeStrings.current.skippedBannerDesc(msg)
+    val report = LocalReportPageChange.current
+    val changed = vm.unrecognizedSources
     NoticeBar(
         msg,
         modifier.semantics(mergeDescendants = true) { contentDescription = desc },
         tone = NoticeTone.Warning,
+        trailing = if (report == null || vm.searching || changed.isEmpty()) null else {
+            {
+                TextLink(CommonStrings.current.reportPageChange, {
+                    report(SchoolPage.NOTICES, changed.joinToString("、") { it.displayName })
+                })
+            }
+        },
     )
 }
 
@@ -509,7 +521,7 @@ private fun LazyListScope.noticeHeaderItems(
         }
     }
     if (bannerText != null) {
-        item(key = "skipped") { SkippedNoticeBanner(bannerText, Modifier.padding(top = 8.dp)) }
+        item(key = "skipped") { SkippedNoticeBanner(vm, bannerText, Modifier.padding(top = 8.dp)) }
     }
     val searchCount = searching && !vm.searchLoading && vm.searchResults != null && shown.isNotEmpty()
     if (searchCount || hiddenByRules > 0) {

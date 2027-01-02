@@ -143,6 +143,8 @@ internal class NotificationViewModel(
     var errorMessage by mutableStateOf<UiText?>(null); private set
     /** 本轮被静默跳过的来源（域名级失败）：告诉用户可能没拉到，不是没人发通知。 */
     var skippedSourceNotice by mutableStateOf<UiText?>(null); private set
+    /** 页面取到了但认不出来的来源，可以去反馈。 */
+    var unrecognizedSources by mutableStateOf<Set<NotificationSource>>(emptySet()); private set
     var hasMorePages by mutableStateOf(true); private set
     private var page = 1
 
@@ -261,9 +263,15 @@ internal class NotificationViewModel(
             skippedSourceNotice = fetched.skipped.takeIf { it.isNotEmpty() }?.let { skipped ->
                 UiText.dynamic { lang ->
                     val s = NoticeStrings.of(lang)
-                    s.skippedSourcesNotice(skipped.joinToString(s.listSeparator) { it.localizedName(s) })
+                    fun names(sources: Collection<NotificationSource>) = sources.joinToString(s.listSeparator) { it.localizedName(s) }
+                    val unreachable = skipped - fetched.unrecognized
+                    listOfNotNull(
+                        unreachable.takeIf { it.isNotEmpty() }?.let { s.skippedSourcesNotice(names(it)) },
+                        fetched.unrecognized.takeIf { it.isNotEmpty() }?.let { s.unrecognizedSourcesNotice(names(it)) },
+                    ).joinToString("\n")
                 }
             }
+            unrecognizedSources = fetched.unrecognized
             if (append) {
                 val end = lastShown()
                 val before = reached

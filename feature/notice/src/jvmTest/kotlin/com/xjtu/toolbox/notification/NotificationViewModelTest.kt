@@ -178,6 +178,28 @@ class NotificationViewModelTest {
         }
     }
 
+    /** 学校改版后认不出来：上次存下的照常显示、不被空结果盖掉，并说明是哪个来源。 */
+    @Test fun unrecognizedPageKeepsTheSavedNotices() = runTest(dispatcher) {
+        val pages = com.xjtu.toolbox.cache.SavedPages(MemoryCache(), dispatcher = dispatcher)
+        NotificationViewModel(FakeNotices(), preferences, pages = pages).also { store.put("notices", it) }
+        runCurrent()
+        val jwc = setOf(NotificationSource.JWC)
+        val changed = object : NoticeSource {
+            override suspend fun page(source: NotificationSource, page: Int): NotificationPage = error("用不到")
+            override suspend fun merged(sources: List<NotificationSource>, page: Int) =
+                MergedNotificationPage(emptyList(), jwc, false, unrecognized = jwc)
+            override suspend fun search(sources: List<NotificationSource>, keyword: String) = MergedNotificationPage(emptyList(), emptySet(), false)
+        }
+        repeat(2) {
+            store.clear()
+            val vm = NotificationViewModel(changed, preferences, pages = pages).also { store.put("notices", it) }
+            runCurrent()
+            assertEquals(1, vm.notifications.size)
+            assertNotNull(vm.savedAt)
+            assertEquals(jwc, vm.unrecognizedSources)
+        }
+    }
+
     private class MemoryCache : com.xjtu.toolbox.schedule.ScheduleCacheStore {
         private val values = java.util.concurrent.ConcurrentHashMap<String, String>()
         override fun readJson(key: String, ttlMs: Long) = values[key]

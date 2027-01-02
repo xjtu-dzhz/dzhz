@@ -234,6 +234,12 @@ fun FeedbackScreen(
     var freshThisVisit by remember { mutableStateOf(emptySet<String>()) }
     // 提交归页面管，不归表单：表单一切页签就离开组合，发到一半的请求不能跟着取消
     val submission = rememberSaveable(store, saver = AskSubmission.saver(store)) { AskSubmission(store) }
+    LaunchedEffect(PageChangeReport.pending) {
+        PageChangeReport.take()?.let {
+            submission.append(it)
+            tabName = FeedbackTab.ASK.name
+        }
+    }
 
     /** 每次进页面、每次下拉都拉一次回复和问答：回复按工单号查，问答整份拉。 */
     suspend fun reload() {
@@ -413,6 +419,13 @@ internal class AskSubmission(val store: FeedbackStore) {
     }
 
     fun discardSnapshot() { snapshot = null }
+
+    /** 把 [text] 接在正在写的后面，已经有了就不重复加。 */
+    fun append(text: String) {
+        if (text !in content) content = listOf(content.trim(), text).filter { it.isNotEmpty() }.joinToString("\n\n")
+        store.draft = content
+        sentTicket = null
+    }
 
     fun details(read: (() -> String)?): String? {
         if (!attachDiagnostics || read == null) return null
