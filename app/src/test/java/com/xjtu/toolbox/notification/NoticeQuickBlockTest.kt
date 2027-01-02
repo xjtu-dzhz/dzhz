@@ -15,6 +15,7 @@ import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.testing.ComposeTestApplication
 import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.overlay.OverlayHost
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -50,7 +51,8 @@ class NoticeQuickBlockTest {
         compose.setContent {
             DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    NotificationScreen(source = api, onBack = {})
+                    // 长按预览画在根部的覆盖层里，正式应用的每个窗口都有
+                    OverlayHost { NotificationScreen(source = api, onBack = {}) }
                 }
             }
         }

@@ -114,7 +114,7 @@ fun ReactionMenu(
     canReact: Boolean,
     onReact: (String) -> Unit,
 ) {
-    AppDropdownMenu(expanded = expanded, onDismissRequest = onDismiss, morph = MenuMorph.FromTab) {
+    AppDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         val all = REACTION_EMOJI.entries.toList()
         emojis(all.map { it.value }, { reactions.mine(all[it].key) }, enabled = canReact) { onReact(all[it].key) }
     }
