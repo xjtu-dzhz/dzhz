@@ -88,6 +88,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -286,7 +287,14 @@ fun FeedbackScreen(
     // 演示账号的反馈不真发，也就不收申请
     var joining by rememberSaveable { mutableStateOf(false) }
     val joinLevel = rememberPageLevel(joining)
-    val openJoin: (() -> Unit)? = if (store === FeedbackStore.demo) null else ({ joining = true })
+    val focus = LocalFocusManager.current
+    val openJoin: (() -> Unit)? = if (store === FeedbackStore.demo) null else ({
+        // 键盘还开着就收起来，不然字会打进被盖住的反馈框
+        focus.clearFocus()
+        joining = true
+    })
+    // 申请也是一条工单。按发出去的那一刻刷新，不按返回：可能还在发送就先返回了
+    LaunchedEffect(JoinUsDraft.sentTicket) { tickets = store.tickets() }
     val openCommunity = { onOpenCommunity?.invoke() ?: onOpenUrl(FEEDBACK_DISCUSSIONS_URL) }
 
     Box(Modifier.fillMaxSize()) {
@@ -391,9 +399,7 @@ fun FeedbackScreen(
         detail?.let { lastDetail = it }
         lastDetail?.let { DetailSheet(it, replies, publicQa, show = detail != null, onDismiss = { detail = null }) }
     }
-    // 申请也是一条工单：回来时「我的反馈」要有它
-    val closeJoin = { joining = false; tickets = store.tickets() }
-    PageLevelContent(joinLevel, onBack = closeJoin) { JoinUsPage(source, closeJoin) }
+    PageLevelContent(joinLevel, onBack = { joining = false }) { JoinUsPage(source) { joining = false } }
     }
 
     if (showAbout) AboutDialog { showAbout = false }
@@ -408,7 +414,7 @@ private fun JoinUsPage(source: FeedbackSource, onBack: () -> Unit) {
         ReportScrollPosition(list, scrollBehavior)
         Box(Modifier.fillMaxSize().background(pageBackgroundColor), contentAlignment = Alignment.TopCenter) {
             PageList(
-                modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().padding(top = page.top),
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().padding(top = page.top).imePadding(),
                 state = list,
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) { item(key = "form") { JoinUsForm(source) } }

@@ -52,7 +52,7 @@ internal fun joinUsContent(dev: Boolean, mod: Boolean, other: Boolean, intro: St
  * 正在填的申请。只在内存里：退出页面再进来还在，发送中也认得，不会再交出一份；
  * 联系方式不落盘，所以整张表都不存。
  */
-private object JoinUsDraft {
+internal object JoinUsDraft {
     var dev by mutableStateOf(false)
     var mod by mutableStateOf(false)
     var other by mutableStateOf(false)

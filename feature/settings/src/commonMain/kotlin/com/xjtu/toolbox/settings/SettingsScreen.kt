@@ -953,6 +953,7 @@ fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable Colu
             modifier = Modifier
                 .fillMaxSize()
                 .background(pageBackgroundColor)
+                .imePadding()
                 .overScrollVertical()
                 .verticalScroll(io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior))
         ) {
