@@ -30,7 +30,7 @@ class CampusReminderWorkTest {
 
     @Test fun registrationPreservesDefaultsIntervalsAndGuestIsolation() {
         for (id in listOf(null, "", DEMO_ACCOUNT_ID)) assertTrue(work.plan(id).none { it.enabled })
-        assertEquals(listOf(watch.taskId), work.plan(owner).filter { it.enabled }.map { it.id })
+        assertTrue(work.plan(owner).all { it.enabled })
         assertEquals(6L * 3600000, work.plan(owner).single { it.id == watch.taskId }.intervalMs)
         assertEquals(4L * 3600000, work.plan(owner).single { it.id == CampusWatch.BALANCE.taskId }.intervalMs)
         assertTrue(work.plan(owner).all { it.id > CommunityWatch.ID })
@@ -64,6 +64,7 @@ class CampusReminderWorkTest {
                 grades = { _, _ -> error("grades") }, balance = { _, _ -> error("balance") },
                 active = { opens++; com.xjtu.toolbox.account.Account(accountId = account) }))
         }
+        for (kind in listOf(ReminderKind.LMS, ReminderKind.SCHEDULE, ReminderKind.CAMPUS_CARD)) state.setEnabled(kind, false)
         checkTask(-1)
         checkTask(CampusWatch.LEARNING.taskId)
         checkTask(CampusWatch.TIMETABLE.taskId)
