@@ -74,6 +74,33 @@ class PidaiHomeTest {
         assertEquals(PidaiHome.None, homing.panel)
     }
 
+    /** 首页搜索打开时底栏上那只收着：从结果点进子页、再退回搜索，都不从底栏那里进出。 */
+    @Test
+    fun whileSearchingItNeverGoesThroughTheBar() {
+        val searching = PidaiHome.Bar.unlessBarIs(gone = true)
+        assertEquals(PidaiHome.None, searching)
+        assertEquals(PidaiHome.Edge, PidaiHome.Edge.unlessBarIs(gone = true))
+        assertEquals(PidaiHome.Bar, PidaiHome.Bar.unlessBarIs(gone = false))
+
+        val homing = PidaiHoming(PidaiHome.Bar)
+        assertFalse(homing.staysAtEdge)
+        homing.follow(searching, open = false)
+        homing.follow(PidaiHome.Edge, open = false)
+        assertTrue(homing.staysAtEdge, "点进子页：直接出现在边上")
+        homing.follow(searching, open = false)
+        assertTrue(homing.staysAtEdge, "退回搜索：在边上消失")
+        assertFalse(homing.floats(away = true, panelShown = false))
+        // 关掉搜索：底栏上那只自己长回来
+        homing.follow(PidaiHome.Bar, open = false)
+        assertFalse(homing.floats(away = true, panelShown = false))
+        // 平时从底栏进子页，照旧走过去、走回来
+        homing.follow(PidaiHome.Edge, open = false)
+        assertFalse(homing.staysAtEdge)
+        homing.follow(PidaiHome.Bar, open = false)
+        assertFalse(homing.staysAtEdge)
+        assertTrue(homing.floats(away = true, panelShown = false))
+    }
+
     @Test
     fun theFloatingOneStaysUntilItIsBackOnTheBar() {
         val homing = PidaiHoming(PidaiHome.Edge)

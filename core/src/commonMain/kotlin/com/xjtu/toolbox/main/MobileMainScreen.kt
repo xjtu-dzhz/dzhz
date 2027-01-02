@@ -173,6 +173,7 @@ fun MobileMainScreen(
     // 小岱球的大半屏和语音是全局一份（子页悬浮球也用，见 PidaiStage）；切 tab 时收起大半屏
     val pidaiStage = LocalPidaiStage.current
     LaunchedEffect(Unit) { snapshotFlow { tabs.selectedId }.collect { pidaiStage.hover = false } }
+    SideEffect { pidaiStage.barGone = search.expanded }
 
     // 在小岱页（大半屏也算）、或任意半屏抽屉盖着底栏时不自动冒泡（会遮输入框 / 被抽屉盖住看不见）。
     // 只拦「还没冒出来的」主动提醒；已经冒出来的剪贴板气泡由安卓的 ClipboardLinkWatcher 在抽屉开着时换成底部消息条。

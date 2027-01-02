@@ -167,6 +167,9 @@ class PidaiStage(
     /** 底栏那只的身体。 */
     val barMotion = PidaiMotion()
 
+    /** 底栏上那只收着：首页搜索打开时。 */
+    var barGone by mutableStateOf(false)
+
     /** 主界面此刻被上面的页盖住多少（0 = 没盖，1 = 盖满），跟着转场和返回手势逐帧变。 */
     var mainDepth: () -> Float by mutableStateOf({ 0f })
 
@@ -404,14 +407,16 @@ fun PidaiStageHost(
     val bottomClearance = barClearance + (PidaiPageContext.current()?.orbBottomClearance() ?: 0.dp)
     // 小岱球只有一颗：主界面被子页盖住多少，悬浮球就从底栏那颗球的位置往自己的停靠点走多少（见 [OrbTravel]）；
     // 它画在导航最外层，放大 / 缩回的页面盖不住。底栏那颗这段时间不画
-    val homing = remember { PidaiHoming(home) }
-    homing.follow(home, open = stage.hover)
+    val place = home.unlessBarIs(stage.barGone)
+    val homing = remember { PidaiHoming(place) }
+    homing.follow(place, open = stage.hover)
     val dock: () -> Rect? = remember(stage) { { stage.barAnchor.boundsInWindow } }
     val follow by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.barAnchor.boundsInWindow != null } }
     val atHome = androidx.compose.runtime.rememberUpdatedState(home == PidaiHome.Bar)
     val orb = remember(stage) { OrbTravel({ stage.mainDepth() }, { stage.mainPulled() }, { atHome.value }) }
     LaunchedEffect(orb) { orb.follow() }
-    val travel: () -> Float = remember(orb) { { orb.value } }
+    val atEdge = androidx.compose.runtime.rememberUpdatedState(homing.staysAtEdge)
+    val travel: () -> Float = remember(orb) { { if (atEdge.value) 1f else orb.value } }
     val away by remember(orb) { androidx.compose.runtime.derivedStateOf { orb.value > 0.001f } }
     val shown by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.hoverShown } }
     // 卡片开着时边上那只还在，只是藏着（见下面的 edgeAnchor）：收起时要回到它那儿。键盘是卡片自己弹的，不算
@@ -423,7 +428,7 @@ fun PidaiStageHost(
     // 位置大小又没对齐，落地那一帧叠出一个发灰的重影（录屏逐帧可见），就是「闪一下」
     val handing = androidx.compose.runtime.rememberUpdatedState(visible && follow)
     val covering: () -> Boolean = remember(stage) {
-        { handing.value && orb.value > 0.001f }
+        { handing.value && travel() > 0.001f }
     }
     with(stage.barAnchor) { CoverWhile { covering() || !demo && stage.hoverShown } }
     with(stage.edgeAnchor) { CoverWhile { !demo && stage.hoverShown } }
@@ -435,7 +440,7 @@ fun PidaiStageHost(
                 jumped = true
             } else if (jumped) {
                 jumped = false
-                if (homing.from == PidaiHome.Edge) stage.barMotion.land()
+                if (homing.page == PidaiHome.Bar && homing.from == PidaiHome.Edge) stage.barMotion.land()
             }
         }
     }
@@ -455,7 +460,7 @@ fun PidaiStageHost(
         visible = visible,
         // 从主界面出来、回主界面：球就在底栏那颗的位置上，直接换，不淡不缩。窗口里那只要往它身上落的，位置也得一次到位
         enter = if (homing.from == PidaiHome.Bar && follow || shown) androidx.compose.animation.EnterTransition.None else fadeIn() + scaleIn(initialScale = 0.6f),
-        exit = if (home == PidaiHome.Bar && follow) androidx.compose.animation.ExitTransition.None else fadeOut() + scaleOut(targetScale = 0.6f),
+        exit = if (place == PidaiHome.Bar && follow) androidx.compose.animation.ExitTransition.None else fadeOut() + scaleOut(targetScale = 0.6f),
     ) {
         FloatingOrb(stage, rest, bottomClearance = bottomClearance, dock = dock, travel = travel, lift = lift.takeIf { follow }, allowVoice = !demo, leftWall = leftWall, grip = grip) {
             if (demo) open(AppRoute.Agent) else {
