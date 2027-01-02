@@ -143,3 +143,50 @@ test('keep-awake suspends offscreen, but privacy stays until the protected conte
   assert.equal(props.isKeepScreenOn, false)
   assert.equal(props.isPrivacyMode, false)
 })
+
+test('numeric brightness updates apply requested values and restore original on release', async () => {
+  const { call, changes, props } = brightnessFixture(0.4)
+  await call('BrightnessOn', 'plugin-screen-ux|0.2')
+  assert.equal(props.brightness, 0.2)
+  await call('BrightnessOn', 'plugin-screen-ux|0.8')
+  assert.equal(props.brightness, 0.8)
+  await call('BrightnessOn', 'plugin-screen-ux|0.8')
+  assert.deepEqual(changes, [0.2, 0.8])
+  await call('BrightnessOff', 'plugin-screen-ux')
+  assert.equal(props.brightness, 0.4)
+  assert.deepEqual(changes, [0.2, 0.8, 0.4])
+})
+
+test('numeric brightness honors max active owner and drops cleanly when higher lease ends', async () => {
+  const { call, props } = brightnessFixture(-1)
+  await call('BrightnessOn', 'plugin|0.25')
+  assert.equal(props.brightness, 0.25)
+  await call('BrightnessOn', 'qr')
+  assert.equal(props.brightness, 1)
+  await call('BrightnessOff', 'qr')
+  assert.equal(props.brightness, 0.25)
+  await call('BrightnessOff', 'plugin')
+  assert.equal(props.brightness, -1)
+})
+
+test('decimal brightness restores original even when platform stores 32-bit float readback', async () => {
+  const props = { id: 9, brightness: 0.4, isKeepScreenOn: false, isPrivacyMode: false }
+  const changes = []
+  const win = {
+    getWindowProperties: () => props,
+    async setWindowBrightness(value) {
+      changes.push(value)
+      props.brightness = value === -1 ? -1 : Math.fround(value)
+    },
+    async setWindowKeepScreenOn(value) { props.isKeepScreenOn = value },
+    async setWindowPrivacyMode(value) { props.isPrivacyMode = value },
+  }
+  const context = { windowStage: { getMainWindowSync: () => win } }
+  const dispatch = runInNewContext(source, {})
+  await dispatch(context, 'deviceBrightnessOn', 'plugin-screen-ux|0.2')
+  assert.equal(props.brightness, Math.fround(0.2))
+  assert.notEqual(props.brightness, 0.2)
+  await dispatch(context, 'deviceBrightnessOff', 'plugin-screen-ux')
+  assert.equal(props.brightness, Math.fround(0.4))
+  assert.deepEqual(changes, [0.2, 0.4])
+})
