@@ -714,6 +714,7 @@ internal object IosMobilePlatform : KtorMobilePlatform {
         override fun librarySeat(owner: String): LibrarySeatFact? = IosLibraryStatus(owner).fact
         override fun publishAttendancePartition(accountId: String, accountType: AccountType) = Unit
         override suspend fun syncWebDavDeferredSchedule(accountId: String?, isCurrent: () -> Boolean) = Unit
+        override val runsPidaiJobs: Boolean get() = false
         override suspend fun syncPidaiDeferredSchedule(accountId: String, isCurrent: () -> Boolean) = Unit
         override fun onLmsNoticeAcknowledged(route: AppRoute.Lms, owner: String, ids: List<String>) = Unit
         override fun consumeLmsNoticeToken(uri: String, owner: String?): Pair<AppRoute.Lms, List<String>>? = null

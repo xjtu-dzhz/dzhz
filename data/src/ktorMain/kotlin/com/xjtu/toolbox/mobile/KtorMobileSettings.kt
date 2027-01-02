@@ -500,6 +500,7 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
         subscribed = { kind -> kind in subscriptions },
         subscribe = { kind, enabled -> noticeDelivery.subscribe(kind, enabled) },
         labelsUseIdentity = false,
+        supportsAiTags = platform.notifications.runsPidaiJobs,
         backgroundChecks = { permissionLauncher ->
             MobileBackgroundCheckPreferences(
                 checked = { kind -> enabledKinds?.contains(kind) == true },
