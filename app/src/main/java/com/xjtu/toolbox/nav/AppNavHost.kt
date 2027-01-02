@@ -71,7 +71,7 @@ import com.xjtu.toolbox.dzpz.AppTranscriptSaver
 import com.xjtu.toolbox.dzpz.TranscriptApi
 import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.emptyroom.AppEmptyRoomSource
-import com.xjtu.toolbox.emptyroom.EmptyRoomCache
+import com.xjtu.toolbox.emptyroom.KeyValueRoomStore
 import com.xjtu.toolbox.emptyroom.EmptyRoomScreen
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.faculty.FacultyApiSource
@@ -354,7 +354,7 @@ private class PageEnv(
             val context = LocalContext.current
             val requestSeatReminder = rememberNoticePermission()
             EmptyRoomScreen(
-                source = demo?.emptyRooms ?: remember { AppEmptyRoomSource(loginState.sessionManager, EmptyRoomCache(context)) },
+                source = demo?.emptyRooms ?: remember { AppEmptyRoomSource(loginState.sessionManager, KeyValueRoomStore()) },
                 accountType = remember { credentialStore.accountType },
                 onBack = back,
                 showCdnTip = demo == null && !credentialStore.hasReadEmptyRoomCdnTip,

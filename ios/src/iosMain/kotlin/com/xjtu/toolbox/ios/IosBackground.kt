@@ -358,7 +358,7 @@ internal object IosRefreshRound {
 
     // ── 不用登录学校的两项 ──
 
-    private suspend fun schoolNotices(session: IosCampusSession?) {
+    suspend fun schoolNotices(session: IosCampusSession?) {
         val store = keyValueStore(NoticeWatchState.PREFS)
         val state = NoticeWatchState(store)
         if (!NoticeWatchSchedule.enabled(state)) return

@@ -24,7 +24,7 @@ import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.degree.DegreeSource
 import com.xjtu.toolbox.degree.appDegreeSource
 import com.xjtu.toolbox.dev.DemoOptions
-import com.xjtu.toolbox.emptyroom.EmptyRoomCache
+import com.xjtu.toolbox.emptyroom.KeyValueRoomStore
 import com.xjtu.toolbox.emptyroom.publicRoomSource
 import com.xjtu.toolbox.fitness.FitnessApi
 import com.xjtu.toolbox.fitness.FitnessSource
@@ -168,7 +168,7 @@ private class AndroidHomeStatsHost(
             bus = appBusApi,
             yellowPages = appYellowPageApi(context, owner),
             calendar = SchoolCalendarApi(),
-            rooms = publicRoomSource(EmptyRoomCache(context)),
+            rooms = publicRoomSource(KeyValueRoomStore()),
             reports = AndroidTermReportEnv(context),
         ) + HomeStatSource(AppRoute.Notification, HomeRefreshPolicy.NOTICES_MS) { latestNotice() } +
             if (manager == null || owner == null) emptyList()

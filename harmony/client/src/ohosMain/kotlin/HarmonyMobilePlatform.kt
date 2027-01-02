@@ -744,6 +744,10 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     override fun markLaunchRestored(epoch: Long) = Host.launches.restored(epoch)
     private var nextPrivacyOwner = 0L
 
+    override suspend fun onWorkspaceResumed(epoch: Long, accountId: String, isDemo: Boolean) {
+        if (!isDemo && accountId.isNotEmpty()) syncWebDavOnOpen()
+    }
+
     override fun acquireWindowBrightness(): () -> Unit = com.xjtu.toolbox.harmony.acquireWindowBrightness()
     override fun acquireWindowPrivacy(): () -> Unit {
         val owner = (++nextPrivacyOwner).toString()

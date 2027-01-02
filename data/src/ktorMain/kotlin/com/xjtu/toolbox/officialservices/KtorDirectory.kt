@@ -51,7 +51,7 @@ private var knownOfficialCacheRoot: String? = null
 private fun officialServicesPartition(accountId: String): String =
     casSha256(accountId.encodeToByteArray()).toHexString()
 
-private fun officialServicesCacheStoreName(accountId: String): String =
+internal fun officialServicesCacheStoreName(accountId: String): String =
     OFFICIAL_SERVICES_CACHE_PREFIX + officialServicesPartition(accountId)
 
 private fun officialServiceIconFileName(url: String): String =

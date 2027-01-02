@@ -26,6 +26,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.xjtu.toolbox.officialservices.OfficialServicesQuery
+import com.xjtu.toolbox.officialservices.officialServicesCacheStoreName
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.search.campusDirectories
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -207,6 +211,8 @@ private class KtorSiteLogins(private val workspace: KtorWorkspace) : SiteLoginHo
 internal fun KtorSiteGate(
     context: KtorPageContext,
     type: LoginType,
+    /** false：页面先进，能看上次的内容，第一次取数时才登录。 */
+    loginFirst: Boolean = true,
     content: @Composable (KtorWorkspace) -> Unit,
 ) {
     val workspace = context.workspace
@@ -214,6 +220,7 @@ internal fun KtorSiteGate(
         KtorPageBox { ErrorState(message = DataStrings.current.ktorSiteLoginRequired(type.label), onRetry = null, modifier = Modifier.fillMaxSize()) }
         return
     }
+    if (!loginFirst) return content(workspace)
     var attempt by remember(workspace, type) { mutableIntStateOf(0) }
     var ready by remember(workspace, type) {
         mutableStateOf(workspace.accounts.isSiteReady(workspace.epoch, type))
@@ -449,6 +456,12 @@ private fun KtorMainTabs(
         ),
         searchHost = MobileSearchHost(
             accountType = workspace.accountType,
+            directories = remember(workspace) {
+                if (demo || !workspace.isLoggedIn) campusDirectories(null, null)
+                else campusDirectories(workspace.cache) {
+                    keyValueStore(officialServicesCacheStoreName(workspace.accountId)).getString(OfficialServicesQuery.CACHE_KEY)
+                }
+            },
             openWithWebVpn = if (demo || !workspace.isLoggedIn) null else { url -> context.openWeb(workspace.vpn.toVpnUrl(url)) },
             extraServices = {
                 val plugins = rememberKtorPlugins(context)

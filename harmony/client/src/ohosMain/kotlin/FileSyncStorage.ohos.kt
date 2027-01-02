@@ -405,14 +405,31 @@ internal suspend fun syncWebDavDeferredSchedule(accountId: String?, isCurrent: (
  * Strictly fail-closed: no account, demo account, disabled switch, auth pause,
  * missing/locked vault credentials, or mid-run account switch -> zero remote writes.
  */
-internal suspend fun collectWebDavSyncWork(id: Int): String = withContext(Dispatchers.IO) {
-    if (id != WebDavAutoSyncWork.WORK_ID) return@withContext ""
+internal suspend fun collectWebDavSyncWork(id: Int): String {
+    if (id == WebDavAutoSyncWork.WORK_ID) autoSyncWebDav(SyncTrigger.AUTO_BACKGROUND)
+    return ""
+}
+
+/** 回到前台时同步一次。后台任务要等系统安排，选了「仅打开应用」的更是只靠这里。 */
+internal suspend fun syncWebDavOnOpen() = withContext(Dispatchers.IO) {
+    if (!openSync.tryLock()) return@withContext
+    try {
+        val state = attemptUnlessCancelled { createHarmonyWebDavSyncStore().loadAutoSyncState() }.getOrNull()
+        if (state?.isDueOnOpen(Clock.System.now().toEpochMilliseconds()) == true) autoSyncWebDav(SyncTrigger.AUTO_APP_START)
+    } finally {
+        openSync.unlock()
+    }
+}
+
+private val openSync = kotlinx.coroutines.sync.Mutex()
+
+private suspend fun autoSyncWebDav(trigger: SyncTrigger): Unit = withContext(Dispatchers.IO) {
     val accounts = AccountStore()
-    val owner = accounts.activeAccountId()?.takeIf(WebDavAutoSyncWork::isEligibleAccount) ?: return@withContext ""
+    val owner = accounts.activeAccountId()?.takeIf(WebDavAutoSyncWork::isEligibleAccount) ?: return@withContext
     fun current() = accounts.activeAccountId() == owner
-    val syncStore = attemptUnlessCancelled { createHarmonyWebDavSyncStore() }.getOrNull() ?: return@withContext ""
-    val autoState = attemptUnlessCancelled { syncStore.loadAutoSyncState() }.getOrNull() ?: return@withContext ""
-    val record = attemptUnlessCancelled { syncStore.load() }.getOrNull() ?: return@withContext ""
+    val syncStore = attemptUnlessCancelled { createHarmonyWebDavSyncStore() }.getOrNull() ?: return@withContext
+    val autoState = attemptUnlessCancelled { syncStore.loadAutoSyncState() }.getOrNull() ?: return@withContext
+    val record = attemptUnlessCancelled { syncStore.load() }.getOrNull() ?: return@withContext
     val allowed = WebDavAutoSyncWork.shouldRun(
         activeAccountId = owner,
         configured = record.serverUrl.isNotBlank(),
@@ -420,7 +437,7 @@ internal suspend fun collectWebDavSyncWork(id: Int): String = withContext(Dispat
         pausedAuth = autoState.pausedAuth,
         hasCredentials = record.username.isNotBlank() && record.password.isNotEmpty(),
     )
-    if (!allowed || !current()) return@withContext ""
+    if (!allowed || !current()) return@withContext
 
     val engine = createHarmonySyncEngine(
         syncStore = syncStore,
@@ -433,7 +450,7 @@ internal suspend fun collectWebDavSyncWork(id: Int): String = withContext(Dispat
     try {
         withTimeout(WEBDAV_WORK_TIMEOUT_MS) {
             if (!current()) return@withTimeout
-            val outcome = engine.syncNow(SyncTrigger.AUTO_BACKGROUND)
+            val outcome = engine.syncNow(trigger)
             if (current()) {
                 syncStore.recordAutoSyncOutcome(outcome, Clock.System.now().toEpochMilliseconds())
             }
@@ -443,5 +460,4 @@ internal suspend fun collectWebDavSyncWork(id: Int): String = withContext(Dispat
     } catch (_: Exception) {
         // Never leak errors or secrets across the native DeferredWork ABI.
     }
-    ""
 }
