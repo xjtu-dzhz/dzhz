@@ -2,7 +2,6 @@ package com.xjtu.toolbox.account
 
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.lists.ListRow
-import io.github.dzhz.ui.controls.HoverTip
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.LocalContentColor
@@ -582,10 +581,8 @@ private fun AccountIconAction(
     tint: Color = Color.Unspecified,
     danger: Boolean = false,
 ) {
-    HoverTip(contentDescription, enabled = enabled) {
-        AppIconButton(onClick, enabled = enabled, danger = danger) {
-            Icon(icon, contentDescription = contentDescription, tint = tint.takeOrElse { LocalContentColor.current }, modifier = Modifier.size(20.dp))
-        }
+    AppIconButton(onClick, enabled = enabled, danger = danger) {
+        Icon(icon, contentDescription = contentDescription, tint = tint.takeOrElse { LocalContentColor.current }, modifier = Modifier.size(20.dp))
     }
 }
 

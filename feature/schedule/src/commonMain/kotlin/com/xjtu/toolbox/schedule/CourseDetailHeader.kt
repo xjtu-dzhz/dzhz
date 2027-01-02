@@ -48,7 +48,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,9 +115,9 @@ internal fun CourseDetailHeader(
             val strings = ScheduleStrings.current
             AppIconButton(
                 onPickColor,
-                Modifier.semantics { contentDescription = strings.cdCourseColor; onClick(label = strings.actionChangeColor, action = null) },
+                Modifier.semantics { onClick(label = strings.actionChangeColor, action = null) },
             ) {
-                Icon(Icons.Default.Palette, null, tint = readableOn(color, preferred = Color.White), modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Palette, strings.cdCourseColor, tint = readableOn(color, preferred = Color.White), modifier = Modifier.size(18.dp))
             }
         }
     }

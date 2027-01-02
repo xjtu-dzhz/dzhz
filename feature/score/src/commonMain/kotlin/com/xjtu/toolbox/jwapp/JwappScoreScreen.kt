@@ -251,7 +251,7 @@ fun JwappScoreScreen(
             }) {
                 Icon(
                     if (gpaSelectMode) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = commonStrings.back
+                    contentDescription = if (gpaSelectMode) commonStrings.close else commonStrings.back
                 )
             }
             },

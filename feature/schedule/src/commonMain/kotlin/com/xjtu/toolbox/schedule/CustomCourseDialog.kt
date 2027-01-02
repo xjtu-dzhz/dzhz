@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.controls.HoverTip
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -286,14 +287,16 @@ fun CustomCourseDialog(
                 )
                 Spacer(Modifier.width(8.dp))
                 // 当前生效的颜色；没单独设过时是按名称哈希出来的默认色。点开选色面板（与课程颜色同一个）
-                AppIconButton(
-                    {
-                        if (useSavedColors) showColorPicker = true
-                        else com.xjtu.toolbox.platform.showBriefMessage(strings.errDemoUnavailable)
-                    },
-                    Modifier.size(48.dp).semantics { contentDescription = strings.customCdColor },
-                ) {
-                    Dot(color ?: defaultCourseColor(courseName), size = 22.dp)
+                HoverTip(strings.customCdColor) {
+                    AppIconButton(
+                        {
+                            if (useSavedColors) showColorPicker = true
+                            else com.xjtu.toolbox.platform.showBriefMessage(strings.errDemoUnavailable)
+                        },
+                        Modifier.size(48.dp).semantics { contentDescription = strings.customCdColor },
+                    ) {
+                        Dot(color ?: defaultCourseColor(courseName), size = 22.dp)
+                    }
                 }
             }
             if (!isEdit) {
