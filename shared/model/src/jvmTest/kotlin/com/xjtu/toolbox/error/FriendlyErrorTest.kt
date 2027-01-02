@@ -59,6 +59,9 @@ class FriendlyErrorTest {
         for (page in SchoolPage.entries) for (language in ResolvedLanguage.entries) {
             assertEquals(page, SchoolPage.ofMessage(FriendlyError.of(PageUnrecognizedException(page), "查询", language)))
         }
+        // 网页版收到的带动作名前缀
+        val viaServer = IllegalStateException("场馆：" + SchoolPage.VENUES.changedMessage(ResolvedLanguage.ZH_CN))
+        assertEquals(SchoolPage.VENUES, SchoolPage.ofMessage(FriendlyError.of(viaServer)))
         assertNull(SchoolPage.ofMessage("请求超时，请稍后重试"))
         assertNull(SchoolPage.ofMessage(null))
     }

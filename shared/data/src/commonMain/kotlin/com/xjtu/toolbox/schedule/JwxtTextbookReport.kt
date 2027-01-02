@@ -10,6 +10,7 @@ import com.xjtu.toolbox.auth.casPlainUrl
 import com.xjtu.toolbox.auth.casUrlOrNull
 import com.xjtu.toolbox.error.PageUnrecognizedException
 import com.xjtu.toolbox.error.SchoolPage
+import com.xjtu.toolbox.error.saysEmpty
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.html.dom.HtmlElement
 import kotlin.time.Clock
@@ -42,14 +43,12 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
         val firstBooks = parseTextbookTable(first)
         val result = firstBooks.orEmpty().toMutableList()
         for (number in 2..total) result.addAll(parseTextbookTable(page(id, number)).orEmpty())
-        if (result.isEmpty() && firstBooks == null && !saysEmpty(first)) throw PageUnrecognizedException(SchoolPage.TEXTBOOKS)
+        if (result.isEmpty() && firstBooks == null) {
+            // 报表里一个字都没有也是没有教材
+            val text = HtmlDom.parseBody(first).text()
+            if (text.isNotBlank() && !saysEmpty(text)) throw PageUnrecognizedException(SchoolPage.TEXTBOOKS)
+        }
         return result
-    }
-
-    /** 报表里一个字都没有，或者写明了没有数据。 */
-    private fun saysEmpty(html: String): Boolean {
-        val text = HtmlDom.parseBody(html).text()
-        return text.isBlank() || "暂无" in text || "没有数据" in text
     }
 
     /** 页面让交到哪就交到哪，只要还是教务系统；经网关改写过的先还原，明文的升到 https。 */

@@ -19,11 +19,17 @@ enum class SchoolPage(val feature: String, val step: String, private val zh: Str
     }
 
     companion object {
-        /** 这句提示说的是哪个页面；不是 [changedMessage] 就是 null。经服务端转过来的错误只剩一句话，所以按话来认。 */
-        fun ofMessage(message: String?): SchoolPage? =
-            entries.firstOrNull { page -> ResolvedLanguage.entries.any { page.changedMessage(it) == message } }
+        /** 这句提示说的是哪个页面；不是 [changedMessage] 就是 null。经服务端转过来的错误只剩一句话，前面还加了「场馆：」这样的动作名，所以按结尾来认。 */
+        fun ofMessage(message: String?): SchoolPage? = message?.let { text ->
+            entries.firstOrNull { page -> ResolvedLanguage.entries.any { text.endsWith(page.changedMessage(it)) } }
+        }
     }
 }
+
+private val EMPTY_PAGE = Regex("""暂无|没有数据|共\s*0\s*条""")
+
+/** 页面上的文字 [text] 自己说了没有内容。 */
+fun saysEmpty(text: String): Boolean = EMPTY_PAGE.containsMatchIn(text)
 
 /** 页面取到了，但结构认不出来。已有的缓存照常显示，不能用空结果盖掉。 */
 class PageUnrecognizedException(val page: SchoolPage) : RuntimeException(page.changedMessage(ResolvedLanguage.ZH_CN))

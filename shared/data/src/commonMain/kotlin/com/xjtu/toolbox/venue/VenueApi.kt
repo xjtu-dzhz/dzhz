@@ -137,6 +137,7 @@ class VenueApi(private val site: SiteChannel) {
         while (page <= 20) {
             val url = VenueEndpoint.products(page)
             val body = fetchJson(ajaxRequest(url, VenueBrowserLinks.HOME))
+            if (body.isBlank()) break
             val array = runCatching { AppJson.parseToJsonElement(body) }
                 .getOrNull()?.takeIf { it.isArray }?.jsonArray
                 ?: if (page == 1) throw PageUnrecognizedException(SchoolPage.VENUES) else break

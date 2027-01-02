@@ -100,6 +100,7 @@ class PageUnrecognizedTest {
         assertTrue(textbooks("<table>$header</table>").isEmpty())
         assertTrue(textbooks("<div></div>").isEmpty())
         assertTrue(textbooks("<div>暂无数据</div>").isEmpty())
+        assertTrue(textbooks("<div>共 0 条</div>").isEmpty())
     }
 
     @Test
@@ -155,6 +156,7 @@ class PageUnrecognizedTest {
         assertFailsWith<PageUnrecognizedException> { venues("""{"rows":[]}""") }
         assertFailsWith<PageUnrecognizedException> { venues("""[{"venueId":3}]""") }
         assertTrue(venues("[]").isEmpty())
+        assertTrue(venues(" ").isEmpty())
         assertEquals(listOf(3), venues("""[{"id":3,"name":"羽毛球"},{"venueId":4}]""").map { it.id })
     }
 
