@@ -365,7 +365,7 @@ class ReviewedAcademicToolsTest {
             }
             override fun readJson(key: String, ttlMs: Long): String? = error("unexpected read")
             override fun ageMsOfJson(key: String): Long? = error("unexpected age check")
-            override fun writeJson(key: String, json: String): Unit = error("unexpected write")
+            override fun writeJson(key: String, json: String) = assertFalse("学院辅导员电话" in json)
             override fun dropJson(key: String): Unit = error("unexpected delete")
         }
         val bound = AcademicQueries(queries.schedule, queries.grades,
