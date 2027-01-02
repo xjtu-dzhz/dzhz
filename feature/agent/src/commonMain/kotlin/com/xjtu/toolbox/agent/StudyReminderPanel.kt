@@ -37,6 +37,8 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.xjtu.toolbox.agent.l10n.AgentStrings
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.ui.components.SearchFromTop
 import io.github.dzhz.ui.background.OpaquePageOverWallpaper
 import io.github.dzhz.ui.controls.AppCheckbox
@@ -107,6 +109,10 @@ fun StudyReminderPanel(
     experimental: Boolean,
     onExperimentalChange: (Boolean) -> Unit,
 ) {
+    if (!LocalDeviceCapabilities.current.showBackgroundAppMonitor) {
+        NoticeBar(AgentStrings.current.studyReminderUnsupported, tone = NoticeTone.Info)
+        return
+    }
     var picking by remember { mutableStateOf(false) }
     val needsSelection = !running && selected.isEmpty()
     StudyPreview(running)

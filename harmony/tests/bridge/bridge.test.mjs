@@ -75,6 +75,15 @@ function fakeClock() {
 
 function setup({
   publishSystemLanguage = () => {},
+  collectDeviceCapabilities = () => ({
+    apiLevel: 26,
+    deviceType: 'phone',
+    supportsNearLink: false,
+    supportsPinLauncherCard: true,
+    supportsLiveUpdates: true,
+    supportsXiaoyiIntents: true,
+    supportsDirectCalendarEdit: true,
+  }),
   locationAccess,
   selectDocuments,
   configCookieSync = () => {},
@@ -128,7 +137,7 @@ function setup({
       reads++
       return queue.shift() ?? ''
     },
-    receive: (...reply) => (reply[0] === 0 && reply[1] === 57 ? windowIds : reply[0] === 0 && reply[1] === 50 ? palette : reply[0] === 0 && reply[1] === 51 ? radii : reply[0] === 0 && reply[1] >= 52 && reply[1] <= 55 ? [] : replies).push(reply),
+    receive: (...reply) => (reply[0] === 0 && reply[1] === 57 ? windowIds : reply[0] === 0 && reply[1] === 50 ? palette : reply[0] === 0 && reply[1] === 51 ? radii : reply[0] === 0 && ((reply[1] >= 52 && reply[1] <= 55) || reply[1] === 59) ? [] : replies).push(reply),
     subscribe(callback) {
       if (failSubscribe) throw new Error('subscription failed')
       subscriptions.set(++subscribeCalls, callback)
@@ -171,6 +180,7 @@ function setup({
     ForegroundFix: class { cancel() {} },
     OfflineSpeech: class { cancel() {} },
     publishSystemLanguage,
+    collectDeviceCapabilities,
     RingerModeWatcher: class { start() {} stop() {} },
     TouchExplorationWatcher: class { start() {} stop() {} },
     WebResourceResponse: class {

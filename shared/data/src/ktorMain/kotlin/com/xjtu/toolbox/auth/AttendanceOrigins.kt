@@ -47,6 +47,7 @@ internal class AttendanceOrigins(vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
     // Cookie 由隔离客户端自身的容器托管，这里只透传原始协议头。
     override fun header(name: String, value: String): String? = when {
         name.equals(HttpHeaders.Referrer, true) -> super.header(name, value)
+        name.equals(HttpHeaders.Connection, true) && value.equals("close", true) -> "close"
         name.equals(HttpHeaders.Accept, true) ||
             name.equals(AttendanceLogin.SYSTEM_HEADER, true) ||
             name.equals(AttendanceLogin.TOKEN_HEADER, true) -> value

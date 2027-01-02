@@ -96,6 +96,43 @@ class WebDavAutoSyncWiringTest {
         )
         assertFalse(guestTask.enabled)
         assertEquals(0L, guestTask.intervalMs)
+        assertFalse(guestTask.wifiOnly)
+
+        val wifiTask = WebDavAutoSyncWork.deferredTask(
+            activeAccountId = "2210000001",
+            configured = true,
+            enabled = true,
+            pausedAuth = false,
+            intervalMinutes = 120,
+            hasCredentials = true,
+            wifiOnly = true,
+        )
+        assertTrue(wifiTask.enabled)
+        assertTrue(wifiTask.wifiOnly)
+
+        val anyNetTask = WebDavAutoSyncWork.deferredTask(
+            activeAccountId = "2210000001",
+            configured = true,
+            enabled = true,
+            pausedAuth = false,
+            intervalMinutes = 120,
+            hasCredentials = true,
+            wifiOnly = false,
+        )
+        assertTrue(anyNetTask.enabled)
+        assertFalse(anyNetTask.wifiOnly)
+
+        val disabledWifiTask = WebDavAutoSyncWork.deferredTask(
+            activeAccountId = "2210000001",
+            configured = true,
+            enabled = false,
+            pausedAuth = false,
+            intervalMinutes = 120,
+            hasCredentials = true,
+            wifiOnly = true,
+        )
+        assertFalse(disabledWifiTask.enabled)
+        assertFalse(disabledWifiTask.wifiOnly)
     }
 
     @Test

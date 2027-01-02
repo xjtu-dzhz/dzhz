@@ -105,6 +105,7 @@ import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.platform.AlbumHandoff
 import com.xjtu.toolbox.platform.BleGatt
+import com.xjtu.toolbox.platform.DeviceCapabilities
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.plugin.MobilePluginHost
@@ -292,6 +293,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     override val appDebug: Boolean get() = kotlin.native.Platform.isDebugBinary
     override val appPreview: Boolean = PHONE_PREVIEW
     override val marketChannelEnabled: Boolean = APPGALLERY_CHANNEL
+    override val canAnswerRollcall: Boolean = true
     override val accounts: KtorAccounts get() = mobileAccounts
     override val qrCamera: QrCamera get() = phoneQrCamera
 
@@ -746,7 +748,10 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     }
 
     override suspend fun onWorkspaceResumed(epoch: Long, accountId: String, isDemo: Boolean) {
-        if (!isDemo && accountId.isNotEmpty()) syncWebDavOnOpen()
+        if (!isDemo && accountId.isNotEmpty()) {
+            PhoneCalendar.refreshSyncAuthorization()
+            syncWebDavOnOpen()
+        }
     }
 
     override fun acquireWindowBrightness(): () -> Unit = com.xjtu.toolbox.harmony.acquireWindowBrightness()
@@ -833,4 +838,6 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
         attemptUnlessCancelled { Host.call("canOpenFormManager", "") == "1" }.getOrDefault(false)
     override suspend fun openFormManager(): Boolean =
         attemptUnlessCancelled { Host.call("openFormManager", "") == "1" }.getOrDefault(false)
+    override fun currentCapabilities(): DeviceCapabilities =
+        Host.deviceCapabilitiesSnapshot.value.toDeviceCapabilities(Host.displayShortSideDp.intValue)
 }

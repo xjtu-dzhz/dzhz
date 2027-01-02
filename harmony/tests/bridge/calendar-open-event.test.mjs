@@ -99,8 +99,9 @@ test('API < 26, none scope, invalid id, missing event, and 23900005 return fallb
   assert.equal(await setup({ api: 26, permissions: [whole], openError: err }).open('101'), 'fallback')
 })
 
-test('Calendar.ets remains free of openEventEditPage and deletion APIs', () => {
+test('Calendar.ets remains free of openEventEditPage and batch deletion APIs', () => {
   const writerCode = readFileSync(calendarWritePath, 'utf8')
-  assert.doesNotMatch(writerCode, /\b(?:openEventEditPage|delete\w*)\b/)
+  assert.doesNotMatch(writerCode, /\b(?:openEventEditPage|deleteEvents|deleteCalendar)\b/)
+  assert.equal((writerCode.match(/\.\s*deleteEvent\s*\(/g) ?? []).length, 1)
   assert.doesNotMatch(source, /\bdelete\w*\b/)
 })

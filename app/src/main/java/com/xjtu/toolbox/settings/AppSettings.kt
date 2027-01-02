@@ -72,6 +72,7 @@ import com.xjtu.toolbox.archive.ArchiveIo
 import java.io.File
 import io.github.dzhz.ui.lists.SmallTitle
 import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 /** Android 侧的设置页宿主。 */
@@ -227,7 +228,11 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
                         else -> null
                     }
                 },
-                footer = { BatteryPreference(context) },
+                footer = {
+                    if (LocalDeviceCapabilities.current.showBatteryOptimizationSettings) {
+                        BatteryPreference(context)
+                    }
+                },
             )
         },
         communityNote = false,

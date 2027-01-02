@@ -128,6 +128,8 @@ data class SyncBaseline(
     val profileSha256: String = "",
     val keys: Map<String, BaselineKeyEntry> = emptyMap(),
     val profileKeys: Map<String, BaselineKeyEntry> = emptyMap(),
+    /** Slot ID associated with [profileKeys]; empty on legacy baselines recorded before slot tracking. */
+    val profileFormFactor: String = "",
     val files: Map<String, String> = emptyMap(),
     val binaryHashes: Map<String, String> = emptyMap(),
     val rowHashes: Map<String, String> = emptyMap(),

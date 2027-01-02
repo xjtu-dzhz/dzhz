@@ -32,6 +32,8 @@ internal suspend fun syncTermCalendar(
     fun failed(status: CalendarSyncRunStatus, error: String) = TermCalendarSynced(
         CalendarSyncStateStore.updatePreferences(account) { it.copy(lastSyncStatus = status, lastSyncError = error) }, mutated = false,
     )
+    // 授权状态还没读到，不能当成没权限
+    if (!writer.ensureAuthorizationLoaded()) return null
     if (!writer.hasAuthorization(readOnly = false)) return failed(CalendarSyncRunStatus.NO_PERMISSION, strings.calErrPermAutoSyncLost)
     if (!isCurrent()) return null
     val namespace = withContext(io) { CalendarSyncIds.ensureNamespace(account, isCurrent) }

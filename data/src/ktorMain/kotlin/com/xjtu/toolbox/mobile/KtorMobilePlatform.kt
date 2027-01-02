@@ -70,6 +70,7 @@ import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.platform.AlbumHandoff
 import com.xjtu.toolbox.platform.BleGatt
+import com.xjtu.toolbox.platform.DeviceCapabilities
 import com.xjtu.toolbox.platform.SystemPermission
 import com.xjtu.toolbox.plugin.MobilePluginHost
 import com.xjtu.toolbox.plugin.PluginArchiveStore
@@ -565,7 +566,11 @@ internal interface KtorMobilePlatform {
     val supportsLauncherShortcuts: Boolean get() = true
     val supportsLiveSportsRun: Boolean get() = true
     val supportsDynamicSchedule: Boolean get() = true
+    val canAnswerRollcall: Boolean get() = false
     val fitHomeCardGroups: Boolean get() = false
+
+    /** Current platform capabilities; defaults to fail-safe [DeviceCapabilities.Default]. */
+    fun currentCapabilities(): DeviceCapabilities = DeviceCapabilities.Default
 
     /** 没登录时在账号页给出「进入演示账号」。 */
     val offersDemoToGuest: Boolean get() = false

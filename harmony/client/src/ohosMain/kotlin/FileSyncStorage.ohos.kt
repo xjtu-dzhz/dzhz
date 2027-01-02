@@ -164,6 +164,26 @@ internal class HarmonyFileSyncRollbackStorage(
     }
 }
 
+internal fun persistHarmonyFormFactor(snapshot: HarmonyDeviceSnapshot, shortSideDp: Int) {
+    val formFactor = harmonyFormFactorToPersist(snapshot, shortSideDp) ?: return
+    runCatching {
+        replacePrivateFile("${Host.directory}/$DEVICE_FORM_FACTOR_FILE", formFactor.slotId.encodeToByteArray())
+    }
+}
+
+internal fun readPersistedHarmonyFormFactor(): String? = runCatching {
+    val path = "${Host.directory}/$DEVICE_FORM_FACTOR_FILE"
+    if (!privateFileExists(path)) return@runCatching null
+    readPrivateFile(path, 64)?.decodeToString(throwOnInvalidSequence = true)?.trim()?.takeIf { it.isNotEmpty() }
+}.getOrNull()
+
+internal fun resolveCurrentHarmonyFormFactor(): DeviceFormFactor? = resolveHarmonySyncFormFactor(
+    liveReceived = Host.deviceCapabilitiesReceived,
+    liveSnapshot = Host.deviceCapabilitiesSnapshot.value,
+    shortSideDp = Host.displayShortSideDp.intValue,
+    persistedSlotId = readPersistedHarmonyFormFactor(),
+)
+
 /** WebDAV sync store: non-sensitive metadata in plain KV, credentials strictly in AssetStoreKit vault. */
 internal fun createHarmonyWebDavSyncStore(): WebDavSyncStore = WebDavSyncStore(
     configStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
@@ -198,9 +218,14 @@ internal fun createHarmonySyncEngine(
     checkEpoch: Boolean = true,
     failClosedOnLockedCredentials: Boolean = false,
     history: HarmonySyncHistory = HarmonySyncHistory(),
+    formFactorProvider: () -> DeviceFormFactor = {
+        resolveCurrentHarmonyFormFactor() ?: DeviceFormFactor.MOBILE_COMPACT
+    },
+    formFactor: DeviceFormFactor = formFactorProvider(),
+    deferProfileWhenFormFactorUnknown: Boolean = false,
     onOutcome: (SyncOutcome) -> Unit = {},
 ): UnifiedSyncEngine = UnifiedSyncEngine(
-    formFactor = DeviceFormFactor.MOBILE_COMPACT,
+    formFactor = formFactor,
     deviceId = AnonymousId.get(),
     transport = WebDavSyncTransport(WebDavClient()),
     loadConfig = {
@@ -210,7 +235,14 @@ internal fun createHarmonySyncEngine(
             syncStore.toWebDavConfig()
         }
     },
-    loadOptions = { syncStore.loadAutoSyncState().options },
+    loadOptions = {
+        val options = syncStore.loadAutoSyncState().options
+        if (deferProfileWhenFormFactorUnknown && resolveCurrentHarmonyFormFactor() == null) {
+            options.copy(syncProfile = false)
+        } else {
+            options
+        }
+    },
     provider = harmonySyncSnapshotProvider(
         activeAccountProvider = activeAccountProvider,
         accountListProvider = accountListProvider,
@@ -221,6 +253,8 @@ internal fun createHarmonySyncEngine(
     baselineStorage = HarmonyFileSyncBaselineStorage("${Host.directory}/$SYNC_BASELINE_FILE", history, canWrite),
     rollbackStorage = HarmonyFileSyncRollbackStorage("${Host.directory}/$SYNC_ROLLBACK_FILE", history, canWrite),
     onOutcome = onOutcome,
+    formFactorProvider = formFactorProvider,
+    treatUnrecordedProfileSlotAsMismatch = true,
 )
 
 internal fun createHarmonyRemoteBackupHost(
@@ -239,8 +273,9 @@ internal fun createHarmonyRemoteBackupHost(
             "HarmonyOS 默认要求公网地址使用 HTTPS；凭据仅保存在系统 Asset 密钥库中，不会随存档导出。"
         override val persistCredentialsSupported: Boolean = true
         override val syncEngine: UnifiedSyncEngine get() = sharedHarmonySyncEngine(syncStore)
-        override val formFactor: DeviceFormFactor = DeviceFormFactor.MOBILE_COMPACT
-        override val supportsWifiOnlyConstraint: Boolean = false
+        override val formFactor: DeviceFormFactor
+            get() = resolveCurrentHarmonyFormFactor() ?: DeviceFormFactor.MOBILE_COMPACT
+        override val supportsWifiOnlyConstraint: Boolean = true
 
         override suspend fun exportArchiveZip(): Result<ByteArray> = withContext(Dispatchers.IO) {
             try {
@@ -374,7 +409,8 @@ private fun harmonySyncSnapshotProvider(
         )
     }
 
-    override fun isNetworkAllowed(wifiOnly: Boolean): Boolean = defaultNetworkOnline() == true
+    override fun isNetworkAllowed(wifiOnly: Boolean): Boolean =
+        if (wifiOnly) defaultNetworkIsWifi() == true else defaultNetworkOnline() == true
 }
 
 internal suspend fun syncWebDavDeferredSchedule(accountId: String?, isCurrent: () -> Boolean): Boolean {
@@ -401,6 +437,7 @@ internal suspend fun syncWebDavDeferredSchedule(accountId: String?, isCurrent: (
                 pausedAuth = autoState.pausedAuth,
                 intervalMinutes = autoState.options.intervalMinutes,
                 hasCredentials = record != null && record.username.isNotBlank() && record.password.isNotEmpty(),
+                wifiOnly = autoState.options.wifiOnly,
             )
         }
     }
@@ -438,6 +475,7 @@ internal suspend fun syncWebDavOnOpen() = withContext(Dispatchers.IO) {
     try {
         val state = attemptUnlessCancelled { createHarmonyWebDavSyncStore().loadAutoSyncState() }.getOrNull()
         if (state?.isDueOnOpen(Clock.System.now().toEpochMilliseconds()) == true) {
+            if (state.options.wifiOnly && defaultNetworkIsWifi() != true) return@withContext
             // 和手动同步用同一个引擎，不会同时跑两次
             autoSyncWebDav(SyncTrigger.AUTO_APP_START) { sharedHarmonySyncEngine() }
         }
@@ -454,6 +492,7 @@ private suspend fun autoSyncWebDav(trigger: SyncTrigger, shared: (() -> UnifiedS
     fun current() = accounts.activeAccountId() == owner
     val syncStore = attemptUnlessCancelled { createHarmonyWebDavSyncStore() }.getOrNull() ?: return@withContext
     val autoState = attemptUnlessCancelled { syncStore.loadAutoSyncState() }.getOrNull() ?: return@withContext
+    if (autoState.options.wifiOnly && defaultNetworkIsWifi() != true) return@withContext
     val record = attemptUnlessCancelled { syncStore.load() }.getOrNull() ?: return@withContext
     val allowed = WebDavAutoSyncWork.shouldRun(
         activeAccountId = owner,
@@ -471,6 +510,7 @@ private suspend fun autoSyncWebDav(trigger: SyncTrigger, shared: (() -> UnifiedS
         canWrite = ::current,
         checkEpoch = false,
         failClosedOnLockedCredentials = true,
+        deferProfileWhenFormFactorUnknown = true,
     )
     try {
         withTimeout(WEBDAV_WORK_TIMEOUT_MS) {

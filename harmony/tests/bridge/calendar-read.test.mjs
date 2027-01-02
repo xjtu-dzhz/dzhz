@@ -95,10 +95,16 @@ test('whole access still requires explicit selection and the active schedule win
 
 test('whole calendar access cannot select another app account or duplicate an exported occurrence', async () => {
   const fixture = setup(whole)
-  fixture.calendars[0].queryEventInstances = async () => [{
-    id: 7, title: '自建课程', startTime: from, endTime: from + 2000,
-    identifier: 'dzhz/schedule/v2/self-created/' + accountNamespace + '/2026-2027-1/event',
-  }]
+  fixture.calendars[0].queryEventInstances = async () => [
+    {
+      id: 7, title: '自建课程', startTime: from, endTime: from + 2000,
+      identifier: 'dzhz/schedule/v2/self-created/' + accountNamespace + '/2026-2027-1/event',
+    },
+    {
+      id: 8, title: '教务课程', startTime: from, endTime: from + 2000,
+      identifier: 'dzhz/schedule/v2/timetable/' + accountNamespace + '/2026-2027-1/event',
+    },
+  ]
   const rows = await fixture.window(['2', '4'])
   assert.deepEqual(rows.map(row => row.calendarName), ['已选择'])
   assert.deepEqual(fixture.queries.map(query => query.id), [2])

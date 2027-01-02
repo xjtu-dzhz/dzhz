@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.IO
 import com.xjtu.toolbox.auth.SiteChannel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /**
@@ -20,6 +21,7 @@ class AppLmsSource(
     private val createApi: (SiteChannel) -> LmsApi = ::LmsApi,
 ) : LmsSource {
     private var current: Pair<SiteChannel, LmsApi>? = null
+    private val rollcallInFlight = Mutex()
 
     /** 活动和公告并行取，这里可能同时进来：多建一个 [LmsApi] 无妨，它只是几张本地缓存表。 */
     private suspend fun api(): LmsApi {
@@ -45,7 +47,17 @@ class AppLmsSource(
             withClassroom { it.classroomQuizResult(courseId, activityId) }
         override suspend fun interactionSubmission(activityId: Int) = withClassroom { it.interactionSubmission(activityId) }
         override val submitNumberRollcall: (suspend (LmsNumberRollcall, String) -> LmsRollcallResult)? =
-            if (canAnswerRollcall) { target, code -> withClassroom { it.answerNumberRollcall(target, code) } } else null
+            if (canAnswerRollcall) { target, code ->
+                if (!rollcallInFlight.tryLock()) {
+                    LmsRollcallResult.UNKNOWN
+                } else {
+                    try {
+                        withClassroom { it.answerNumberRollcall(target, code) }
+                    } finally {
+                        rollcallInFlight.unlock()
+                    }
+                }
+            } else null
         override suspend fun interactions(courseId: Int) = withClassroom { it.interactions(courseId) }
     }
 
