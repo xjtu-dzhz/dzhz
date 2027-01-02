@@ -15,6 +15,7 @@ import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.feedback.FeedbackStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.settings.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -47,7 +48,7 @@ internal class DesktopBulletins(
             store.refreshFeed(versionName) { fetch(versionName)?.rawJson }
         }.getOrNull()
         applyHero(fetched?.items ?: store.peekCached())
-        BulletinRules.pickLaunchDialog(heroBulletins)?.let { picked ->
+        BulletinRules.pickLaunchDialog(heroBulletins, SettingsStore().skipPollPopups)?.let { picked ->
             launchBulletin = picked
             showLaunchDialog.value = true
         }

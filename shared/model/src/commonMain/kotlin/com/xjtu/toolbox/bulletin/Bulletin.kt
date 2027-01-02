@@ -267,18 +267,17 @@ object BulletinRules {
     ).firstOrNull()
 
     /**
-     * 投票故意不在这里返回 true：不想在冷启动就顶一个强制弹窗糊用户一脸，
-     * 而是跟 INFO/WARN 一样先在首页顶部堆叠条里露面，用户点开才弹真正的答题框
-     * （那个框本身在 mustAck 时才是真不可跳过的，见 MainActivity 的 BulletinLaunchDialog）。
+     * 投票默认跟 INFO/WARN 一样只在首页顶部的公告条里列出，点开才是答题框；发布时选了「启动时弹窗」（[Bulletin.block]）的才弹。
+     * 答题框在 mustAck 时不作答关不掉，见 `BulletinLaunchDialog`。
      */
     fun shouldShowLaunchDialog(bulletin: Bulletin): Boolean =
         bulletin.block ||
             bulletin.level == BulletinLevel.CRITICAL ||
             bulletin.level == BulletinLevel.FORCE_UPDATE
 
-    /** 冷启动只弹一条：已按等级排好的列表里，取第一条需要弹窗的。 */
-    fun pickLaunchDialog(items: List<Bulletin>): Bulletin? =
-        items.firstOrNull { !it.synthesized && shouldShowLaunchDialog(it) }
+    /** 冷启动只弹一条：已按等级排好的列表里，取第一条需要弹窗的。[skipPolls] 见 `SettingsStore.skipPollPopups`，跳过投票接着往下找。 */
+    fun pickLaunchDialog(items: List<Bulletin>, skipPolls: Boolean = false): Bulletin? =
+        items.firstOrNull { !it.synthesized && shouldShowLaunchDialog(it) && !(skipPolls && it.isPoll) }
 
     private fun parseInt(el: JsonElement?): Int? {
         if (el == null || !el.isPrimitive) return null
