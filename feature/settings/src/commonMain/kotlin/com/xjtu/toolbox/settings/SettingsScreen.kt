@@ -609,6 +609,20 @@ fun SettingsScreen(
                     onClick = { page = CHANGELOG_PAGE }
                 )
             }
+            if (host.projectStoryPage != null) {
+                ArrowPreference(
+                    title = strings.storyTitle,
+                    summary = strings.storySummary,
+                    startAction = { SettingsIcon(Icons.Default.AutoStories, cOrange) },
+                    onClick = { page = STORY_PAGE }
+                )
+            }
+            ArrowPreference(
+                title = strings.creditsTitle,
+                summary = strings.creditsSummary,
+                startAction = { SettingsIcon(Icons.Default.Star, cPurple) },
+                onClick = { page = CREDITS_PAGE }
+            )
             ArrowPreference(
                 title = strings.projectWebsiteTitle,
                 summary = "dzhz.top",
@@ -629,30 +643,16 @@ fun SettingsScreen(
                     onClick = { page = JOIN_US_PAGE }
                 )
             }
-            if (host.projectStoryPage != null) {
-                ArrowPreference(
-                    title = strings.storyTitle,
-                    summary = strings.storySummary,
-                    startAction = { SettingsIcon(Icons.Default.AutoStories, cOrange) },
-                    onClick = { page = STORY_PAGE }
-                )
-            }
-            ArrowPreference(
-                title = strings.creditsTitle,
-                summary = strings.creditsSummary,
-                startAction = { SettingsIcon(Icons.Default.Star, cPurple) },
-                onClick = { page = CREDITS_PAGE }
-            )
-            ArrowPreference(
-                title = strings.weatherSourceTitle,
-                summary = strings.weatherSourceSummary,
-                startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
-                onClick = { host.onOpenUrl("https://open-meteo.com/") },
-            )
             ArrowPreference(
                 title = strings.eulaTitle,
                 startAction = { SettingsIcon(Icons.Default.Description, cPurple) },
                 onClick = { page = EULA_PAGE }
+            )
+            ArrowPreference(
+                title = strings.licensesTitle,
+                summary = strings.licensesSummary,
+                startAction = { SettingsIcon(Icons.Default.Code, cTeal) },
+                onClick = { page = LICENSES_PAGE }
             )
         }
         host.updateSection?.invoke()
@@ -697,7 +697,7 @@ fun SettingsScreen(
         if (host.dataPrivacySection == null) overlayHost.close()
     }
 
-    // 「关于」里点进去的页（致谢、更新日志、用户协议）叠在「关于」上面：两层各滑各的，「关于」一直在底下,
+    // 「关于」里点进去的页（致谢、更新日志、用户协议、开源许可）叠在「关于」上面：两层各滑各的，「关于」一直在底下,
     // 返回时滚动位置也还在。以前只有一层、直接换内容，那一层一直可见，AnimatedVisibility 不会触发（#356）
     // 返回目标按「关于」的稳定键定位：开发者选项追加或前序分类消失都不会错位（#843 CodeRabbit）
     // 分不分两栏按本页实际宽度定：导航占掉一截后右栏不够 360dp，就改回点分类进子页（#1040）
@@ -781,15 +781,18 @@ fun SettingsScreen(
             page = NO_PAGE
         }
         PageLevelContent(aboutLevel, onBack = close) {
-            when (shownAboutChild) {
-                CHANGELOG_PAGE -> SettingsSubPage(title = strings.changelogTitle, onBack = close) { ChangelogBody(host.changelog) }
-                EULA_PAGE -> SettingsSubPage(title = strings.eulaTitle, onBack = close) {
-                    BuildNotice(LocalBuildNotices.current.eula, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    com.xjtu.toolbox.legal.Eula.Body(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            Box(Modifier.fillMaxSize().underPageLevel(customLevel)) {
+                when (shownAboutChild) {
+                    CHANGELOG_PAGE -> SettingsSubPage(title = strings.changelogTitle, onBack = close) { ChangelogBody(host.changelog) }
+                    EULA_PAGE -> SettingsSubPage(title = strings.eulaTitle, onBack = close) {
+                        BuildNotice(LocalBuildNotices.current.eula, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                        com.xjtu.toolbox.legal.Eula.Body(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
+                    STORY_PAGE -> SettingsSubPage(title = strings.storyTitle, onBack = close) { host.projectStoryPage?.invoke() }
+                    JOIN_US_PAGE -> SettingsSubPage(title = strings.joinUsTitle, onBack = close) { host.joinUsPage?.invoke() }
+                    LICENSES_PAGE -> LicensesScreen(host = host, onBack = close)
+                    else -> CreditsScreen(host = host, onBack = close)
                 }
-                STORY_PAGE -> SettingsSubPage(title = strings.storyTitle, onBack = close) { host.projectStoryPage?.invoke() }
-                JOIN_US_PAGE -> SettingsSubPage(title = strings.joinUsTitle, onBack = close) { host.joinUsPage?.invoke() }
-                else -> CreditsScreen(host = host, onBack = close)
             }
         }
         PageLevelContent(customLevel, onBack = { overlayHost.close() }) { shownCustomChild?.invoke { overlayHost.close() } }
@@ -979,6 +982,7 @@ private const val DEVELOPER_PAGE = -8
 /** 不是页，点了打开投喂面板。 */
 private const val SPONSOR_SHEET = -9
 private const val JOIN_US_PAGE = -10
+private const val LICENSES_PAGE = -11
 
 private const val GROUP_APPEARANCE = "appearance"
 private const val GROUP_GENERAL = "general"
@@ -990,7 +994,7 @@ private const val GROUP_ABOUT = "about"
 private const val GROUP_DEVELOPER = "developer"
 
 /** 从「关于」点进去、叠在它上面的那几页。 */
-private val ABOUT_CHILD_PAGES = setOf(CREDITS_PAGE, CHANGELOG_PAGE, EULA_PAGE, STORY_PAGE, JOIN_US_PAGE)
+private val ABOUT_CHILD_PAGES = setOf(CREDITS_PAGE, CHANGELOG_PAGE, EULA_PAGE, STORY_PAGE, JOIN_US_PAGE, LICENSES_PAGE)
 
 /** 一组设置：组名列表拿 [title]/[icon]/[color]，组内容拿 [body]。
  *  [SettingsGroup.fullPageTarget] 对应独立页面或面板。 */
@@ -1029,11 +1033,42 @@ private fun ChangelogItemText(item: String) = Text(
     modifier = Modifier.padding(vertical = 2.dp),
 )
 
-/** 致谢二级页：贡献者、许可证与上游项目。 */
+/** 致谢二级页：学校、反馈与参与的同学、图标形象和参考的项目。学校那段与 README、官网同文，改时一起改。 */
 @Composable
 private fun CreditsScreen(host: SettingsHost, onBack: () -> Unit) {
     val strings = SettingsStrings.current
+    val overlay = LocalSettingsOverlayHost.current
     SettingsSubPage(title = strings.creditsTitle, onBack = onBack) {
+        SmallTitle(strings.creditsSchoolSection)
+        CreditsText(strings.creditsSchoolBody)
+        CreditsNote(strings.creditsSchoolNotice)
+        SmallTitle(strings.creditsFeedbackSection)
+        CreditsText(strings.creditsFeedbackBody)
+        SmallTitle(strings.creditsContributorsSection)
+        CreditsText(strings.creditsContributorsBody)
+        Spacer(Modifier.height(12.dp))
+        SettingsCard {
+            val storyPage = host.projectStoryPage
+            if (storyPage != null && overlay != null) {
+                // 名单只在故事页维护一份；压在致谢页上面打开，返回时还在致谢页
+                ArrowPreference(
+                    title = strings.creditsNamesTitle,
+                    summary = strings.creditsNamesSummary,
+                    startAction = { SettingsIcon(Icons.Default.AutoStories, cOrange) },
+                    onClick = {
+                        overlay.open("project-story") { back ->
+                            SettingsSubPage(title = strings.storyTitle, onBack = back) { storyPage() }
+                        }
+                    }
+                )
+            }
+            ArrowPreference(
+                title = strings.creditsContributorsTitle,
+                summary = "GitHub · xjtu-dzhz/dzhz",
+                startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
+                onClick = { host.onOpenUrl("https://github.com/xjtu-dzhz/dzhz/graphs/contributors") }
+            )
+        }
         // 交小西制作组的授权要求：版权归属与「非制作组出品」两句必须同时可见，
         // 文案不要删减，出处见 THIRD_PARTY_NOTICES.md「美术素材」。
         SmallTitle(strings.creditsMascotSection)
@@ -1053,21 +1088,65 @@ private fun CreditsScreen(host: SettingsHost, onBack: () -> Unit) {
                 onClick = { host.onOpenUrl("https://space.bilibili.com/3494379805215567") }
             )
         }
-        Text(
-            text = strings.creditsMascotNotice,
-            style = DzhzTheme.type.note,
-            color = DzhzTheme.colors.muted,
-            modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp)
-        )
-        SmallTitle(strings.creditsContributorsSection)
+        CreditsNote(strings.creditsMascotNotice)
+        SmallTitle(strings.creditsProjectsSection)
         SettingsCard {
-            ArrowPreference(
-                title = strings.creditsContributorsTitle,
-                summary = null,
-                startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
-                onClick = { host.onOpenUrl("https://github.com/xjtu-dzhz/dzhz/graphs/contributors") }
-            )
+            ProjectLink(host, "XJTUToolBox by yan-xiaoo", strings.creditsToolboxSummary, "https://github.com/yan-xiaoo/XJTUToolBox")
+            ProjectLink(host, strings.creditsZyxfTitle, strings.creditsZyxfSummary, "https://github.com/xjtu-zyxf/zyxf")
+            ProjectLink(host, "xjtu-links", strings.creditsLinksSummary, "https://xjtu-links.com/")
+            ProjectLink(host, "Etoile by JoyinJoester", strings.creditsEtoileSummary, "https://github.com/JoyinJoester/Etoile")
+            ProjectLink(host, "XJTU-Course-Genius by Hz162", strings.creditsOssCommunitySummary, "https://github.com/Hz162/XJTU-Course-Genius")
         }
+        SmallTitle(strings.creditsUiSection)
+        SettingsCard {
+            ProjectLink(host, "AndroidLiquidGlass by Kyant0", "Apache-2.0", "https://github.com/Kyant0/AndroidLiquidGlass")
+            ProjectLink(host, "COUI-Kit by ItosEO", "MPL-2.0", "https://github.com/ItosEO/COUI-Kit")
+            ProjectLink(host, "Glasmio by NEORUAA", "Apache-2.0", "https://github.com/NEORUAA/Glasmio")
+            ProjectLink(host, "coui by suqi8", "Apache-2.0", "https://github.com/suqi8/coui")
+            ProjectLink(host, "Mochi by feice11", "Apache-2.0", "https://github.com/feice11/mochi-compose")
+        }
+    }
+}
+
+/** 致谢页的一段正文。 */
+@Composable
+private fun CreditsText(text: String) {
+    SettingsCard {
+        Text(
+            text = text,
+            style = DzhzTheme.type.body,
+            color = DzhzTheme.colors.ink,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+        )
+    }
+}
+
+/** 卡片下面的灰色小字。 */
+@Composable
+private fun CreditsNote(text: String) {
+    Text(
+        text = text,
+        style = DzhzTheme.type.note,
+        color = DzhzTheme.colors.muted,
+        modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
+private fun ProjectLink(host: SettingsHost, title: String, summary: String, url: String) {
+    ArrowPreference(
+        title = title,
+        summary = summary,
+        startAction = { SettingsIcon(Icons.Default.Info, cLime) },
+        onClick = { host.onOpenUrl(url) }
+    )
+}
+
+/** 开源许可二级页：许可证、第三方声明、天气数据来源与小游戏的上游项目。 */
+@Composable
+private fun LicensesScreen(host: SettingsHost, onBack: () -> Unit) {
+    val strings = SettingsStrings.current
+    SettingsSubPage(title = strings.licensesTitle, onBack = onBack) {
         SmallTitle(strings.creditsLicenseSection)
         SettingsCard {
             ArrowPreference(
@@ -1082,14 +1161,11 @@ private fun CreditsScreen(host: SettingsHost, onBack: () -> Unit) {
                 startAction = { SettingsIcon(Icons.Default.Description, cPurple) },
                 onClick = { host.onOpenUrl("https://github.com/xjtu-dzhz/dzhz/blob/main/THIRD_PARTY_NOTICES.md") }
             )
-        }
-        SmallTitle(strings.creditsAckSection)
-        SettingsCard {
             ArrowPreference(
-                title = "XJTUToolBox by yan-xiaoo",
-                summary = strings.creditsOssCommunitySummary,
-                startAction = { SettingsIcon(Icons.Default.Info, cLime) },
-                onClick = { host.onOpenUrl("https://github.com/yan-xiaoo/XJTUToolBox") }
+                title = strings.weatherSourceTitle,
+                summary = strings.weatherSourceSummary,
+                startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
+                onClick = { host.onOpenUrl("https://open-meteo.com/") },
             )
         }
         // 小游戏并入或参考的上游项目。完整的改动说明与许可证全文见仓库根目录的
@@ -1113,12 +1189,6 @@ private fun CreditsScreen(host: SettingsHost, onBack: () -> Unit) {
                 summary = strings.creditsChessSummary,
                 startAction = { SettingsIcon(Icons.Default.Info, cLime) },
                 onClick = { host.onOpenUrl("https://github.com/zfdang/chinese-chess-fish-android") }
-            )
-            ArrowPreference(
-                title = "Etoile by JoyinJoester",
-                summary = strings.creditsEtoileSummary,
-                startAction = { SettingsIcon(Icons.Default.Info, cLime) },
-                onClick = { host.onOpenUrl("https://github.com/JoyinJoester/Etoile") }
             )
             ArrowPreference(
                 title = "blackstone by haslam22",
