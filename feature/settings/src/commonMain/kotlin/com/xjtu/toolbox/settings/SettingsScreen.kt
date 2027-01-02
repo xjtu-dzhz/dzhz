@@ -9,6 +9,8 @@ import com.xjtu.toolbox.ui.PrivateThings
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.HowToVote
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.VisibilityOff
 import io.github.dzhz.ui.page.PageLevelContent
@@ -166,6 +168,7 @@ fun SettingsScreen(
     var channelBannerOn by remember { mutableStateOf(store.showChannelBanner) }
     var attendanceBadge by remember { mutableStateOf(store.scheduleAttendanceBadge) }
     var openWeekView by remember { mutableStateOf(store.scheduleOpenWeekView) }
+    var skipPollPopups by remember { mutableStateOf(store.skipPollPopups) }
     var scheduleSource by remember { mutableStateOf(store.scheduleSource) }
     // 特殊整页或「关于」子页：NO_PAGE / ABOUT_CHILD_PAGES / AGENT_PAGE / PLUGINS_PAGE / DEVELOPER_PAGE；
     // 普通分组用 openGroupKey 按稳定键记录，动态增删分类时不会错位。
@@ -491,6 +494,16 @@ fun SettingsScreen(
                 startAction = { SettingsIcon(Icons.Default.AccountBalanceWallet, cOrange) },
                 onCheckedChange = { PrivateThings.hidesAmounts = it }
             )
+            SwitchPreference(
+                title = strings.skipPollPopupsTitle,
+                summary = strings.skipPollPopupsSummary,
+                checked = skipPollPopups,
+                startAction = { SettingsIcon(Icons.Default.HowToVote, cBlue) },
+                onCheckedChange = {
+                    skipPollPopups = it
+                    store.skipPollPopups = it
+                }
+            )
             if (showNetworkMode) {
                 AppDropdownPreference(
                     title = strings.networkModeTitle,
@@ -605,6 +618,14 @@ fun SettingsScreen(
                 startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
                 onClick = { host.onOpenUrl("https://github.com/xjtu-dzhz/dzhz") }
             )
+            if (host.joinUsPage != null) {
+                ArrowPreference(
+                    title = strings.joinUsTitle,
+                    summary = strings.joinUsSummary,
+                    startAction = { SettingsIcon(Icons.Default.GroupAdd, cGreen) },
+                    onClick = { page = JOIN_US_PAGE }
+                )
+            }
             if (host.projectStoryPage != null) {
                 ArrowPreference(
                     title = strings.storyTitle,
@@ -764,6 +785,7 @@ fun SettingsScreen(
                     com.xjtu.toolbox.legal.Eula.Body(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
                 STORY_PAGE -> SettingsSubPage(title = strings.storyTitle, onBack = close) { host.projectStoryPage?.invoke() }
+                JOIN_US_PAGE -> SettingsSubPage(title = strings.joinUsTitle, onBack = close) { host.joinUsPage?.invoke() }
                 else -> CreditsScreen(host = host, onBack = close)
             }
         }
@@ -952,6 +974,7 @@ private const val PLUGINS_PAGE = -7
 private const val DEVELOPER_PAGE = -8
 /** 不是页，点了打开投喂面板。 */
 private const val SPONSOR_SHEET = -9
+private const val JOIN_US_PAGE = -10
 
 private const val GROUP_APPEARANCE = "appearance"
 private const val GROUP_GENERAL = "general"
@@ -963,7 +986,7 @@ private const val GROUP_ABOUT = "about"
 private const val GROUP_DEVELOPER = "developer"
 
 /** 从「关于」点进去、叠在它上面的那几页。 */
-private val ABOUT_CHILD_PAGES = setOf(CREDITS_PAGE, CHANGELOG_PAGE, EULA_PAGE, STORY_PAGE)
+private val ABOUT_CHILD_PAGES = setOf(CREDITS_PAGE, CHANGELOG_PAGE, EULA_PAGE, STORY_PAGE, JOIN_US_PAGE)
 
 /** 一组设置：组名列表拿 [title]/[icon]/[color]，组内容拿 [body]。
  *  [SettingsGroup.fullPageTarget] 对应独立页面或面板。 */

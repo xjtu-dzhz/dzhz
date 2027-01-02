@@ -151,5 +151,6 @@ fun SettingsHost.withDemoCapabilities(): SettingsHost = object : SettingsHost by
     override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
     override val noticeSection = null
     override val dataPrivacySection = null
+    override val joinUsPage = null
     override val onNetworkModeChanged = null
 }

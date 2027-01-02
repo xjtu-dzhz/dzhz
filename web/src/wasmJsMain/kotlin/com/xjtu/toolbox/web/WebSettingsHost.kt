@@ -27,6 +27,9 @@ import com.xjtu.toolbox.agent.PidaiAppearancePanel
 import com.xjtu.toolbox.shell.ShellPidaiReminderSection
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.remote.WebDavBackupPreference
+import com.xjtu.toolbox.core.net.ApiMode
+import com.xjtu.toolbox.core.net.CampusFeedbackApi
+import com.xjtu.toolbox.feedback.JoinUsForm
 import io.ktor.client.HttpClient
 import com.xjtu.toolbox.settings.AgentSettingsSections
 import com.xjtu.toolbox.settings.ChangelogEntry
@@ -88,6 +91,10 @@ internal class WebSettingsHost(
             allowCredentials = true,
         )
     }
+
+    /** 申请走 serve 的反馈接口，直连形态没有。 */
+    override val joinUsPage: (@Composable () -> Unit)? =
+        if (serveMode && !demo && apiClient != null) ({ JoinUsForm(remember { CampusFeedbackApi(apiClient, API_BASE, ApiMode.SERVE) }) }) else null
 
     /** 「更新」整组：本端的更新就是服务端换一份 dist（刷新一次页面） ⇒ 整组不画。 */
     override val updateSection: (@Composable () -> Unit)? = null

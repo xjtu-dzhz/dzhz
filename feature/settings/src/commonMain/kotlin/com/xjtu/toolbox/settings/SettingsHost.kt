@@ -174,4 +174,7 @@ interface SettingsHost {
 
     /** 「关于 → 岱宗盒子的故事」的正文（外壳与顶栏由设置页给）；没有项目数据的端为 null，整条不出现。 */
     val projectStoryPage: (@Composable () -> Unit)? get() = null
+
+    /** 「关于 → 加入我们」的申请表（外壳与顶栏由设置页给）；没有反馈后端的端和演示账号为 null，整条不出现。 */
+    val joinUsPage: (@Composable () -> Unit)? get() = null
 }

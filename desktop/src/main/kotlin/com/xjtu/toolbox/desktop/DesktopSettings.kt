@@ -28,6 +28,8 @@ import com.xjtu.toolbox.desktop.archive.PendingArchivePlan
 import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import java.io.File
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.feedback.AppFeedbackSource
+import com.xjtu.toolbox.feedback.JoinUsForm
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
@@ -109,6 +111,8 @@ internal class DesktopSettingsHost(
     override val serviceIcon: (AppRoute) -> ImageVector = HomeIcons::of
 
     override val noticeSection: (@Composable () -> Unit)? = { DesktopNoticeSection() }
+
+    override val joinUsPage: (@Composable () -> Unit)? = if (AppFeedbackSource.isConfigured) ({ JoinUsForm(AppFeedbackSource) }) else null
 
     override val dataPrivacySection: (@Composable () -> Unit)? = {
         DesktopDataPrivacySection(allowCredentials = true, onRestored = notifyAppearanceChanged)
