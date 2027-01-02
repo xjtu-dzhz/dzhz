@@ -3,15 +3,12 @@
 package com.xjtu.toolbox.browser
 
 
-import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
-import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.page.AppPageScaffold
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
@@ -29,15 +26,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -50,11 +40,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.VpnKey
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import androidx.compose.runtime.*
@@ -68,7 +53,6 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.lms.LmsDownloadStore
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.controls.TextLink
-import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.AndroidZyxfSaver
@@ -86,7 +70,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.net.URI
 import com.xjtu.toolbox.app.l10n.AppStrings
-import com.xjtu.toolbox.ui.l10n.CommonStrings
 
 private const val TAG = "BrowserScreen"
 
@@ -204,17 +187,7 @@ internal fun syncCookiesToWebView(
         val jar = client.cookieJar
         if (jar is com.xjtu.toolbox.network.PersistentCookieJar) {
             // 使用 PersistentCookieJar：向常见域名查询 cookies（固定清单全是 xjtu.edu.cn 下的学校域名）
-            val fixed = listOf(
-                "login.xjtu.edu.cn", "cas.xjtu.edu.cn", "org.xjtu.edu.cn",
-                "jwxt.xjtu.edu.cn", "ywtb.xjtu.edu.cn",
-                // 考勤：门户 kq，本科业务 bk-kq，研究生业务 yjs-kq
-                "kq.xjtu.edu.cn", "bk-kq.xjtu.edu.cn", "yjs-kq.xjtu.edu.cn",
-                "ncard.xjtu.edu.cn", "rg.lib.xjtu.edu.cn", "jwapp.xjtu.edu.cn",
-                "lg.xjtu.edu.cn", "lms-new.xjtu.edu.cn", "lms-h5.xjtu.edu.cn", "webvpn.xjtu.edu.cn",
-                // 学堂（含 h5 作业提交页）的统一认证经 identity1 中转，它自己的 SSO 会话 cookie 也要带上
-                "identity1.xjtu.edu.cn",
-            )
-            val domains = (fixed + browserCookieDomains(extraDomains, restrictToSchool)).distinct()
+            val domains = (SCHOOL_COOKIE_HOSTS + browserCookieDomains(extraDomains, restrictToSchool)).distinct()
             var count = 0
             for (domain in domains) {
                 // 用 loadAllForHost 而不是 loadForRequest：后者会按请求路径过滤，而这里只能
@@ -305,7 +278,6 @@ fun BrowserScreen(
     if (policy?.bind != null) SideEffect {
         (webViewRef as? GestureLockedWebView)?.checkBinding()
     }
-    var menuOpen by remember { mutableStateOf(false) }
     // 「在外部浏览器打开」遇到多个外部浏览器时弹出的应用内选择单（#1123：系统的选择器在域名被本应用接管后查不到浏览器）
     var externalBrowserPicker by remember { mutableStateOf<ExternalBrowserPicker?>(null) }
     // 主框架加载失败的提示（#1056）：null = 正常。只对通用浏览器生效，受控站点有自己的一套。
@@ -512,7 +484,7 @@ fun BrowserScreen(
             WebViewNightMode.apply(it, isDark)
         }
     }
-    val siteDarkOn = remember(currentUrl, darkRevision) { WebViewNightMode.enabledFor(currentUrl) }
+    val siteDarkOn = remember(currentUrl, darkRevision) { BrowserPreferences.enabled(currentUrl) }
 
     val initialHost = remember(initialUrl) { hostOf(initialUrl) }
     val cookieDomains = remember(initialHost, extraCookieDomains) {
@@ -577,7 +549,9 @@ fun BrowserScreen(
     val navigateBack: (Int) -> Unit = remember {
         { requested ->
             val web = webViewRef
-            val steps = web?.let { if (requested <= 1) backStepsSkippingAuth(it) else backStepsOrNull(it, requested) }
+            val steps = web?.copyBackForwardList()?.let { history ->
+                browserBackSteps(history.currentIndex, requested) { history.getItemAtIndex(it)?.url }
+            }
             if (web != null && steps != null) {
                 val history = web.copyBackForwardList()
                 history.getItemAtIndex(history.currentIndex - steps)?.url?.let { web.prepareUa(it) }
@@ -763,135 +737,65 @@ fun BrowserScreen(
         pageScript.value?.invoke(url)?.let { view.evaluateJavascript(it, null) }
     }
 
+    fun reopenViaGateway() {
+        // 只有真把网关地址交给 WebView 了才作废延迟首载——存储还没就绪时 WebView 尚未创建（webViewRef 为 null），
+        // 这时置位会让工厂和延迟首载都跳过加载，页面永远空白；那种情况下保持延迟首载，用户首载原地址。
+        val web = webViewRef ?: return
+        if (web is GestureLockedWebView && !web.checkBinding()) return
+        val target = WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl))
+        val domains = listOfNotNull(hostOf(target))
+        syncCookiesToWebView(site, domains, restrictToSchool, writtenCookies)
+        if (!syncExtraCookies(domains)) return
+        // 首载还在等统一认证补新（#1056）时用户自己选了去处：不作废的话，补新一结束又会把网关页换回 initialUrl
+        initialLoaded = true
+        web.loadPage(target)
+    }
+
     AppPageScaffold(
         topBar = {
             if (classroom) {
                 if (isLoading) ProgressLine(progress / 100f, Modifier.fillMaxWidth())
                 return@AppPageScaffold
             }
-            // 微信内置浏览器那样：关闭 · 标题和域名 · 更多。不提供地址栏：要打开网址走全局搜索
-            Box(Modifier.background(DzhzTheme.colors.page), propagateMinConstraints = true) {
-                Column(Modifier.statusBarsPadding()) {
-                    Row(
-                        Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        GlassToolbarActionButton(onClick = { guarded(onBack) }) {
-                            Icon(Icons.Default.Close, contentDescription = CommonStrings.current.close)
+            // 菜单不采窗口：采样会把 WebView 录进离屏层，网页当场变灰块、闪烁
+            io.github.dzhz.ui.glass.menu.WithoutGlassMenuBackdrop {
+                MobileBrowserToolbar(
+                    currentUrl = currentUrl,
+                    title = pageTitle,
+                    vpn = WebVpnUtil,
+                    isWebVpn = WebVpnUtil.isWebVpnUrl(currentUrl),
+                    progress = if (isLoading) progress / 100f else null,
+                    desktop = desktopReload.displayed(desktopMode.choice(currentUrl)),
+                    // 深色下才有意义；登录 / 验证码页本来就不变暗，不给开关
+                    siteDark = siteDarkOn.takeIf { isDark && !BrowserPreferences.shouldSkip(currentUrl) },
+                    onClose = { guarded(onBack) },
+                    onRefresh = { guarded { webViewRef?.reload() } },
+                    onToggleDesktop = { guarded { webViewRef?.toggleDesktop() } },
+                    onToggleSiteDark = {
+                        BrowserPreferences.setEnabled(currentUrl, !siteDarkOn)
+                        darkRevision++
+                    },
+                    onShare = { shareWebPage(context, pageTitle, browserActionUrl(currentUrl)) },
+                    onAskAgent = onAskAgent?.let { ask ->
+                        {
+                            val title = pageTitle
+                            val link = browserActionUrl(currentUrl)
+                            val needsLogin = WebVpnUtil.isWebVpnUrl(currentUrl)
+                            val send = { text: String -> ask(com.xjtu.toolbox.agent.AgentForward.webPage(title, link, text, needsLogin)) }
+                            // 带上页面上显示的文字：链接要登录或走 WebVPN 时小岱自己打不开。
+                            // innerText 不含输入框里填的内容（密码之类）
+                            webViewRef?.evaluateJavascript(PAGE_TEXT_JS) { raw ->
+                                send(runCatching { com.xjtu.toolbox.util.AppJson.parseToJsonElement(raw).jsonPrimitive.content }.getOrDefault(""))
+                            } ?: send("")
                         }
-                        run {
-                            val host = remember(currentUrl) { displayHost(currentUrl) }
-                            Column(
-                                Modifier.weight(1f),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(
-                                    pageTitle,
-                                    style = DzhzTheme.type.body,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (host.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (currentUrl.startsWith("https://", ignoreCase = true)) {
-                                        Icon(
-                                            Icons.Default.Lock, contentDescription = null,
-                                            tint = DzhzTheme.colors.muted,
-                                            modifier = Modifier.size(11.dp),
-                                        )
-                                        Spacer(Modifier.width(3.dp))
-                                    }
-                                    Text(
-                                        host,
-                                        style = DzhzTheme.type.note,
-                                        color = DzhzTheme.colors.muted,
-                                        maxLines = 1,
-                                    )
-                                    if (WebVpnUtil.isWebVpnUrl(currentUrl)) {
-                                        Spacer(Modifier.width(4.dp))
-                                        Tag("WebVPN")
-                                    }
-                                }
-                            }
-                        }
-                        // 菜单不采窗口：采样会把 WebView 录进离屏层，网页当场变灰块、闪烁
-                        Box { io.github.dzhz.ui.glass.menu.WithoutGlassMenuBackdrop {
-                            io.github.dzhz.ui.glass.GlassIconMenu(
-                                expanded = menuOpen,
-                                onExpandedChange = { menuOpen = it },
-                                icon = { Icon(Icons.Default.MoreHoriz, contentDescription = CommonStrings.current.more) },
-                            ) {
-                                val isWeb = currentUrl.startsWith("http", ignoreCase = true)
-                                // 点任一项都由菜单自己先收起，再走动作
-                                option(CommonStrings.current.refresh, icon = Icons.Default.Refresh) { guarded { webViewRef?.reload() } }
-                                val desktop = desktopReload.displayed(desktopMode.choice(currentUrl))
-                                if (desktop != null) option(
-                                    if (desktop) AppStrings.current.browserSwitchMobile else AppStrings.current.browserDesktopMode,
-                                    icon = Icons.Default.DesktopWindows,
-                                ) {
-                                    guarded { webViewRef?.toggleDesktop() }
-                                }
-                                // 深色下才有意义；登录 / 验证码页本来就不变暗，不给开关
-                                if (isWeb && isDark && !WebViewNightMode.shouldSkip(currentUrl)) {
-                                    val on = siteDarkOn
-                                    option(
-                                        if (on) AppStrings.current.browserDarkOff else AppStrings.current.browserDarkOn,
-                                        icon = if (on) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                    ) {
-                                        WebViewNightMode.setEnabledFor(currentUrl, !on)
-                                        darkRevision++
-                                    }
-                                }
-                                if (isWeb) {
-                                    // 分享：纯文字「网页标题 + 链接」，走系统分享面板
-                                    option(AppStrings.current.browserShare, icon = Icons.Default.Share) {
-                                        shareWebPage(context, pageTitle, browserActionUrl(currentUrl))
-                                    }
-                                    if (onAskAgent != null) option(AppStrings.current.browserAskPidai, icon = Icons.Default.SmartToy) {
-                                        val title = pageTitle
-                                        val link = browserActionUrl(currentUrl)
-                                        val needsLogin = WebVpnUtil.isWebVpnUrl(currentUrl)
-                                        val send = { text: String -> onAskAgent(com.xjtu.toolbox.agent.AgentForward.webPage(title, link, text, needsLogin)) }
-                                        // 带上页面上显示的文字：链接要登录或走 WebVPN 时小岱自己打不开。
-                                        // innerText 不含输入框里填的内容（密码之类）
-                                        webViewRef?.evaluateJavascript(PAGE_TEXT_JS) { raw ->
-                                            send(runCatching { com.xjtu.toolbox.util.AppJson.parseToJsonElement(raw).jsonPrimitive.content }.getOrDefault(""))
-                                        } ?: send("")
-                                    }
-                                    // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
-                                    if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) option(AppStrings.current.browserOpenViaWebvpn, icon = Icons.Default.VpnKey) {
-                                        // 首载还在等统一认证补新（#1056）时用户自己选了去处：作废这次延迟首载，
-                                        // 否则补新一结束，LaunchedEffect 会把网关页换回 initialUrl。
-                                        // 只有真把网关地址交给 WebView 了才作废——存储还没就绪时 WebView 尚未创建（webViewRef 为 null），
-                                        // 这时置位会让工厂和延迟首载都跳过加载，页面永远空白；那种情况下保持延迟首载，用户首载原地址。
-                                        val web = webViewRef
-                                        if (web != null) {
-                                            if (web is GestureLockedWebView && !web.checkBinding()) return@option
-                                            val target = WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl))
-                                            val domains = listOfNotNull(hostOf(target))
-                                            syncCookiesToWebView(site, domains, restrictToSchool, writtenCookies)
-                                            if (!syncExtraCookies(domains)) return@option
-                                            initialLoaded = true
-                                            web.loadPage(target)
-                                        }
-                                    }
-                                    // 「在外部浏览器打开」：把网页交给另一个 App。本应用现在可能已被用户设为学校链接的默认处理者，
-                                    // 裸 ACTION_VIEW 会被系统解析回自己；而系统选择器在域名被接管后又查不到浏览器（#1123）。
-                                    // 这里显式拉起外部浏览器，有多个时弹应用内选择单，见 ExternalBrowser.kt。
-                                    option(AppStrings.current.browserOpenExternal, icon = Icons.AutoMirrored.Filled.OpenInNew) {
-                                        openInSystemBrowser(browserActionUrl(currentUrl))
-                                    }
-                                }
-                            }
-                        } }
-                    }
-                    // 进度条贴着顶栏下沿；不加载时留一条同高的空白，网页不会跟着上下跳
-                    Box(Modifier.fillMaxWidth().height(2.dp)) {
-                        if (isLoading) {
-                            ProgressLine(progress / 100f, Modifier.fillMaxWidth(), height = 2.dp, trackColor = Color.Transparent)
-                        }
-                    }
-                }
+                    },
+                    // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
+                    onUseWebVpn = if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) ({ reopenViaGateway() }) else null,
+                    // 把网页交给另一个 App。本应用现在可能已被用户设为学校链接的默认处理者，
+                    // 裸 ACTION_VIEW 会被系统解析回自己；而系统选择器在域名被接管后又查不到浏览器（#1123）。
+                    // 这里显式拉起外部浏览器，有多个时弹应用内选择单，见 ExternalBrowser.kt。
+                    onExternal = { openInSystemBrowser(browserActionUrl(currentUrl)) },
+                )
             }
         },
     ) { padding ->
@@ -992,9 +896,7 @@ fun BrowserScreen(
                             url?.let {
                                 // 微信小程序入口页 servicewechat.com 在 WebView 里无法真正打开，提示用户去外部浏览器
                                 val host = hostOf(it)
-                                if (host == "servicewechat.com" || host?.endsWith(".servicewechat.com") == true) {
-                                    com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.browserMiniProgramExternal)
-                                }
+                                BrowserPreferences.pageHint(host)?.let { hint -> com.xjtu.toolbox.platform.showBriefMessage(hint) }
                                 val domains = navigationCookieDomains(initialHost, host, restrictToSchool)
                                 syncCookiesToWebView(site, domains, restrictToSchool, writtenCookies)
                                 if (!syncExtraCookies(domains)) {
@@ -1312,17 +1214,21 @@ fun BrowserScreen(
             // 才由回调收尾——不让 WebView 在重载期间露出自己的空白页 / 原生错误页再被中文错误页盖回去（#1056 审查）。
             loadError?.let { message ->
                 Box(Modifier.fillMaxSize().padding(padding).background(DzhzTheme.colors.page), propagateMinConstraints = true) {
-                    io.github.dzhz.ui.feedback.ErrorState(
+                    MobileBrowserError(
                         message = message,
                         retrying = retryPending,
-                        onRetry = {
+                        openOriginal = null,
+                        // 校内站在校外打不开：错误页上就能换网关，不用再去菜单里找
+                        openInWebVpn = if (!demoProfile && !classroom && isCampusWebTarget(currentUrl) &&
+                            !WebVpnUtil.isWebVpnUrl(currentUrl)) ({ reopenViaGateway() }) else null,
+                        retry = {
                             // 重试已经发出、还在等回调（onPageStarted / onReceivedError / onPageFinished）收尾时忽略重复点击
-                            if (retryPending) return@ErrorState
+                            if (retryPending) return@MobileBrowserError
                             val web = webViewRef
                             // WebView 已经没了（页面被销毁 / 渲染进程崩溃回收）：没有回调会来收尾，直接复原按钮，别卡在加载圈
                             if (web == null) {
                                 retryPending = false
-                                return@ErrorState
+                                return@MobileBrowserError
                             }
                             retryPending = true
                             isLoading = true
@@ -1347,10 +1253,12 @@ fun BrowserScreen(
                 NoticeBar(message, Modifier.align(Alignment.TopCenter).padding(padding).padding(12.dp), tone = NoticeTone.Warning, onClose = { storageWarning = null })
             }
         }
-        io.github.dzhz.ui.overlay.RoundDialog(show = confirmLeave != null, title = AppStrings.current.browserLeaveConfirmTitle, summary = policy?.leaveMessage,
-            onDismissRequest = { confirmLeave = null }) {
-            DialogButtons(AppStrings.current.browserLeaveConfirmAction, { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, cancel = AppStrings.current.browserLeaveStay, onCancel = { confirmLeave = null }, danger = true)
-        }
+        BrowserLeaveDialog(
+            show = confirmLeave != null,
+            message = policy?.leaveMessage,
+            stay = { confirmLeave = null },
+            leave = { val leave = confirmLeave; confirmLeave = null; leave?.invoke() },
+        )
         // 有多个外部浏览器可选时由应用内挑（#1123）：系统选择器在域名被本应用接管后查不到浏览器，见 ExternalBrowser.kt。
         val picker = externalBrowserPicker
         if (picker != null) {
@@ -1451,23 +1359,6 @@ if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendCh
 m.content='width=${BrowserPreferences.DESKTOP_WIDTH}';})()"""
 
 /**
- * 返回要退几步：从当前往前找第一个不是登录中转页的历史项。统一认证、WebVPN 登录前页、带
- * CAS ticket 的回调这类页面一打开就自动跳走，退到它们身上等于马上又被送回来，所以一并跳过。
- * 前面没有正经页面时返回 null，由调用方关掉浏览器。
- */
-private fun backStepsSkippingAuth(web: WebView): Int? {
-    val history = web.copyBackForwardList()
-    for (i in history.currentIndex - 1 downTo 0) {
-        if (!isAuthHop(history.getItemAtIndex(i).url)) return history.currentIndex - i
-    }
-    return null
-}
-
-/** 网页要退 [requested] 步：历史里够退就照退，不够（直接打开的那一页上点了网页的返回）返回 null，由调用方关掉浏览器。 */
-private fun backStepsOrNull(web: WebView, requested: Int): Int? =
-    requested.takeIf { web.copyBackForwardList().currentIndex - it >= 0 }
-
-/**
  * 接住网页自己的「返回」。
  *
  * 学堂 h5 这类单页应用左上角的返回调的是 `history.back()`；从 App 直接打开某一页（比如作业提交页）时
@@ -1493,10 +1384,7 @@ internal class WebBackBridge(
         private const val MAX_STEPS = 50
 
         /** 每页加载完挂一次；同一文档里重复执行不会重复包装。 */
-        const val HOOK_JS = """(function(){var b=window.XjtuToolboxBack,h=window.history;
-if(!b||!h||h.__xtbBack)return;h.__xtbBack=true;var go=h.go.bind(h);
-h.back=function(){b.back(1);};
-h.go=function(n){n=Number(n)||0;if(n<0)b.back(-n);else go(n);};})()"""
+        const val HOOK_JS = BROWSER_BACK_HOOK + "(window.$NAME);"
     }
 }
 
@@ -1605,12 +1493,6 @@ internal fun dispatchExternalScheme(
         }
     } catch (_: Exception) {
     }
-}
-
-/** 顶栏第二行显示的域名：WebVPN 代理地址换回原站域名，去掉 www.。 */
-private fun displayHost(url: String): String {
-    val real = shareableUrl(url, WebVpnUtil)
-    return runCatching { URI(real).host.orEmpty() }.getOrDefault("").removePrefix("www.")
 }
 
 /**
