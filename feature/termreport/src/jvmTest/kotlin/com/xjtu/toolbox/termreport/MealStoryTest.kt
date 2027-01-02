@@ -99,6 +99,8 @@ class MealStoryTest {
         assertFalse("下半年常去朗园" in stillFirst, stillFirst)
         val always = line(CanteenShare("康桥苑", 35, 50), CanteenShare("朗园", 30, 15))
         assertFalse("上半年常去朗园" in always, always)
+        val dropped = line(CanteenShare("朗园", 4, 14), CanteenShare("康桥苑", 40, 16))
+        assertFalse("没落下" in dropped, dropped)
         assertFalse("才吃熟" in line(CanteenShare("康桥苑", 35, 50), null))
         assertTrue("才吃熟" in line(CanteenShare("康桥苑", 4, 20), null))
     }
@@ -108,6 +110,13 @@ class MealStoryTest {
         val end = LocalDate(2026, 12, 26)
         assertTrue(YearCardCache("2026-12-25", emptyList()).covers(end))
         assertFalse(YearCardCache("2026-09-01", emptyList()).covers(end), "后面几个月还没拉")
+    }
+
+    @Test
+    fun `海报上最常去的和猜食堂那页是同一家`() {
+        val card = demoTermReport().card!!
+        assertEquals("自选餐" to 80, card.copy(eating = MealStory(canteens = listOf("自选餐" to 80, "康桥苑" to 60))).topCanteen)
+        assertEquals(card.meal?.canteen, card.copy(eating = null).topCanteen)
     }
 
     private fun report(meals: MealStory?) = YearReport(2026, LocalDate(2026, 1, 1), LocalDate(2026, 12, 26),

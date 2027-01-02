@@ -83,7 +83,8 @@ internal fun changedLine(span: MealSpan, more: CanteenShare?, less: CanteenShare
     more != null && less != null -> when {
         less.before >= 20 && more.after >= 20 && less.before > more.before && more.after > less.after ->
             "${span.first}常去${less.name}，${span.second}常去${more.name}，也说不上是哪天换的"
-        less.after >= more.after -> "${span.second}往${more.name}跑得勤了，${less.name}也没落下"
+        // 少了三分之一以上就不算没落下
+        less.after >= more.after && less.after * 3 >= less.before * 2 -> "${span.second}往${more.name}跑得勤了，${less.name}也没落下"
         else -> "${more.name}越去越多，${less.name}越去越少"
     }
     more != null -> if (more.before <= 10) "${more.name}是${span.second}才吃熟的" else "${more.name}越吃越顺口，${span.second}去得更勤了"

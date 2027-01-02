@@ -14,6 +14,7 @@ import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.categorizeSpending
 import com.xjtu.toolbox.card.analyzeMealTimes
 import com.xjtu.toolbox.card.categoryOf
+import com.xjtu.toolbox.card.mealSlotOf
 import com.xjtu.toolbox.card.uniqueKey
 
 
@@ -701,9 +702,8 @@ private suspend fun crossInsights(
         val mealDays = meals.mapNotNull { dateOf(it.time) }.toSet()
         val earlyWithMeal = earlyDates.filter { it in mealDays }
         if (earlyWithMeal.size >= 6) {
-            val breakfastDates = meals.filter {
-                val h = it.time.drop(11).take(2).toIntOrNull() ?: -1
-                h in 5..9
+            val breakfastDates = meals.filter { tx ->
+                tx.time.drop(11).take(2).toIntOrNull()?.let(::mealSlotOf) == "早餐"
             }.mapNotNull { dateOf(it.time) }.toSet()
             val earlyBf = earlyWithMeal.count { it in breakfastDates }
             val pct = earlyBf * 100 / earlyWithMeal.size
