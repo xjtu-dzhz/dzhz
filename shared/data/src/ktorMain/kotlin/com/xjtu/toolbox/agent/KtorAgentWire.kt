@@ -103,6 +103,7 @@ internal class KtorAgentWire(
             accept(ContentType.Text.EventStream)
             if (config.effectiveApiFormat == AgentConfig.API_ANTHROPIC) {
                 header("anthropic-version", "2023-06-01")
+                if (AgentAnthropicFormat.usesToolAddition(reqBody)) header("anthropic-beta", AgentAnthropicFormat.TOOL_ADDITION_BETA)
             }
             setBody(reqBody.toString())
         }.execute { response ->
@@ -114,6 +115,7 @@ internal class KtorAgentWire(
             val channel = response.bodyAsChannel()
             var remaining = 16 * 1024 * 1024
             var visible = 0
+            val serverTools = currentCoroutineContext()[AgentServerToolListener]
             val reader = AgentStreamReader(
                 readLine = {
                     requireCurrent()
@@ -129,6 +131,12 @@ internal class KtorAgentWire(
                 },
                 onReasoningDelta = { fragment ->
                     withContext(callbacks) { requireCurrent(); onReasoningDelta(fragment) }
+                },
+                onServerToolStart = { name ->
+                    serverTools?.let { withContext(callbacks) { requireCurrent(); it.onCall(name) } }
+                },
+                onServerToolResult = { tool ->
+                    serverTools?.let { withContext(callbacks) { requireCurrent(); it.onResult(tool.name, tool.success, tool.errorMessage) } }
                 },
             )
             val result = try {

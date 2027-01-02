@@ -4,6 +4,7 @@ import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.util.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.io.IOException
 import kotlinx.serialization.json.*
 
 /** 调用方负责取消控制、字节上限与回调调度。 */
@@ -11,8 +12,12 @@ class AgentStreamReader(
     private val readLine: suspend () -> String?,
     private val onDelta: suspend (String) -> Unit,
     private val onReasoningDelta: suspend (String) -> Unit,
+    /** 服务端自己跑的工具（如联网搜索）开始和结束，只有 Anthropic 线有。 */
+    private val onServerToolStart: suspend (String) -> Unit = {},
+    private val onServerToolResult: suspend (AnthropicStreamParser.ServerToolResult) -> Unit = {},
 ) {
-    class Interrupted : Exception(SharedDataStrings.current.agentStreamInterrupted)
+    /** 没等到结束事件就断了。 */
+    class Interrupted : IOException(SharedDataStrings.current.agentStreamInterrupted)
     class ProviderFailure(message: String) : RuntimeException(message)
 
     suspend fun read(format: String): AgentStreamResult = when (format) {
@@ -214,6 +219,8 @@ class AgentStreamReader(
             val delta = parser.feed(line) ?: continue
             if (delta.text.isNotEmpty()) onDelta(delta.text)
             if (delta.reasoning.isNotEmpty()) onReasoningDelta(delta.reasoning)
+            delta.serverToolStart?.let { onServerToolStart(it) }
+            delta.serverToolResult?.let { onServerToolResult(it) }
         }
         if (!parser.completed) throw Interrupted()
         return parser.result()

@@ -54,6 +54,28 @@ class KtorAgentWireTest {
         assertEquals(listOf("/v1/chat/completions", "/v1/responses", "/anthropic/v1/messages"), paths)
     }
 
+    /** 中途加工具的请求要带 beta 头，否则服务端拒收；服务端自己搜索时界面要知道开始和结束。 */
+    @Test fun anthropicToolAdditionSendsBetaAndReportsServerTools() = runBlocking {
+        val seen = mutableListOf<String>()
+        client { req ->
+            assertEquals(AgentAnthropicFormat.TOOL_ADDITION_BETA, req.headers["anthropic-beta"])
+            respond(events(
+                """{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"s1","name":"web_search"}}""",
+                """{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"s1","content":[]}}""",
+                """{"type":"content_block_start","index":2,"content_block":{"type":"text"}}""",
+                """{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"hi"}}""",
+                """{"type":"message_delta","delta":{"stop_reason":"end_turn"}}""",
+                """{"type":"message_stop"}"""))
+        }.use { http ->
+            val body = buildJsonObject { putJsonArray("messages") { addJsonObject { put("role", "system") } } }
+            val listener = AgentServerToolListener({ seen += "start $it" }, { name, ok, _ -> seen += "done $name $ok" })
+            withContext(listener) {
+                KtorAgentWire(http, { true }, Dispatchers.Unconfined).stream(AgentConfig(apiKey = "fixture"), body, {}, {})
+            }
+        }
+        assertEquals(listOf("start web_search", "done web_search true"), seen)
+    }
+
     @Test fun abortedReplyCannotExecuteToolsOrContinue() = runBlocking {
         var calls = 0
         client {
