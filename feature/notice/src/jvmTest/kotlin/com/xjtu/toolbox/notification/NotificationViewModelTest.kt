@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -64,6 +65,16 @@ class NotificationViewModelTest {
         advanceTimeBy(501)
         runCurrent()
         assertEquals(selected to "培养", source.searchCalls.single())
+    }
+
+    /** 只剩一个来源时来源条不显示，点中的也要清掉，不然以后加了来源还是只看它。 */
+    @Test fun narrowingToOneSourceClearsTheFocus() = runTest(dispatcher) {
+        val vm = NotificationViewModel(FakeNotices(), preferences).also { store.put("notices", it) }
+        vm.selectSources(setOf(NotificationSource.JWC, NotificationSource.GS))
+        vm.focusSource(NotificationSource.GS)
+        vm.selectSources(setOf(NotificationSource.GS))
+        vm.selectSources(setOf(NotificationSource.GS, NotificationSource.EE))
+        assertNull(vm.focusedSource)
     }
 
     @Test fun emptySelectionDoesNotReplaceTheCurrentFeed() = runTest(dispatcher) {

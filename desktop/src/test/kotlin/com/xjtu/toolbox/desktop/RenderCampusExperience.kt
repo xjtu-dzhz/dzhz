@@ -83,10 +83,10 @@ fun main(args: Array<String>) {
     capture("meal-report.png", 412, 1480) { MealReportPoster(report) }
     capture("notices-light.png", 412, 915) { NotificationScreen(source, onBack = {}) }
     capture("notices-dark.png", 412, 915, dark = true) { NotificationScreen(source, onBack = {}) }
-    capture("sources-light.png", 412, 915, clicks = listOf("选择通知来源")) { NotificationScreen(source, onBack = {}) }
-    capture("sources-dark.png", 412, 915, dark = true, clicks = listOf("选择通知来源")) { NotificationScreen(source, onBack = {}) }
-    capture("sources-merged.png", 412, 915, clicks = listOf("选择通知来源", "研究生院")) { NotificationScreen(source, onBack = {}) }
-    capture("sources-applied.png", 412, 915, clicks = listOf("选择通知来源", "研究生院", "查看 2 个来源")) { NotificationScreen(source, onBack = {}) }
+    capture("sources-light.png", 412, 915, clicks = listOf("管理通知来源")) { NotificationScreen(source, onBack = {}) }
+    capture("sources-dark.png", 412, 915, dark = true, clicks = listOf("管理通知来源")) { NotificationScreen(source, onBack = {}) }
+    capture("sources-merged.png", 412, 915, clicks = listOf("管理通知来源", "综合", "研究生院")) { NotificationScreen(source, onBack = {}) }
+    capture("sources-applied.png", 412, 915, clicks = listOf("管理通知来源", "综合", "研究生院", "查看 2 个来源")) { NotificationScreen(source, onBack = {}) }
     println("Previews: ${output.absolutePath}")
     exitProcess(0)
 }
