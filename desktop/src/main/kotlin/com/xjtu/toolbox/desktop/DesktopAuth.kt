@@ -272,8 +272,21 @@ class DesktopAuth(
         val forced = CampusProbe.forcedAccessMode(networkMode())
         networkJob = prewarmScope.launch {
             previous?.join()
-            CampusProbe.applyAccessMode(sessionManager, forced)
+            accessModeUndecided = !CampusProbe.applyAccessMode(sessionManager, forced)
         }
+    }
+
+    /** 上一次判校内外时没网，结论还是旧的（例如连上了要网页认证的 Wi-Fi）。 */
+    @Volatile
+    internal var accessModeUndecided = false
+        private set
+
+    /** 换了网络：旧连接不再复用，网关会话重新确认，再判一次校内外。 */
+    internal fun onNetworkChanged() {
+        if (!loggedIn) return
+        sessionManager.evictConnections()
+        sessionManager.markWebVpnStale()
+        detectAccessMode()
     }
 
     internal fun cancelPrewarm() {

@@ -6,7 +6,8 @@ import kotlin.test.assertEquals
 class DesktopNetworkWatchTest {
     private var now = setOf("wlan0/10.0.0.2")
     private var changes = 0
-    private val watch = DesktopNetworkWatch({ now }) { changes++ }
+    private var undecided = false
+    private val watch = DesktopNetworkWatch({ now }, { undecided }) { changes++ }
 
     @Test
     fun `新地址稳定下来才算换了网络，只报一次`() {
@@ -16,6 +17,19 @@ class DesktopNetworkWatchTest {
         assertEquals(0, changes)
         watch.check()
         watch.check()
+        assertEquals(1, changes)
+    }
+
+    @Test
+    fun `连着网却没判出来时隔一会儿再判，判出来就停`() {
+        watch.check()
+        undecided = true
+        repeat(2) { watch.check() }
+        assertEquals(0, changes)
+        watch.check()
+        assertEquals(1, changes)
+        undecided = false
+        repeat(5) { watch.check() }
         assertEquals(1, changes)
     }
 

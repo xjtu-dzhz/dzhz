@@ -12,35 +12,47 @@ import kotlinx.coroutines.withContext
  */
 internal class DesktopNetworkWatch(
     private val addresses: () -> Set<String> = ::localAddresses,
+    /** 上一次没判出来（连着网却上不去），隔一会儿要再判。 */
+    private val undecided: () -> Boolean = { false },
     private val onChanged: () -> Unit,
 ) {
     private var known: Set<String>? = null
     private var pending: Set<String>? = null
+    private var waited = 0
 
-    fun check() {
-        val now = addresses()
+    fun check(now: Set<String> = addresses()) {
         val before = known
         when {
-            now.isEmpty() || now == before -> pending = null
-            before == null -> known = now
-            now == pending -> {
-                known = now
+            now.isEmpty() -> pending = null
+            now == before -> {
                 pending = null
-                onChanged()
+                waited = if (undecided()) waited + 1 else 0
+                if (waited >= RETRY_ROUNDS) report(now)
             }
+            before == null -> known = now
+            now == pending -> report(now)
             else -> pending = now
         }
     }
 
-    suspend fun run() = withContext(Dispatchers.IO) {
+    private fun report(now: Set<String>) {
+        known = now
+        pending = null
+        waited = 0
+        onChanged()
+    }
+
+    /** 只有读网卡在 IO 线程，判断和回调留在调用方的线程。 */
+    suspend fun run() {
         while (true) {
-            check()
+            check(withContext(Dispatchers.IO) { addresses() })
             delay(INTERVAL_MS)
         }
     }
 
     private companion object {
         const val INTERVAL_MS = 10_000L
+        const val RETRY_ROUNDS = 3
     }
 }
 

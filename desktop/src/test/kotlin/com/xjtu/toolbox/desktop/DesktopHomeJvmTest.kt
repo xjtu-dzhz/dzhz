@@ -29,6 +29,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -292,6 +293,26 @@ class DesktopHomeJvmTest {
             assertEquals("进收纳的公告", stored.title)
             host.dismissHero(host.heroBulletins.single())
             assertTrue(stored.id in InboxStore.load(account).readAt)
+        } finally {
+            AccountContext.activeAccountId = previous
+        }
+    }
+
+    @Test
+    fun `启动后才恢复账号时，公告补进这个账号的收纳`() = withBulletinRoot {
+        val previous = AccountContext.activeAccountId
+        AccountContext.activeAccountId = null
+        try {
+            val host = DesktopBulletins(CoroutineScope(Dispatchers.Unconfined), FIXTURE_VERSION) {
+                fixtureFetch("info", "late-fixture", "晚到的账号也要有")
+            }
+            runBlocking {
+                host.check()
+                AccountContext.activeAccountId = account
+                val following = launch(Dispatchers.Unconfined) { host.followInbox() }
+                assertEquals(listOf("晚到的账号也要有"), InboxStore.load(account).messages.map { it.title })
+                following.cancel()
+            }
         } finally {
             AccountContext.activeAccountId = previous
         }

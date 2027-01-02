@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.desktop
 
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.snapshotFlow
 import com.xjtu.toolbox.bulletin.Bulletin
@@ -21,7 +20,7 @@ internal class DesktopBulletins(
     private val versionName: String = DesktopBuildConfig.VERSION_NAME,
     private val fetch: suspend (String) -> BulletinApi.FetchResult? = { BulletinApi.fetch(it) },
 ) {
-    private val launch = LaunchBulletins(
+    internal val launch = LaunchBulletins(
         versionName = versionName,
         versionCode = null,
         scope = scope,
@@ -67,9 +66,6 @@ internal class DesktopBulletins(
     fun dismissHero(bulletin: Bulletin) = launch.dismissHero(bulletin)
     fun dismissDialog(bulletin: Bulletin) = launch.dismissDialog(bulletin)
     fun confirmDialog(bulletin: Bulletin) = launch.confirmDialog(bulletin)
-
-    @Composable
-    fun Dialog() = launch.Dialog()
 
     private suspend fun fetchFeed(): String? = fetch(versionName)?.rawJson
 }
