@@ -52,6 +52,7 @@ import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.formatByteSize
 import io.github.dzhz.ui.controls.AppFilterChip
@@ -505,9 +506,11 @@ private fun MobileMarketTab(
 ) {
     val strings = CoreStrings.current
     val scope = rememberCoroutineScope()
+    val showDex = LocalDeviceCapabilities.current.showDexPlugins
+    val availableTypes = remember(showDex) { if (showDex) AllMarketTypes else AllMarketTypes - "dex" }
     var query by rememberSaveable { mutableStateOf("") }
     var sort by remember { mutableStateOf(MobileMarketSort.Hot) }
-    var types by remember { mutableStateOf(AllMarketTypes) }
+    var types by remember(availableTypes) { mutableStateOf(availableTypes) }
     var tags by remember { mutableStateOf(emptySet<String>()) }
     var openMenu by remember { mutableStateOf<String?>(null) }
 
@@ -543,9 +546,9 @@ private fun MobileMarketTab(
 
     val entries = index?.entries.orEmpty()
     val allTags = index?.tags.orEmpty()
-    val shown = filterAndSortMarketEntries(entries, types, tags, query, sort)
+    val shown = filterAndSortMarketEntries(entries, types.intersect(availableTypes), tags, query, sort)
     val featured = entries.filter { it.featured }
-    val browsing = marketIsBrowsing(query, tags, types)
+    val browsing = marketIsBrowsing(query, tags, types, availableTypes)
 
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scrollBehavior)
@@ -577,6 +580,8 @@ private fun MobileMarketTab(
                     allTags = allTags,
                     openMenu = openMenu,
                     onOpenMenuChange = { openMenu = it },
+                    availableTypes = availableTypes,
+                    showDex = showDex,
                 )
             }
 
@@ -695,8 +700,12 @@ private fun filterAndSortMarketEntries(
         }
     }
 
-private fun marketIsBrowsing(query: String, tags: Set<String>, types: Set<String>): Boolean =
-    query.isBlank() && tags.isEmpty() && types.size == AllMarketTypes.size
+private fun marketIsBrowsing(
+    query: String,
+    tags: Set<String>,
+    types: Set<String>,
+    availableTypes: Set<String> = AllMarketTypes,
+): Boolean = query.isBlank() && tags.isEmpty() && types.size == availableTypes.size
 
 private fun shouldShowMarketLoading(hasIndex: Boolean, loading: Boolean, loadError: String?): Boolean =
     !hasIndex && (loading || loadError == null)
@@ -714,6 +723,8 @@ private fun MarketFilterBar(
     allTags: List<String>,
     openMenu: String?,
     onOpenMenuChange: (String?) -> Unit,
+    availableTypes: Set<String> = AllMarketTypes,
+    showDex: Boolean = true,
 ) {
     val strings = CoreStrings.current
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
@@ -745,7 +756,7 @@ private fun MarketFilterBar(
             }
             Box {
                 AppFilterChip(
-                    selected = types.size != AllMarketTypes.size,
+                    selected = types.size != availableTypes.size,
                     onClick = { onOpenMenuChange("type") },
                     label = strings.pluginTypeLabel,
                     opensMenu = true,
@@ -755,13 +766,13 @@ private fun MarketFilterBar(
                     onDismissRequest = { onOpenMenuChange(null) },
                     morph = MenuMorph.FromTab,
                 ) {
-                    val groups = listOf(
-                        setOf("dex") to strings.pluginTypeDexName,
-                        setOf("js", "js-v1") to strings.pluginTypeJsName,
-                        setOf("web") to strings.pluginTypeWebName,
-                        setOf("web-ui") to strings.pluginTypeWebuiName,
-                        setOf("declarative") to strings.pluginTypeDeclarativeName,
-                    )
+                    val groups = buildList {
+                        if (showDex) add(setOf("dex") to strings.pluginTypeDexName)
+                        add(setOf("js", "js-v1") to strings.pluginTypeJsName)
+                        add(setOf("web") to strings.pluginTypeWebName)
+                        add(setOf("web-ui") to strings.pluginTypeWebuiName)
+                        add(setOf("declarative") to strings.pluginTypeDeclarativeName)
+                    }
                     groups.forEach { (groupKeys, label) ->
                         val selected = groupKeys.any { it in types }
                         check(label, selected) {
@@ -1113,7 +1124,9 @@ private fun MobilePluginSettingsSheet(
                 ) {
                     TypeLegendRow("web", strings.pluginTypeWebDesc)
                     TypeLegendRow("js-v1", strings.pluginTypeJsDesc)
-                    TypeLegendRow("dex", strings.pluginTypeDexDesc)
+                    if (LocalDeviceCapabilities.current.showDexPlugins) {
+                        TypeLegendRow("dex", strings.pluginTypeDexDesc)
+                    }
                     TypeLegendRow("web-ui", strings.pluginTypeWebuiDesc)
                     TypeLegendRow("declarative", strings.pluginTypeDeclarativeDesc)
                 }
@@ -1216,7 +1229,8 @@ fun MobilePluginDetailScreen(
     val broken = record != null && record.id in host.brokenIds
     val usable = record != null && record.enabled && !broken
     val name = manifest?.name ?: candidateEntry?.name.orEmpty()
-    val type = manifest?.type ?: candidateEntry?.type ?: "dex"
+    val fallbackType = if (LocalDeviceCapabilities.current.showDexPlugins) "dex" else "web"
+    val type = manifest?.type ?: candidateEntry?.type ?: fallbackType
     val isWeb = manifest?.isWeb ?: candidateEntry?.isWeb ?: false
     val isWebUi = manifest?.isWebUi ?: candidateEntry?.isWebUi ?: false
     val offer = resolvePluginOffer(record, candidateEntry)
@@ -2450,7 +2464,8 @@ private fun MobileInstallDialogHost(
     val verb = if (isUpdate) strings.pluginActionUpdate else strings.pluginActionInstall
     val name = manifest?.name ?: entry?.name
     val version = manifest?.version ?: entry?.version
-    val type = manifest?.type ?: entry?.type ?: "dex"
+    val fallbackType = if (LocalDeviceCapabilities.current.showDexPlugins) "dex" else "web"
+    val type = manifest?.type ?: entry?.type ?: fallbackType
 
     val supportedCaps = host.effectiveSupportedCapabilities(manifest?.capabilityRuntime ?: type)
     val capState = remember(ready, supportedCaps) {

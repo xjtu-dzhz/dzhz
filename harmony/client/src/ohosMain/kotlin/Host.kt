@@ -39,6 +39,7 @@ object Host {
     val touchExploration = androidx.compose.runtime.mutableStateOf(false)
     val displayRefreshRate = androidx.compose.runtime.mutableFloatStateOf(0f)
     val displayShortSideDp = androidx.compose.runtime.mutableIntStateOf(0)
+    val deviceCapabilitiesSnapshot = androidx.compose.runtime.mutableStateOf(HarmonyDeviceSnapshot())
     var onNetworkChanged: (() -> Unit)? = null
     val brandColor = androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.Color?>(null)
     private val outgoingLock = SynchronizedObject()
@@ -187,6 +188,7 @@ object Host {
                 55 -> onNetworkChanged?.invoke()
                 57 -> windowId.intValue = value.toIntOrNull() ?: -1
                 58 -> touchExploration.value = value == "1"
+                59 -> deviceCapabilitiesSnapshot.value = parseHarmonyCapabilitiesJson(value)
                 56 -> com.xjtu.toolbox.l10n.updateSystemLanguage(value)
             }
             return

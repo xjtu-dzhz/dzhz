@@ -1,10 +1,53 @@
 import { common } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
 import { audio } from '@kit.AudioKit'
+import { deviceInfo } from '@kit.BasicServicesKit'
 import { vibrator } from '@kit.SensorServiceKit'
 import { call } from '@kit.TelephonyKit'
 import { i18n } from '@kit.LocalizationKit'
 import { accessibility } from '@kit.AccessibilityKit'
+
+export interface RawDeviceCapabilities {
+  apiLevel: number
+  deviceType: string
+  supportsNearLink: boolean
+  supportsPinLauncherCard: boolean
+  supportsLiveUpdates: boolean
+  supportsXiaoyiIntents: boolean
+  supportsDirectCalendarEdit: boolean
+}
+
+export function collectDeviceCapabilities(): RawDeviceCapabilities {
+  let apiLevel = 0
+  let deviceType = 'phone'
+  try {
+    if (Number.isFinite(deviceInfo.sdkApiVersion) && deviceInfo.sdkApiVersion > 0) {
+      apiLevel = Math.trunc(deviceInfo.sdkApiVersion)
+    }
+  } catch (_) {}
+  try {
+    if (typeof deviceInfo.deviceType === 'string' && deviceInfo.deviceType.trim().length > 0) {
+      deviceType = deviceInfo.deviceType.trim().toLowerCase()
+    }
+  } catch (_) {}
+  let supportsNearLink = false
+  try {
+    supportsNearLink = canIUse('SystemCapability.Communication.NearLink.Core') === true
+  } catch (_) {}
+  let supportsPinLauncherCard = false
+  try {
+    supportsPinLauncherCard = apiLevel >= 18 && canIUse('SystemCapability.Ability.Form') === true
+  } catch (_) {}
+  return {
+    apiLevel,
+    deviceType,
+    supportsNearLink,
+    supportsPinLauncherCard,
+    supportsLiveUpdates: apiLevel >= 23,
+    supportsXiaoyiIntents: apiLevel >= 20,
+    supportsDirectCalendarEdit: apiLevel >= 26,
+  }
+}
 
 export function publishSystemLanguage(emit: (tag: string) => void): void {
   try {

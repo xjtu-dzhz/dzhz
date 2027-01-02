@@ -133,6 +133,7 @@ import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.AlbumHandoff
 import com.xjtu.toolbox.platform.BleGatt
+import com.xjtu.toolbox.platform.DeviceCapabilities
 import com.xjtu.toolbox.platform.SystemPermission
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -197,6 +198,7 @@ import platform.UIKit.UIColor
 import platform.UIKit.UIDevice
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
+import platform.UIKit.UIUserInterfaceIdiomPad
 import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.endEditing
 import platform.UniformTypeIdentifiers.UTTypeCalendarEvent
@@ -267,6 +269,11 @@ internal object IosMobilePlatform : KtorMobilePlatform {
     override val supportsDynamicSchedule: Boolean = false
     override val fitHomeCardGroups: Boolean = true
     override val offersDemoToGuest: Boolean = true
+
+    override fun currentCapabilities(): DeviceCapabilities = DeviceCapabilities.ios(
+        isPad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad,
+        majorVersion = iosMajorVersion(),
+    )
 
     /** 删账号要先作废同步记录，再放到不随页面结束的作用域里跑，这两步在 [iosAccounts] 里。 */
     override val accountsController: AccountsController get() = iosAccounts

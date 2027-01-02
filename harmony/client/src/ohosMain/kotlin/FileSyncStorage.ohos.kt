@@ -198,9 +198,13 @@ internal fun createHarmonySyncEngine(
     checkEpoch: Boolean = true,
     failClosedOnLockedCredentials: Boolean = false,
     history: HarmonySyncHistory = HarmonySyncHistory(),
+    formFactor: DeviceFormFactor = harmonyArchiveFormFactor(
+        HarmonyMobilePlatform.currentCapabilities(),
+        Host.displayShortSideDp.intValue,
+    ),
     onOutcome: (SyncOutcome) -> Unit = {},
 ): UnifiedSyncEngine = UnifiedSyncEngine(
-    formFactor = DeviceFormFactor.MOBILE_COMPACT,
+    formFactor = formFactor,
     deviceId = AnonymousId.get(),
     transport = WebDavSyncTransport(WebDavClient()),
     loadConfig = {
@@ -239,7 +243,11 @@ internal fun createHarmonyRemoteBackupHost(
             "HarmonyOS 默认要求公网地址使用 HTTPS；凭据仅保存在系统 Asset 密钥库中，不会随存档导出。"
         override val persistCredentialsSupported: Boolean = true
         override val syncEngine: UnifiedSyncEngine get() = sharedHarmonySyncEngine(syncStore)
-        override val formFactor: DeviceFormFactor = DeviceFormFactor.MOBILE_COMPACT
+        override val formFactor: DeviceFormFactor
+            get() = harmonyArchiveFormFactor(
+                HarmonyMobilePlatform.currentCapabilities(),
+                Host.displayShortSideDp.intValue,
+            )
         override val supportsWifiOnlyConstraint: Boolean = false
 
         override suspend fun exportArchiveZip(): Result<ByteArray> = withContext(Dispatchers.IO) {

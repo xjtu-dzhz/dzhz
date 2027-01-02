@@ -37,6 +37,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.ui.components.SearchFromTop
 import io.github.dzhz.ui.background.OpaquePageOverWallpaper
 import io.github.dzhz.ui.controls.AppCheckbox
@@ -107,6 +108,10 @@ fun StudyReminderPanel(
     experimental: Boolean,
     onExperimentalChange: (Boolean) -> Unit,
 ) {
+    if (!LocalDeviceCapabilities.current.showBackgroundAppMonitor) {
+        NoticeBar("当前系统不支持后台前台应用监测，无法开启本机督学提醒。", tone = NoticeTone.Info)
+        return
+    }
     var picking by remember { mutableStateOf(false) }
     val needsSelection = !running && selected.isEmpty()
     StudyPreview(running)

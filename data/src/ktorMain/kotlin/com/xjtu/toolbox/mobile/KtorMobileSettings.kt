@@ -89,6 +89,7 @@ import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SystemCalendarReadPreferences
 import com.xjtu.toolbox.settings.mobileVersionText
 import com.xjtu.toolbox.settings.visitAppCache
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import com.xjtu.toolbox.util.formatByteSize
 import com.xjtu.toolbox.widget.ScheduleCards
 import io.github.dzhz.ui.controls.AppCheckbox
@@ -286,6 +287,7 @@ private fun KtorLauncherShortcutPreference(workspace: KtorWorkspace) {
         formManagerSupported = workspace.platform.supportsFormManager()
     }
 
+    val showPinLauncherCard = LocalDeviceCapabilities.current.showPinLauncherCard
     ArrowPreference(
         title = s.ktorSettingsShortcutsTitle,
         summary = if (supported == false) s.ktorSettingsShortcutsUnsupported
@@ -294,7 +296,7 @@ private fun KtorLauncherShortcutPreference(workspace: KtorWorkspace) {
         enabled = supported != false,
         onClick = { show = true },
     )
-    if (formManagerSupported) {
+    if (formManagerSupported && showPinLauncherCard) {
         ArrowPreference(
             title = s.ktorSettingsAddCardTitle,
             summary = s.ktorSettingsAddCardSummary,

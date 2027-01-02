@@ -71,6 +71,7 @@ private const val HANDSHAKE_TIMEOUT_MS = 8_000L
 class MobileBleLobbyHost(
     private val ble: BleGatt,
     private val nearLink: (() -> BleGatt?)? = null,
+    private val nearLinkEnabled: () -> Boolean = { true },
 ) : OnlineLobbyHost {
     override fun canHost() = ble.permitted() && ble.enabled()
     override fun hostFailureReason() = if (!ble.permitted()) "联机走蓝牙，需要「附近设备」权限"
@@ -205,7 +206,8 @@ class MobileBleLobbyHost(
         return HostRoom(qrText, candidates, token, kind, ruleParam, hostFirst, scope)
     }
 
-    private fun availableNearLink(): BleGatt? = nearLink?.invoke()?.takeIf { it.permitted() && it.enabled() }
+    private fun availableNearLink(): BleGatt? =
+        if (!nearLinkEnabled()) null else nearLink?.invoke()?.takeIf { it.permitted() && it.enabled() }
 
     override suspend fun join(
         payload: OnlineQrPayload,
@@ -223,7 +225,7 @@ class MobileBleLobbyHost(
             return
         }
         val profile = profile(uuid)
-        if (payload.nearLinkRevision == NEAR_LINK_REVISION && nearLink != null) {
+        if (payload.nearLinkRevision == NEAR_LINK_REVISION && nearLink != null && nearLinkEnabled()) {
             onAttempt(JoinAttempt.Connecting)
             val connected = try {
                 availableNearLink()?.let {
@@ -275,7 +277,7 @@ class MobileBleLobbyHost(
         var transferred = false
         try {
             onAttempt(JoinAttempt.Handshaking)
-            if (payload.nearLinkRevision == NEAR_LINK_REVISION && nearLink != null) {
+            if (payload.nearLinkRevision == NEAR_LINK_REVISION && nearLink != null && nearLinkEnabled()) {
                 session.awaitHostConfirmation = true
                 session.sendHandshakeFrame = transport::sendLine
             }

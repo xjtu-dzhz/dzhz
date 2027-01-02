@@ -104,16 +104,19 @@ fun CampusSportsPages(
             authExpiry.onAuthExpired(AppRoute.Fitness, hasContent = { vm.state.data != null }, onBack)
         }
     }
+    val effectiveLiveRun = liveRun.takeIf { LocalDeviceCapabilities.current.showMobileFitnessRun }
+    val effectiveLiveRunOptions = liveRunOptions.takeIf { effectiveLiveRun != null }
     var running by rememberSaveable(accountKey) { mutableStateOf(false) }
+    val isRunning = running && effectiveLiveRun != null
     val directoryStates = rememberSaveableStateHolder()
     val moduleStates = key(vm.moduleVisit) { rememberSaveableStateHolder() }
     // 正在提交时不让退
-    BackHandler(enabled = running || vm.busy) { if (running) running = false }
+    BackHandler(enabled = isRunning || vm.busy) { if (isRunning) running = false }
     val target = vm.destination
     val directory = target == SportsDestination.Home
     // Capture the holder with the destination: outgoing pages retain their own visit state.
-    val frame = SportsNavigationFrame(target, vm.navigationDepth + if (running) 1 else 0, if (directory) 0 else vm.moduleVisit,
-        if (directory) directoryStates else moduleStates, running)
+    val frame = SportsNavigationFrame(target, vm.navigationDepth + if (isRunning) 1 else 0, if (directory) 0 else vm.moduleVisit,
+        if (directory) directoryStates else moduleStates, isRunning)
     val seeThrough = io.github.dzhz.ui.motion.drillSeeThrough()
     SharedAnimatedContent(frame, modifier = Modifier.fillMaxSize(), transitionSpec = {
         if (initialState.liveRun || targetState.liveRun) {
@@ -124,17 +127,17 @@ fun CampusSportsPages(
             drillTransform(initialState.depth, targetState.depth, seeThrough)
         }
     }, contentKey = { it.key }, label = "sportsPage",
-        onBack = if (running || vm.busy || vm.navigationDepth <= 1) null else ({ vm.back(onBack) }),
+        onBack = if (isRunning || vm.busy || vm.navigationDepth <= 1) null else ({ vm.back(onBack) }),
     ) { shown ->
         shown.savedStates.SaveableStateProvider(if (shown.liveRun) "live_run" else shown.destination.panelKey()) {
             if (shown.liveRun) {
-                key(accountKey) { liveRun?.invoke { ran -> running = false; if (ran) vm.load(refresh = true) } }
+                key(accountKey) { effectiveLiveRun?.invoke { ran -> running = false; if (ran) vm.load(refresh = true) } }
             } else if (shown.destination == SportsDestination.Fitness) {
                 FitnessScreen(fitnessSource, { vm.back(onBack) }, onScoreLoaded,
                     onItemClick = { year, item -> vm.open(SportsDestination.FitnessItem(year.yearNum, item)) })
             } else {
-                SportsPageScaffold(vm, shown.destination, onBack, onOpenWeb, onStartRun = if (liveRun == null) null else ({ running = true }),
-                    liveRunOptions = liveRunOptions)
+                SportsPageScaffold(vm, shown.destination, onBack, onOpenWeb, onStartRun = if (effectiveLiveRun == null) null else ({ running = true }),
+                    liveRunOptions = effectiveLiveRunOptions)
             }
         }
     }

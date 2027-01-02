@@ -88,7 +88,7 @@ function setup({ cornerRadius = 32 } = {}) {
     webAllowsViewport: () => true,
     webBackSteps: () => 0,
     read: () => queue.shift() ?? '',
-    receive: (...reply) => (reply[0] === 0 && reply[1] === 51 ? radii : reply[0] === 0 && (reply[1] === 57 || reply[1] === 50 || (reply[1] >= 52 && reply[1] <= 55)) ? [] : replies).push(reply),
+    receive: (...reply) => (reply[0] === 0 && reply[1] === 51 ? radii : reply[0] === 0 && (reply[1] === 57 || reply[1] === 59 || reply[1] === 50 || (reply[1] >= 52 && reply[1] <= 55)) ? [] : replies).push(reply),
     subscribe(callback) {
       subscriptions.set(++subscribeCalls, callback)
       if (queue.length) notify()
@@ -126,6 +126,15 @@ function setup({ cornerRadius = 32 } = {}) {
     ForegroundFix: class { cancel() {} },
     OfflineSpeech: class { cancel() {} },
     publishSystemLanguage: () => {},
+    collectDeviceCapabilities: () => ({
+      apiLevel: 26,
+      deviceType: 'phone',
+      supportsNearLink: false,
+      supportsPinLauncherCard: true,
+      supportsLiveUpdates: true,
+      supportsXiaoyiIntents: true,
+      supportsDirectCalendarEdit: true,
+    }),
     RingerModeWatcher: class { start() {} stop() {} },
     TouchExplorationWatcher: class { start() {} stop() {} },
     NetworkWatcher: class { start() {} stop() {} },

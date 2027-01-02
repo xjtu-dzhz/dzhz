@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.settings
 
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.EventNote
@@ -50,6 +51,7 @@ fun DynamicSchedulePreferenceContent(
     available: Boolean = true,
     bulletinQuiet: BulletinQuietPreference? = null,
     libraryCountdown: LibraryCountdownPreference? = null,
+    systemDnd: (@Composable () -> Unit)? = null,
 ) {
     val enabled = controls.enabled
     SmallTitle(SettingsStrings.current.settingsDynGroup)
@@ -119,5 +121,8 @@ fun DynamicSchedulePreferenceContent(
                 )
             }
         }
+    }
+    if (systemDnd != null && LocalDeviceCapabilities.current.showSystemDndSwitch) {
+        systemDnd()
     }
 }

@@ -1,8 +1,10 @@
 package com.xjtu.toolbox.main
 
 import android.content.pm.ActivityInfo
+import android.content.pm.ShortcutManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
@@ -18,14 +20,18 @@ import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
 import io.github.dzhz.ui.theme.ThemeRevealHost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.preferredFrameRate
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.platform.DeviceCapabilities
 import io.github.dzhz.ui.glass.menu.ProvideGlassMenuBackdrop
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import com.xjtu.toolbox.ui.components.LocalBuildNotices
+import com.xjtu.toolbox.ui.components.LocalDeviceCapabilities
 import io.github.dzhz.ui.motion.LocalReducedEffects
 
 /**
@@ -80,6 +86,18 @@ abstract class AppWindowActivity : ComponentActivity() {
             val dynamicColor by appearance.dynamicColor.collectAsStateWithLifecycle()
             val customColorHex by appearance.customColorHex.collectAsStateWithLifecycle()
             val customDarkColorHex by appearance.customDarkColorHex.collectAsStateWithLifecycle()
+            val config = LocalConfiguration.current
+            val deviceCapabilities = remember(config.smallestScreenWidthDp) {
+                val canPin = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    runCatching {
+                        getSystemService(ShortcutManager::class.java)?.isRequestPinShortcutSupported == true
+                    }.getOrDefault(false)
+                DeviceCapabilities.android(
+                    smallestScreenWidthDp = config.smallestScreenWidthDp,
+                    apiLevel = Build.VERSION.SDK_INT,
+                    supportsPinLauncherCard = canPin,
+                )
+            }
             XJTUToolBoxTheme(
                 useHomeWallpaperSeed = true,
                 darkModeOverride = darkMode,
@@ -90,6 +108,7 @@ abstract class AppWindowActivity : ComponentActivity() {
                 // 主题转场和覆盖层都在页面外，简化光效需要从窗口根部传入。
                 CompositionLocalProvider(
                     LocalBuildNotices provides buildNotices,
+                    LocalDeviceCapabilities provides deviceCapabilities,
                     LocalWindowCornerRadiusPx provides rememberScreenCornerPx(),
                     LocalReducedEffects provides reducedEffects,
                 ) {
