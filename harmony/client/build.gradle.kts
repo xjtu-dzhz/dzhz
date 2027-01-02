@@ -165,13 +165,16 @@ kotlin {
                 "-Xbinary=cExportEntryPointsPath=${file("c_export_entry_points.txt").absolutePath}",
             )
             if (buildType == org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE) {
+                val backendThreads = providers.environmentVariable("DZHZ_BACKEND_THREADS").orElse("1").get().toIntOrNull()?.also {
+                    require(it in 1..8) { "Invalid DZHZ_BACKEND_THREADS=$it. Expected integer in 1..8" }
+                } ?: error("Invalid DZHZ_BACKEND_THREADS: must be an integer")
                 freeCompilerArgs += listOf(
                     "-Xbinary=smallBinary=true",
                     "-Xbinary=codesizeOpt=true",
                     "-Xbinary=llvmOptimizationLevel=Os",
                     "-Xbinary=runtimeAssertionsMode=ignore",
                     "-Xoverride-konan-properties=clangOptFlags.ohos_arm64=-O1 -ffunction-sections -fdata-sections;clangOptFlags.ohos_x64=-O1 -ffunction-sections -fdata-sections",
-                    "-Xbackend-threads=1",
+                    "-Xbackend-threads=$backendThreads",
                 )
                 if (providers.environmentVariable("DZHZ_FULL_LTO").orNull != "true") {
                     freeCompilerArgs += listOf(

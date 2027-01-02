@@ -67,10 +67,14 @@ internal class TelemetryEngine(
             versionCode = version.versionCode,
             channel = version.channel,
             events = events,
+            previousVersion = store.previousVersion().takeIf { events.all { it.name == TELEMETRY_EVENT_APP_ACTIVE } },
         )
         val accepted = runCatching { transport.postEvents(telemetryJson.encodeToString(batch)) }
             .getOrDefault(false)
-        return accepted && runCatching { store.removeEvents(events.map { it.id }.toSet()) }.isSuccess
+        return accepted && runCatching {
+            store.removeEvents(events.map { it.id }.toSet())
+            if (batch.previousVersion != null) store.clearPreviousVersion()
+        }.isSuccess
     }
 
     /** 仅用于升级前旧版本已经发出过的彻底删除请求；新版暂不开启走队列里的 opt_out。 */

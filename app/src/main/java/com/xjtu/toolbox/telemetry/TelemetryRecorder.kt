@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.telemetry
 
+import android.content.Context
 import com.xjtu.toolbox.BuildConfig
+import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.platform.keyValueStore
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -27,11 +29,17 @@ object TelemetryRecorder {
 
     fun needsConsent(): Boolean = reporter?.needsConsent ?: isAvailable
 
-    /** 在 XjtuApp.onCreate 中、AppForeground.install 之前调用一次。 */
-    fun install(applicationScope: CoroutineScope) {
+    /** 在 XjtuApp.onCreate 中、AppForeground.install 之前调用一次，要早于主界面把上次运行的版本改成当前版本。 */
+    fun install(context: Context, applicationScope: CoroutineScope) {
         if (reporter != null) return
+        val store = TelemetryStore(keyValueStore(TelemetryStore.NAME))
+        // 换手机恢复备份会带来旧手机上次运行的版本，在这台上没更新过的不算
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+        if (isAvailable && installed.lastUpdateTime != installed.firstInstallTime) {
+            store.notePreviousVersion(CredentialStore(context).lastRunVersion, BuildConfig.VERSION_NAME)
+        }
         reporter = TelemetryReporter(
-            store = TelemetryStore(keyValueStore(TelemetryStore.NAME)),
+            store = store,
             transport = OkHttpTelemetryTransport(BuildConfig.TELEMETRY_BASE_URL),
             version = TelemetryVersionInfo(
                 versionName = BuildConfig.VERSION_NAME,

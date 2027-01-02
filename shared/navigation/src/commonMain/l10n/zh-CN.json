@@ -55,7 +55,7 @@
   "app_service_notification_title": "通知公告",
   "app_service_notification_subtitle": "教务与学院通知",
   "app_service_notification_feature_0": "小岱通知精选：从多个来源里挑出和你相关的",
-  "app_service_notification_feature_1": "按来源看：顶部来源条点一个只看这一个来源，右上角「更多」里管理通知来源、设通知规则",
+  "app_service_notification_feature_1": "按来源看：右上角来源按钮里选择来源、设通知规则；选了多个时，点顶部来源条只看其中一个",
   "app_service_faculty_title": "教师主页",
   "app_service_faculty_subtitle": "教师与研究方向",
   "app_service_campus_card_title": "校园卡",
