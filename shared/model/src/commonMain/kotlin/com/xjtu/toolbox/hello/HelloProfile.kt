@@ -5,7 +5,7 @@ package com.xjtu.toolbox.hello
  *
  * **刻意不收录 `idNumber`（身份证号）。** 接口确实会返回完整身份证号，但本 App
  * 没有任何功能需要它，展示或落盘都只会凭空增加一份敏感数据的泄露面。同理
- * 未收录 `examNumber`。
+ * 未收录 `examNumber` 和性别。
  *
  * 会序列化进 DataCache，字段名即缓存格式——改名会让旧缓存的这一项丢失直到下次刷新。
  */
@@ -13,8 +13,6 @@ package com.xjtu.toolbox.hello
 data class HelloProfile(
     val name: String = "",
     val sno: String = "",
-    /** 1=男 2=女，其他值按未知处理 */
-    val sex: Int = 0,
     val birthdate: String = "",
     val grade: Int = 0,
     val campusName: String = "",

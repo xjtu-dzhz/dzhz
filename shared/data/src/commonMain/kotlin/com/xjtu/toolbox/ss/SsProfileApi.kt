@@ -6,6 +6,8 @@ import com.xjtu.toolbox.auth.read
 import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.SiteCall
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.profile.StudentInfoDoc
+import com.xjtu.toolbox.profile.StudentInfoField
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -25,68 +27,34 @@ import kotlinx.io.IOException
  */
 class SsProfileApi(private val site: SiteChannel) {
 
-    enum class Part(val title: String, val module: String, val model: String, val path: String, val extend: Int = 0) {
-        BASE("基本信息", "modules/wdxx.do", "bjxsjbxxbd", "getStuBaseInfo"),
-        FAMILY("家庭成员", "modules*baseInfo/jbxx.do", "xsjtcybd", "getStuFamilyInfo"),
-        EDUCATION("教育经历", "modules*baseInfo/jbxx.do", "xsjyjlbd", "getStuExtendInfo", 3),
-    }
-
-    data class Field(val code: String, val caption: String, val value: String)
-
-    /** 每个栏目的记录（基本信息一条，其余多条）；学校拒绝的栏目不出现在结果里。 */
-    suspend fun load(parts: List<Part>): Map<Part, List<List<Field>>> = withContext(Dispatchers.IO) {
+    /**
+     * 本人的基本信息，只留 [com.xjtu.toolbox.profile.StudentInfoPrivacy] 收的栏目；一栏都没有时返回 null。
+     * 家庭成员、教育经历是另外的接口，不请求。
+     */
+    suspend fun load(): StudentInfoDoc? = withContext(Dispatchers.IO) {
         val student = enter()
-        // 字段配置取不到 ≠ 没有配置：取不到时基本信息、家庭成员整栏不出，免得学校隐藏的字段露出来
-        val fieldSet = optionalSection { call(FIELD_SET, student) as? JsonObject }
-        parts.mapNotNull { part ->
-            if (fieldSet == null && part != Part.EDUCATION) null
-            else optionalSection { part to records(part, student, fieldSet) }
-        }.toMap()
-    }
-
-    private inline fun <T> optionalSection(fetch: () -> T): T? = try {
-        fetch()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: MfaRequiredException) {
-        throw e
-    } catch (_: Exception) {
-        null
-    }
-
-    private suspend fun records(part: Part, student: String, fieldSet: JsonObject?): List<List<Field>> {
-        val rules = (fieldSet?.get(if (part == Part.BASE) "JBXX" else "JTCY") as? JsonArray)
-            ?.filterIsInstance<JsonObject>().orEmpty()
-            .takeIf { part != Part.EDUCATION }.orEmpty()
+        // 字段配置取不到 ≠ 没有配置：取不到就整份不出，免得学校隐藏的字段露出来
+        val fieldSet = call(FIELD_SET, student) as? JsonObject ?: throw IOException("学工系统字段配置格式变化")
+        val rules = (fieldSet["JBXX"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
         // 学校有字段配置时以它为准（会把模型里默认隐藏的字段放出来），没有才看模型自己的 hidden
-        val fields = controls(part).filter { field ->
+        val controls = controls().filter { field ->
             val name = field.text("name")
             val visible = if (rules.isEmpty()) field.prop("hidden") !in setOf("true", "1")
             else rules.firstOrNull { it.text("ZDDM") == name }?.text("SFYC")?.let { it != "1" } == true
-            name.isNotBlank() && name != "XSZP" && visible
+            name.isNotBlank() && visible
         }
-        val data = call(dataPath(part), student, part.extend)
-        val rows = when (data) {
-            is JsonObject -> listOf(data)
-            is JsonArray -> data.filterIsInstance<JsonObject>().filter { it.text("BGBZ") != "3" }
-            else -> throw IOException("学工系统没有返回${part.title}")
-        }
-        return rows.map { row ->
-            fields.mapNotNull { field ->
-                val name = field.text("name")
-                // 栏目名空着、或只是一串字段代码（如 JBQK_1）的字段不是给人看的，不显示
-                val caption = field.prop("caption").trim().takeUnless { it.isEmpty() || CODE_LIKE.matches(it) }
-                    ?: return@mapNotNull null
-                val value = row.text("${name}_DISPLAY").trim().ifBlank { row.text(name).trim() }
-                value.takeIf { it.isNotEmpty() }?.let { Field(name, caption, it) }
-            }
-        }.filter { it.isNotEmpty() }
+        val row = call(BASE_INFO, student) as? JsonObject ?: throw IOException("学工系统没有返回基本信息")
+        controls.mapNotNull { field ->
+            val name = field.text("name")
+            val value = row.text("${name}_DISPLAY").trim().ifBlank { row.text(name).trim() }
+            value.takeIf { it.isNotEmpty() }?.let { StudentInfoField.of(field.prop("caption").trim(), name, it) }
+        }.takeIf { it.isNotEmpty() }?.let(::StudentInfoDoc)
     }
 
-    private suspend fun controls(part: Part): List<JsonObject> {
-        val root = post(part.module, mapOf("*json" to "1")) as? JsonObject ?: throw IOException("学工系统表单定义格式变化")
-        val model = (root["models"] as? JsonArray)?.filterIsInstance<JsonObject>()?.firstOrNull { it.text("name") == part.model }
-            ?: throw IOException("学工系统表单定义缺少 ${part.model}")
+    private suspend fun controls(): List<JsonObject> {
+        val root = post(FORM, mapOf("*json" to "1")) as? JsonObject ?: throw IOException("学工系统表单定义格式变化")
+        val model = (root["models"] as? JsonArray)?.filterIsInstance<JsonObject>()?.firstOrNull { it.text("name") == FORM_MODEL }
+            ?: throw IOException("学工系统表单定义缺少 $FORM_MODEL")
         return (model["controls"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
     }
 
@@ -118,8 +86,8 @@ class SsProfileApi(private val site: SiteChannel) {
         return student
     }
 
-    private suspend fun call(path: String, student: String, extend: Int = 0): JsonElement? {
-        val params = buildJsonObject { if (extend > 0) put("TYPE", extend); put("XSBH", student) }
+    private suspend fun call(path: String, student: String): JsonElement? {
+        val params = buildJsonObject { put("XSBH", student) }
         val root = post(path, mapOf("requestParamStr" to params.toString())) as? JsonObject
             ?: throw IOException("学工系统返回格式异常")
         return root["data"]
@@ -142,7 +110,7 @@ class SsProfileApi(private val site: SiteChannel) {
 
     private suspend fun request(url: String, params: Map<String, String>): JsonElement {
         val headers = mapOf("Referer" to INDEX, "X-Requested-With" to "XMLHttpRequest")
-        // 学校会用 403 拒绝个别栏目，那不是登录失效，不重登
+        // 学校会用 403 拒绝读取，那不是登录失效，不重登
         val reply = site.send(CasRequest(url, headers, params.toList()), SiteCall.RAW)
         if (!reply.isSuccessful) throw IOException("学工系统返回 HTTP ${reply.code}")
         val text = reply.text
@@ -165,10 +133,9 @@ class SsProfileApi(private val site: SiteChannel) {
         const val CHANGE_ROLE = "$SYS/funauthapp/api/changeAppRole/$APP"
         val ROLE_ID = Regex("[A-Za-z0-9_-]+")
         const val FIELD_SET = "modules/infoStudent/getStuFieldSet.do"
-        fun dataPath(part: Part) = "modules/infoStudent/${part.path}.do"
+        const val BASE_INFO = "modules/infoStudent/getStuBaseInfo.do"
+        const val FORM = "modules/wdxx.do"
+        private const val FORM_MODEL = "bjxsjbxxbd"
         private const val OK = "#E000000000000"
     }
 }
-
-/** 只由大写字母、数字、下划线组成且带下划线或数字的栏目名（JBQK_1）是字段代码；「QQ」这种正常名字不算。 */
-private val CODE_LIKE = Regex("(?=.*[_0-9])[A-Z0-9_]+")

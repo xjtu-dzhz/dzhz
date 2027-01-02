@@ -66,6 +66,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.rememberPhoneDialer
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.plugin.homeServices
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -214,6 +215,8 @@ internal fun KtorHomeScreen(
     val loginNow = rememberUpdatedState(login)
     val openProfileNow = rememberUpdatedState(openProfile)
     val openSettingsNow = rememberUpdatedState { settingsOpen.value = true }
+    val dialPhone = rememberPhoneDialer()
+    val dialPhoneNow = rememberUpdatedState(dialPhone)
     val host = remember(context, state, scope, usageStore, plugins) {
         KtorHomeHost(
             context = context,
@@ -232,6 +235,7 @@ internal fun KtorHomeScreen(
             onPinsEdited = { plugins.onHomePinsEdited(it) },
             openProfile = { openProfileNow.value() },
             openHomeSettings = { openSettingsNow.value() },
+            dialPhone = { dialPhoneNow.value(it) },
         )
     }
     MobileHomeTab(
@@ -415,6 +419,7 @@ internal class KtorHomeHost(
     private val onPinsEdited: (removedIds: Set<String>) -> Unit,
     private val openProfile: () -> Unit,
     private val openHomeSettings: () -> Unit,
+    private val dialPhone: (String) -> Unit,
 ) : HomeHost {
     private val workspace get() = context.workspace
     private val demo get() = workspace.demo
@@ -554,7 +559,7 @@ internal class KtorHomeHost(
             link.startsWith("agent:") -> {
                 workspace.openAgentPrompt(link.removePrefix("agent:"), draftOnly = true) { onRoute(AppRoute.Agent) }
             }
-            link.startsWith("tel:") -> scope.launch { workspace.platform.openExternalBrowser(link) }
+            link.startsWith("tel:", ignoreCase = true) -> dialPhone(link.substring(4))
             else -> context.openWeb(link)
         }
     }

@@ -7,7 +7,6 @@ import com.xjtu.toolbox.profile.StudentInfoCache
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.hello.StudentEnrollment
-import com.xjtu.toolbox.profile.StudentFieldLevel
 import com.xjtu.toolbox.profile.StudentInfoDoc
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -212,8 +211,7 @@ fun cachedStudentYears(
     val years = if (profile != null && profile.grade in 1990..2100 && profile.schoolingLen > 0) {
         StudentYears(profile.grade, profile.schoolingLen)
     } else {
-        val fields = publicDoc()?.parts.orEmpty().filterNot { it.restricted }
-            .flatMap { it.rows.flatten() }.filter { it.level == StudentFieldLevel.PUBLIC }
+        val fields = publicDoc()?.public.orEmpty()
         fun num(caption: String) = fields.firstOrNull { caption in it.caption }?.value
             ?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() }
         val grade = num("年级")?.takeIf { it in 1990..2100 } ?: return null // l10n-ignore — 上游档案字段名
