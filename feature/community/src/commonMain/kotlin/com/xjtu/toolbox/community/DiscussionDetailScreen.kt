@@ -269,7 +269,9 @@ fun DiscussionDetailScreen(
                 discussion = discussion,
                 canReply = canReply,
                 target = editor?.takeIf { it.inline },
-                onClearTarget = { editor = null },
+                // 回帖栏一直在编辑页下面：发完只收自己的，别把正在改的那页关掉
+                onClearTarget = { if (editor?.inline == true) editor = null },
+                covered = editing != null,
                 mentionCandidates = participants,
                 onReact = vm::reactDiscussion,
                 sending = vm.sendingReply != null,
@@ -553,6 +555,8 @@ private fun ReplyComposer(
     onSend: (EditorTarget, String) -> Unit,
     onSentShown: () -> Unit,
     onEdit: () -> Unit,
+    /** 全屏编辑页正盖在上面，焦点在它那里。 */
+    covered: Boolean,
 ) {
     val colors = DzhzTheme.colors
     val strings = CommunityStrings.current
@@ -585,7 +589,7 @@ private fun ReplyComposer(
             field = TextFieldValue()
             preview = false
             onClearTarget()
-            focusManager.clearFocus()
+            if (!covered) focusManager.clearFocus()
         }
         onSentShown()
     }
