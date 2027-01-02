@@ -26,13 +26,13 @@ data class LibraryAreasData(
     val areaCount: Int = 0,
     /** 每一层都拉到了才为 true；有楼层失败时区域表不全，客户端不能据此判「外校区」。 */
     val complete: Boolean = true,
-    val areas: List<AreaRow> = emptyList(),
+    val areas: List<LibraryAreaRow> = emptyList(),
     /** 区域码 → 空座/总数；只有 `scount` 里**有统计**的区域才在（`:data` 同判据）。 */
     val totals: Map<String, AreaTotals> = emptyMap(),
 )
 
 @Serializable
-data class AreaRow(
+data class LibraryAreaRow(
     val code: String = "",
     val name: String = "",
     val floor: String? = null,

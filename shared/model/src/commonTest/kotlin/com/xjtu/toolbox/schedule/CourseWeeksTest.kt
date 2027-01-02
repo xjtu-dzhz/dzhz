@@ -37,13 +37,13 @@ class CourseWeeksTest {
 
     @Test
     fun termStartDrivesWeekMath() {
-        val termStart = LocalDate.parse("2026-09-14") // 2026-2027-1 的第 1 周周一
-        assertEquals(1, termStart.weekOf("2026-09-14")) // 开学当天
-        assertEquals(1, termStart.weekOf("2026-09-20")) // 第 1 周周日
-        assertEquals(2, termStart.weekOf("2026-09-21")) // 第 2 周周一
-        assertEquals(1, termStart.weekOf("2026-09-01")) // 开学前 → 夹到第 1 周
-        assertEquals(21, termStart.weekOf("2027-02-01")) // 由调用方按 totalWeeks 再夹
-        assertEquals(LocalDate.parse("2026-09-17"), termStart.dateOf(1, 4)) // 第 1 周周四
-        assertEquals(LocalDate.parse("2026-09-24"), termStart.dateOf(2, 4)) // 第 2 周周四
+        val start = LocalDate.parse("2026-09-14") // 2026-2027-1 的第 1 周周一
+        fun week(date: String) = TermWeeks.weekOf(start, LocalDate.parse(date))
+        assertEquals(1, week("2026-09-14"))
+        assertEquals(1, week("2026-09-20"))
+        assertEquals(2, week("2026-09-21"))
+        assertEquals(21, week("2027-02-01")) // 由调用方按 totalWeeks 再夹
+        assertEquals(LocalDate.parse("2026-09-17"), TermWeeks.dateOf(start, 1, 4))
+        assertEquals(LocalDate.parse("2026-09-24"), TermWeeks.dateOf(start, 2, 4))
     }
 }

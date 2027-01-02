@@ -68,6 +68,8 @@ private class JvmAgentSessionFiles(
     override fun read(name: String): String? {
         val file = File(dir, name)
         backendOf(file)?.let { return it.read(file) }
+        // 索引文件读不了就当没有，由正文重建；被数据库接管的那份读失败要抛，不然会拿空表盖掉它
+        if (name == INDEX_FILE) return runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()
         return file.takeIf { it.exists() }?.readText()
     }
 

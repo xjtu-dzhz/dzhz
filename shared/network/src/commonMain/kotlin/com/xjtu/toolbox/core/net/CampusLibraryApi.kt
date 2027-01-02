@@ -3,7 +3,7 @@ package com.xjtu.toolbox.core.net
 import kotlinx.serialization.json.decodeFromJsonElement
 import com.xjtu.toolbox.library.MyBookingData
 import com.xjtu.toolbox.library.LibrarySeatsData
-import com.xjtu.toolbox.library.AreaRow
+import com.xjtu.toolbox.library.LibraryAreaRow
 import com.xjtu.toolbox.library.LibraryAreasData
 import com.xjtu.toolbox.library.LibraryCampusData
 import com.xjtu.toolbox.network.l10n.NetworkStrings
@@ -192,7 +192,7 @@ class CampusLibraryApi(
     private var areaStats: Map<String, AreaStats> = emptyMap()
 
     /** 把一行 `areas[]` 记进「学到的表」。[floorCode] 是行里 `floor` 为空时的兜底（就是请求的那一层）。 */
-    private fun rememberArea(row: AreaRow, floorCode: String?) {
+    private fun rememberArea(row: LibraryAreaRow, floorCode: String?) {
         val code = row.code
         if (code.isBlank()) return
         if (row.name.isNotBlank()) areaNames = areaNames + (code to row.name)

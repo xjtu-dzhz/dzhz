@@ -5,7 +5,7 @@ import com.xjtu.toolbox.library.MyBookingData
 import com.xjtu.toolbox.library.SeatRow
 import com.xjtu.toolbox.library.LibrarySeatsData
 import com.xjtu.toolbox.library.AreaTotals
-import com.xjtu.toolbox.library.AreaRow
+import com.xjtu.toolbox.library.LibraryAreaRow
 import com.xjtu.toolbox.library.LibraryAreasData
 import com.xjtu.toolbox.library.LibraryCampusDto
 import com.xjtu.toolbox.library.LibraryCampusData
@@ -92,7 +92,7 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                 }
                 val stats = api.cachedAreaStats
                 val areas = codeToName.map { (code, name) ->
-                    AreaRow(
+                    LibraryAreaRow(
                         code = code,
                         name = name,
                         floor = api.floorOfArea(code),
