@@ -142,6 +142,7 @@ function setup({ cameraGranted = true, sessionPayload = '' } = {}) {
     WebLocationLease: class { close() {} invalidate() {} watch() {} retry() { return Promise.resolve() } },
     OfflineSpeech: class { cancel() {} },
     RingerModeWatcher: class { start() {} stop() {} },
+    TouchExplorationWatcher: class { start() {} stop() {} },
     NetworkWatcher: class { start() {} stop() {} },
     BackgroundTransfer: class { active = false; clear() {} },
     LegacyContinuousTaskCoordinator: class { clear() {} },

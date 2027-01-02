@@ -2124,11 +2124,21 @@ private fun ktorDiagnosticsText(platform: KtorMobilePlatform): String {
 @Composable
 private fun KtorGamePage(context: KtorPageContext, route: AppRoute) {
     val back = context.back
-    if (route != AppRoute.Games) {
-        DisposableEffect(context.platform) {
-            context.platform.game.setAudioForeground(true)
-            onDispose { context.platform.game.setAudioForeground(false) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(context.platform) {
+        context.platform.game.acquireAudioPage()
+        onDispose { context.platform.game.releaseAudioPage() }
+    }
+    DisposableEffect(owner, context.platform) {
+        val update = {
+            context.platform.game.setAudioAppForeground(
+                owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+            )
         }
+        update()
+        val observer = LifecycleEventObserver { _, _ -> update() }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
     }
     when (route) {
         AppRoute.Games -> GamesScreen(

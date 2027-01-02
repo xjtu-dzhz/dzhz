@@ -37,6 +37,7 @@ object Host {
     val windowId = androidx.compose.runtime.mutableIntStateOf(-1)
     val windowCornerRadiusPx = androidx.compose.runtime.mutableFloatStateOf(0f)
     val ringerSilent = androidx.compose.runtime.mutableStateOf(false)
+    val touchExploration = androidx.compose.runtime.mutableStateOf(false)
     val displayRefreshRate = androidx.compose.runtime.mutableFloatStateOf(0f)
     val displayShortSideDp = androidx.compose.runtime.mutableIntStateOf(0)
     var onNetworkChanged: (() -> Unit)? = null
@@ -186,6 +187,7 @@ object Host {
                 54 -> displayShortSideDp.intValue = value.toIntOrNull()?.takeIf { it > 0 } ?: 0
                 55 -> onNetworkChanged?.invoke()
                 57 -> windowId.intValue = value.toIntOrNull() ?: -1
+                58 -> touchExploration.value = value == "1"
                 56 -> com.xjtu.toolbox.l10n.updateSystemLanguage(value)
             }
             return
@@ -277,10 +279,12 @@ private fun detachController() {
     com.xjtu.toolbox.community.communityClient?.close()
     com.xjtu.toolbox.community.communityClient = null
     com.xjtu.toolbox.feedback.publicFeedbackClient = null
+    com.xjtu.toolbox.game.board.LeaderboardApi.install("")
     GameSurface.detach()
     HarmonyVideoLane.detach()
     detachOhosPidaiRive()
-    com.xjtu.toolbox.game.OhosGameAudio.foreground(false)
+    com.xjtu.toolbox.game.OhosGameAudio.detach()
+    com.xjtu.toolbox.l10n.resetSyncedPlatformLanguage()
     Host.detach()
 }
 
@@ -377,6 +381,8 @@ private fun createController(env: napi_env, directory: CPointer<ByteVar>?, datab
     Host.databaseDirectory = requireNotNull(database).toKString()
     com.xjtu.toolbox.platform.discardLegacyCampusCaches(Host.directory)
     initMainHandler(env)
+    com.xjtu.toolbox.l10n.resetSyncedPlatformLanguage()
+    com.xjtu.toolbox.l10n.AppLocale.reloadFromStore(syncPlatform = true)
     val rootBack = RootBack()
     currentBack = rootBack
     // Bind before the first composition. Constructing the public client does not fetch anything.
@@ -385,6 +391,7 @@ private fun createController(env: napi_env, directory: CPointer<ByteVar>?, datab
     com.xjtu.toolbox.feedback.FeedbackApi.config = com.xjtu.toolbox.feedback.FeedbackApi.Config(
         versionLabel = feedbackVersionLabel, deviceLabel = "", osLabel = "",
     )
+    com.xjtu.toolbox.game.board.LeaderboardApi.install(com.xjtu.toolbox.game.board.LeaderboardApi.DEFAULT_BASE_URL)
     com.xjtu.toolbox.library.LibraryLog.markBackend = LibraryLogRowBackend
     com.xjtu.toolbox.feedback.FeedbackStore.prependTicket = ::prependFeedbackTicket
     installOhosPidaiRive()
@@ -401,7 +408,7 @@ private fun createController(env: napi_env, directory: CPointer<ByteVar>?, datab
             windowId = Host.windowId.intValue,
             refreshRate = Host.displayRefreshRate.floatValue,
             displayShortSideDp = Host.displayShortSideDp.intValue.toFloat(),
-            touchExploration = false,
+            touchExploration = Host.touchExploration.value,
             environment = io.github.dzhz.ui.platform.OhosWindowEnvironment(
                 seed = Host.brandColor.value,
             ),

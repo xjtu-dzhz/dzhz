@@ -4,6 +4,7 @@ import { audio } from '@kit.AudioKit'
 import { vibrator } from '@kit.SensorServiceKit'
 import { call } from '@kit.TelephonyKit'
 import { i18n } from '@kit.LocalizationKit'
+import { accessibility } from '@kit.AccessibilityKit'
 
 export function publishSystemLanguage(emit: (tag: string) => void): void {
   try {
@@ -248,6 +249,16 @@ export async function deviceOperation(context: common.UIAbilityContext, op: stri
     await haptic(value)
     return 'ok'
   }
+  if (op === 'deviceAppLanguage') {
+    if (value !== 'default' && value !== 'zh-Hans' && value !== 'zh-CN' && value !== 'en') return 'invalid'
+    if (!canIUse('SystemCapability.Global.I18n')) return 'unavailable'
+    try {
+      i18n.System.setAppPreferredLanguage(value)
+      return 'ok'
+    } catch (_) {
+      return 'unavailable'
+    }
+  }
   if (op === 'deviceDial') {
     try {
       if (!/^\+?[0-9]{3,20}$/.test(value)) return 'invalid'
@@ -311,6 +322,64 @@ export class RingerModeWatcher {
     try {
       emit(group.getRingerModeSync() === audio.AudioRingMode.RINGER_MODE_SILENT)
     } catch (_) {}
+  }
+
+  stop(): void {
+    this.release?.()
+    this.release = undefined
+  }
+}
+
+export class TouchExplorationWatcher {
+  private release?: () => void
+
+  start(publish: (enabled: boolean) => void): void {
+    this.stop()
+    const hasCore = canIUse('SystemCapability.BarrierFree.Accessibility.Core')
+    const hasVision = canIUse('SystemCapability.BarrierFree.Accessibility.Vision')
+    if (!hasCore && !hasVision) {
+      return
+    }
+    let active = true
+    let touchGuide = false
+    let screenReader = false
+    let previous: boolean | undefined = undefined
+    const emit = (): void => {
+      const enabled = touchGuide || screenReader
+      if (!active || previous === enabled) return
+      previous = enabled
+      publish(enabled)
+    }
+    const onTouchGuide = (enabled: boolean): void => {
+      touchGuide = enabled === true
+      emit()
+    }
+    const onScreenReader = (enabled: boolean): void => {
+      screenReader = enabled === true
+      emit()
+    }
+    this.release = (): void => {
+      active = false
+      if (hasCore) {
+        try { accessibility.off('touchGuideStateChange', onTouchGuide) } catch (_) {}
+      }
+      if (hasVision) {
+        try { accessibility.off('screenReaderStateChange', onScreenReader) } catch (_) {}
+      }
+    }
+    if (hasCore) {
+      try { accessibility.on('touchGuideStateChange', onTouchGuide) } catch (_) {}
+      try { touchGuide = accessibility.isOpenTouchGuideSync() === true } catch (_) {}
+    }
+    if (hasVision) {
+      try { accessibility.on('screenReaderStateChange', onScreenReader) } catch (_) {}
+      try {
+        if (typeof accessibility.isScreenReaderOpenSync === 'function') {
+          screenReader = accessibility.isScreenReaderOpenSync() === true
+        }
+      } catch (_) {}
+    }
+    emit()
   }
 
   stop(): void {
