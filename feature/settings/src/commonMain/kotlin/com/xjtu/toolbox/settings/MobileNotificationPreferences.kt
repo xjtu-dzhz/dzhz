@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import com.xjtu.toolbox.community.CommunityActivityKind
 import com.xjtu.toolbox.notification.NoticeWatchState
 
-/** Both mobile hosts supply their permission launchers and scheduling capabilities here. */
+/** 手机设置页的「通知与提醒」。安卓、鸿蒙、iPhone 共用，各端给出权限申请、排程和本机才有的入口。 */
 @Composable
 fun MobileNotificationPreferences(
     state: NoticeWatchState,
@@ -17,6 +17,8 @@ fun MobileNotificationPreferences(
     subscribe: (CommunityActivityKind, Boolean) -> Unit,
     labelsUseIdentity: Boolean,
     backgroundChecks: @Composable (@Composable ((Boolean) -> Unit) -> () -> Unit) -> Unit,
+    /** 社区那一组下面说明多久查一次。 */
+    communityNote: Boolean = true,
 ) {
     NoticeWatchPreferenceContent(state, configured, onApply, labelsUseIdentity, permissionLauncher)
     dynamicSchedule()
@@ -28,5 +30,6 @@ fun MobileNotificationPreferences(
         mention = subscribed(CommunityActivityKind.MENTION),
         onReplyChange = { subscribe(CommunityActivityKind.REPLY, it) },
         onMentionChange = { subscribe(CommunityActivityKind.MENTION, it) },
+        note = communityNote,
     )
 }

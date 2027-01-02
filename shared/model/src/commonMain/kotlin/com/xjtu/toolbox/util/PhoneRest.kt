@@ -66,12 +66,13 @@ object PhoneRest {
 
     /**
      * 离上次取满 [leastGapMs] 才取。往回多看一天：上次取的时候手机多半正用着，那一段还没结束。
+     * 手机时间不准时不取，系统记的时刻也跟着不准。
      * 关着的那段时间、别的账号登录着的时候，都不补：换了账号或重新打开，从当下开始。
      */
     fun take(account: String?, leastGapMs: Long = LEAST_GAP_MS, nowMs: Long = Clock.System.now().toEpochMilliseconds()) {
         val settings = SettingsStore()
         val before = settings.phoneRestOwner
-        if (account == null || account == DEMO_ACCOUNT_ID || !settings.yearRecords || !on) {
+        if (account == null || account == DEMO_ACCOUNT_ID || !settings.yearRecords || !on || JournalClock.off) {
             if (before != null) settings.phoneRestSince = nowMs
             return
         }
@@ -102,7 +103,7 @@ object PhoneRest {
             .groupBy({ it.date }, { it.amount.toInt() }).mapValues { (_, minutes) -> minutes.max() }
 
     /** 昨晚放下手机的时刻，写成「2:13」；没有记录是 null。 */
-    fun lastNight(account: String?, now: LocalDateTime = nowOnCampus()): String? {
+    fun lastNight(account: String?, now: LocalDateTime = JournalClock.now()): String? {
         val night = nightOf(now).minus(1, DateTimeUnit.DAY)
         return between(night, night, account)[night]?.let(::clock)
     }

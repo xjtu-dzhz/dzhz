@@ -115,13 +115,24 @@ object CampusCardCache {
         rangeEnd: LocalDate,
         accountId: String? = AccountContext.activeAccountId,
     ) {
+        val held = load(context, accountId)
         val base = if (cardInfo != null) {
-            CampusCardSnapshot(cardInfo, savedAt = System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            held?.copy(cardInfo = cardInfo, savedAt = now) ?: CampusCardSnapshot(cardInfo, savedAt = now)
         } else {
             // 无卡面时仅保留已独立写入的消费统计，不能凭空创建零余额。
-            load(context, accountId) ?: return
+            held ?: return
         }
-        val snapshot = base.withTransactions(transactions, rangeStart, rangeEnd)
+        write(context, accountId, base.withTransactions(transactions, rangeStart, rangeEnd))
+    }
+
+    /** 不含今天的旧区间：能接在已存的流水前面才并进去。 */
+    @Synchronized
+    fun extendBack(context: Context, transactions: List<Transaction>, from: LocalDate, to: LocalDate, accountId: String?) {
+        load(context, accountId)?.extendedBack(transactions, from, to)?.let { write(context, accountId, it) }
+    }
+
+    private fun write(context: Context, accountId: String?, snapshot: CampusCardSnapshot) {
         context.getSharedPreferences(prefsName(accountId), Context.MODE_PRIVATE)
             .edit()
             .putString(KEY, AppJson.encodeToString(snapshot))

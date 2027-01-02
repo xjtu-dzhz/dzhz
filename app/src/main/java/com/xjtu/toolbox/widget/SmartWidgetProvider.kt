@@ -68,15 +68,6 @@ object SmartWidgetUpdater {
     /** 用户点了卡片上的「刷新」：立刻去问一次学校，不等该问的那个时刻。 */
     const val ACTION_REFRESH_NOW = "com.xjtu.toolbox.widget.ACTION_REFRESH_NOW_SMART_WIDGET"
 
-    private const val CLASS_LEAD_MIN = SmartArbiter.CLASS_LEAD_MIN
-
-    /** 早、午、晚饭的窗口（距 00:00 的分钟），只用来排闹钟；判语义在 [SmartArbiter]。 */
-    private val MEALS = listOf(
-        6 * 60 + 30 to 9 * 60,
-        11 * 60 to 13 * 60 + 30,
-        17 * 60 to 19 * 60 + 30,
-    )
-
     internal const val EXTRA_REDRAW_ONLY = "redraw_only"
 
     fun requestUpdate(context: Context, redrawOnly: Boolean = false) {
@@ -96,7 +87,7 @@ object SmartWidgetUpdater {
         com.xjtu.toolbox.dev.DemoOptions.publishWidgetIfCurrent(generation, onStale = { requestUpdate(context, redrawOnly) }) {
             for (id in ids) render(context, manager, id, card)
             if (redrawOnly) return@publishWidgetIfCurrent
-            scheduleNext(context, facts, now)
+            scheduleNext(context, facts)
             // 这一屏还欠不欠一次查询（Q1/Q2 没问 / 结论已经放太久）：欠就后台补，但**不打断这一屏**
             if (!com.xjtu.toolbox.dev.DemoOptions.isActive() && SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {
                 AttendanceWidgetSync.requestAutoSync(context)
@@ -424,39 +415,11 @@ object SmartWidgetUpdater {
 
     // ══════ 闹钟 ══════
 
-    /**
-     * 下一个场景边界：课前提醒起点、上课、**打卡窗口关**、下课、饭点起止、待办截止、
-     * 跨天零点。只本地重画，零联网。
-     *
-     * 「打卡窗口关」（[SmartArbiter.attendanceEndMinute]）这条不能少：系统只在边界时刻重画，
-     * 而「没刷上卡」恰恰在这一刻才成立——偏偏那是这张卡片最有用的信息。
-     */
-    private fun scheduleNext(context: Context, facts: SmartFacts, now: LocalDateTime) {
-        val nowMinute = facts.nowMinute
-        val boundaries = buildList {
-            facts.courses.forEach {
-                add(it.startMinute - CLASS_LEAD_MIN)
-                add(it.startMinute)
-                add(SmartArbiter.attendanceEndMinute(it))
-                add(it.endMinute)
-            }
-            MEALS.forEach { (start, end) -> add(start); add(end) }
-            // 待办进「两小时内」那一档的时刻，以及截止那一刻
-            facts.todos.forEach { todo ->
-                if (todo.expiresAt > 0L) {
-                    val minute = facts.minuteOf(todo.expiresAt)
-                    add(minute)
-                    add(minute - SmartArbiter.TODO_P0_MIN)
-                }
-            }
-        }
-        val at = boundaries.filter { it > nowMinute }.minOrNull()
-            ?.let { now.toLocalDate().atStartOfDay().plusMinutes(it.toLong()) }
-            ?: now.toLocalDate().plusDays(1).atStartOfDay()
-        val millis = at.atZone(CampusZoneId).toInstant().toEpochMilli()
+    /** 到下一个场景边界重画，见 [SmartArbiter.nextRefreshAt]。 */
+    private fun scheduleNext(context: Context, facts: SmartFacts) {
         // 非精准闹钟就够：场景切换晚一两分钟无妨，不必为此申请精准闹钟权限
         context.getSystemService(AlarmManager::class.java)
-            ?.setWindow(AlarmManager.RTC, millis, 2 * 60_000L, refreshIntent(context))
+            ?.setWindow(AlarmManager.RTC, SmartArbiter.nextRefreshAt(facts), 2 * 60_000L, refreshIntent(context))
     }
 
     internal fun cancel(context: Context) {

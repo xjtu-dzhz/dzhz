@@ -1,12 +1,6 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
-import com.xjtu.toolbox.util.campusEpochMsOf
-import com.xjtu.toolbox.widget.smart.SwipeReminderRules.Block
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
 import kotlinx.datetime.plus
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
@@ -31,57 +25,8 @@ internal object SwipeReminderWork {
     fun nextWorkId(currentId: Int?): Int =
         if (currentId == WORK_ID) ALT_WORK_ID else WORK_ID
 
-    fun seenKey(account: String, block: Block): String = "$account|${block.id}"
-
-    fun triedKey(account: String, block: Block): String = "try|$account|${block.id}"
-
-    fun belongsToAccount(key: String, account: String): Boolean =
-        key.startsWith("$account|") || key.startsWith("try|$account|")
-
-    fun shouldSkipFromCachedSwipe(cachedMinute: Int?, block: Block): Boolean =
-        cachedMinute != null && block.covers(cachedMinute)
-
-    fun dueBlock(
-        blocks: List<Block>,
-        nowMinute: Int,
-        isDone: (Block) -> Boolean,
-        isTried: (Block) -> Boolean,
-    ): Block? = blocks.firstOrNull {
-        nowMinute in it.askMinute(isTried(it)) until it.endMinute && !isDone(it)
-    }
-
-    fun nextAskAtMs(
-        today: LocalDate,
-        nowMinute: Int,
-        blocks: List<Block>,
-        isDone: (Block) -> Boolean,
-        isTried: (Block) -> Boolean,
-    ): Long {
-        val minute = blocks
-            .filter { it.endMinute > nowMinute && !isDone(it) }
-            .minOfOrNull { it.askMinute(isTried(it)) }
-        return if (minute != null) {
-            campusEpochMsOf(LocalDateTime(today, LocalTime(minute / 60, minute % 60)))
-        } else {
-            campusEpochMsOf(LocalDateTime(today.plus(1, DateTimeUnit.DAY), LocalTime(0, 5)))
-        }
-    }
-
     fun delayMs(targetAtMs: Long, nowMs: Long, minDelayMs: Long = 0L): Long =
         (targetAtMs - nowMs).coerceIn(minDelayMs, Int.MAX_VALUE.toLong())
-
-    fun stillWanted(
-        block: Block,
-        now: LocalDateTime,
-        expectedAccount: String,
-        activeAccount: String?,
-        enabled: Boolean,
-    ): Boolean =
-        now.date.toString() == block.date &&
-            now.hour * 60 + now.minute < block.endMinute &&
-            isEligibleAccount(expectedAccount) &&
-            activeAccount == expectedAccount &&
-            enabled
 
     /** Encodes a foreground reconcile plan; disables both alternating slots when [targetId] is null. */
     fun encodeForegroundPlan(targetId: Int?, delayMs: Long, revision: String?): String = buildJsonArray {

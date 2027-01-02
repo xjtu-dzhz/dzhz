@@ -89,13 +89,18 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         com.xjtu.toolbox.archive.AppArchiveUx.maybeImportPendingArchive(storageContext)
     }
 
-    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
     override fun onCreate() {
         // 带焦点的内嵌 View（WebView 等）被移除时，Android 同步把焦点还给 Compose 根视图；
         // 这个开关下 Compose 会做一次越界焦点搜索，去子组合 Pager 里还没应用的页，
         // 抛 "pending composition has not been applied"（b/469958424，ui 1.12.1 仍未修）。
         // 官方给的规避是关掉它；必须在第一次组合之前设。出栈路径另见 androidNavigator。
         androidx.compose.ui.ComposeUiFlags.isBypassUnfocusableComposeViewEnabled = false
+        // Foundation 1.13.1 的瀑布流排成多列时，列表变短后仍会用到旧缓存，把缓存终点算到列表之外，
+        // 滚动时取不存在的那一项而崩溃（#1628）。关掉后走旧的预取，那里会核对总数。
+        // 桌面、网页、iOS 的入口也各关一次；鸿蒙用的 1.12 没有这段逻辑，也没有这个开关，所以不能放进公共层。
+        // 上游修好并升级后，四处一起删。
+        androidx.compose.foundation.ComposeFoundationFlags.isUsingCacheWindowInStaggeredGrids = false
         super.onCreate()
         if (BuildConfig.DEBUG) com.xjtu.toolbox.debug.StateWriteTracer.install()
         com.xjtu.toolbox.platform.initAndroidPlatform(this)
@@ -117,7 +122,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         com.xjtu.toolbox.cache.SavedPagesHost.open = { com.xjtu.toolbox.data.DataCache(this, it) }
         com.xjtu.toolbox.profile.UsualCampus.profileCampus = { account -> account?.let { com.xjtu.toolbox.hello.HelloProfileStore.cached(this, it) }?.campusName }
         // 第一方匿名遥测：只建本机状态机，此时不会发送任何网络请求，需用户单独同意后才启用。
-        com.xjtu.toolbox.telemetry.TelemetryRecorder.install(this, applicationScope)
+        com.xjtu.toolbox.telemetry.TelemetryRecorder.install(applicationScope)
         // 同一件事的 :data 版：会话内核要的密文存储（cookie / 站点快照）按名字从
         // `:data` 的平台缝取，Android 那份 actual 同样需要进程级 Context。
         com.xjtu.toolbox.platform.initDataPlatform(this)

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.bus
 
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.JournalClock
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.notification.TimedReminders
@@ -78,11 +79,15 @@ class BusTripsTest {
 
     @Test
     fun `各账号分开存，年底手账要数的留着，再早的不留`() {
+        // 旧的只按官网确认过的时间清
+        val now = Clock.System.now().toEpochMilliseconds()
+        JournalClock.checked(now, now)
         BusTrips.put("bus_trip_a", BusTrip(todayOnCampus().minus(DatePeriod(days = 761)), run("07:00")))
         BusTrips.put("bus_trip_a", BusTrip(todayOnCampus().minus(DatePeriod(days = 400)), run("08:00")))
         BusTrips.put("bus_trip_a", BusTrip(tomorrow, run("09:00")))
         assertEquals(setOf("08:00", "09:00"), BusTrips.all("bus_trip_a").map { it.run.time }.toSet())
         assertEquals(emptyList(), BusTrips.all("bus_trip_b"))
+        listOf("clock_offset", "clock_confirmed").forEach(keyValueStore("usage_device")::remove)
     }
 
     private fun after(days: Int) = todayOnCampus().plus(DatePeriod(days = days))

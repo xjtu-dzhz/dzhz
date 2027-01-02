@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.collectionSuffix
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppSession
@@ -43,7 +45,7 @@ object AccountPreferences {
         else listOf(name + suffix)
     }
 
-    // 旧键没有原始账号，不能安全地自动认领。只有确认没有其他已保存账号共用时，才可随删号一并清除。
+    // 旧键没有记原始账号。只有确认没有其他已保存账号共用时，才能认领或随删号一并清除。
     private fun legacySuffix(accountId: String, savedIds: Collection<String>?): String? {
         val legacy = AccountContext.suffixFor(accountId)
         return legacy.takeIf {
@@ -68,6 +70,42 @@ object AccountPreferences {
     fun friendKeys(accountId: String, savedIds: Collection<String>?): List<String> =
         listOfNotNull(AccountContext.scheduleSuffix(accountId), legacySuffix(accountId, savedIds))
             .flatMap { listOf("list$it", "overlay$it") }
+
+    /**
+     * 好友课表和自选课程颜色的存储名换过一次规则，账号名含点、横线等符号时名字会变。安卓和桌面冷启动时调一次，把旧名下的数据搬过来。
+     * 旧名可能被几个账号共用，这种分不清是谁的，不搬；新名下已有数据的以新的为准。搬不动（空间不足等）下次再搬。
+     */
+    fun adoptRenamed(savedIds: Collection<String>) {
+        for (id in savedIds) {
+            val legacy = legacySuffix(id, savedIds) ?: continue
+            runCatching { adopt(id, legacy) }.onFailure { Log.w("AccountPreferences", "旧数据没有搬过来", it) } // l10n-ignore
+        }
+    }
+
+    private fun adopt(id: String, legacy: String) {
+        val suffix = AccountContext.scheduleSuffix(id)
+        val friends = keyValueStore("friend_timetables")
+        // 好友是一整份列表，两边都有时分不出谁多谁少，旧的那份留着
+        for (key in listOf("list", "overlay")) if (!friends.contains("$key$suffix")) {
+            move(friends, "$key$legacy", friends, "$key$suffix", ::copyText)
+        }
+        val colors = keyValueStore("course_colors$legacy")
+        val target = keyValueStore("course_colors$suffix")
+        for (course in colors.keys()) move(colors, course, target, course) { from, old, to, new -> to.putInt(new, from.getInt(old, 0)) }
+        move(keyValueStore("course_colors_seen$legacy"), "names", keyValueStore("course_colors_seen$suffix"), "names", ::copyText)
+    }
+
+    private fun copyText(from: KeyValueStore, old: String, to: KeyValueStore, new: String) =
+        to.putStringDurably(new, from.getString(old))
+
+    private fun move(
+        from: KeyValueStore, old: String, to: KeyValueStore, new: String,
+        copy: (KeyValueStore, String, KeyValueStore, String) -> Unit,
+    ) {
+        if (!from.contains(old)) return
+        if (!to.contains(new)) copy(from, old, to, new)
+        from.remove(old)
+    }
 
     private fun clearFriends(accountId: String, savedIds: Collection<String>?) {
         val keys = friendKeys(accountId, savedIds)

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.archive.ArchiveSyncZipCodec
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.archive.*
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
@@ -58,7 +59,7 @@ class DefaultServeSyncHost(
         loadConfig = { syncStore.toWebDavConfig() },
         loadOptions = { engineOptions() },
         provider = ServeSnapshotProvider(dataRoot),
-        zipCodec = JvmSyncZipCodec,
+        zipCodec = ArchiveSyncZipCodec,
         baselineStorage = JvmBaselineStorage(baselineFile),
         rollbackStorage = JvmRollbackStorage(rollbackFile),
         nowMs = nowMs,
@@ -185,11 +186,6 @@ class DefaultServeSyncHost(
             StoreWriteGate.readOnlyReason.orEmpty().ifBlank { ServerStrings.current.syncWritesDisallowed },
         ),
     )
-}
-
-private object JvmSyncZipCodec : SyncZipCodec {
-    override fun encode(entries: Map<String, ByteArray>): ByteArray = ArchiveIo.zipBytes(entries)
-    override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> = ArchiveIo.unzipBytes(bytes)
 }
 
 private class JvmBaselineStorage(private val file: File) : SyncBaselineStorage {

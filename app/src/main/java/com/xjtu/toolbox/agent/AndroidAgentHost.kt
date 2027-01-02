@@ -20,11 +20,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.util.toJavaTime
@@ -237,7 +235,7 @@ internal class AndroidAgentHost(
 
     // ── 图片：远程图引擎 + 附件那几件 ─────────────────────────────────────────
 
-    override val images: AgentImageLoader = AndroidAgentImages
+    override val images: AgentImageLoader get() = androidAgentImages
 
     override fun imageFileExists(path: String): Boolean = File(path).isFile
 
@@ -420,49 +418,25 @@ private fun writeAgentImage(
 
 // ── 回复里的远程图─────────────────────
 
-/** 回复里的远程图。 */ // l10n-ignore
-private object AndroidAgentImages : AgentImageLoader {
-    private const val MAX_BYTES = 8L * 1024 * 1024
-    private const val TARGET_PX = 1080
-
-    private val cache = object : android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
-    private val failed = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-    private val client by lazy {
-        // 图片地址是模型给的：走和联网搜索同一套公网策略，不让它摸到内网
-        AgentWeb.applyPublicNetworkPolicy(HttpClients.base.newBuilder())
-            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-            .build()
-    }
-
-    override fun cached(url: String): ImageBitmap? = cache.get(url)?.asImageBitmap()
-
-    override fun hasFailed(url: String): Boolean = url in failed
-
-    override suspend fun load(url: String): ImageBitmap? {
-        if (!url.startsWith("https://") || url in failed) return null
-        cache.get(url)?.let { return it.asImageBitmap() }
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = client.newCall(okhttp3.Request.Builder().url(url).get().build()).execute().use { resp ->
-                    val len = resp.body?.contentLength() ?: -1L
-                    if (!resp.isSuccessful || len > MAX_BYTES) return@use null
-                    resp.body?.bytes()?.takeIf { it.size <= MAX_BYTES }
-                } ?: return@runCatching null
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                var sample = 1
-                while (bounds.outWidth / sample > TARGET_PX * 2) sample *= 2
-                BitmapFactory.decodeByteArray(
-                    bytes, 0, bytes.size,
-                    BitmapFactory.Options().apply { inSampleSize = sample },
-                )
-            }.getOrNull()?.also { cache.put(url, it) }?.asImageBitmap() ?: null.also { failed.add(url) }
-        }
-    }
+private val androidAgentImageClient by lazy {
+    // 图片地址是模型给的：走和联网搜索同一套公网策略，不让它摸到内网
+    AgentWeb.applyPublicNetworkPolicy(HttpClients.base.newBuilder())
+        .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
 }
+
+/** 回复里的远程图。各个小岱页面共用一份缓存。 */
+private val androidAgentImages = NetworkAgentImageLoader(
+    fetchBytes = { url, maxBytes ->
+        withContext(Dispatchers.IO) {
+            androidAgentImageClient.newCall(okhttp3.Request.Builder().url(url).get().build()).execute().use { resp ->
+                val len = resp.body.contentLength()
+                if (!resp.isSuccessful || len > maxBytes) null else resp.body.bytes()
+            }
+        }
+    },
+)
 
 // ── 首屏那几张卡片的本地数据快照────────
 

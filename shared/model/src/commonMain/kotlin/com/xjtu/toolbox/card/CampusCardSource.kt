@@ -8,7 +8,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 /** 校园卡的取数端口：屏与 ViewModel 都在 `:core`，两端各自填同一批字段。 */
 interface CampusCardSource {
@@ -124,12 +126,47 @@ suspend fun CampusCardSource.allTransactions(
     throw RuntimeException("查询校园卡流水返回了残缺流水数据")
 }
 
-/** 从第 1 页往后拉，拉到某页里出现 [isKnown] 的流水为止。 */
+/**
+ * 只拉本机没有的：存着的那段从最新往回拉，接上为止；比存着的更早的那段另外拉全。
+ * 本机没有这段范围里的流水时整段拉；很久没打开、和存着的隔了一截时，从存着的最后一天拉起，
+ * 免得接不上、把以前存的丢掉。要存流水的地方都用它，别只拉最近一段就存。返回流水和实际从哪天拉起（可能早于 [start]）。
+ */
+suspend fun CampusCardSource.fetchLedger(start: LocalDate, end: LocalDate, accountId: String?): Pair<List<Transaction>, LocalDate> {
+    // 旧版本最多缓存 12 页，却标记整段已覆盖；没标完整的（见 heldRange）整段重拉，修复这类旧缓存。
+    val cached = snapshot(start, end, accountId)
+    val held = cached?.heldRange()
+    if (held != null && held.endInclusive < start && coversCurrentCardPeriod(end)) {
+        return allTransactions(held.endInclusive, end, maxPages = 400) to held.endInclusive
+    }
+    if (cached == null || held == null || cached.transactions.isEmpty()) return allTransactions(start, end, maxPages = 400) to start
+    val heldStart = held.start
+    val from = maxOf(start, heldStart)
+    val kept = cached.transactions
+    // 两台设备的接不上时，存着的那段之后还有另一段，中间缺着：碰到它不能停，要一直拉到存着的那段
+    val known = kept.filter { it.time.take(10) <= held.endInclusive.toString() }.mapTo(HashSet()) { it.uniqueKey() }
+    var total = 0
+    val fresh = transactionsUntilKnown(from, end, maxPages = 400, onTotal = { total = it }) { it.uniqueKey() in known }
+    val freshKeys = fresh.mapTo(HashSet()) { it.uniqueKey() }
+    val oldest = fresh.minOfOrNull { it.time }
+    var recent = fresh.distinctBy { it.uniqueKey() } + kept.filter { oldest == null || it.time < oldest }
+    // 取到的最后一秒和存着的对不上：可能学校更正了，也可能这一秒有几笔、只取到一部分
+    val unsure = kept.any { it.time == oldest && it.uniqueKey() !in freshKeys }
+    // 服务端的条数比手里的多：离线终端晚传的一笔排在很后面，没拉到。两种都整段重对一遍
+    if (unsure || recent.count { it.time.take(10) in from.toString()..end.toString() } < total) {
+        val all = allTransactions(from, end, maxPages = 400)
+        recent = all + kept.notCoveredBy(all, end)
+    }
+    val older = if (start < heldStart) allTransactions(start, heldStart.minus(1, DateTimeUnit.DAY), maxPages = 400) else emptyList()
+    return (recent + older).sortedByDescending { it.time } to start
+}
+
+/** 从第 1 页往后拉，拉到某页里出现 [isKnown] 的流水为止。[onTotal] 收到服务端说的这段总条数。 */
 suspend fun CampusCardSource.transactionsUntilKnown(
     startDate: LocalDate,
     endDate: LocalDate,
     maxPages: Int,
     pageSize: Int = 50,
+    onTotal: (Int) -> Unit = {},
     isKnown: (Transaction) -> Boolean,
 ): List<Transaction> {
     val records = mutableListOf<Transaction>()
@@ -138,6 +175,7 @@ suspend fun CampusCardSource.transactionsUntilKnown(
     var extra = -1
     for (page in 1..maxPages) {
         val (total, batch) = transactions(startDate, endDate, page, pageSize)
+        onTotal(total)
         if (batch.isEmpty() && records.size < total) throw RuntimeException("查询校园卡流水返回了残缺流水数据")
         if (batch.isNotEmpty() && !seenPages.add(pageSignature(batch))) throw RuntimeException("查询校园卡流水返回了重复分页数据")
         records += batch

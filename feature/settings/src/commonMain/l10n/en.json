@@ -635,13 +635,11 @@
   "shared_archive_import_cannot_decode_expected_json_array": "Cannot decode {value}. Expected a JSON array of rows.",
   "shared_archive_import_cannot_verify_local_appearance_settings": "Cannot verify local appearance settings",
   "shared_archive_import_extracted_archive_exceeds_size_limit": "Extracted archive exceeds size limit",
-  "shared_archive_import_local_appearance_settings_changed": "Local appearance settings changed",
   "shared_archive_import_local_appearance_settings_changed_preview": "Local appearance settings changed. Preview again.",
   "store_archive_archive_contains_duplicate_appearance_settings": "Archive contains duplicate appearance settings",
   "store_archive_cannot_read_optional_appearance_settings": "Cannot read optional appearance settings",
   "system_calendar_panel_create_calendar_file_semester_classes": "Create a calendar file of this semester’s classes and events for the system calendar",
   "system_calendar_panel_import_export": "Import and export",
-  "system_calendar_panel_system_calendar_import": "System calendar and import",
   "system_calendar_preferences_content_include_titles_times_locations_selected": "Include titles, times and locations of selected events in daily and weekly timetable queries. Sent to your configured model only after confirmation each time.",
   "system_calendar_preferences_content_no_additional_calendars_available": "No additional calendars available",
   "system_calendar_preferences_content_no_permission_read_other_calendars": "No permission to read other calendars",
@@ -649,5 +647,7 @@
   "system_calendar_preferences_content_select_other_calendars": "Select other calendars",
   "system_calendar_preferences_content_show_device_calendar_events_today": "Show device calendar events in Today, Up next, week view and the next item on the home screen. The system calendar is read-only.",
   "system_calendar_preferences_content_system_requests_access_all_calendars": "The system requests access to all calendars. Only selected calendars within the timetable range are read.",
-  "zip_illegal_path": "Archive contains illegal path"
+  "zip_illegal_path": "Archive contains illegal path",
+  "archive_zip_too_large": "The archive is too large",
+  "archive_zip_corrupted": "The ZIP file is damaged or uses an unsupported format"
 }

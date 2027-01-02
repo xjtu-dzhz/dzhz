@@ -24,21 +24,21 @@ class SelectedZipTest {
 
     @Test fun sharedWriterWorksWithAndroidAndSelectiveReaders() {
         val expected = mapOf(manifest to """{"version":1}""", prefs to """{"键":"值📖"}""")
-        val bytes = com.xjtu.toolbox.archive.StoredArchiveZip.encode(expected)
+        val bytes = com.xjtu.toolbox.archive.ArchiveZip.encodeText(expected)
         assertEquals(expected, com.xjtu.toolbox.archive.ArchiveIo.unzip(bytes))
         assertEquals(expected, selectedZipText(bytes, requested, JvmZipCodec))
         assertFailsWith<IllegalArgumentException> {
-            com.xjtu.toolbox.archive.StoredArchiveZip.encode(mapOf("../x" to "x"))
+            com.xjtu.toolbox.archive.ArchiveZip.encodeText(mapOf("../x" to "x"))
         }
         assertFailsWith<IllegalArgumentException> {
-            com.xjtu.toolbox.archive.StoredArchiveZip.encode(mapOf(manifest to "字".repeat(700000)))
+            com.xjtu.toolbox.archive.ArchiveZip.encodeText(mapOf(manifest to "字".repeat(700000)))
         }
     }
 
     @Test fun optionalAppearanceIsSelectedExplicitlyAndIgnoredByLegacyStoreReaders() {
         val path = "optional/appearance.json"
         val files = mapOf(manifest to """{"version":1}""", path to """{"store":"app_settings","suffix":""}""")
-        val bytes = com.xjtu.toolbox.archive.StoredArchiveZip.encode(files)
+        val bytes = com.xjtu.toolbox.archive.ArchiveZip.encodeText(files)
         assertEquals(files, selectedZipText(bytes, requested + path, JvmZipCodec))
         assertEquals(files.filterKeys { it == manifest }, selectedZipText(bytes, requested, JvmZipCodec))
         assertEquals(null, com.xjtu.toolbox.archive.ArchivePaths.parseStorePath(path))

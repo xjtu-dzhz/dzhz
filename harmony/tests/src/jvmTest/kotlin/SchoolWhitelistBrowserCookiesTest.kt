@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.auth
 
-import com.xjtu.toolbox.archive.StoredArchiveZip
+import com.xjtu.toolbox.archive.ArchiveZip
 import com.xjtu.toolbox.browser.SCHOOL_COOKIE_HOSTS
 import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import com.xjtu.toolbox.platform.BoundedZip
@@ -90,7 +90,7 @@ class SchoolWhitelistBrowserCookiesTest {
             val canonical = """{"at":1700000000000,"grades":[{"course":"高数","score":"95"}]}"""
             store.putStringDurably("score_report_2253415556", canonical)
             val rel = "accounts/_2253415556/files/schedule/score_report.json"
-            val zip = StoredArchiveZip.encode(
+            val zip = ArchiveZip.encodeText(
                 mapOf(
                     "manifest.json" to """{"format":"xjtu-toolbox-archive","version":1}""",
                     rel to assertNotNull(store.getString("score_report_2253415556")),

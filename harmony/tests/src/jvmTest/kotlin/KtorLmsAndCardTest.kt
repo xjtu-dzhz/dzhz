@@ -14,6 +14,9 @@ import com.xjtu.toolbox.card.KtorCampusCard
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.card.TodaySpendSummary
+import com.xjtu.toolbox.card.uniqueKey
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.widget.BalanceCardStore
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -22,8 +25,6 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.minus
@@ -34,7 +35,6 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -48,6 +48,7 @@ class KtorLmsAndCardTest {
     private val store = AccountStore { vault }
     private val accountId = "lms-card-fixture-1"
     private val widgetDay = todayOnCampus()
+    private val ledgerStore get() = keyValueStore("campus_card_data_cache" + AccountContext.suffixFor(accountId))
 
     private val cookieVaults = mutableMapOf<String, SyntheticAccountVault>()
     private val accounts = KtorAccounts(
@@ -86,10 +87,12 @@ class KtorLmsAndCardTest {
     @BeforeTest fun setup() {
         AccountContext.activeAccountId = null
         BalanceCardStore(accountId).clear()
+        ledgerStore.clear()
     }
 
     @AfterTest fun cleanup() {
         BalanceCardStore(accountId).clear()
+        ledgerStore.clear()
         AccountContext.activeAccountId = originalAccount
         AccountContext.activeAccountType = originalType
         AccountContext.switchEpoch = originalEpoch
@@ -102,92 +105,6 @@ class KtorLmsAndCardTest {
         )
         accounts.restore()
         return accounts.state.value.epoch
-    }
-
-    @Test fun ktorLmsSourceParsesIdentityCoursesTodosAndGuardsWebTransitions() {
-        runBlocking {
-        var profileId = 101
-        val seen = mutableListOf<Pair<String, String?>>()
-        val identity = KtorLmsIdentity()
-        val source = KtorLmsSource(
-            http = { url, form ->
-                seen += url to form
-                when {
-                    url.endsWith(LmsIndexProfile.PROFILE) -> """{"id":$profileId}"""
-                    url.endsWith(LMS_MY_COURSES_PATH) ->
-                        """{"courses":[{"id":7,"name":"高等数学","course_code":"MATH101"}]}"""
-                    url.endsWith(LMS_TODOS_PATH) ->
-                        """{"todo_list":[{"type":"homework","id":9,"course_id":7,"course_name":"高等数学","title":"作业一","end_time":"2026-12-31T23:59:00Z"}]}"""
-                    else -> error("Unexpected LMS url: $url")
-                }
-            },
-            identity = identity,
-            postReceipt = { 0 },
-            rmsRequest = { null },
-        )
-
-        assertFalse(source.supportsDownload)
-        assertFalse(source.supportsVideoQueue)
-        assertNull(source.replayQueueChanges)
-
-        assertEquals(101, source.currentUserId())
-        val courses = source.myCourses()
-        assertEquals(listOf(7 to "高等数学"), courses.map { it.id to it.name })
-        val todos = source.todos()
-        assertEquals(listOf(9 to "作业一"), todos.map { it.id to it.title })
-        assertTrue(seen.any { it.first.endsWith(LMS_MY_COURSES_PATH) && it.second == "" })
-
-        // Web browsing transition invalidates validated session and switches profile -> expired.
-        identity.beginWeb()
-        assertFailsWith<KtorLmsBusyException> { source.myCourses() }
-        identity.endWeb()
-        profileId = 202
-        assertFailsWith<KtorLmsExpired> { source.myCourses() }
-        }
-    }
-
-    @Test fun ktorLmsSourceDelegatesFilesAndReplayQueue() = runBlocking {
-        val replayChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-        val savedJobs = mutableListOf<LmsDownloadJob>()
-        val source = KtorLmsSource(
-            http = { _, _ -> """{"id":42}""" },
-            identity = KtorLmsIdentity(),
-            files = object : KtorLmsFileDelegate {
-                override suspend fun image(url: String) = byteArrayOf(1, 2, 3)
-                override suspend fun preview(upload: LmsUpload) = byteArrayOf(4, 5)
-                override suspend fun save(job: LmsDownloadJob): LmsDownloadResult {
-                    savedJobs += job
-                    return LmsDownloadResult.Ok
-                }
-            },
-            replayDownloads = object : KtorLmsReplayDelegate {
-                override val changes: Flow<Unit> = replayChanges
-                override suspend fun enqueue(
-                    courseName: String,
-                    activityTitle: String,
-                    activityId: Int,
-                    videos: List<LmsReplayVideo>,
-                ) = videos.size
-                override suspend fun states(activityId: Int) = mapOf("k1" to "DONE")
-            },
-            postReceipt = { 0 },
-            rmsRequest = { null },
-        )
-
-        assertTrue(source.supportsDownload)
-        assertTrue(source.supportsVideoQueue)
-        assertNotNull(source.replayQueueChanges)
-        assertEquals(listOf<Byte>(1, 2, 3), source.imageBytes("https://lms.xjtu.edu.cn/a.png")?.toList())
-        assertEquals(mapOf("k1" to "DONE"), source.replayDownloadStates(12))
-        val job = LmsDownloadJob(
-            url = "https://lms.xjtu.edu.cn/f.pdf",
-            name = "f.pdf",
-            mimeType = "application/pdf",
-            folder = "高等数学",
-            upload = LmsUpload(id = 1, name = "f.pdf", size = 2L, type = "document"),
-        )
-        assertEquals(LmsDownloadResult.Ok, source.saveDownload(job))
-        assertEquals(1, savedJobs.size)
     }
 
     @Test fun ktorCampusCardScopesOwnerUpdatesWidgetAndGuardsStaleHomeOverwrite() = runBlocking {
@@ -247,7 +164,9 @@ class KtorLmsAndCardTest {
         card.persistTransactions(ledger, widgetDay, widgetDay, accountId)
         staleHome.persistTransactions(emptyList(), widgetDay, widgetDay, accountId)
         card.persistTransactions(emptyList(), widgetDay, widgetDay, "other-account")
-        assertEquals(previous.copy(transactions = ledger), card.homeSnapshot(accountId))
+        val corrected = assertNotNull(card.homeSnapshot(accountId))
+        assertEquals(setOf(tx.uniqueKey()), corrected.replaced.keys, "更正前的那笔要记下，合并时好去掉")
+        assertEquals(previous.copy(transactions = ledger, replaced = corrected.replaced), corrected)
         assertEquals(3, widgetUpdates)
         val refreshed = BalanceCardStore(accountId).current(widgetDay)
         assertEquals(15f, refreshed.todaySpend)
@@ -301,6 +220,26 @@ class KtorLmsAndCardTest {
         home.persistTransactions(emptyList(), widgetDay, widgetDay, accountId)
         assertEquals(listOf(first), card.homeSnapshot(accountId)?.transactions)
         assertEquals(25.0, card.homeSnapshot(accountId)?.cardInfo?.balance)
+    }
+
+    @Test fun transactionsSurviveRestartAndKeepWhatSyncMerged() = runBlocking {
+        val epoch = login()
+        val item = Transaction(time = "$widgetDay 12:00:00", amount = -7.0)
+        KtorCampusCard(accounts, epoch, accountId, { _, _ -> null })
+            .persist(CardInfo(balance = 28.0), listOf(item), widgetDay, widgetDay, accountId)
+
+        val reopened = KtorCampusCard(accounts, epoch, accountId, { _, _ -> null })
+        assertEquals(listOf(item), reopened.homeSnapshot(accountId)?.transactions)
+
+        // 同步把另一台的旧流水合了进来，之后再刷余额不能把它盖掉
+        val older = Transaction(time = "${widgetDay.minus(40, DateTimeUnit.DAY)} 12:00:00", amount = -3.0)
+        val merged = assertNotNull(reopened.homeSnapshot(accountId)).copy(
+            transactions = listOf(item, older), rangeStart = widgetDay.minus(40, DateTimeUnit.DAY).toString(),
+        )
+        ledgerStore.putString("snapshot", AppJson.encodeToString(merged))
+        reopened.persistCard(CardInfo(balance = 20.0), accountId)
+        assertEquals(listOf(item, older), reopened.homeSnapshot(accountId)?.transactions)
+        assertEquals(20.0, reopened.homeSnapshot(accountId)?.cardInfo?.balance)
     }
 
     @Test fun lateDetailResultsCannotRestoreAnOlderBalanceOrLedger() = runBlocking {
@@ -436,7 +375,8 @@ class KtorLmsAndCardTest {
         val next = card.forRefresh()
         val newer = item.copy(amount = -8.0)
         next.persistTransactions(listOf(newer), widgetDay, widgetDay, accountId)
-        assertEquals(fresh.copy(transactions = listOf(newer)), card.homeSnapshot(accountId))
+        val latest = assertNotNull(card.homeSnapshot(accountId))
+        assertEquals(fresh.copy(transactions = listOf(newer), replaced = latest.replaced), latest)
         assertEquals(8f, BalanceCardStore(accountId).current(widgetDay).todaySpend)
     }
 

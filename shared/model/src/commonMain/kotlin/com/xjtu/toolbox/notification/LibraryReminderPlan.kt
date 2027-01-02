@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.library.LibraryCountdownRules
 import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.currentCoroutineContext
@@ -20,8 +21,7 @@ object LibraryReminderPlan {
     data class Check(val action: String, val attempt: Int, val delayMinutes: Long)
     data class Decision(val booking: MyBookingInfo?, val action: String?, val next: Check?)
 
-    fun isMealTime(minuteOfDay: Int) =
-        minuteOfDay in 11 * 60 until 13 * 60 + 30 || minuteOfDay in 17 * 60 until 19 * 60 + 30
+    fun isMealTime(minuteOfDay: Int) = LibraryCountdownRules.isMealTime(minuteOfDay)
 
     fun returnDelayMinutes(minuteOfDay: Int) =
         RETURN_INTERVAL_MINUTES + if (isMealTime(minuteOfDay)) 30L else 0L

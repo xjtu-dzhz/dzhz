@@ -193,8 +193,11 @@ class UsageLogTest {
         session.record()
         AppSession.forget("b")
         assertEquals(session, AppSession.stop())
-        AppSession.start(at(5, 8, 0)).record()
+        val waiting = AppSession.start(at(6, 8, 0))
         AppSession.forget(account)
         assertEquals(null, AppSession.stop())
+        // 打开时那一笔在等对时，账号这时被删
+        waiting.record()
+        assertEquals(emptyList(), AppSession.days(LocalDate(2026, 12, 6), LocalDate(2026, 12, 6), account))
     }
 }

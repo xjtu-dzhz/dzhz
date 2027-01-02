@@ -316,7 +316,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
  * 年度总结生成前补两块：整年的校园卡流水（学期之间的假期，学期总结不会去拉）、成绩。
  * 流水按「上次补到哪天」接着补：第一次拉一整年，之后只拉最近几天，合并去重。
  */
-class YearDataFill(private val env: TermReportEnv, private val year: Int, private val today: LocalDate = com.xjtu.toolbox.util.todayOnCampus()) {
+class YearDataFill(private val env: TermReportEnv, private val year: Int, private val today: LocalDate = com.xjtu.toolbox.util.JournalClock.today()) {
     private val account = AccountContext.activeAccountId
     private val accountEpoch = AccountContext.switchEpoch
     private val cache = env.cache(account)
@@ -382,9 +382,7 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
             TermDataFill.CARD -> {
                 val card = env.campusCard() ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
                 val old = yearCardCache(env, account, year)
-                // 接着上次补：往前多拉一周，免得那天下午的几笔漏掉
-                val start = old?.until?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                    ?.minus(7, DateTimeUnit.DAY)?.coerceAtLeast(LocalDate(year, 1, 1)) ?: LocalDate(year, 1, 1)
+                val start = old?.resumeFrom(year) ?: LocalDate(year, 1, 1)
                 val fresh = card.allTransactions(start, until, maxPages = 800, allowIncomplete = false)
                 if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
                 val merged = (old?.txs.orEmpty() + fresh).distinctBy { it.uniqueKey() }.sortedBy { it.time }

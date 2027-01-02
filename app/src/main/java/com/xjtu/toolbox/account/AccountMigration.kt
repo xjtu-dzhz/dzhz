@@ -28,6 +28,7 @@ object AccountMigration {
         if (accountStore.migrationDone) {
             // 已迁移过：恢复 activeAccountId，并删掉迁移前留下的明文凭据副本
             credentialStore.clearLegacyCredentials()
+            AccountPreferences.adoptRenamed(accountStore.list().map { it.accountId })
             accountStore.activeAccount()?.let { AccountContext.activeAccountId = it.accountId }
             return accountStore.activeAccount()
         }

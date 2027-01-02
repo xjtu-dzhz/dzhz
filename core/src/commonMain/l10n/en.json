@@ -333,5 +333,10 @@
   "lobby_qr_failed": "Failed to generate the QR code. Please try again later.",
   "lobby_qr_desc": "Multiplayer match QR code",
   "shell_not_ported_title": "Not available on this platform",
-  "shell_not_ported_body": "This feature is not yet available on this platform."
+  "shell_not_ported_body": "This feature is not yet available on this platform.",
+  "telemetry_title": "Anonymous usage analytics",
+  "telemetry_summary": "If allowed, sends a random install ID, app version, and platform once daily. Never collects student IDs, accounts, grades, schedules, or chats.",
+  "telemetry_decline_note": "If you choose \"Not now\", only the random ID and your choice are sent for counting. Change anytime in Settings → Data & Privacy.",
+  "telemetry_allow": "Allow",
+  "telemetry_decline": "Not now"
 }

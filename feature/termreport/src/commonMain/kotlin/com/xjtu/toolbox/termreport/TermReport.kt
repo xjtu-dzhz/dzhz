@@ -33,7 +33,7 @@ import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.AppUsage
 import com.xjtu.toolbox.util.CampusTimeZone
-import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.util.JournalClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
@@ -422,7 +422,7 @@ internal fun rememberResolved(t: KnownTerm) {
  * [history] 为真时，[TermStatus.allEnded]（往期列表）带上往年的学期：从 [HISTORY_FLOOR] 起，不列小学期
  * （只有几周、内容太薄；年度手账里照样算它的课）。[TermStatus.ended] 始终只看校历。
  */
-suspend fun termStatus(today: LocalDate = todayOnCampus(), history: Boolean = false): TermStatus {
+suspend fun termStatus(today: LocalDate = JournalClock.today(), history: Boolean = false): TermStatus {
     val all = knownTerms()
     val current = all.firstOrNull { today >= it.startDate && today <= it.endDate }
     val ended = all.filter { it.endDate < today }.maxByOrNull { it.start }
@@ -557,7 +557,7 @@ private suspend fun farewellOf(env: TermReportEnv, account: String?, term: Known
     // 学期补齐的流水只到学期结束；校园卡页那份快照可能更新，两份合起来看最后一顿在哪
     val txs = (termCardTransactions(env, account, term.code).orEmpty() + runCatching { env.cardSnapshot(account) }.getOrNull()?.transactions.orEmpty())
         .distinctBy { it.uniqueKey() }.filter { tx -> dateOf(tx.time)?.let { it >= term.startDate } == true }
-    val meal = lastMealOf(txs, todayOnCampus())
+    val meal = lastMealOf(txs, JournalClock.today())
     return Farewell(years.grade, pg, ceremony, lastClassOf(env, account, term), meal)
 }
 

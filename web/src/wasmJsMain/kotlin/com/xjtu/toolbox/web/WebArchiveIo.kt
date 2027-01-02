@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.archive.ArchiveZip
 import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.platform.base64UrlDecode
 import com.xjtu.toolbox.platform.base64UrlEncode
@@ -36,36 +37,7 @@ internal object WebArchiveIo {
     }
 
     /** 纯 Kotlin CRC32 + STORE(method=0) ZIP32 编码（零依赖、固定 mtime=0，字节确定性）。 */
-    fun zipBytes(entries: Map<String, ByteArray>): ByteArray {
-        val strings = WebStrings.current
-        require(entries.size <= 0xFFFF) { strings.archiveIoTooManyEntries }
-        val local = LeBuf()
-        val cd = LeBuf()
-        var offset = 0L
-        entries.forEach { (name, data) ->
-            require(ArchivePaths.isSafeRelativePath(name)) { strings.archiveIoIllegalPath(name) }
-            val nameBytes = name.encodeToByteArray()
-            require(nameBytes.size <= 0xFFFF) { strings.archiveIoNameTooLong(name) }
-            val size = data.size.toLong()
-            require(offset + 30L + nameBytes.size + size <= 0xFFFFFFFFL) { strings.archiveIoZip32Overflow }
-            val crc = crc32(data)
-            val lOff = offset.toInt()
-            local.u32(0x04034b50).u16(20).u16(0x0800).u16(0).u16(0).u16(0x0021)
-                .u32(crc).u32(data.size).u32(data.size).u16(nameBytes.size).u16(0)
-                .bytes(nameBytes).bytes(data)
-            cd.u32(0x02014b50).u16(20).u16(20).u16(0x0800).u16(0).u16(0).u16(0x0021)
-                .u32(crc).u32(data.size).u32(data.size).u16(nameBytes.size).u16(0).u16(0).u16(0).u16(0)
-                .u32(0).u32(lOff).bytes(nameBytes)
-            offset += 30L + nameBytes.size + size
-        }
-        val cdBytes = cd.toByteArray()
-        require(offset + cdBytes.size + 22L <= 0xFFFFFFFFL) { strings.archiveIoZip32Overflow }
-        val out = LeBuf()
-        out.bytes(local.toByteArray()).bytes(cdBytes)
-        out.u32(0x06054b50).u16(0).u16(0).u16(entries.size).u16(entries.size)
-            .u32(cdBytes.size).u32(offset.toInt()).u16(0)
-        return out.toByteArray()
-    }
+    fun zipBytes(entries: Map<String, ByteArray>): ByteArray = ArchiveZip.encode(entries)
 
     /** 异步有界解压（STORE 与 DEFLATE 均支持，复用浏览器 `DecompressionStream` 并校验安全路径、长度与 CRC32）。 */
     suspend fun unzipBytes(
@@ -188,21 +160,6 @@ internal object WebArchiveIo {
         var c = -1
         for (b in data) c = CRC_TABLE[(c xor b.toInt()) and 0xFF] xor (c ushr 8)
         return c xor -1
-    }
-
-    private class LeBuf {
-        private var buf = ByteArray(256)
-        private var len = 0
-        private fun grow(add: Int) {
-            if (len + add <= buf.size) return
-            var n = buf.size * 2
-            while (n < len + add) n *= 2
-            buf = buf.copyOf(n)
-        }
-        fun u16(v: Int) = apply { grow(2); buf[len++] = v.toByte(); buf[len++] = (v ushr 8).toByte() }
-        fun u32(v: Int) = apply { u16(v); u16(v ushr 16) }
-        fun bytes(b: ByteArray) = apply { grow(b.size); b.copyInto(buf, len); len += b.size }
-        fun toByteArray(): ByteArray = buf.copyOf(len)
     }
 
     /** 档案字节映射 → 浏览器下载（同步：把映射交给 JS 那一侧组装 zip 并点一次下载锚点）。 */

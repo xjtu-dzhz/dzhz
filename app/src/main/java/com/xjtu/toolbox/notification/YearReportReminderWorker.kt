@@ -7,7 +7,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.xjtu.toolbox.termreport.YearReportReminder
-import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.util.JournalClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
@@ -39,7 +39,7 @@ object YearReportReminderScheduler {
             SCHEDULED, ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<YearReportReminderWorker>().setInitialDelay(YearReportReminder.nextCheckAt(now) - now, TimeUnit.MILLISECONDS).build(),
         )
-        if (YearReportReminder.windowOpen(todayOnCampus())) {
+        if (YearReportReminder.windowOpen(JournalClock.today())) {
             wm.enqueueUniqueWork(CATCH_UP, ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<YearReportReminderWorker>().build())
         }
     }

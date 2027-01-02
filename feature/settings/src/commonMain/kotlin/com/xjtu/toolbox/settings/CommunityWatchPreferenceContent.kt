@@ -20,6 +20,7 @@ fun CommunityWatchPreferenceContent(
     mention: Boolean,
     onReplyChange: (Boolean) -> Unit,
     onMentionChange: (Boolean) -> Unit,
+    note: Boolean = true,
 ) {
     SmallTitle(SettingsStrings.current.settingsGroupCommunity)
     SettingsCard {
@@ -38,7 +39,7 @@ fun CommunityWatchPreferenceContent(
             onCheckedChange = onMentionChange,
         )
     }
-    Text(
+    if (note) Text(
         SettingsStrings.current.communityWatchPreferenceContentEitherAlertEnabledAppChecks,
         style = DzhzTheme.type.small,
         color = DzhzTheme.colors.muted,

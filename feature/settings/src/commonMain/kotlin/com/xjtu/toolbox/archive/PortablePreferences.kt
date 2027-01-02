@@ -69,7 +69,7 @@ object PortablePreferences {
         if (snapshots.isEmpty() && projection == null) return null
         val entries = StoreArchive.export(emptyList(), platform, version, snapshots, emptyList()).toMutableMap()
         if (projection != null) entries[AppearanceImport.optionalPath] = projection
-        return StoredArchiveZip.encode(entries)
+        return ArchiveZip.encodeText(entries)
     }
 
     internal class Addition(

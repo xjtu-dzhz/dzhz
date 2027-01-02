@@ -132,6 +132,14 @@ class MealStoryTest {
     }
 
     @Test
+    fun `调到年底看过一眼，流水还从最后一笔接着补`() {
+        val june = listOf(tx("2027-06-04 12:00:00", "康桥苑"))
+        assertEquals(LocalDate(2027, 5, 28), YearCardCache("2027-12-25", june).resumeFrom(2027))
+        assertEquals(LocalDate(2027, 5, 25), YearCardCache("2027-06-01", june).resumeFrom(2027))
+        assertEquals(LocalDate(2027, 1, 1), YearCardCache("2027-12-25", emptyList()).resumeFrom(2027))
+    }
+
+    @Test
     fun `海报上最常去的和猜食堂那页是同一家`() {
         val card = demoTermReport().card!!
         assertEquals("自选餐" to 80, card.copy(eating = MealStory(canteens = listOf("自选餐" to 80, "康桥苑" to 60))).topCanteen)

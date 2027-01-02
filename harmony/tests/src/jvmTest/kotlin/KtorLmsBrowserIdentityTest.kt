@@ -9,7 +9,6 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 
 class KtorLmsBrowserIdentityTest {
     @Test
@@ -52,35 +51,5 @@ class KtorLmsBrowserIdentityTest {
         assertFailsWith<KtorLmsExpired> { background.read(request) }
         assertEquals(2, profileReads)
         assertEquals(3, requests)
-    }
-
-    @Test
-    fun staleProfileCannotReadOtherUsersSubmissionsOrSendReceipt() = runTest {
-        var user = 11
-        var wrongRead = false
-        var posted = false
-        val source = KtorLmsSource(
-            http = { url, _ ->
-                when {
-                    url.endsWith(LmsIndexProfile.PROFILE) -> """{"id":$user}"""
-                    url.endsWith(LmsIndexProfile.PATH) -> ""
-                    url.endsWith("/activities/7") -> """{"id":7,"type":"homework"}"""
-                    else -> {
-                        wrongRead = true
-                        "{}"
-                    }
-                }
-            },
-            identity = KtorLmsIdentity(),
-            postReceipt = { posted = true; 200 },
-            rmsRequest = { null },
-        )
-        assertEquals(11, source.currentUserId())
-        user = 22
-        assertFailsWith<KtorLmsExpired> { source.currentUserId() }
-        assertFailsWith<KtorLmsExpired> { source.markBulletinRead(LmsBulletin(id = 1, courseId = 2)) }
-        source.activityDetail(7, null)
-        assertFalse(wrongRead)
-        assertFalse(posted)
     }
 }

@@ -113,7 +113,7 @@ import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.plugin.VerifiedWebUiScript
 import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.qrlogin.QrCamera
-import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.qrlogin.RequestedPermission
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
@@ -403,11 +403,12 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
 
     override val game: KtorGameBridge = object : KtorGameBridge {
         override fun setAudioForeground(active: Boolean) = OhosGameAudio.foreground(active)
+        override val bluetoothGrantOnce: Boolean get() = true
         override fun createBleGatt(): KtorBleTransportHandle {
             val transport = OhosBleGatt()
             return object : KtorBleTransportHandle {
                 override val gatt: BleGatt get() = transport
-                override suspend fun requestPermission(): Boolean = transport.requestPermission()
+                override val permission = RequestedPermission { transport.requestPermission() }
                 override fun close() = transport.close()
             }
         }
@@ -415,7 +416,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
             val transport = OhosNearLink()
             return object : KtorBleTransportHandle {
                 override val gatt: BleGatt get() = transport
-                override suspend fun requestPermission(): Boolean = transport.requestPermission()
+                override val permission = RequestedPermission { transport.requestPermission() }
                 override fun close() = transport.close()
             }
         }
@@ -554,24 +555,16 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
                 ) = delegate.show(notice, clickUri, current)
                 override suspend fun openSettings() = delegate.openSettings()
                 override suspend fun openSceneSettings() = delegate.openSceneSettings()
-                override suspend fun syncProxyRemindersFromSchedule(
-                    courses: List<CourseItem>,
-                    termStart: LocalDate?,
+                override suspend fun syncExamReminders(
                     exams: List<ExamItem>,
-                    holidays: Set<LocalDate>,
                     nowMs: Long,
                     enabled: Boolean,
                     current: () -> Boolean,
                 ) {
                     val events = if (!enabled) emptyList() else {
-                        ScheduleProxyReminderPlan.eventsFromSchedule(
-                            courses = courses,
-                            termStart = termStart,
-                            exams = exams,
-                            holidays = holidays,
-                            nowMs = nowMs,
-                            digest = { casSha256(it.encodeToByteArray()).toHexString().lowercase() },
-                        )
+                        ScheduleProxyReminderPlan.examEvents(exams, nowMs) {
+                            casSha256(it.encodeToByteArray()).toHexString().lowercase()
+                        }
                     }
                     delegate.syncProxyReminders(events, nowMs, enabled, current)
                 }
@@ -800,7 +793,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     override fun setSportsBgLocationBridgeEnabled(enabled: Boolean) =
         SportsRunPreferences.setBgLocationBridgeEnabled(enabled)
     override val platformTag: String = "harmony"
-    override val telemetryEndpoint: String? = com.xjtu.toolbox.mobile.KtorTelemetryReporter.DEFAULT_ENDPOINT
+    override val telemetryEndpoint: String? = com.xjtu.toolbox.mobile.KTOR_TELEMETRY_ENDPOINT
     override fun schoolLinksPlatformNote(): String =
         if (AppLocale.current == ResolvedLanguage.EN) {
             "HarmonyOS uses App Linking for default link handling; reading domain verification status and auto-detecting the clipboard are not supported yet. Paste a campus link to open it in the built-in browser."
