@@ -19,6 +19,8 @@ private const val KEY_INSTALL_ID = "install_id"
 private const val KEY_EVENTS = "events"
 private const val KEY_LAST_QUEUED_DAY = "last_queued_day"
 private const val KEY_PENDING_FORGETS = "pending_forgets"
+private const val KEY_PREVIOUS_VERSION = "previous_version"
+private const val MAX_VERSION_LENGTH = 64
 private const val MAX_PENDING_EVENTS = 500
 private val INSTALL_ID_RE = Regex("^[0-9a-f]{32}$")
 private val EVENT_ID_RE = Regex("^[0-9a-f]{32}$")
@@ -50,6 +52,23 @@ class TelemetryStore(
 
     /** 鸿蒙旧版存的带连字符，去掉后仍是同一个。 */
     fun installId(): String? = prefs.getString(KEY_INSTALL_ID)?.replace("-", "")?.takeIf { INSTALL_ID_RE.matches(it) }
+
+    /** 还没报上去的「更新前的版本」，见 [notePreviousVersion]。 */
+    fun previousVersion(): String? = prefs.getString(KEY_PREVIOUS_VERSION)
+
+    /**
+     * 更新后第一次启动时记下从哪个版本来的，随下一条活跃上报。[previous] 是上次运行的版本，全新安装为 null。
+     * 没报上去又更新了的，留最早那个；又装回那个版本的就不算更新过。选了暂不开启就不留。
+     */
+    fun notePreviousVersion(previous: String?, current: String) {
+        if (previousVersion() == current) return clearPreviousVersion()
+        val name = previous?.trim().orEmpty()
+        if (name.isEmpty() || name == current || name.length > MAX_VERSION_LENGTH) return
+        if (consent() == TelemetryConsent.DISABLED || previousVersion() != null) return
+        prefs.putString(KEY_PREVIOUS_VERSION, name)
+    }
+
+    fun clearPreviousVersion() = prefs.remove(KEY_PREVIOUS_VERSION)
 
     fun pendingForgets(): Set<String> =
         prefs.getStringSet(KEY_PENDING_FORGETS).orEmpty().filter { INSTALL_ID_RE.matches(it) }.toSet()
@@ -110,6 +129,7 @@ class TelemetryStore(
         prefs.putStringDurably(KEY_EVENTS, telemetryJson.encodeToString(listOf(event)))
         prefs.putStringDurably(KEY_CONSENT, TelemetryConsent.DISABLED.wireValue)
         prefs.putStringDurably(KEY_LAST_QUEUED_DAY, null)
+        clearPreviousVersion()
         return true
     }
 
