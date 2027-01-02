@@ -101,6 +101,7 @@ object HomeIcons {
         AppRoute.Certificates -> SoftIcons.FileText
         AppRoute.StudentInfo -> SoftIcons.IdCard
         AppRoute.Notification -> SoftIcons.Bell
+        AppRoute.SchoolMail -> SoftIcons.Mail
         AppRoute.Faculty -> SoftIcons.PersonSearch
         AppRoute.CampusCard -> SoftIcons.Card
         AppRoute.PaymentCode -> SoftIcons.QrCode

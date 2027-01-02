@@ -159,6 +159,7 @@ internal val DESKTOP_SUPPORTED_ROUTES: List<Pair<AppRoute, String>>
             AppRoute.Inbox to s.routeInbox,
             AppRoute.Notification to s.routeNotification,
             AppRoute.YellowPage to s.routeYellowPage,
+            AppRoute.SchoolMail to s.routeSchoolMail,
             AppRoute.CampusBus to s.routeCampusBus,
             AppRoute.CampusMap() to s.routeCampusMap,
             AppRoute.Faculty to s.routeFaculty,
@@ -367,6 +368,13 @@ internal class DesktopAppCorePorts(
                     onLoaded = { filter, records -> com.xjtu.toolbox.home.CouponStatus.publish(filter, records, account) },
                 )
             }
+            AppRoute.SchoolMail -> com.xjtu.toolbox.mail.SchoolMailPage(
+                accountId = com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty(),
+                isDemo = demo != null,
+                onBack = onBack,
+                onOpenUrl = ::openInBrowser,
+                saver = DesktopTranscriptSaver,
+            )
             AppRoute.Transcript -> DesktopSiteGate(auth, LoginType.DZPZ) { site ->
                 TranscriptScreen(source = remember(site) { TranscriptApi(site) }, onBack = onBack, saveSink = DesktopTranscriptSaver)
             }

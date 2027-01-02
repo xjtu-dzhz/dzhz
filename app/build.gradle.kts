@@ -338,6 +338,7 @@ dependencies {
     implementation(project(":feature:jiaocai"))
     implementation(project(":feature:library"))
     implementation(project(":feature:lms"))
+    implementation(project(":feature:mail"))
     implementation(project(":feature:notice"))
     implementation(project(":feature:schedule"))
     implementation(project(":feature:score"))

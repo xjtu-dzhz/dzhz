@@ -104,6 +104,11 @@ sealed interface AppRoute : PageRoute {
         override val id get() = "coupon"
         override val loginType get() = LoginType.COUPON
     }
+    /** 学校邮箱，用单独的专用密码登录，和统一认证无关。 */
+    @Serializable data object SchoolMail : AppRoute {
+        override val id get() = "school_mail"
+        override val needsNetwork get() = true
+    }
     @Serializable data object Transcript : AppRoute {
         override val id get() = "transcript"
         override val loginType get() = LoginType.DZPZ
@@ -331,7 +336,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
     AppRoute.Transcript, AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Venue, AppRoute.DownloadManager(),
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
-    AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
+    AppRoute.SchoolMail, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
     AppRoute.WebVpnConverter, AppRoute.OfficialServices(), AppRoute.SchoolLinks, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
     AppRoute.GameBlocks, AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi, AppRoute.Match,

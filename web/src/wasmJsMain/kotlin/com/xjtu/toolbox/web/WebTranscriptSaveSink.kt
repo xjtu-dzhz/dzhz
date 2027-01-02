@@ -26,12 +26,10 @@ internal object WebTranscriptSaveSink : TranscriptSaveSink {
     /** 空串 = 不画「将保存到 X」那一行（见类 KDoc 第 1 条）。 */
     override val locationLabel: String = ""
 
-    override suspend fun save(filename: String, bytes: ByteArray) {
-        val error = saveBase64File(filename.ifBlank { "transcript.pdf" }, PDF_MIME, base64UrlEncode(bytes))
+    override suspend fun save(filename: String, bytes: ByteArray, mimeType: String) {
+        val error = saveBase64File(filename.ifBlank { "transcript.pdf" }, mimeType, base64UrlEncode(bytes))
         if (error.isNotEmpty()) showFailure(WebStrings.current.transcriptSaveFailed(error))
     }
-
-    private const val PDF_MIME = "application/pdf"
 }
 
 /**

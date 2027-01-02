@@ -12,6 +12,7 @@ val repo = rootDir.parentFile
 val uiRoot = repo.resolve("thirdparty/compose-dzhz-ui").takeIf {
     it.resolve("ui/src/commonMain/kotlin").isDirectory
 } ?: rootProject.file(".deps/dzhz-ui")
+val emailRoot = repo.resolve("thirdparty/kmp-email")
 val projectArtwork = providers.environmentVariable("DZHZ_ARTWORK_AUTHORIZED").orNull == "true"
 
 // Use the same version as the APK and the generated HAP manifest for bulletin targeting.
@@ -197,6 +198,7 @@ kotlin {
         commonMain {
             for (module in listOf("ui", "markdown", "rive")) kotlin.srcDir(uiRoot.resolve("$module/src/commonMain/kotlin"))
             kotlin.srcDir(uiRoot.resolve("markdown/src/ohosMain/kotlin"))
+            for (module in listOf("mime", "client", "coremail")) kotlin.srcDir(emailRoot.resolve("kmp-email-$module/src/commonMain/kotlin"))
             modules.sources("commonMain").forEach { kotlin.srcDir(it) }
             kotlin.srcDir(rootProject.file(".deps/icons"))
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
@@ -244,6 +246,7 @@ kotlin {
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("jvmMain") })
             kotlin.srcDir(uiRoot.resolve("ui/src/ohosMain/kotlin"))
             kotlin.srcDir(uiRoot.resolve("rive/src/ohosMain/kotlin"))
+            for (module in listOf("mime", "client")) kotlin.srcDir(emailRoot.resolve("kmp-email-$module/src/ohosMain/kotlin"))
             modules.sources("ktorMain").forEach { kotlin.srcDir(it) }
             dependencies {
                 implementation("org.jetbrains.kotlinx:atomicfu:0.33.0-0.1.0")

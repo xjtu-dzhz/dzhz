@@ -1,8 +1,6 @@
 {
   "title": "思源学堂",
   "pidai_hint": "要我帮你理一理快截止的作业吗？",
-  "image_load_failed": "图片加载失败",
-  "image_alt": "图片",
   "short_title_date_type": "{date}{type}",
   "open_activity_failed": "未能打开这项作业，请在课程中查找或刷新后重试",
   "open_bulletin_failed": "未能打开这条公告，请在公告列表中查找",

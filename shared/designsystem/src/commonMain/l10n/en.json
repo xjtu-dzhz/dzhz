@@ -194,5 +194,7 @@
   "open_settings": "Open Settings",
   "allow_again": "Allow again",
   "text_file_too_large": "The file is over {limit} MB and cannot be read",
-  "report_page_change": "Report this issue"
+  "report_page_change": "Report this issue",
+  "image_load_failed": "Failed to load image",
+  "image_alt": "Image"
 }

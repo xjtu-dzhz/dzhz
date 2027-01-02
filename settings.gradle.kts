@@ -73,6 +73,14 @@ includeBuild(dzhzUiDir) {
         substitute(module("io.github.dzhz:rive")).using(project(":rive"))
     }
 }
+// 邮件库 kmp-email，引用方式同上；本机目录写 kmp.email.dir。坐标和模块同名，不用另写替换规则。
+val kmpEmailDir = java.util.Properties()
+    .apply { file("local.properties").takeIf { it.isFile }?.inputStream()?.use(::load) }
+    .getProperty("kmp.email.dir")?.let(::file) ?: file("thirdparty/kmp-email")
+if (!kmpEmailDir.resolve("settings.gradle.kts").isFile && kmpEmailDir == file("thirdparty/kmp-email")) {
+    providers.exec { commandLine("git", "submodule", "update", "--init", "--depth", "1", "thirdparty/kmp-email") }.result.get()
+}
+includeBuild(kmpEmailDir)
 // vendor 进来的 xjtu-dzhz/kmp-pinyin（见 thirdparty/pinyin/README.md）；同样由根 build.gradle.kts 顶替 Maven 坐标。
 include(":thirdparty:pinyin")
 include(":web")
@@ -105,6 +113,7 @@ include(":feature:home")
 include(":feature:jiaocai")
 include(":feature:library")
 include(":feature:lms")
+include(":feature:mail")
 include(":feature:notice")
 include(":feature:schedule")
 include(":feature:score")

@@ -202,7 +202,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
     AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.FaceCheckIn, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
     AppRoute.Transcript, AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Venue, AppRoute.Jiaocai,
-    AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
+    AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.SchoolMail, AppRoute.CampusBus, AppRoute.DegreeProgress,
     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
     AppRoute.SchoolLinks,
@@ -813,6 +813,17 @@ private class PageEnv(
                 api = yellowPageApi,
                 onBack = back,
                 errorText = { FriendlyError.of(it, AppStrings.current.navLoadAction) },
+            )
+        }
+        page<AppRoute.SchoolMail> {
+            val mailContext = LocalContext.current
+            val saver = remember(mailContext) { AppTranscriptSaver(mailContext, com.xjtu.toolbox.lms.LmsDownloadStore.CATEGORY_OTHER) }
+            com.xjtu.toolbox.mail.SchoolMailPage(
+                accountId = loginState.accountId,
+                isDemo = demo != null,
+                onBack = back,
+                onOpenUrl = { url -> router.open(AppRoute.Browser(url)) },
+                saver = saver,
             )
         }
         page<AppRoute.DegreeProgress> {

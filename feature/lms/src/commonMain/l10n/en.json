@@ -1,8 +1,6 @@
 {
   "title": "Siyuan Learning Space",
   "pidai_hint": "Want me to help sort out assignments due soon?",
-  "image_load_failed": "Failed to load image",
-  "image_alt": "Image",
   "short_title_date_type": "{date} {type}",
   "open_activity_failed": "Could not open this assignment. Please find it in the course or refresh and retry.",
   "open_bulletin_failed": "Could not open this announcement. Please find it in the announcements list.",

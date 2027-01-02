@@ -127,7 +127,7 @@ internal val KTOR_OPENABLE_ROUTE_IDS: Set<String> = listOf(
     AppRoute.JwappScore, AppRoute.Transcript, AppRoute.DegreeProgress, AppRoute.SchoolCourse, AppRoute.Judge,
     AppRoute.Attendance, AppRoute.FaceCheckIn, AppRoute.Iclassface, AppRoute.SchoolCalendar, AppRoute.Fitness, AppRoute.Certificates, AppRoute.StudentInfo,
     AppRoute.CampusCard, AppRoute.Coupon, AppRoute.Library, AppRoute.Venue, AppRoute.EmptyRoom, AppRoute.CampusBus, AppRoute.CampusMap(),
-    AppRoute.YellowPage, AppRoute.Faculty, AppRoute.Notification, AppRoute.Inbox, AppRoute.SsActivity,
+    AppRoute.YellowPage, AppRoute.SchoolMail, AppRoute.Faculty, AppRoute.Notification, AppRoute.Inbox, AppRoute.SsActivity,
     AppRoute.Lms(), AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.DownloadManager(),
     AppRoute.OfficialServices(), AppRoute.WebVpnConverter, AppRoute.SchoolLinks, AppServices.XJTU_LINKS,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Match, AppRoute.QrScan, AppRoute.Tips, AppRoute.TermReport,

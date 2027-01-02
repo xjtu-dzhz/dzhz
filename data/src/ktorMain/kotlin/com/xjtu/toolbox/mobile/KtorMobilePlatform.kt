@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.media.DownloadedFilesHost
 import com.xjtu.toolbox.account.AccountsController
 import com.xjtu.toolbox.schedule.ScheduleStorage
@@ -291,6 +292,7 @@ internal interface KtorMediaBridge {
         accountId: String?,
         scope: CoroutineScope,
         files: ExportedFileHistory,
+        category: String = DownloadedFile.CATEGORY_TRANSCRIPT,
     ): TranscriptSaveSink
 }
 

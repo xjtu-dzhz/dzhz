@@ -54,6 +54,7 @@ kotlin {
             api(project(":feature:jiaocai"))
             api(project(":feature:library"))
             api(project(":feature:lms"))
+            api(project(":feature:mail"))
             api(project(":feature:notice"))
             api(project(":feature:schedule"))
             api(project(":feature:score"))

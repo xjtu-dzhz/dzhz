@@ -281,6 +281,7 @@ class AccountManager(
             }
         }
         cleanup.step { AccountPreferences.clearSharedKeys(accountId) }
+        cleanup.step { com.xjtu.toolbox.mail.SecureMailAccountStore.erase(accountId) }
         // 加密的 Agent 配置（API Key）：文件不存在就别为了清它去创建
         val secureName = "agent_config_secure$suffix"
         if (File(app.applicationInfo.dataDir, "shared_prefs/$secureName.xml").exists()) {

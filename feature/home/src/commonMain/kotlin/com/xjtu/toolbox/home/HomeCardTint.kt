@@ -33,6 +33,7 @@ private val VIVID_PALETTE: Map<String, VividPair> = mapOf(
     // ── 校园生活 ──
     AppRoute.CampusCard.id to VividPair(Color(0xFF16A34A), Color(0xFF4ADE80), Color(0xFF15803D)),
     AppRoute.PaymentCode.id to VividPair(Color(0xFF0EA5E9), Color(0xFF38BDF8), Color(0xFF0369A1)),
+    AppRoute.SchoolMail.id to VividPair(Color(0xFF2563EB), Color(0xFF60A5FA), Color(0xFF1D4ED8)),
     AppRoute.Coupon.id to VividPair(Color(0xFFEA580C), Color(0xFFFB923C), Color(0xFFC2410C)),
     AppRoute.Notification.id to VividPair(Color(0xFFEF4444), Color(0xFFF87171), Color(0xFFDC2626)),
     AppRoute.CampusMap().id to VividPair(Color(0xFFE0508F), Color(0xFFF78FB8), Color(0xFFA8285F)),

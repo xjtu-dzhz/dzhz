@@ -10,6 +10,8 @@ val uiRoot = repo.resolve("thirdparty/compose-dzhz-ui").takeIf {
     it.resolve("ui/src/commonMain/kotlin").isDirectory
 } ?: rootDir.parentFile.resolve(".deps/dzhz-ui")
 
+val emailRoot = repo.resolve("thirdparty/kmp-email")
+
 // 与 harmony/client 编译同一批公共代码，只把鸿蒙的系统能力换成 JVM 的。公共层改坏了鸿蒙，在这里几分钟就能看到。
 val modules = SharedModules(repo)
 val stringTables = modules.withStrings.map { module ->
@@ -73,6 +75,7 @@ kotlin {
     sourceSets {
         commonMain {
             for (module in listOf("ui", "markdown", "rive")) kotlin.srcDir(uiRoot.resolve("$module/src/commonMain/kotlin"))
+            for (module in listOf("mime", "client", "coremail")) kotlin.srcDir(emailRoot.resolve("kmp-email-$module/src/commonMain/kotlin"))
             kotlin.srcDir(uiRoot.resolve("markdown/src/ohosMain/kotlin"))
             modules.sources("commonMain").forEach { kotlin.srcDir(it) }
             kotlin.srcDir("../client/src/commonMain/kotlin")
@@ -127,6 +130,7 @@ kotlin {
             dependsOn(skikoMain)
             for (module in listOf("ui", "rive")) kotlin.srcDir(uiRoot.resolve("$module/src/jvmMain/kotlin"))
             modules.sources("ktorMain").forEach { kotlin.srcDir(it) }
+            for (module in listOf("mime", "client")) kotlin.srcDir(emailRoot.resolve("kmp-email-$module/src/jvmAndAndroidMain/kotlin"))
             // 联网和系统密钥库换成 src/jvmMain 里的替身，测试不连真实的站点，也不碰本机凭据
             modules.sources("jvmMain").filterNot {
                 it.startsWith(repo.resolve("shared/data")) || it.startsWith(repo.resolve("shared/network"))

@@ -523,16 +523,16 @@ internal object IosMobilePlatform : KtorMobilePlatform {
                 }
             }
         override fun transcriptSaver(
-            epoch: Long, accountId: String?, scope: CoroutineScope, files: ExportedFileHistory,
+            epoch: Long, accountId: String?, scope: CoroutineScope, files: ExportedFileHistory, category: String,
         ): TranscriptSaveSink {
             val ws = currentWorkspace(epoch, accountId)
             // 存进下载管理，再弹系统分享面板：打印、另存、发给别人都在里面
             return object : TranscriptSaveSink {
                 override val actionLabel get() = IosStrings.current.academicTranscriptSaveShare
                 override val locationLabel get() = IosStrings.current.academicLocationDownloads
-                override suspend fun save(filename: String, bytes: ByteArray) {
+                override suspend fun save(filename: String, bytes: ByteArray, mimeType: String) {
                     val saved = try {
-                        ws.study.files.save(filename, "application/pdf", bytes, DownloadedFile.CATEGORY_TRANSCRIPT)
+                        ws.study.files.save(filename, mimeType, bytes, category)
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {

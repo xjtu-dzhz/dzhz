@@ -204,5 +204,6 @@
   "plugin_desktop_web_failed": "打不开这个网页插件",
   "plugin_desktop_web_invalid_url": "插件网页地址无效或不是受支持的链接。",
   "plugin_desktop_page_unavailable_title": "桌面端暂不支持运行此插件页",
-  "plugin_desktop_page_unavailable_body": "dex 与 js-v1 插件页面需要移动端运行时环境；桌面端目前支持浏览、订阅、检查并在系统浏览器中打开网页插件。"
+  "plugin_desktop_page_unavailable_body": "dex 与 js-v1 插件页面需要移动端运行时环境；桌面端目前支持浏览、订阅、检查并在系统浏览器中打开网页插件。",
+  "route_school_mail": "学校邮箱"
 }

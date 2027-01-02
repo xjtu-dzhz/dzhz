@@ -275,5 +275,7 @@
   "tip_pidai_cast_title": "Switch [?Xiaodai?] characters",
   "tip_pidai_cast_body": "Go to Xiaodai Settings → Character to switch between [?Classic Xiaodai?], orange cube Clawd, and whale-girl [?Dafeiyu?].",
   "tip_pidai_nickname_title": "Searching \"Pidai\" works too",
-  "tip_pidai_nickname_body": "Typing \"Pidai\" (屁岱) in global search also finds [?Xiaodai?]."
+  "tip_pidai_nickname_body": "Typing \"Pidai\" (屁岱) in global search also finds [?Xiaodai?].",
+  "app_service_school_mail_title": "School Mail",
+  "app_service_school_mail_subtitle": "Read and send from your student mailbox"
 }
