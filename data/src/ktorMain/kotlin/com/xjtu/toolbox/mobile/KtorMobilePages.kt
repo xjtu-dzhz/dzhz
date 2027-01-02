@@ -151,6 +151,8 @@ import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
 import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
 import com.xjtu.toolbox.home.HomeStat
+import com.xjtu.toolbox.home.requeryBooking
+import com.xjtu.toolbox.home.requeryHomework
 import com.xjtu.toolbox.home.HomeStatStore
 import com.xjtu.toolbox.home.couponEntry
 import com.xjtu.toolbox.home.publishCoupons
