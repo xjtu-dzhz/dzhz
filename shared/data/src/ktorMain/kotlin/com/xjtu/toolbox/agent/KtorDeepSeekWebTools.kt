@@ -129,8 +129,8 @@ class KtorDeepSeekWebTools(
         if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
             return ToolReply.badFormat("url", "http(s)://…")
         }
-        if (!KtorAgentWebPolicy.isPublicHttpUrl(url)) {
-            return ToolReply.failed("web_fetch", KtorAgentWebPolicy.BLOCKED_MESSAGE)
+        if (!AgentWebPolicy.isPublicHttpUrl(url)) {
+            return ToolReply.failed("web_fetch", AgentWebPolicy.BLOCKED_MESSAGE)
         }
         localFetch?.invoke(url)?.let { return it }
         val json = when (val r = post("fetch", buildJsonObject { put("url", url) })) {

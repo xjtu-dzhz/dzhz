@@ -21,18 +21,6 @@ import javax.net.SocketFactory
  */
 internal object AgentWeb {
 
-    /** 只为防 OOM 截读；超了按已读部分转 Markdown，不整页拒绝。smolagents 则是转完再截字符。 */
-    const val HTML_READ_BYTES = 8L * 1024 * 1024
-
-    /** smolagents VisitWebpageTool 默认 40_000；本地模型上下文更紧，取 16_000。 */
-    const val MARKDOWN_CHARS = 16_000
-
-    private val BINARY_TYPES = listOf(
-        "application/pdf", "application/zip", "application/gzip", "application/octet-stream",
-        "application/x-rar", "application/msword", "application/vnd.",
-        "image/", "audio/", "video/", "font/",
-    )
-
     fun isPublicHttpUrl(raw: String): Boolean {
         val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: return false
         val scheme = uri.scheme?.lowercase() ?: return false
@@ -168,16 +156,6 @@ internal object AgentWeb {
     fun applyPublicNetworkPolicy(builder: okhttp3.OkHttpClient.Builder): okhttp3.OkHttpClient.Builder =
         builder.socketFactory(publicOnlySocketFactory)
 
-    fun isBinaryContentType(contentType: String?): Boolean {
-        val t = contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
-        if (t.isEmpty()) return false
-        if (t.startsWith("text/")) return false
-        if (t.contains("html") || t.contains("xml") || t.contains("json") || t.contains("javascript") || t.contains("rss")) {
-            return false
-        }
-        return BINARY_TYPES.any { t.startsWith(it) }
-    }
-
     /**
      * Cline：cheerio 去掉 chrome 后再 turndown。
      * smolagents：markdownify 后把连续空行收成两行。
@@ -197,66 +175,6 @@ internal object AgentWeb {
         doc.select("script, style, nav, footer, header, noscript").remove()
         val markdown = FlexmarkHtmlConverter.builder().build().convert(doc.html()).trim()
         return markdown.replace(Regex("\n{3,}"), "\n\n")
-    }
-
-    /** smolagents VisitWebpageTool._truncate_content */
-    fun truncateMarkdown(content: String, maxLength: Int = MARKDOWN_CHARS): String {
-        if (content.length <= maxLength) return content
-        return content.take(maxLength) +
-            "\n..._This content has been truncated to stay below $maxLength characters_...\n"
-    }
-
-    fun looksLikeCaptcha(body: String): Boolean {
-        val t = body.lowercase()
-        return t.contains("captcha") ||
-            t.contains("geetest") ||
-            t.contains("recaptcha") ||
-            t.contains("antispider") ||
-            t.contains("sg_anti") ||
-            t.contains("验证码") || // l10n-ignore
-            t.contains("滑动验证") || // l10n-ignore
-            t.contains("请完成验证") || // l10n-ignore
-            t.contains("访问过于频繁") || // l10n-ignore
-            t.contains("unusual traffic") ||
-            (t.contains("enable javascript") && t.contains("challenge"))
-    }
-
-    fun looksLikeWeChatBlock(html: String): Boolean {
-        val t = html.lowercase()
-        if (t.contains("环境异常") || t.contains("请在微信客户端打开链接") || t.contains("该内容已被发布者删除")) { // l10n-ignore
-            return true
-        }
-        if (!t.contains("js_content") && !t.contains("rich_media")) return false
-        val text = Jsoup.parse(html).selectFirst("#js_content, #page-content, .rich_media_content")
-            ?.text()?.trim().orEmpty()
-        return text.length < 40
-    }
-
-    fun isWeChatUrl(raw: String): Boolean {
-        val host = runCatching { URI(raw.trim()).host.orEmpty().lowercase() }.getOrDefault("")
-        return host == "mp.weixin.qq.com"
-    }
-
-    fun isSogouJumpUrl(raw: String): Boolean {
-        val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: return false
-        val host = uri.host.orEmpty().lowercase()
-        if (host != "sogou.com" && !host.endsWith(".sogou.com")) return false
-        val path = uri.path.orEmpty().lowercase()
-        val q = uri.query.orEmpty()
-        return path.contains("/link") || q.contains("url=")
-    }
-
-    /**
-     * 搜狗微信结果页点击时会给 `/link?url=` 补 `k`/`h`（WechatSogou #235）。
-     * 偏移随页面脚本偶尔改；缺省按公开的 `url=` 后 15+k。
-     */
-    fun withSogouClickParams(url: String, k: Int? = null, extraOffset: Int = 15): String {
-        if (url.contains("&k=") || !url.contains("url=")) return url
-        val a = url.indexOf("url=")
-        val b = (k ?: ((1..100).random())).coerceIn(1, 100)
-        val idx = a + extraOffset + b
-        if (idx !in url.indices) return url
-        return "$url&k=$b&h=${url[idx]}"
     }
 
     private fun parseIpv4(host: String): IntArray? {
