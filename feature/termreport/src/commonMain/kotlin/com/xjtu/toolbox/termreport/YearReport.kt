@@ -12,6 +12,7 @@ import com.xjtu.toolbox.card.merchantOf
 import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.schedule.readStaleAs
 import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.settings.SettingsStore
@@ -129,6 +130,9 @@ data class YearReport(
     val taste: com.xjtu.toolbox.card.TasteProfile? = null,
     /** 打破日常的那几次（全年只去过一次的食堂、最贵的一顿、最早的一顿等）。 */
     val rareMoments: List<RareMoment> = emptyList(),
+    val meals: MealStory? = null,
+    /** 末页牌记上的著者，空着写「你」。 */
+    val author: String = "",
     /** 这一年里留给自己的一句话，见 [YearNote]。 */
     val note: String? = null,
 ) {
@@ -354,7 +358,10 @@ internal fun festivals(year: Int): List<Pair<String, LocalDate>> {
 
 /** [until]：流水**完整覆盖**到哪天（抓取当天还没过完，不算）。 */
 @Serializable
-internal data class YearCardCache(val until: String, val txs: List<Transaction>)
+internal data class YearCardCache(val until: String, val txs: List<Transaction>) {
+    /** 从年初到 [end] 都拉齐了，最多差最后两周。没拉齐时拼起来的流水中间可能缺几个月，说不了「再没去过」「去得最多」。 */
+    fun covers(end: LocalDate): Boolean = until >= end.minus(14, DateTimeUnit.DAY).toString()
+}
 
 internal fun yearCardKey(year: Int) = "year_report_card_$year"
 
@@ -454,6 +461,12 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             rareMoments = listOfNotNull(runCatching { yearBirthday(env, account, terms, from, until, txs, libDays) }.getOrNull()) +
                 runCatching { rareMoments(txs, libDays) }.getOrDefault(emptyList()),
             note = YearNote.of(account, year),
+            meals = if (yearCardCache(env, account, year)?.covers(until) != true) null else runCatching {
+                mealStory(txs.filter { tx -> dateOf(tx.time)?.let { it in from..until } == true },
+                    days = (until.toEpochDays() - from.toEpochDays() + 1).toInt(), split = LocalDate(year, 7, 1))
+            }.getOrNull(),
+            // 这里拿不到学校登记的姓名，只用用户自己写过的称呼
+            author = CallNames.of(account, ""),
         )
     }
 

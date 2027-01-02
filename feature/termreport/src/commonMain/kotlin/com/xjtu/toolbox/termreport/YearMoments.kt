@@ -59,7 +59,7 @@ private val NEW_YEAR_EVE = mapOf(
     2028 to LocalDate(2028, 1, 25),
 )
 
-private fun Transaction.hm(): String? = time.drop(11).take(5).takeIf { it.length == 5 && it[2] == ':' }
+internal fun Transaction.hm(): String? = time.drop(11).take(5).takeIf { it.length == 5 && it[2] == ':' }
 
 /** "03:12" → "3:12"。 */
 private fun String.clock() = trimStart('0').let { if (it.startsWith(":")) "0$it" else it }
@@ -189,9 +189,9 @@ internal fun rareMoments(txs: List<Transaction>, libraryDays: Map<LocalDate, Str
         val priciest = eachMeal.maxBy { same -> same.sumOf { -it.amount } }
         val cost = priciest.sumOf { -it.amount }
         if (cost >= maxOf(35.0, avg * 2.5)) {
-            val most = priciest.maxBy { -it.amount }
-            dateOf(most.time)?.let { d ->
-                val where = mealPlace(most) ?: "学校里"
+            dateOf(priciest.first().time)?.let { d ->
+                // 一顿跑了不止一处，就不说是在哪一处花的
+                val where = priciest.map(::mealPlace).distinct().singleOrNull() ?: "学校里"
                 out += RareMoment(d, "最贵的一顿", "在${where}花了 ¥%.0f，是今年最奢侈的一顿，那天在庆祝什么吗？".fmt(cost))
             }
         }

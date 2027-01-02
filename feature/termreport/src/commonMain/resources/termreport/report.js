@@ -164,5 +164,14 @@ window.__endExport=function(){var back=exportFrom;exportFrom=null;
       else{f.appendChild(document.createTextNode(m[2]));var b=document.createElement('span');b.className='sens';b.textContent=m[3];f.appendChild(b);}
       last=re.lastIndex;}
     f.appendChild(document.createTextNode(s.slice(last)));t.parentNode.replaceChild(f,t);});})();
+// 先猜再翻：点哪个都翻开，说猜没猜中、差多少
+Array.prototype.forEach.call(document.querySelectorAll('.gs'),function(g){
+  var right=g.querySelector('.right'),say=g.querySelector('.gs-a');
+  Array.prototype.forEach.call(g.querySelectorAll('.gs-o'),function(b){b.onclick=function(){
+    if(g.classList.contains('open'))return;
+    g.classList.add('open');b.classList.add('pick');
+    var name=right.querySelector('span').textContent;
+    say.textContent=b===right?'猜中了，就是'+name:'是'+name+'，比你猜的多 '+(right.dataset.n-b.dataset.n)+' 次';
+    buzz();};});});
 window.__setPrivate=function(on){document.body.classList.toggle('private',!!on);};
 window.__scrollToPoster=function(){var p=document.getElementById('poster-slide');if(p){p.scrollIntoView({behavior:'smooth'});return true;}return false;};

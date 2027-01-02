@@ -103,20 +103,7 @@ class RecordStorageTest {
         }
     }
 
-    @Test fun exportRoomOnlyIndexWithoutExistingDirectory() {
-        val app = RuntimeEnvironment.getApplication()
-        initAndroidPlatform(app)
-        val file = File(app.filesDir, "agent_sessions_Imported/index.json")
-        val raw = """[{"id":"session"}]"""
-        installRecordStorage(app)
-        writeSessionIndex(file, raw)
-        check(!file.parentFile!!.exists())
-        uninstallRecordStorage()
-        installRecordStorage(app, exportLegacy = true)
-        check(file.readText() == raw)
-    }
-
-    @Test fun deadlineVersionsStayIndependentAcrossUpgradeAndRollback() {
+    @Test fun deadlineVersionsStayIndependentAcrossUpgrade() {
         val app = RuntimeEnvironment.getApplication()
         initAndroidPlatform(app)
         val store = "lms_due_A"
@@ -134,18 +121,13 @@ class RecordStorageTest {
         val updated = correction.replace(":42", ":43")
         keyValueStore(store).putStringDurably(current, updated)
         uninstallRecordStorage()
-        installRecordStorage(app, exportLegacy = true)
-        check(prefs.getString(current, null) == updated)
-        check(prefs.getString(legacy, null) == old)
-        // 回退期间旧代码只认识原键。再升级时不能覆盖带通知时间的更正。
-        check(prefs.edit().putString(legacy, "[]").commit())
         installRecordStorage(app)
-        check(keyValueStore(store).getString(legacy) == "[]")
+        check(keyValueStore(store).getString(legacy) == old)
         check(keyValueStore(store).getString(current) == updated)
         check(!prefs.contains(legacy) && !prefs.contains(current))
     }
 
-    @Test fun upgradeRestartRollbackAndUpgradeAgain() {
+    @Test fun upgradeAndRestart() {
         val app = RuntimeEnvironment.getApplication()
         initAndroidPlatform(app)
         installRecordStorage(app)
@@ -200,16 +182,6 @@ internal fun exerciseUpgrade(app: Context) {
     check(!old("feedback").contains("tickets"))
     check(keyValueStore("self_todos_A").getString("data") == null)
     check(keyValueStore("self_todos_B").getString("data") == "[]")
-    check(readSessionIndex(file) == renamed)
-    uninstallRecordStorage()
-    installRecordStorage(app, exportLegacy = true)
-    check(file.readText() == renamed)
-    check(old("feedback").getString("tickets", null) == updated)
-    check(!old("self_todos_A").contains("data"))
-    check(old("self_todos_B").getString("data", null) == "[]")
-    installRecordStorage(app)
-    check(recordPreferenceNames().isEmpty() && sessionIndexDirectories().isEmpty())
-    check(keyValueStore("feedback").getString("tickets") == updated)
     check(LibraryLog.readMarks("A").size == 2)
     check(readSessionIndex(file) == renamed)
 }

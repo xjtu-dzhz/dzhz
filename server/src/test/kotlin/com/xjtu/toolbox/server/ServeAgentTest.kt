@@ -205,7 +205,7 @@ class ServeAgentTest {
             assertNoKey(res.body(), "GET /api/agent/config（写过之后）")
 
             // 夹具里明明有那把 key：它确实落在 `agent_config_secure<default>` 里 —— 上面那两条
-            // 「不出现」的断言因此不是空的（写法见 `docs/api-contract.md`「隐私红线」）。
+            // 「不出现」的断言因此不是空的（写法见 `docs/api-contract.md`「隐私」）。
             assertEquals(
                 AgentFixture.FAKE_API_KEY,
                 protectedSecureKeyValueStore(AgentConfigStore.STORE_SECURE + "default").getString("api_key"),

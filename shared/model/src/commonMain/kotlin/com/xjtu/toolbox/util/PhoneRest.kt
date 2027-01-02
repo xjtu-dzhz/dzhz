@@ -78,13 +78,16 @@ object PhoneRest {
         // 只用来认出换没换账号，不留学号
         val owner = Sha256.hex(account.encodeToByteArray()).take(8)
         if (owner != before) {
-            settings.phoneRestOwner = owner
-            settings.phoneRestTakenAt = 0
             if (before != null) settings.phoneRestSince = nowMs
+            settings.phoneRestTakenAt = 0
+            // 放在最后：后台任务可能正好也在取，先认成新账号会拿旧的起点去补
+            settings.phoneRestOwner = owner
         }
         val last = settings.phoneRestTakenAt.takeIf { it in 1..nowMs }
         if (last != null && nowMs - last < leastGapMs) return
         val source = source ?: return
+        // 手机时间往回调过：从现在算起，不往前补，前面可能是别的账号的
+        if (settings.phoneRestSince > nowMs) settings.phoneRestSince = nowMs
         val from = maxOf((last ?: (nowMs - FIRST_LOOK_MS)) - DAY_MS, settings.phoneRestSince)
         val moments = runCatching { source.moments(from) }.getOrNull() ?: return
         for ((night, minute) in nights(moments, source.hasLock())) {

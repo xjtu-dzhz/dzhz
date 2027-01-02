@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * `AppRoute` 里的每一页，安卓和 iOS 都要登记。漏登记照样能编译，用户打开那一页才出错。
+ * `AppRoute` 里的每一页，安卓、iOS 和鸿蒙都要登记，后两者共用一份。漏登记照样能编译，用户打开那一页才出错。
  *
  * 桌面、网页在各自模块里查（`DesktopRouteCoverageJvmTest`、`WebRouteCoverageTest`）。要登记哪几处见 `docs/mobile-shell.md`。
  */
@@ -12,7 +12,7 @@ class RouteRegistrationGuardTest {
     /** 不进返回栈的：主界面是栈底，付款码是盖在页面上的一层。 */
     private val notPages = setOf("Main", "PaymentCode")
 
-    /** iOS 上只从别的页面带着参数进来，不列入首页能打开的那份名单。 */
+    /** iOS 和鸿蒙上只从别的页面带着参数进来，不列入首页能打开的那份名单。 */
     private val iosOpenedFromPages = setOf(
         "Browser", "CommunityPost", "Jiaocai1Reader", "NoticeDetail", "PluginDetail", "PluginTools",
     )
@@ -84,7 +84,7 @@ class RouteRegistrationGuardTest {
     )
 
     @Test
-    fun `iOS 每一页都登记了内容，或写明暂不支持`() {
+    fun `iOS 和鸿蒙每一页都登记了内容，或写明暂不支持`() {
         val ios = Ios(
             code("data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobilePages.kt"),
             code("data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileShell.kt"),
@@ -104,7 +104,7 @@ class RouteRegistrationGuardTest {
             "首页不会显示这一页的入口。检查 KTOR_OPENABLE_ROUTE_IDS 或插件服务目录：", ios.hiddenFromHome.toList(),
         )
         assertNoViolations(
-            "这几页 iOS 打不开，从 KTOR_OPENABLE_ROUTE_IDS 或插件服务目录里删掉：", ios.openableButUnsupported.toList(),
+            "这几页 iOS 和鸿蒙打不开，从 KTOR_OPENABLE_ROUTE_IDS 或插件服务目录里删掉：", ios.openableButUnsupported.toList(),
         )
         assertNoStaleExceptions(iosOpenedFromPages - ios.registered)
     }

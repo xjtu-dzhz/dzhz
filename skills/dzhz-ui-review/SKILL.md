@@ -5,12 +5,11 @@ description: 审查岱宗盒子的界面，找出按钮堆叠、主次不清、�
 
 # 审查岱宗盒子的界面
 
-看什么、怎么查，用组件库的那一份：[`thirdparty/compose-dzhz-ui/skills/ui-review`](../../thirdparty/compose-dzhz-ui/skills/ui-review/SKILL.md)，先读它。子模块目录为空时，先运行 `git submodule update --init`，或到[组件库仓库](https://github.com/xjtu-dzhz/compose-dzhz-ui/blob/main/skills/ui-review/SKILL.md)看。
+按组件库的 [`ui-review`](../../thirdparty/compose-dzhz-ui/skills/ui-review/SKILL.md) 审查。子模块目录为空时，先运行 `git submodule update --init`。
 
-盒子另有几条：
+盒子另须遵守：
 
-- 控件和尺寸以 [docs/ui-guidelines.md](../../docs/ui-guidelines.md) 为准，它比组件库的设计原则更具体。
-- 桌面端可以离屏出图，在 `desktop/src/test`，如 `./gradlew :desktop:renderHomePreview`。
-- 同一页安卓、iOS、桌面、网页共用一份，改完想一下键鼠和宽屏。
-- 地图、插画、海报、小游戏可以有自己的颜色和字号，不按这里统一。
-- 控件本身的问题到组件库改，合并后在盒子里升级子模块，不在页面里绕过去。
+- [`docs/ui-guidelines.md`](../../docs/ui-guidelines.md) 的约定。
+- 桌面端可以离屏出图，例如 `./gradlew :desktop:renderHomePreview`。
+- 界面由各平台共用，修改后须考虑键鼠操作和宽屏。
+- 地图、插画、海报和小游戏可以有自己的颜色和字号。

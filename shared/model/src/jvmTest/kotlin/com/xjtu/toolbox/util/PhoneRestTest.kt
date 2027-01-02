@@ -112,6 +112,16 @@ class PhoneRestTest {
     }
 
     @Test
+    fun `换账号后手机时间往回调，也不补到新账号名下`() {
+        PhoneRest.source = Source(granted = true, all = use(at(5, 22, 0), at(5, 23, 0)))
+        SettingsStore().phoneRest = true
+        PhoneRest.take("a", nowMs = at(5, 21, 0))
+        PhoneRest.take("b", nowMs = at(6, 9, 0))
+        PhoneRest.take("b", leastGapMs = 0, nowMs = at(6, 8, 0))
+        assertEquals(emptyMap(), PhoneRest.between(night, night, "b"))
+    }
+
+    @Test
     fun `没给权限打不开`() {
         PhoneRest.source = Source(granted = false, all = emptyList())
         assertFalse(PhoneRest.turnOn("a"))

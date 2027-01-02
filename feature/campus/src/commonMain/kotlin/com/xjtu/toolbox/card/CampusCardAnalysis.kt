@@ -350,10 +350,10 @@ fun hourlyMeals(transactions: List<Transaction>): List<Int> {
     return out.toList()
 }
 
-/** 三顿正餐的钟点。15、16 点是下午茶不算正餐，22 点到凌晨 4 点是夜宵。全模块分顿都用这一份。 */
-internal val MEAL_HOURS = linkedMapOf("早餐" to 5..10, "午餐" to 11..14, "晚餐" to 17..21) // l10n-ignore
+/** 三顿正餐的钟点。15、16 点是下午茶不算正餐，22 点到凌晨 4 点是夜宵。校园卡页和年度手账分顿都用这一份。 */
+val MEAL_HOURS = linkedMapOf("早餐" to 5..10, "午餐" to 11..14, "晚餐" to 17..21) // l10n-ignore
 
-internal fun mealSlotOf(hour: Int): String? =
+fun mealSlotOf(hour: Int): String? =
     MEAL_HOURS.entries.firstOrNull { hour in it.value }?.key ?: if (hour >= 22 || hour <= 4) "夜宵" else null // l10n-ignore
 
 private fun Transaction.hour(): Int? = time.substringAfter(" ").substringBefore(":").toIntOrNull()?.takeIf { it in 0..23 }

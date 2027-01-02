@@ -14,6 +14,7 @@ import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.categorizeSpending
 import com.xjtu.toolbox.card.analyzeMealTimes
 import com.xjtu.toolbox.card.categoryOf
+import com.xjtu.toolbox.card.mealSlotOf
 import com.xjtu.toolbox.card.uniqueKey
 
 
@@ -26,6 +27,7 @@ import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.profile.CallNames
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.util.AppJson
@@ -82,6 +84,8 @@ data class TermReport(
     val previous: PreviousTerm? = null,
     /** 毕业那学期才有：抛帽和「在交大的最后一次」。 */
     val farewell: Farewell? = null,
+    /** 版权页上写谁著：用户给自己写过的称呼，没写过就是空的。 */
+    val author: String = "",
 ) {
     val termName get() = term.name
     val start get() = term.startDate
@@ -239,7 +243,14 @@ data class CardStats(
     val quietStreak: Pair<LocalDate, Int>? = null,
     /** 是否仅为不完整的快照流水（未拉满整学期且起始日明显晚于开学）。 */
     val isPartial: Boolean = false,
-)
+    /** 支出一共多少笔。 */
+    val swipes: Int = 0,
+    /** 吃饭的几页；整学期的流水齐了才有，缺一截就算不准。 */
+    val eating: MealStory? = null,
+) {
+    /** 最常去的食堂。有「先猜一下」那页就用它的结果；干饭账单只认带食堂名的商户，两边可能不是同一家。 */
+    val topCanteen: Pair<String, Int>? get() = eating?.canteens?.firstOrNull() ?: meal?.canteen
+}
 
 data class GameStats(
     val minutes: Long,
@@ -530,6 +541,8 @@ suspend fun loadTermReport(
         insights = runCatching { crossInsights(env, account, term, courses, card, study) }.getOrDefault(emptyList()),
         previous = runCatching { previousTermStats(env, account, term, calendar) }.getOrNull(),
         farewell = runCatching { farewellOf(env, account, term) }.getOrNull(),
+        // 这里拿不到学校登记的姓名，只用用户自己写过的称呼
+        author = CallNames.of(account, ""),
     )
 }
 
@@ -689,9 +702,8 @@ private suspend fun crossInsights(
         val mealDays = meals.mapNotNull { dateOf(it.time) }.toSet()
         val earlyWithMeal = earlyDates.filter { it in mealDays }
         if (earlyWithMeal.size >= 6) {
-            val breakfastDates = meals.filter {
-                val h = it.time.drop(11).take(2).toIntOrNull() ?: -1
-                h in 5..9
+            val breakfastDates = meals.filter { tx ->
+                tx.time.drop(11).take(2).toIntOrNull()?.let(::mealSlotOf) == "早餐"
             }.mapNotNull { dateOf(it.time) }.toSet()
             val earlyBf = earlyWithMeal.count { it in breakfastDates }
             val pct = earlyBf * 100 / earlyWithMeal.size
@@ -1007,6 +1019,12 @@ private suspend fun cardStats(
         perWeekday = (0..6).map { d -> byDay.filterKeys { it.dayOfWeek.ordinal == d }.values.sumOf { l -> l.sumOf { -it.amount } } },
         quietStreak = quiet,
         isPartial = isPartial,
+        swipes = spent.size,
+        // isPartial 只看开头缺没缺；这几页要从开学到结束都有
+        eating = if (fullTerm == null && !snapCovered) null else {
+            val days = (until.toEpochDays() - start.toEpochDays() + 1).toInt()
+            mealStory(txs, days, split = start.plus(days / 2, DateTimeUnit.DAY))
+        },
     )
 }
 

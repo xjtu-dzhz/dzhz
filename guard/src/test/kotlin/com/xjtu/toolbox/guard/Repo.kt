@@ -19,7 +19,7 @@ internal class RepoFile(val path: String, file: File) {
 
 /** 整个仓库的源码。`thirdparty`、构建产物和隐藏目录（含其中的 worktree）不算。 */
 internal object Repo {
-    private val root = File("..").canonicalFile
+    val root: File = File("..").canonicalFile
     private val skipped = setOf("build", "node_modules", "thirdparty")
 
     val kotlinFiles: List<RepoFile> by lazy {
@@ -37,9 +37,11 @@ internal object Repo {
     fun read(path: String): String = File(root, path).readText()
 }
 
+private const val RULES = "规则见 CONTRIBUTING.md，界面写法见 docs/ui-guidelines.md"
+
 /** 每条 [violations] 写成「路径:行号  说明」，[hint] 讲清该怎么改。 */
 internal fun assertNoViolations(hint: String, violations: List<String>) =
-    assertTrue(violations.isEmpty(), "$hint\n" + violations.joinToString("\n"))
+    assertTrue(violations.isEmpty(), "$hint\n" + violations.joinToString("\n") + "\n$RULES")
 
 /** 例外名单里用不上的条目要删掉，免得以后借着它混进来。 */
 internal fun assertNoStaleExceptions(stale: Collection<Any>) =
