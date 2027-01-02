@@ -184,9 +184,9 @@ object UsageLog {
 
     private fun encode(days: Map<String, Map<String, Long>>): String = AppJson.encodeToString(days)
 
-    /** 这台设备的编号，随机生成，不进存档：带到别的设备上，两台就会写同一份。 */
+    /** 这台设备的编号，随机生成，不进存档：带到别的设备上，两台就会写同一份。小游戏的战绩也按它分开记。 */
     @OptIn(ExperimentalUuidApi::class)
-    private fun deviceId(): String {
+    fun deviceId(): String {
         val store = keyValueStore(DEVICE_STORE)
         return store.getString(DEVICE_ID) ?: Uuid.random().toHexString().take(8).also { store.putStringDurably(DEVICE_ID, it) }
     }

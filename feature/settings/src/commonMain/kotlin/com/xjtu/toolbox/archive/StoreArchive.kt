@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.archive.sync.SyncValueUnion
 import com.xjtu.toolbox.profile.reloadPersonalSettings
 import com.xjtu.toolbox.settings.l10n.SettingsStrings
+import com.xjtu.toolbox.util.GameRecordKeys
 import kotlin.time.Clock
 
 /** 统一存档层的纯函数门面。 */
@@ -211,7 +213,7 @@ object StoreArchive {
                     return@keyLoop
                 }
                 val missing = local == null || !local.keys.containsKey(key)
-                val overwrite = missing || mirror || archiveWins(key, at, local)
+                val overwrite = missing || mirror || archiveWins(record.base, key, declared, at, local)
                 if (!overwrite) {
                     diff = diff.copy(keysKept = diff.keysKept + 1)
                     return@keyLoop
@@ -616,9 +618,13 @@ object StoreArchive {
         }
     }
 
-    /** 本端没有这个键 ⇒ 写入；有 ⇒ 双方都有 `at` 时新者胜（相同也算本端胜），缺一方 ⇒ 本端胜。 */
-    private fun archiveWins(key: String, archiveAt: Long?, local: StoreSnapshot?): Boolean {
-        if (local == null || !local.keys.containsKey(key)) return true
+    /**
+     * 本端没有这个键 ⇒ 写入；有 ⇒ 双方都有 `at` 时新者胜（相同也算本端胜），缺一方 ⇒ 本端胜。
+     * 小游戏的成绩只增不减，大的胜。
+     */
+    private fun archiveWins(base: String, key: String, value: StoreValue, archiveAt: Long?, local: StoreSnapshot?): Boolean {
+        val mine = local?.keys?.get(key) ?: return true
+        if (GameRecordKeys.growsOnly(base, key)) SyncValueUnion.compareNumbers(value, mine)?.let { return it > 0 }
         val localAt = local.writtenAt[key] ?: return false
         if (archiveAt == null) return false
         return archiveAt > localAt
