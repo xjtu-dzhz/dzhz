@@ -949,6 +949,7 @@ private class IosFaceCheckInHandle(
     override val shown: Boolean get() = model.shown
     override val progress: Float? get() = model.progress
     override val cameraConfirming: Boolean = false
+    override val cameraOn: Boolean get() = model.faceCameraRequested
     override val attempt: Int = 0
     override var bounds: Rect by mutableStateOf(Rect.Zero)
 

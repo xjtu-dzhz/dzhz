@@ -21,6 +21,7 @@ import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.surface.bleed
 import io.github.dzhz.ui.motion.drillSeeThrough
 import io.github.dzhz.ui.page.DockedPageTabs
 import io.github.dzhz.ui.platform.BackHandler
@@ -230,7 +231,7 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
                 }
                 if (target is SportsDestination.Courses) sportsCourseFilters(courseTerms?.termId.orEmpty(), target, vm)
                 if (state.loading && state.data == null) item("loading") {
-                    SkeletonList(Modifier.semantics { contentDescription = CampusStrings.current.sportsLoadingSection }, rows = 4, rowHeight = 96.dp)
+                    SkeletonList(Modifier.bleed(16.dp).semantics { contentDescription = CampusStrings.current.sportsLoadingSection }, rows = 4, rowHeight = 96.dp)
                 }
                 state.error?.let { message ->
                     item { ErrorState(message, { vm.load(refresh = true) }) }

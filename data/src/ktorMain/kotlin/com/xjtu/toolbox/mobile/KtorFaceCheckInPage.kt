@@ -29,6 +29,7 @@ import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.data.l10n.DataStrings
+import com.xjtu.toolbox.main.OngoingPage
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ProgressLine
@@ -113,6 +114,7 @@ private fun KtorFaceVerification(
             pageUrl = { handle.url },
             evaluate = { script -> if (target.web) null else handle.evaluateFaceScript(script) },
         ) {
+            OngoingPage { handle.cameraOn }
             Box(
                 Modifier.fillMaxSize().onGloballyPositioned { coords ->
                     handle.bounds = coords.boundsInWindow()

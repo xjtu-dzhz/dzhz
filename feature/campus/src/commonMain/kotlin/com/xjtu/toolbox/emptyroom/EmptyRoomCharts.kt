@@ -72,6 +72,7 @@ internal fun BuildingHeatmap(
                 buildings.map { it.name }, List(periods) { "${it + 1}" },
                 value = { r, c -> buildings[r].let { b -> if (b.total > 0) b.free[c].toFloat() / b.total else 0f } },
                 text = { r, c -> "${buildings[r].free[c]}" },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                 picked = selected, marked = current, onPick = onPick,
             )
         }

@@ -310,7 +310,6 @@ fun calculateMonthlyStats(
                 )
             }
             .sortedByDescending { it.totalAmount }
-            .take(10)
         // 逐笔取反再求和，不写 -sumOf：没有消费的月份 -(0.0) 是 -0.0，趋势图上印成「¥-0」。
         val dailySpend = spending.groupBy { it.time.substringBefore(" ") }
             .mapValues { (_, txs) -> -txs.sumOf { it.amount } }

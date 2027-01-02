@@ -552,9 +552,11 @@ if (baseline) {
     await host.flush()
     assert.deepEqual(host.replies, [])
     const reads = host.reads
+    assert.deepEqual(host.toasts, [])
     resolve(sharedData(' fixture share '))
     await accepted
     await host.flush()
+    assert.deepEqual(host.toasts, [[0, '退出当前页面后自动打开']])
     host.clock.advance(10_000)
     assert.equal(host.reads, reads)
     assert.deepEqual(host.replies, [])

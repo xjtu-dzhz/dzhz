@@ -36,7 +36,6 @@ import io.github.dzhz.ui.overlay.RoundSheet
 import androidx.compose.material.icons.filled.Tune
 import io.github.dzhz.ui.feedback.overScrollVertical
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -984,7 +983,7 @@ private fun RoomCard(
     var expanded by rememberSaveable(name) { mutableStateOf(false) }
     val later = seat?.takeUnless { free || it.mine }
     SolidCard(
-        Modifier.fillMaxWidth().animateContentSize(),
+        Modifier.fillMaxWidth(),
         onClick = if (status.isEmpty() && later == null) null else ({ expanded = !expanded }), onLongPress = { copy(name) },
         color = if (faded) androidx.compose.ui.graphics.lerp(card, colors.page, 0.35f) else card,
     ) {

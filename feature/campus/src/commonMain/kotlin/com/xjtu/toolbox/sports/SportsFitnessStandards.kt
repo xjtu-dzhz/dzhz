@@ -1,18 +1,17 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.motion.AnimatedBar
 import androidx.compose.ui.Alignment
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.theme.SemanticColors
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.SectionDivider
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -38,10 +37,7 @@ internal fun LazyListScope.sportsFitnessStandards(
                         Text(name, Modifier.weight(1f), style = DzhzTheme.type.small)
                         Text("$weight%", style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
                     }
-                    Canvas(Modifier.fillMaxWidth().height(7.dp).semantics { contentDescription = CampusStrings.current.sportsStdWeightCd(name, weight) }) {
-                        drawRoundRect(primary.copy(alpha = .10f), cornerRadius = CornerRadius(size.height / 2))
-                        drawRoundRect(primary, size = size.copy(width = size.width * weight / 20f), cornerRadius = CornerRadius(size.height / 2))
-                    }
+                    AnimatedBar(weight / 20f, primary, Modifier.semantics { contentDescription = CampusStrings.current.sportsStdWeightCd(name, weight) })
                 }
             }
             Text(CampusStrings.current.sportsStdWeightsNote, style = DzhzTheme.type.note, color = summary)

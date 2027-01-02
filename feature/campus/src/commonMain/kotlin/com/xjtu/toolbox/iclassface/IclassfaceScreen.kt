@@ -47,6 +47,7 @@ import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.Station
 import io.github.dzhz.ui.lists.StationLine
 import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.surface.bleed
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.SemanticColors
@@ -180,7 +181,7 @@ fun IclassfaceScreen(
                 }
                 // 还在查、没查到，日期都能换
                 if (loading) {
-                    item(key = "checkin_loading") { SkeletonList(Modifier.fillMaxWidth()) }
+                    item(key = "checkin_loading") { SkeletonList(Modifier.bleed(16.dp)) }
                     return@PageList
                 }
                 val failure = error

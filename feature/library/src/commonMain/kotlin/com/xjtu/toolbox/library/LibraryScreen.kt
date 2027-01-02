@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.surface.bleed
 import io.github.dzhz.ui.feedback.LoadingState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -805,7 +806,7 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) = BelowTopBar {
                         tabs = scopes.map { (_, label, count) -> "$label $count" },
                         selectedTabIndex = scopes.indexOfFirst { it.first == s.seatScope }.coerceAtLeast(0),
                         onTabSelected = { s.seatScope = scopes[it].first },
-                        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                        modifier = Modifier.bleed(16.dp).padding(top = 4.dp, bottom = 8.dp),
                     )
                 }
                 when {
@@ -928,6 +929,7 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
             strings = strings,
         ),
         busy = vm.isBooking,
+        running = vm.runningAction,
         onAction = s::onDockAction,
         onBookingAction = s::runBookingAction,
         modifier = modifier,

@@ -23,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.launch
@@ -142,7 +141,7 @@ fun WebServeSessionScreen(
                 onValueChange = { tokenInput = it },
                 label = strings.serveSessionTokenLabel,
                 singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
+                password = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             PillButton(
@@ -180,7 +179,7 @@ fun WebServeSessionScreen(
                         onValueChange = { password = it },
                         label = strings.serveSessionPasswordLabel,
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        password = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     PillButton(
