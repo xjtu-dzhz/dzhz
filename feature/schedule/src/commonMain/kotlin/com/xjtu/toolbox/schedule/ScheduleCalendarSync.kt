@@ -122,7 +122,7 @@ internal class ScheduleCalendarSync(
     fun choices(): List<CalendarSyncOccurrence> {
         if (host.systemCalendarWriter == null || busy) return emptyList()
         val start = vm.startOfTerm ?: return emptyList()
-        return vm.customCourses.mapNotNull {
+        return vm.own.customCourses.mapNotNull {
             calendarSyncOccurrence(it, host.login.accountId, vm.selectedTermCode, start, vm.currentWeek)
         }.sortedBy { it.fields.startMs }
     }
