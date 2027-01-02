@@ -36,7 +36,7 @@ import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.fields.TextField
 import com.xjtu.toolbox.web.l10n.WebStrings
 
-/** serve 模式的会话屏：登录 / 登出。 */
+/** 会话屏：登录 / 登出。 */
 @Composable
 fun WebServeSessionScreen(
     session: WebServeSession,
@@ -172,8 +172,8 @@ fun WebServeSessionScreen(
                     TextLink(text = strings.serveSessionLogout, onClick = { doLogout() }, enabled = !busy, color = colors.danger)
                 }
             }
-            // 令牌不对时登录也会被拒，先让人把令牌填对
-            false -> if (!sessionFailed) LoginCard(
+            // 问会话失败也可能只是网络断了一下，登录卡片要留着，可以直接重试
+            false -> LoginCard(
                 ProfileInlineLoginState(
                     username = username,
                     onUsernameChange = { username = it; error = null },
@@ -192,7 +192,7 @@ fun WebServeSessionScreen(
         }
 
         // 登录失败的原因已经写在卡片里
-        error?.takeIf { authenticated != false || sessionFailed }?.let {
+        error?.takeIf { authenticated != false }?.let {
             Text(it, color = colors.danger, fontSize = TextSizes.Note)
         }
         Spacer(Modifier.height(8.dp))

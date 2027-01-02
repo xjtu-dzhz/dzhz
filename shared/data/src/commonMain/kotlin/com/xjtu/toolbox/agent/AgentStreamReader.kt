@@ -72,7 +72,11 @@ class AgentStreamReader(
                 null // 按原有行为忽略格式异常的服务端事件。
             } ?: continue
             if (frame.done) { completed = true; break }
-            frame.error?.let { throw ProviderFailure(SharedDataStrings.current.agentLlmRequestFailed(it)) }
+            frame.error?.let { message ->
+                val strings = SharedDataStrings.current
+                val detail = message + frame.errorCode?.let { strings.agentErrorCodeParen(it) }.orEmpty()
+                throw ProviderFailure(strings.agentLlmRequestFailed(detail.ifBlank { strings.commonUnknownError }))
+            }
             frame.totalTokens?.let { totalTokens = it }
             frame.finishReason?.let { finishReason = it; completed = true }
             frame.reasoning?.let {

@@ -24,7 +24,7 @@ class AccountL10nTest {
         assertEquals("已保存的账号（3）", zh.savedAccountsHeader(3))
         assertEquals("已保存 1 个账号", zh.menuAccountsSubtitleCount(1))
         assertEquals("已保存 3 个账号", zh.menuAccountsSubtitleCount(3))
-        assertEquals("登录「统一身份认证」需要短信验证码", zh.mfaSummary("统一身份认证"))
+        assertEquals("已切换到 甲", zh.toastAccountSwitched("甲"))
 
         AppLocale.overrideForTest(ResolvedLanguage.EN)
         val en = AccountStrings.current
@@ -32,7 +32,7 @@ class AccountL10nTest {
         assertEquals("Saved Accounts (3)", en.savedAccountsHeader(3))
         assertEquals("1 saved account", en.menuAccountsSubtitleCount(1))
         assertEquals("3 saved accounts", en.menuAccountsSubtitleCount(3))
-        assertEquals("Signing in to \"CAS\" requires an SMS verification code", en.mfaSummary("CAS"))
+        assertEquals("Switched to A", en.toastAccountSwitched("A"))
     }
 
     @Test
