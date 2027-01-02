@@ -6,7 +6,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -37,10 +36,8 @@ import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.LocalTabRoot
 import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.ReportScrollPosition
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.feedback.EmptyState
-import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.ReorderRows
 import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
@@ -254,12 +251,8 @@ private fun FavoriteSeatList(
     row: @Composable (FavoriteSeat) -> Unit,
 ) {
     val strings = LibraryStrings.current
-    val state = rememberLazyListState()
-    ReportScrollPosition(state)
-    LazyColumn(
-        state = state,
-        modifier = Modifier.fillMaxSize().overScrollVertical(),
-        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 6.dp, bottom = 16.dp + bottomInset)),
+    PageList(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 6.dp, bottom = 16.dp + bottomInset),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (seats.isEmpty()) item {
