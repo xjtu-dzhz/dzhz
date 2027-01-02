@@ -16,7 +16,7 @@ import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
 
-/** 留给年底的自己的一句话：一年一句，写好后到 12 月 26 日在年度手账里才看得到。跟着账号走，随存档和同步带走。 */
+/** 留给年底的自己的一句话：一年一句，写好后到 12 月 26 日在年度札记里才看得到。跟着账号走，随存档和同步带走。 */
 internal object YearNote {
     const val MAX_LENGTH = 200
 
@@ -33,7 +33,7 @@ internal fun YearNoteDialog(show: Boolean, year: Int, onDismiss: () -> Unit, onS
     RoundDialog(
         show = show,
         title = "给年底的自己留句话",
-        summary = "存好后先收起来，12 月 26 日在 $year 年度手账里打开。会随存档和同步一起保存，存档没有加密",
+        summary = "存好后先收起来，12 月 26 日在 $year 年度札记里打开。会随存档和同步一起保存，存档没有加密",
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {

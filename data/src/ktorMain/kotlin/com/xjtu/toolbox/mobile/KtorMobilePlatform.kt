@@ -85,6 +85,7 @@ import com.xjtu.toolbox.schedule.SystemCalendarWriter
 import com.xjtu.toolbox.settings.CalendarReadHost
 import com.xjtu.toolbox.settings.DynamicScheduleControls
 import com.xjtu.toolbox.settings.IcsPicker
+import com.xjtu.toolbox.settings.mobileBackgroundCheckKinds
 import com.xjtu.toolbox.sports.MobileSportsRunController
 import com.xjtu.toolbox.sports.SportsRunThemeColors
 import com.xjtu.toolbox.zyxf.ZyxfBrowseHost
@@ -290,10 +291,10 @@ internal interface KtorReportBridge {
     suspend fun loadInstallDate(): LocalDate?
     suspend fun loadLogoDataUri(): String?
 
-    /** 生成过的手账存在哪，按账号分开。不能放在系统会清的缓存目录里。 */
+    /** 生成过的札记存在哪，按账号分开。不能放在系统会清的缓存目录里。 */
     fun files(accountId: String): ReportFiles
 
-    /** 手账页的网页、背景音乐和截图。 */
+    /** 札记页的网页、背景音乐和截图。 */
     fun createHost(env: TermReportEnv, logo: () -> String?, isCurrent: () -> Boolean): TermReportHost
 }
 
@@ -347,6 +348,8 @@ internal interface KtorScheduleNotificationsHandle {
 
 internal interface KtorCampusSwitchesHandle {
     val switches: StateFlow<Set<ReminderKind>?>
+    /** 这一端查得了的几项，查不了的不列出来。 */
+    val supported: List<ReminderKind> get() = mobileBackgroundCheckKinds
     suspend fun reconcile(kind: ReminderKind? = null, enabled: Boolean? = null)
 }
 
@@ -358,6 +361,10 @@ internal interface KtorNoticeDeliveryHandle {
     suspend fun schedule(report: Boolean)
     fun apply(enabled: Boolean)
     suspend fun requestPermission(result: (Boolean) -> Unit)
+    /** 系统没给通知权限时为 false，提醒开着也收不到；由系统页面自己说明的端一直是 true。 */
+    suspend fun allowed(): Boolean = true
+    /** 申请权限；拒绝过的打开系统设置。 */
+    suspend fun fixPermission() {}
     fun subscribe(kind: CommunityActivityKind, enabled: Boolean)
     fun handleIntent(text: String, open: (AppRoute) -> Unit, forwardToAgent: (AgentForward) -> Unit): Boolean
     /** 按关注的来源查一次新通知。结果写进 [watchState]，首页从那里读。 */

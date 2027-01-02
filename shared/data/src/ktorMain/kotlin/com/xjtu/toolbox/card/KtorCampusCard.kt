@@ -32,7 +32,9 @@ class KtorCampusCard private constructor(
         owner: String?,
         summarizeToday: (List<Transaction>, LocalDate) -> TodaySpendSummary?,
         onWidgetUpdated: () -> Unit = {},
-    ) : this(accounts, epoch, KtorCardMemory(accounts, epoch, owner, summarizeToday, onWidgetUpdated))
+        /** 每记下一次余额或流水时调，流水没一起取到是 null。 */
+        onRead: (Double, List<Transaction>?) -> Unit = { _, _ -> },
+    ) : this(accounts, epoch, KtorCardMemory(accounts, epoch, owner, summarizeToday, onWidgetUpdated, onRead))
 
     val snapshotFlow: StateFlow<CampusCardSnapshot?> get() = store.snapshots
 
@@ -67,6 +69,7 @@ private class KtorCardMemory(
     private val owner: String?,
     private val summarizeToday: (List<Transaction>, LocalDate) -> TodaySpendSummary?,
     private val onWidgetUpdated: () -> Unit,
+    private val onRead: (Double, List<Transaction>?) -> Unit,
 ) : CampusCardStore {
     /** 和安卓存在同名的一份里：随同步和存档走，删账号时一起清掉。 */
     private val disk = owner?.let { keyValueStore("campus_card_data_cache" + AccountContext.suffixFor(it)) }
@@ -122,6 +125,7 @@ private class KtorCardMemory(
         if (previous == null || !sameBalance(previous.cardInfo, card)) ledgerAt = null
         hold(previous?.copy(cardInfo = card, savedAt = at) ?: CampusCardSnapshot(cardInfo = card, savedAt = at))
         updateWidget(card, at, null)
+        runCatching { onRead(card.balance, null) }
     }
 
     /** 旧区间只把已存的流水往前接长，不改余额、版本和新鲜度。 */
@@ -163,6 +167,7 @@ private class KtorCardMemory(
     }
 
     private fun updateSpending(transactions: List<Transaction>, from: LocalDate, to: LocalDate) {
+        cached.value?.let { runCatching { onRead(it.cardInfo.balance, transactions) } }
         val account = owner ?: return
         val today = campusDateTimeOf(Clock.System.now().toEpochMilliseconds()).date
         if (today !in from..to || !validOwner(account)) return
@@ -302,6 +307,7 @@ private class KtorCardMemory(
                     .withTransactions(transactions.toList(), from, to),
             )
             updateWidget(card, at, transactions.takeIf { today in from..to })
+            runCatching { onRead(card.balance, transactions) }
         }
     }
 

@@ -49,7 +49,7 @@ internal fun clearReportArchives(account: String) {
     cleanup.finish()
 }
 
-/** 学期手账和年度手账各存一份，年度的放在 `year` 那一层。 */
+/** 学期札记和年度札记各存一份，年度的放在 `year` 那一层。 */
 internal fun phoneReportFiles(account: String): ReportFiles =
     PhoneReportFiles(reportStore(TERM_REPORTS, account)) { PhoneReportFiles(reportStore(YEAR_REPORTS, account)) { error("没有更下一层") } } // l10n-ignore
 

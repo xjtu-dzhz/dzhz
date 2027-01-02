@@ -2,7 +2,7 @@
 
 package com.xjtu.toolbox.campus
 
-import com.xjtu.toolbox.emptyroom.MemoryRoomStore
+import com.xjtu.toolbox.emptyroom.KeyValueRoomStore
 import com.xjtu.toolbox.emptyroom.AppEmptyRoomSource
 import com.xjtu.toolbox.venue.AppVenueSource
 import com.xjtu.toolbox.coupon.CouponApi
@@ -112,12 +112,12 @@ fun IosCampusSession.activities(): SsActivitySource = SsActivityApi(campus.chann
  * [requeryBooking]：收纳里有座位待办时，刷新后现查一次预约，签过到的马上消失。
  */
 fun IosCampusSession.schoolInbox(silent: Boolean, online: () -> Boolean, requeryBooking: (suspend () -> Unit)? = null): InboxSource =
-    accounts.schoolInbox(epoch, accountId, silent, online, requeryBooking)
+    accounts.schoolInbox(epoch, accountId, silent, online, requeryLibraryBooking = requeryBooking)
 
 /** 空闲教室的三档：公开课表、实时占用、直接查教务。后两档用到时才登录。 */
 fun IosCampusSession.emptyRooms(interactive: Boolean = true): EmptyRoomSource = AppEmptyRoomSource(
     timetable = iosPublicRooms,
-    store = MemoryRoomStore(),
+    store = KeyValueRoomStore(),
     openLive = { campus.classroomChannel(interactive) },
     openJwxt = { campus.channel(LoginType.JWXT, interactive) },
 )
@@ -125,7 +125,7 @@ fun IosCampusSession.emptyRooms(interactive: Boolean = true): EmptyRoomSource = 
 // ── 公开的，没有登录信息 ──
 
 /** 公开的当天教室课表，整个 App 共用一份，进出页面不重复下载。 */
-val iosPublicRooms: EmptyRoomSource by lazy { publicRoomSource(IosPublicHttp.client) }
+val iosPublicRooms: EmptyRoomSource by lazy { publicRoomSource(IosPublicHttp.client, KeyValueRoomStore()) }
 
 val iosBus: BusSource by lazy { BusApi(IosPublicHttp.client) }
 

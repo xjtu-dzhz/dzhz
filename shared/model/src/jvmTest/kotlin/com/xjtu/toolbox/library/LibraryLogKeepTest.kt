@@ -15,7 +15,7 @@ class LibraryLogKeepTest {
     @AfterTest fun tearDown() { keyValueStoreRootOverride = previous }
 
     @Test
-    fun `次年底重算年度手账时，前一年年初的预约和状态还在`() {
+    fun `次年底重算年度札记时，前一年年初的预约和状态还在`() {
         val day = 24L * 3600 * 1000
         val january = 1_799_200_000_000L // 2027-01
         val nextDecember = january + 700 * day

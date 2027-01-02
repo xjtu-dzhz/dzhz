@@ -350,7 +350,7 @@ fun hourlyMeals(transactions: List<Transaction>): List<Int> {
     return out.toList()
 }
 
-/** 三顿正餐的钟点。15、16 点是下午茶不算正餐，22 点到凌晨 4 点是夜宵。校园卡页和年度手账分顿都用这一份。 */
+/** 三顿正餐的钟点。15、16 点是下午茶不算正餐，22 点到凌晨 4 点是夜宵。校园卡页和年度札记分顿都用这一份。 */
 val MEAL_HOURS = linkedMapOf("早餐" to 5..10, "午餐" to 11..14, "晚餐" to 17..21) // l10n-ignore
 
 fun mealSlotOf(hour: Int): String? =
@@ -409,7 +409,7 @@ fun analyzeMealTimes(transactions: List<Transaction>): Pair<Map<String, MealTime
     return mealStats to activeCampusDays
 }
 
-/** 吃了几顿：同一天同一顿的几笔算一顿，和 [analyzeMealTimes] 一个数。两份手账和干饭账单说「几顿」都用它。 */
+/** 吃了几顿：同一天同一顿的几笔算一顿，和 [analyzeMealTimes] 一个数。两份札记和干饭账单说「几顿」都用它。 */
 fun countMeals(transactions: List<Transaction>): Int = analyzeMealTimes(transactions).first.values.sumOf { it.count }
 
 /** 各处去过几次：同一天同一顿在同一处刷几次卡，只算去了一次。[place] 给 null 的不算。 */

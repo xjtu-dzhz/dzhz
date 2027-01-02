@@ -48,11 +48,12 @@ private class CampusCardCacheStore(private val context: Context) : CampusCardSto
         // 历史区间不能覆盖近期流水，也不能用来计算今日消费或近 30 天日均（#1027）。
         if (!coversCurrentCardPeriod(to)) return CampusCardCache.extendBack(context, transactions, from, to, accountId)
         val prefs = CampusCardCache.cardPrefs(context, accountId)
+        // 这次可能只取了最近几天，日均要拿合好的那份算
+        val all = CampusCardCache.save(context, card, transactions, from, to, accountId)?.transactions ?: transactions
         prefs.edit()
             .putTodaySummary(todaySummaryOf(transactions))
-            .putDailyRate(dailySpendRate(transactions))
+            .putDailyRate(dailySpendRate(all))
             .putMealLog(prefs, card?.balance ?: prefs.getFloat("card_balance_cache", 0f).toDouble(), transactions)
             .apply()
-        CampusCardCache.save(context, card, transactions, from, to, accountId)
     }
 }

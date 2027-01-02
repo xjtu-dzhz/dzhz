@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.card.CampusCardSnapshot
+import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.card.Transaction
+import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
@@ -124,19 +127,20 @@ class MealStoryTest {
         assertTrue("才吃熟" in line(CanteenShare("康桥苑", 4, 20), null))
     }
 
+    /** 校园卡存着的那份够长就直接用，只到年中的不能当成整年。 */
     @Test
-    fun `整年的流水拉齐了才算数`() {
-        val end = LocalDate(2026, 12, 26)
-        assertTrue(YearCardCache("2026-12-25", emptyList()).covers(end))
-        assertFalse(YearCardCache("2026-09-01", emptyList()).covers(end), "后面几个月还没拉")
-    }
-
-    @Test
-    fun `调到年底看过一眼，流水还从最后一笔接着补`() {
-        val june = listOf(tx("2027-06-04 12:00:00", "康桥苑"))
-        assertEquals(LocalDate(2027, 5, 28), YearCardCache("2027-12-25", june).resumeFrom(2027))
-        assertEquals(LocalDate(2027, 5, 25), YearCardCache("2027-06-01", june).resumeFrom(2027))
-        assertEquals(LocalDate(2027, 1, 1), YearCardCache("2027-12-25", emptyList()).resumeFrom(2027))
+    fun `流水先用存着的，没齐不当成齐了`() = runBlocking {
+        val env = FakeTermReportEnv(
+            card = CampusCardSnapshot(
+                CardInfo(), listOf(tx("2027-06-04 12:00:00", "康桥苑"), tx("2027-02-03 12:00:00", "朗园"), tx("2026-12-30 12:00:00", "梧桐苑")),
+                "2026-09-01", "2027-06-04", transactionsComplete = true,
+            ),
+        )
+        assertEquals(listOf("朗园"), termCardTransactions(env, "a", "2026-2027-1", LocalDate(2027, 1, 1), LocalDate(2027, 3, 1))?.map { it.merchant })
+        assertNull(termCardTransactions(env, "a", "2026-2027-2", LocalDate(2027, 3, 1), LocalDate(2027, 7, 4)))
+        assertFalse(yearCardComplete(env, "a", 2027, LocalDate(2027, 6, 4)), "存的那天还没过完，晚上的可能没有")
+        assertEquals(2, yearCardTransactions(env, "a", 2027, LocalDate(2027, 6, 1))?.size, "去年的不算")
+        assertFalse(yearCardComplete(env, "a", 2027, LocalDate(2027, 12, 26)))
     }
 
     @Test
@@ -175,18 +179,18 @@ class MealStoryTest {
     }
 
     @Test
-    fun `学期手账用学期的叫法，猜过食堂就不再列一遍最常去`() {
+    fun `学期札记用学期的叫法，猜过食堂就不再列一遍最常去`() {
         val html = demoTermReport().toHtml()
         assertTrue("这学期，<br>你在哪儿吃得最多？" in html && "前半学期常去梧桐苑，后半学期常去南洋餐厅" in html)
         assertFalse("上半年" in html || "下半年" in html)
         val meals = html.substringAfter("data-toc=\"吃饭\"").substringBefore("</section>")
         assertTrue("一般 <em>12:11</em>" in meals)
         assertFalse("最常去" in meals)
-        assertTrue(".gs-o{" in html && ".rc{" in html && ".cp-f{" in html, "这几页的样式学期手账也要有")
+        assertTrue(".gs-o{" in html && ".rc{" in html && ".cp-f{" in html, "这几页的样式学期札记也要有")
     }
 
     @Test
-    fun `学期手账的末页按开学那年写干支`() {
+    fun `学期札记的末页按开学那年写干支`() {
         val autumn = demoTermReport()
         assertTrue("二〇二五年秋　岁在乙巳" in autumn.toHtml(), "放寒假时还没过年")
         val spring = autumn.copy(term = autumn.term.copy(code = "2025-2026-2", start = "2026-03-02", end = "2026-07-12"))

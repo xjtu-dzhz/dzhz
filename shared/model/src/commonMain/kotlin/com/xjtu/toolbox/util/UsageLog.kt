@@ -15,7 +15,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 
 /**
- * 手账用的按天记录，按账号分开存在本机，随存档和用户自己的 WebDAV 同步走。
+ * 札记用的按天记录，按账号分开存在本机，随存档和用户自己的 WebDAV 同步走。
  *
  * 一份是一台设备一个月的一项记录，键为 `记录|设备|yyyy-MM`，值为 `日 → 项 → 数`。
  * 每台设备只写自己的那几份，同步时不会互相覆盖，用的时候几台加在一起。
@@ -42,7 +42,7 @@ object UsageLog {
     /** 每晚几点放下手机，见 [PhoneRest]。 */
     const val PHONE_OFF = "phone_off"
 
-    // 年度手账到次年 12 月 25 日还能重算，要用到前一年 1 月的记录
+    // 年度札记到次年 12 月 25 日还能重算，要用到前一年 1 月的记录
     const val KEEP_DAYS = 760
 
     private const val STORE = "usage_log"
@@ -112,7 +112,7 @@ object UsageLog {
     /** [from]..[to] 之间有记录的天数，不分是哪一项。 */
     fun recordedDays(from: LocalDate, to: LocalDate, account: String): Int = rows(null, from, to, account).distinctBy { it.date }.size
 
-    /** [account] 今天和以前的手账记录全部清掉，包括分设备之前的计数和场馆预约，明天起重新记。写不进去会抛。 */
+    /** [account] 今天和以前的札记记录全部清掉，包括分设备之前的计数和场馆预约，明天起重新记。写不进去会抛。 */
     fun clear(account: String) = synchronizedBlock(lock) {
         store(account).putStringDurably(CLEARED + deviceId(), JournalClock.today().toString())
         recentStore(account).clear()

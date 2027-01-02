@@ -164,7 +164,7 @@ object StudySeatStore {
     fun current(account: String? = AccountContext.activeAccountId, now: LocalDateTime = nowOnCampus()): StudySeat? =
         synchronizedBlock(lock) { read(account) }?.takeIf { StudySeatRules.isCurrent(it, now) }
 
-    /** 标记（换一间就直接替换），坐过哪间另记进手账。 */
+    /** 标记（换一间就直接替换），坐过哪间另记进札记。 */
     fun mark(seat: StudySeat, account: String? = AccountContext.activeAccountId) {
         update(account) { seat }
         UsageLog.add(UsageLog.STUDY_ROOMS, seat.room, date = LocalDate.parse(seat.date), account = account)

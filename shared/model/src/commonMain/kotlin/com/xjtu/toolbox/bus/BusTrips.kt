@@ -146,7 +146,7 @@ object BusTrips {
     private const val REPEATS = "repeats"
     private const val CHECKED = "checked"
     private const val AHEAD = "ahead"
-    /** 年度手账要数坐过几趟；重复班次逐天的改动也留这么久，取消过的、停开的不能又冒出来。 */
+    /** 年度札记要数坐过几趟；重复班次逐天的改动也留这么久，取消过的、停开的不能又冒出来。 */
 
     /** 每条重复往后找多久的下一班，要长过一个假期。 */
     private const val LIST_DAYS = 56

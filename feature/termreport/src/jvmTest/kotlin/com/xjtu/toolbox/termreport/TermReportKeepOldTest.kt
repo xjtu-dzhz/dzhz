@@ -36,7 +36,7 @@ class TermReportKeepOldTest {
     }
 
     @Test
-    fun `年度手账：登不上而跳过的算没取全，教务还没有成绩和个人档案没拉到的不算`() {
+    fun `年度札记：登不上而跳过的算没取全，教务还没有成绩和个人档案没拉到的不算`() {
         fun step(key: String, state: FillState) = FillStep(key, key, state)
         assertTrue(YearDataFill.incomplete(listOf(step(TermDataFill.CARD, FillState.SKIPPED))))
         assertTrue(YearDataFill.incomplete(listOf(step(TermDataFill.GRADES, FillState.FAILED))))

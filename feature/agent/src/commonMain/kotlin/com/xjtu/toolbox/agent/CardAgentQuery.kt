@@ -1,8 +1,9 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.l10n.AgentStrings
 import com.xjtu.toolbox.card.CampusCardSource
-import com.xjtu.toolbox.card.allTransactions
+import com.xjtu.toolbox.card.ledger
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.async
@@ -12,7 +13,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.serialization.json.JsonObject
 
-/** 仅用卡面和分页读接口。独立的工具缓存不改变首页最近流水的范围。 */
+/** 余额现查，流水先用本机存着的。 */
 object CardAgentQuery {
     private const val CACHE = "agent_card"
 
@@ -25,6 +26,7 @@ object CardAgentQuery {
         current: () -> Boolean = { true }, today: LocalDate = todayOnCampus(),
     ): ScheduleAgentResult {
         val days = requestedDays?.coerceIn(1, 180)
+        val account = AccountContext.activeAccountId
         val scope = "v1:${days ?: 0}:${days != null && detail}"
         return agentLiveQuery(
             current,
@@ -34,7 +36,7 @@ object CardAgentQuery {
                     val flow = days?.let { count ->
                         async {
                             try {
-                                Result.success(source.allTransactions(today.minus(count, DateTimeUnit.DAY), today, maxPages = 80, allowIncomplete = false))
+                                Result.success(source.ledger(today.minus(count, DateTimeUnit.DAY), today, account, today, current))
                             } catch (e: Exception) {
                                 e.rethrowIfTurnEnds()
                                 Result.failure(e)

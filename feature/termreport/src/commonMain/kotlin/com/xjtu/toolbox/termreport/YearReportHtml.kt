@@ -67,7 +67,7 @@ fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
     val safeCss = ":root{--safe-top:${topInsetPx.coerceAtLeast(64)}px;--safe-bottom:${bottomInsetPx.coerceAtLeast(44)}px}"
     return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>$year 年度手账</title><style>$safeCss$CSS$PAPER_CSS$MOMENT_CSS${ReportScene.CSS}</style></head>
+<title>$year 年度札记</title><style>$safeCss$CSS$PAPER_CSS$MOMENT_CSS${ReportScene.CSS}</style></head>
 <body class="paper">
 ${introHtml("这一年", year, "年", "", countFrom = year - 12)}
 <div class="pbar"><b id="pfill"></b></div>
@@ -78,7 +78,7 @@ ${introHtml("这一年", year, "年", "", countFrom = year - 12)}
 <script>$JS</script></body></html>"""
 }
 
-/** 封面：纸质年历手账扉页——顶栏印章、衬线大年份、12 个月刻度色标、日期与扉页题词。题词讲的是「岱宗」这个名字，也正好是新旧交替。 */
+/** 封面：纸质年历札记扉页——顶栏印章、衬线大年份、12 个月刻度色标、日期与扉页题词。题词讲的是「岱宗」这个名字，也正好是新旧交替。 */
 private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_TO, monthColor(1), null) {
     val yearsTag = installedOn?.takeIf { it.year < year }?.let { "用盒子的第 ${year - it.year + 1} 年" }
         ?: "西安交通大学"
@@ -481,8 +481,8 @@ private fun YearReport.nextYearSlide(): String? {
             c.graduatedThisYear(y) -> {
                 big("毕业快乐", 60)
                 body(
-                    if (c.postgraduate) "这是你读研的最后一本手账，愿往后的路顺顺当当"
-                    else "这是你本科的最后一本手账，以后不用再定早八的闹钟了"
+                    if (c.postgraduate) "这是你读研的最后一本札记，愿往后的路顺顺当当"
+                    else "这是你本科的最后一本札记，以后不用再定早八的闹钟了"
                 )
                 note("heart", "祝往后的日子三餐按时，常有好觉")
             }

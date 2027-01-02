@@ -16,7 +16,15 @@ data class AutoSyncState(
     val lastStatus: String = "",
     val pendingConfirmReason: String = "",
     val testedDest: String = "",
-)
+) {
+    /** 打开应用时该不该自动同步一次。选了「仅打开应用」的，来回切应用不必每次都同步。 */
+    fun isDueOnOpen(now: Long): Boolean {
+        if (!options.enabled || pausedAuth || now < nextRetryAtMs) return false
+        val minutes = options.intervalMinutes.let { if (it <= 0) 10 else it.coerceAtLeast(30) }
+        // 时钟往回拨过的话上次的时间在未来，按到期算
+        return lastAtMs !in 1..now || now - lastAtMs >= minutes * 60_000L
+    }
+}
 
 internal const val KEY_AUTO_SYNC_ENABLED = "auto_sync_enabled"
 internal const val KEY_AUTO_SYNC_INTERVAL_MINUTES = "auto_sync_interval_minutes"

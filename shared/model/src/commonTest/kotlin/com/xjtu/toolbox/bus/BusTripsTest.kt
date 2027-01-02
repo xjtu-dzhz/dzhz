@@ -78,7 +78,7 @@ class BusTripsTest {
     }
 
     @Test
-    fun `各账号分开存，年底手账要数的留着，再早的不留`() {
+    fun `各账号分开存，年底札记要数的留着，再早的不留`() {
         // 旧的只按官网确认过的时间清
         val now = Clock.System.now().toEpochMilliseconds()
         JournalClock.checked(now, now)

@@ -11,7 +11,7 @@ import kotlin.time.Clock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * 向官网问一次时间，给手账用。只取响应头；没问到就照旧，不重试。
+ * 向官网问一次时间，给札记用。只取响应头；没问到就照旧，不重试。
  * 手机时间差出一两年时证书会被当成过期，连不上，这时靠 [JournalClock] 里上次对好的那一刻。
  */
 suspend fun checkJournalClock() {

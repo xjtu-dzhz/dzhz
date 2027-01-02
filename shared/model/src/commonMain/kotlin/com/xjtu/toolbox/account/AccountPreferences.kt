@@ -20,7 +20,7 @@ object AccountPreferences {
         "notice_picks", "notification_sources", "widget_balance",
         // 自习座位、转专业记录、图书馆与作业记录
         "study_seat", "timed_reminders", "bus_trips", "personal", "home_care", "major_history", "library_log", "lms_due", "lms_submit_log",
-        // 手账要用的计数：小游戏时长、打开次数、资料下载、空教室查询
+        // 札记要用的计数：小游戏时长、打开次数、资料下载、空教室查询
         "game_playtime", "app_usage", "zyxf_usage", "room_queries", "usage_log", "usage_recent", "venue_log",
         // 留给年底的自己的一句话
         "year_note",
@@ -115,7 +115,7 @@ object AccountPreferences {
     /** 几个账号共用一份的存储，键名以账号结尾：图书馆的上次座位和校区、小岱按页面记的对话。 */
     private val keysEndWithAccount = listOf("library_favorites", "agent_page_sessions")
 
-    /** 键名以账号开头：手账「学校没有这块」的记录。 */
+    /** 键名以账号开头：札记「学校没有这块」的记录。 */
     private const val KEYS_START_WITH_ACCOUNT = "term_report_unavailable"
 
     /** 共用存储 [name] 里的 [key] 是不是这个账号的。 */

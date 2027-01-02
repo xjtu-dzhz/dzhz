@@ -31,7 +31,7 @@ import com.xjtu.toolbox.dzpz.TranscriptApi
 import com.xjtu.toolbox.dzpz.TranscriptSource
 import com.xjtu.toolbox.emptyroom.AppEmptyRoomSource
 import com.xjtu.toolbox.emptyroom.EmptyRoomSource
-import com.xjtu.toolbox.emptyroom.MemoryRoomStore
+import com.xjtu.toolbox.emptyroom.KeyValueRoomStore
 import com.xjtu.toolbox.iclassface.AppIclassfaceSource
 import com.xjtu.toolbox.iclassface.IclassfaceSource
 import com.xjtu.toolbox.jiaocai.AppJiaocaiSource
@@ -253,7 +253,7 @@ internal fun KtorAccounts.emptyRooms(
     interactive: Boolean = true,
 ): EmptyRoomSource = AppEmptyRoomSource(
     timetable = publicRooms,
-    store = MemoryRoomStore(),
+    store = KeyValueRoomStore(),
     openLive = { classroomSiteChannel(epoch, interactive) },
     openJwxt = { siteChannel(epoch, LoginType.JWXT, interactive) },
 )

@@ -486,6 +486,7 @@ internal class KtorWorkspace(
             owner = if (demo != null || isGuest) null else accountId,
             summarizeToday = ::todaySummaryOf,
             onWidgetUpdated = { if (!isGuest) platform.refreshWidgets("card") },
+            onRead = { balance, transactions -> com.xjtu.toolbox.home.noteMeals(accountId, balance, transactions) },
         )
     }
 

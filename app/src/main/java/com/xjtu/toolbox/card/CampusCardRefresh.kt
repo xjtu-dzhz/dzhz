@@ -6,6 +6,7 @@ import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.widget.CampusCardWidgetUpdater
 import com.xjtu.toolbox.dev.DemoOptions
+import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -14,6 +15,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.minus
 
 private val refreshLock = Mutex()
 
@@ -101,9 +104,16 @@ suspend fun refreshCampusCardCache(
             }
 
             val api = CampusCardApi(site)
+            val today = todayOnCampus()
+            var since = today
             val (info, recentTx) = fetchCardUpdate(
                 card = { api.getCardInfo() },
-                transactions = { api.getTransactions(page = 1, pageSize = 50).second },
+                transactions = {
+                    // 接到存着的为止：周报、交友这些只读存着的，不进校园卡页也要跟得上
+                    AppCampusCardSource(site, appCampusCardStore(appContext))
+                        .fetchLedger(today.minus(29, DateTimeUnit.DAY), today, accountId)
+                        .let { (fetched, from) -> fetched.also { since = from } }
+                },
             )
             var published = false
             DemoOptions.publishIfCurrent(generation) {
@@ -119,6 +129,7 @@ suspend fun refreshCampusCardCache(
                     editor.putTodaySummary(todaySummaryOf(recentTx)).putDailyRate(dailySpendRate(recentTx))
                 }
                 editor.apply()
+                if (recentTx != null) CampusCardCache.save(appContext, info, recentTx, since, today, accountId)
                 if (recentTx != null) runCatching {
                     com.xjtu.toolbox.notification.ReminderChecks(
                         com.xjtu.toolbox.notification.AndroidReminderHost(appContext),

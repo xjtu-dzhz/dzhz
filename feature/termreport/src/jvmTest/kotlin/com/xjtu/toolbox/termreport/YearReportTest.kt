@@ -28,7 +28,7 @@ class YearReportTest {
     }
 
     @Test
-    fun `关了使用记录就看不了年度手账，也不提醒`() {
+    fun `关了使用记录就看不了年度札记，也不提醒`() {
         val previous = keyValueStoreRootOverride
         keyValueStoreRootOverride = Files.createTempDirectory("year-reminder-").toFile()
         try {

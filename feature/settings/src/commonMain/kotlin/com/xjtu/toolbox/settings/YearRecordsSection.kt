@@ -30,7 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 
-/** 年度手账要用的使用记录：默认开着，能关能清。 */
+/** 年度札记要用的使用记录：默认开着，能关能清。 */
 @Composable
 internal fun YearRecordsSection(account: String, store: SettingsStore) {
     val strings = SettingsStrings.current
