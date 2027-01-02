@@ -139,7 +139,6 @@ function setup({ readSession = () => '', configCookieSync, onRunJavaScript, getU
     publishAgentAlarm: async () => '',
     capturePageSnapshot: async () => '',
     MicrophonePermission: class {},
-    DeviceVerification: class { cancel() {} },
     ScheduleNotice: class { reset() {} },
     cleanShareCache: async () => {},
     BackgroundTransfer: class { active = false; clear() {} },

@@ -39,14 +39,14 @@ class SsProfileApiJvmTest {
         val loginUrl = XJTULogin.LOGIN_URL
         for (url in listOf(loginUrl, WebVpnUtil.getVpnUrl(loginUrl))) {
             val site = SsSession().answering { Reply(landing = url) }
-            assertFailsWith<AuthExpiredException> { SsProfileApi(site).load(listOf(SsProfileApi.Part.BASE)) }
+            assertFailsWith<AuthExpiredException> { SsProfileApi(site).load() }
         }
     }
 
     @Test
     fun upstreamHttpFailureRemainsAReadFailure() = runBlocking<Unit> {
         val site = SsSession().answering { Reply(status = 503) }
-        val failure = assertFailsWith<IOException> { SsProfileApi(site).load(listOf(SsProfileApi.Part.BASE)) }
+        val failure = assertFailsWith<IOException> { SsProfileApi(site).load() }
         assertEquals(IOException::class, failure::class)
     }
 
@@ -55,9 +55,9 @@ class SsProfileApiJvmTest {
         val site = signedInSite()
         site.answering { url -> if (site.logins.isEmpty()) Reply(landing = XJTULogin.LOGIN_URL) else school(url) }
 
-        val loaded = SsProfileApi(site).load(listOf(SsProfileApi.Part.BASE))
+        val loaded = SsProfileApi(site).load()
 
-        assertEquals(listOf(listOf(SsProfileApi.Field("XM", "姓名", "测试同学"))), loaded[SsProfileApi.Part.BASE])
+        assertEquals(listOf("姓名" to "测试同学"), loaded?.fields?.map { it.caption to it.value })
         assertEquals(listOf(false), site.logins)
     }
 
@@ -74,17 +74,27 @@ class SsProfileApiJvmTest {
     }
 
     @Test
-    fun `学校拒绝个别栏目时跳过该栏，不重新登录`() = runBlocking<Unit> {
+    fun `只请求基本信息，返回里不收的栏目丢掉`() = runBlocking<Unit> {
+        val asked = mutableListOf<String>()
         val site = signedInSite()
-        site.answering { url -> if ("getStuFamilyInfo" in url.encodedPath) Reply(status = 403) else school(url) }
+        site.answering { url -> asked += url.encodedPath; school(url) }
 
-        val loaded = SsProfileApi(site).load(listOf(SsProfileApi.Part.BASE, SsProfileApi.Part.FAMILY))
+        val loaded = SsProfileApi(site).load()
 
-        assertEquals(setOf(SsProfileApi.Part.BASE), loaded.keys)
+        assertEquals(listOf("姓名"), loaded?.fields?.map { it.caption })
+        assertEquals(emptyList(), asked.filter { "getStuFamilyInfo" in it || "getStuExtendInfo" in it })
+    }
+
+    @Test
+    fun `学校拒绝读取时不重新登录`() = runBlocking<Unit> {
+        val site = signedInSite()
+        site.answering { url -> if ("getStuBaseInfo" in url.encodedPath) Reply(status = 403) else school(url) }
+
+        assertFailsWith<IOException> { SsProfileApi(site).load() }
         assertEquals(emptyList(), site.logins)
     }
 
-    /** 学工系统正常时的应答：一个学生角色，基本信息只有姓名。 */
+    /** 学工系统正常时的应答：一个学生角色，基本信息有姓名和证件号。 */
     private fun school(url: HttpUrl): Reply {
         val path = url.encodedPath
         return Reply(
@@ -94,10 +104,10 @@ class SsProfileApiJvmTest {
                 "changeAppRole" in path -> """{"success":"true"}"""
                 "setXgCommonAppRole" in path -> """{"returnCode":"#E000000000000"}"""
                 "getStuFieldSet" in path -> """{"data":{}}"""
-                "getStuBaseInfo" in path -> """{"data":{"XM":"测试同学"}}"""
+                "getStuBaseInfo" in path -> """{"data":{"XM":"测试同学","SFZJH":"610100200001011234"}}"""
                 else -> """{"models":[
-                    {"name":"bjxsjbxxbd","controls":[{"name":"XM","caption":"姓名"}]},
-                    {"name":"xsjtcybd","controls":[{"name":"CYXM","caption":"姓名"}]}]}"""
+                    {"name":"bjxsjbxxbd","controls":[{"name":"XM","caption":"姓名"},
+                    {"name":"SFZJH","caption":"身份证件号"}]}]}"""
             },
         )
     }

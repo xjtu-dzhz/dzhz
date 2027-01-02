@@ -12,6 +12,14 @@
 - 推送 `feat/harmony` 与 `feat/harmony/**` 分支、发版调用（`workflow_call`）或 `build_mode=release` 的运行才会同时产出 Release HAP 和 AppGallery App Pack。
 - 也可手动运行。GitHub 只允许手动运行默认分支 `main` 上已有的工作流。
 
+### 依赖缓存
+
+Kotlin 插件、编译器和 LLVM 只发布在 CPF Maven，GitHub 的运行机经常连不上它。依赖因此存在 `dev` 的缓存里，提给 `dev` 的 PR 直接读取，不再下载：
+
+- 决定依赖版本的文件在 `dev` 上变化时，由 [HarmonyOS Dependency Cache](../.github/workflows/harmonyos-cache.yml) 完整编译一次并存好。
+- PR 只读这些缓存，不保存体积大的几份，否则很快占满仓库 10 GB 的额度，把别的缓存挤掉。修改了依赖版本的 PR 仍需下载变化的部分。
+- 鸿蒙打包因 `maven.eazytec-cloud.com` 超时或找不到 `2.4.21-0.1.0` 的插件而失败，说明缓存已失效或还没存好。在 `dev` 上手动运行一次 HarmonyOS Packaging，`build_mode` 选 `debug`，成功后重跑 PR。
+
 在成功的运行页面下载名称含 `arm64-v8a-unsigned` 的产物。解压后的 `source.txt` 记录提交、运行链接、架构、签名状态，以及 `build_type` 与 `hvigor_mode`（`debug` / `release`），用于区分包类型。
 
 手动或推送触发的运行，还可以用脚本下载并校验。脚本核对提交、运行编号、SHA-256 和原生库标识，通过后写入 `harmony/build/actions/<运行编号>/`，已存在时拒绝覆盖。需要已登录的 GitHub CLI、Python 3、Bash 和 GNU coreutils，不需要鸿蒙 SDK：

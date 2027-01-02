@@ -35,7 +35,6 @@ import { ForegroundNearLink } from './NearLink'
 import { CameraPreview } from './CameraPreview'
 import { ForegroundFix } from './ForegroundFix'
 import { MicrophonePermission } from './MicrophonePermission'
-import { DeviceVerification } from './DeviceVerification'
 import { RingerModeWatcher, TouchExplorationWatcher, deviceOperation, publishSystemLanguage } from './Device'
 import { hasPendingLaunch, observeLaunch, deliverLaunch } from '../entryability/Launch'
 import { cleanShareCache, fileOperation } from './Files'
@@ -266,7 +265,6 @@ struct Index {
   private network: NetworkWatcher = new NetworkWatcher()
   private agentLease: TransientLease = new TransientLease()
   private microphone: MicrophonePermission = new MicrophonePermission()
-  private verification: DeviceVerification = new DeviceVerification()
   private scheduleNotice: ScheduleNotice = new ScheduleNotice()
   private controllerReady: boolean = false
   private subscription?: HostSubscription
@@ -1300,7 +1298,6 @@ struct Index {
     this.cameraPreview.cancel()
     this.fix.cancel()
     this.speech.cancel()
-    this.verification.cancel()
     const subscription = this.subscription
     if (!subscription) return
     this.subscription = undefined
@@ -1802,7 +1799,6 @@ struct Index {
           this.cameraPreview.cancel(id)
           this.fix.cancel(id)
           this.speech.cancel(id)
-          this.verification.cancel(id)
           this.exports.delete(id)
           this.foregroundWaiters.get(id)?.(false)
           this.foregroundWaiters.delete(id)
@@ -1860,13 +1856,6 @@ struct Index {
             response = await this.fix.read(this.context(), command.id, Number(command.value))
             if (owner !== this.subscription || !this.pageVisible || !this.controllerReady) response = ''
           }
-          break
-        }
-        case 'verifyDevice': {
-          const owner = this.subscription
-          response = owner && this.pageVisible && this.controllerReady
-            ? await this.verification.verify(command.id, command.value) : 'denied'
-          if (owner !== this.subscription || !this.pageVisible) response = 'denied'
           break
         }
         case 'marketCheck':
@@ -2466,7 +2455,6 @@ struct Index {
       this.nearLink.stop()
       this.cameraPreview.cancel()
       this.fix.cancel()
-      this.verification.cancel()
     }
     if (!this.pageVisible && this.controllerReady) this.controller?.onPageHide()
   }
