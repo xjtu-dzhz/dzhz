@@ -95,13 +95,22 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         onLoaded = { systemCalendarEvents = it; calendarRevision++ },
         onError = { Log.w(TAG, "system calendar read failed: ${it.message}") },
     )
-    var textbooks by mutableStateOf<List<TextbookItem>>(emptyList()); private set
-    var textbooksLoading by mutableStateOf(false); private set
-    var textbooksError by mutableStateOf<String?>(null); private set
-    var textbooksLoaded by mutableStateOf(false); private set
-    var textbooksRefreshing by mutableStateOf(false); private set
-    /** 后台加载（课程详情顺带取教材）的失败原因，和教材页自己的 [textbooksError] 分开。 */
-    var textbooksBackgroundError by mutableStateOf<String?>(null); private set
+    /** 拆出去的几块从这里读学期、账号和会话。 */
+    private val shared = object : ScheduleScope {
+        override val host get() = this@ScheduleViewModel.host
+        override val jobs get() = viewModelScope
+        override val cache get() = this@ScheduleViewModel.cache
+        override val accountId get() = this@ScheduleViewModel.accountId
+        override val studentId get() = this@ScheduleViewModel.studentId
+        override val source get() = activeSource
+        override val term get() = selectedTermCode
+        override val courses get() = this@ScheduleViewModel.courses
+        override val startOfTerm get() = this@ScheduleViewModel.startOfTerm
+        override fun editableWeeks() = this@ScheduleViewModel.editableWeeks()
+        override fun captureSession() = captureScheduleSession()
+        override suspend fun send(event: ScheduleEvent) = eventChannel.send(event)
+    }
+    val books = ScheduleTextbooks(shared)
     private var examsRefreshing = false
     var isLoading by mutableStateOf(true); private set
     /** 所选学期的课表已经上过屏，空课表也算。只看 [courses] 空不空的话，没课的学期每次重新加载都会闪一下骨架屏。 */
@@ -461,12 +470,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         homeworkDue = emptyList()
         addScheduleDraft = CustomCourseDraft()
         pendingSave = null
-        textbooks = emptyList()
-        textbooksLoaded = false
-        textbooksLoading = false
-        textbooksRefreshing = false
-        textbooksError = null
-        textbooksBackgroundError = null
+        books.reset()
         termList = emptyList()
         selectedTermCode = ""
         termWeeks = 0
@@ -724,8 +728,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         courses = emptyList()
         customCourses = emptyList()
         exams = emptyList()
-        textbooksLoaded = false
-        textbooks = emptyList()
+        books.clearTerm()
         startOfTerm = null
         termWeeks = 0
         currentWeek = 1
@@ -1181,94 +1184,6 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 else eventChannel.send(ScheduleEvent.Message(FriendlyError.of(e, ScheduleStrings.current.actionRefreshExams)))
             } finally {
                 examsRefreshing = false
-            }
-        }
-    }
-
-    // ── 教材 ──
-
-    /**
-     * 学期栏需要教材、还没加载过时拉一次。[requireApi] 为 true 时等教务会话就绪再拉（会话晚到会随 [source] 变化补上）；
-     * 用户点进学期栏时传 false，没登录就直接给出「尚未登录」的提示。
-     */
-    fun ensureTextbooks(requireApi: Boolean = true) {
-        if (requireApi && activeSource == null) return
-        if (textbooksLoaded || textbooksLoading || selectedTermCode.isEmpty()) return
-        textbooksError = null
-        loadTextbooks(selectedTermCode)
-    }
-
-    /** 课程详情面板顺带取教材：没人在等，失败不抢导航。 */
-    fun requestTextbooksInBackground() {
-        if (!textbooksLoaded && selectedTermCode.isNotEmpty()) loadTextbooks(selectedTermCode, background = true)
-    }
-
-    fun reloadTextbooks() {
-        if (selectedTermCode.isNotEmpty()) loadTextbooks(selectedTermCode)
-    }
-
-    /**
-     * [background] 说的是有没有人在等结果：true 时不占页面加载态、不写教材页的提示条，
-     * 登录过期也不弹回登录——用户只是点开了一门课。两条路径都先上缓存。
-     */
-    private fun loadTextbooks(termCode: String, background: Boolean = false) {
-        val jw = activeSource
-        val blocked = when {
-            jw == null -> ScheduleStrings.current.errNotLoggedInJwxt
-            // 学号是空白就不取数 —— 除非这一端的教材接口本来就不要学号（serve 契约的
-            // `/api/jwxt/textbooks` 由服务端从会话里取，见 `JwxtScheduleSource.textbooksWithoutStudentId`）
-            studentId.isBlank() && !jw.textbooksWithoutStudentId -> ScheduleStrings.current.errNoStudentId
-            else -> null
-        }
-        if (jw == null || blocked != null) {
-            if (background) textbooksBackgroundError = blocked else textbooksError = blocked
-            return
-        }
-        if (background) {
-            // 面板反复开合会一直打这个请求，后台这条防重入
-            if (textbooksRefreshing) return
-            textbooksRefreshing = true
-            textbooksBackgroundError = null
-        } else {
-            if (textbooksLoaded) textbooksRefreshing = true else textbooksLoading = true
-            textbooksError = null
-        }
-        val cache = this.cache
-        val requestedStudent = studentId
-        val current = captureScheduleSession()
-        viewModelScope.launch {
-            try {
-                withContext(host.io) {
-                    withSessionGuard(current) {
-                        ScheduleCache.readTextbooks(cache, termCode, Long.MAX_VALUE)?.let { cached ->
-                            textbooks = cached.sortedBy { if (it.hasSubstantiveTextbook) 0 else 1 }
-                            textbooksLoaded = true
-                        }
-                        // 有教材的在前
-                        val fresh = jw.textbooks(requestedStudent, termCode).sortedBy { if (it.hasSubstantiveTextbook) 0 else 1 }
-                        // 请求期间换了账号：结果属于上一个人，不上屏也不写缓存
-                        checkSessionGuard()
-                        textbooks = fresh
-                        ScheduleCache.writeTextbooks(cache, termCode, fresh)
-                    }
-                }
-                if (!current()) return@launch
-                textbooksLoaded = true
-                if (background) textbooksBackgroundError = null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (e is SessionExpiredFailure) {
-                    if (background) textbooksBackgroundError = ScheduleStrings.current.errTextbookAuthExpired
-                    else eventChannel.send(ScheduleEvent.AuthExpired)
-                } else {
-                    Log.e(TAG, "loadTextbooks failed background=$background", e)
-                    val msg = FriendlyError.of(e, ScheduleStrings.current.actionQueryTextbooks)
-                    if (background) textbooksBackgroundError = msg else textbooksError = msg
-                }
-            } finally {
-                textbooksLoading = false
-                textbooksRefreshing = false
             }
         }
     }

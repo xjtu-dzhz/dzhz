@@ -200,8 +200,8 @@ fun ScheduleScreen(
     if (s.showWallpaper) wallpaperEditor?.invoke(d.courses, vm.currentWeek) { s.showWallpaper = false }
 
     // 学期栏要教材：没加载过就拉；教务会话晚到时随 api 变化补上
-    LaunchedEffect(s.selectedTab, vm.selectedTermCode, vm.textbooksLoaded, vm.activeSource) {
-        if (s.contentOf(s.selectedTab) == "semester") vm.ensureTextbooks()
+    LaunchedEffect(s.selectedTab, vm.selectedTermCode, vm.books.loaded, vm.activeSource) {
+        if (s.contentOf(s.selectedTab) == "semester") vm.books.ensure()
     }
 
     // 注入 TopAppBar actions：[+] [⋮] 两个独立按钮
@@ -355,8 +355,8 @@ private fun ScheduleUnifiedDetailSheets(
                     s.unifiedSheets.remove(entry)
                     if (s.unifiedSheets.entries.isEmpty()) s.unifiedSelectedCourse = null
                 },
-                textbooks = vm.textbooks,
-                textbooksProblem = vm.textbooksBackgroundError,
+                textbooks = vm.books.items,
+                textbooksProblem = vm.books.backgroundError,
                 credits = vm.credits,
                 termCode = vm.selectedTermCode,
                 occurrence = entry.item.occurrence,
@@ -1029,7 +1029,7 @@ private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData, modifier: 
                 }
                 s.selectedTab = tab
                 // 学期栏第一次打开时才加载教材，别的栏用不上。
-                if (tab == 2) vm.ensureTextbooks(requireApi = false)
+                if (tab == 2) vm.books.ensure(requireApi = false)
             },
         )
         RoundDialog(show = s.showWeekPicker, title = strings.weekPickerTitle, onDismissRequest = { s.showWeekPicker = false }) {
@@ -1183,7 +1183,7 @@ private fun ScheduleMainContent(
                 val tab = index + s.firstTab
                 s.selectedTab = tab
                 // 学期栏第一次打开时才加载教材，别的栏用不上（和点标签行的逻辑一致）
-                if (tab == 2) vm.ensureTextbooks(requireApi = false)
+                if (tab == 2) vm.books.ensure(requireApi = false)
             },
             modifier = Modifier.fillMaxSize(),
             swipeDisabledPage = s.weekTabIndex,
@@ -1303,8 +1303,8 @@ private fun WeekPage(
             bottomPadding = refresh.bottomPadding,
             topPadding = refresh.topPadding,
             header = pageHeader,
-            textbooks = vm.textbooks,
-            textbooksProblem = vm.textbooksBackgroundError,
+            textbooks = vm.books.items,
+            textbooksProblem = vm.books.backgroundError,
             credits = vm.credits,
             onRequestTextbooks = vm::requestTextbooksInBackground,
             onNavigate = onNavigate,
@@ -1379,10 +1379,10 @@ private fun SemesterPage(
 ) {
     val vm = s.vm
     DropRefresh(
-        refreshing = vm.textbooksRefreshing,
+        refreshing = vm.books.refreshing,
         onRefresh = {
             vm.refreshExams()
-            vm.reloadTextbooks()
+            vm.books.reload()
         },
         scrollBehavior = refresh.scrollBehavior,
         topPadding = refresh.topPadding,
@@ -1400,7 +1400,7 @@ private fun SemesterPage(
             onRestore = { vm.restoreUnscheduled(it.id) },
             focus = s.changeFocus == term && s.currentContent == "semester",
             onFocused = { s.changeFocus = null },
-            textbooks = vm.textbooks,
+            textbooks = vm.books.items,
             // 分级布局没有独立的「考试」页，整学期的考试就落在这一级——
             // 「这学期还有哪些考试」本来就是学期尺度的问题。
             exams = vm.exams,
@@ -1470,8 +1470,8 @@ private fun ScheduleSidePane(
                     host = s.host,
                     course = picked,
                     allCourseNames = d.allCourseNames,
-                    textbooks = vm.textbooks,
-                    textbooksProblem = vm.textbooksBackgroundError,
+                    textbooks = vm.books.items,
+                    textbooksProblem = vm.books.backgroundError,
                     credits = vm.credits,
                     termCode = vm.selectedTermCode,
                     occurrence = if (todayFocus != null) {
