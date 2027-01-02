@@ -24,6 +24,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.auth.LoginCardMaxWidth
+import com.xjtu.toolbox.auth.LoginCard
+import com.xjtu.toolbox.account.l10n.AccountStrings
+import com.xjtu.toolbox.account.ProfileInlineLoginState
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.widthIn
 import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.controls.TextLink
@@ -41,6 +47,7 @@ fun WebServeSessionScreen(
 ) {
     val colors = DzhzTheme.colors
     val strings = WebStrings.current
+    val accountStrings = AccountStrings.current
     val scope = rememberCoroutineScope()
 
     /** `null` = 还没问过 `:server`。 */
@@ -165,35 +172,27 @@ fun WebServeSessionScreen(
                     TextLink(text = strings.serveSessionLogout, onClick = { doLogout() }, enabled = !busy, color = colors.danger)
                 }
             }
-            false -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = strings.serveSessionUsernameLabel,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = strings.serveSessionPasswordLabel,
-                        singleLine = true,
-                        password = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    PillButton(
-                        text = if (busy) strings.serveSessionLoggingIn else strings.serveSessionLoginAction,
-                        onClick = { doLogin() },
-                        enabled = !busy && username.isNotBlank() && password.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth(),
-                        primary = true,
-                    )
-                }
-            }
+            // 令牌不对时登录也会被拒，先让人把令牌填对
+            false -> if (!sessionFailed) LoginCard(
+                ProfileInlineLoginState(
+                    username = username,
+                    onUsernameChange = { username = it; error = null },
+                    password = password,
+                    onPasswordChange = { password = it; error = null },
+                    isBusy = busy,
+                    error = error,
+                    localHint = strings.serveSessionPasswordHint,
+                    onSubmit = {
+                        if (username.isBlank() || password.isBlank()) error = accountStrings.errorMissingCredentials
+                        else doLogin()
+                    },
+                ),
+                Modifier.widthIn(max = LoginCardMaxWidth).align(Alignment.CenterHorizontally),
+            )
         }
 
-        error?.let {
+        // 登录失败的原因已经写在卡片里
+        error?.takeIf { authenticated != false || sessionFailed }?.let {
             Text(it, color = colors.danger, fontSize = TextSizes.Note)
         }
         Spacer(Modifier.height(8.dp))

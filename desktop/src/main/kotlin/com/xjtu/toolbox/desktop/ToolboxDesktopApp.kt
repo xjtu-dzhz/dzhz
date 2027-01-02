@@ -402,13 +402,13 @@ private fun DesktopGuestContent(
             val strings = DesktopStrings.current
             LoginScreen(
                 title = strings.appTitle,
-                subtitle = strings.loginSubtitle,
                 username = auth.username,
                 onUsernameChange = { auth.username = it; auth.onLoginInputChanged() },
                 password = auth.password,
                 onPasswordChange = { auth.password = it; auth.onLoginInputChanged() },
                 state = auth.loginState,
                 onSubmit = { scope.launch { auth.login() } },
+                passwordHint = strings.loginPasswordHint,
                 accountType = auth.loginAccountType,
                 onAccountTypeChange = { auth.loginAccountType = it },
                 onOpenSettings = { guestSettingsFromAccounts = false; guestRoute = AppRoute.Settings },

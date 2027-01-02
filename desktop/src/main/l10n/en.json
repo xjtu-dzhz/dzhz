@@ -6,7 +6,7 @@
   "saved_to_downloads": "Saved to Downloads",
   "exported_to_path": "Exported to {path}",
   "save_failed_retry": "Save failed, please try again",
-  "login_subtitle": "Sign in with Unified Authentication",
+  "login_password_hint": "Your password stays on this computer and is sent only to the school sign-in service",
   "auth_enter_credentials": "Please enter your student ID and password",
   "action_login": "sign in",
   "action_add_account": "add account",

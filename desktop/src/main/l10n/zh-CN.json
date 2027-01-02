@@ -6,7 +6,7 @@
   "saved_to_downloads": "已保存到下载",
   "exported_to_path": "已导出到 {path}",
   "save_failed_retry": "保存失败，请重试",
-  "login_subtitle": "使用统一身份认证账号登录",
+  "login_password_hint": "密码保存在本机，只发往学校统一认证",
   "auth_enter_credentials": "请输入学号与密码",
   "action_login": "登录",
   "action_add_account": "添加账号",
