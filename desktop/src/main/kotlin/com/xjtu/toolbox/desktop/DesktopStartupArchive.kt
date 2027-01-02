@@ -92,7 +92,7 @@ internal class DesktopStartupArchive(
          */
         private fun runDump(launcher: File, dir: File, classList: String, output: String): Int? {
             val process = ProcessBuilder(launcher.path).directory(dir)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD)
+                .redirectErrorStream(true).redirectOutput(File(dir, "startup.jsa.log"))
                 .apply {
                     environment()["_JAVA_OPTIONS"] = "-Xshare:dump -XX:SharedClassListFile=$classList -XX:SharedArchiveFile=$output"
                 }.start()

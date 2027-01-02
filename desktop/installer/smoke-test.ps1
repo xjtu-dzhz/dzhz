@@ -57,9 +57,16 @@ Assert ((Get-ItemProperty $uninstallKey).InstallLocation.TrimEnd('\') -eq $dir) 
 
 Write-Host '启动归档'
 Assert (Test-Path "$dir\app\startup.classlist") '带了类清单'
-Start-Process "$dir\岱宗盒子.exe"
+$appLog = Join-Path $root 'app.log'
+Start-Process "$dir\岱宗盒子.exe" -RedirectStandardOutput $appLog -RedirectStandardError "$appLog.err"
 $deadline = (Get-Date).AddMinutes(5)
 while (-not (Test-Path "$dir\app\startup.jsa.stamp") -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+if (-not (Test-Path "$dir\app\startup.jsa")) {
+    Get-ChildItem "$dir\app\startup*" | ForEach-Object { Write-Host "  $($_.Name) $($_.Length)" }
+    Get-CimInstance Win32_Process -Filter "Name='岱宗盒子.exe'" |
+        ForEach-Object { Write-Host "  进程 $($_.ProcessId) 父 $($_.ParentProcessId) 内存 $([int]($_.WorkingSetSize / 1MB))MB CPU $([int]($_.UserModeTime / 1e7))s" }
+    Get-Content $appLog, "$appLog.err", "$dir\app\startup.jsa.log" -Tail 60 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  | $_" }
+}
 Assert (Test-Path "$dir\app\startup.jsa") '第一次打开后在后台生成'
 Start-Process "$dir\岱宗盒子.exe" '--quit' -Wait
 Start-Sleep -Seconds 3
@@ -74,7 +81,7 @@ Start-Sleep -Seconds 8
 Assert ([bool](Select-String -Path $log -Pattern 'com\.xjtu\.toolbox\.desktop\.MainKt source: shared objects file')) '再次打开时主类来自归档'
 Start-Process "$dir\岱宗盒子.exe" '--quit' -Wait
 Start-Sleep -Seconds 3
-Remove-Item $log -ErrorAction SilentlyContinue
+Remove-Item $log, $appLog, "$appLog.err" -ErrorAction SilentlyContinue
 
 Write-Host '应用开着时覆盖安装'
 Start-Process "$dir\岱宗盒子.exe"
