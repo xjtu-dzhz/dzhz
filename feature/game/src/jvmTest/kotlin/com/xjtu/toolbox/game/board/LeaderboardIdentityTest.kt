@@ -1,0 +1,120 @@
+package com.xjtu.toolbox.game.board
+
+import com.xjtu.toolbox.game.GameIds
+import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.AnonymousId
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.keyValueStoreRootOverride
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
+import io.ktor.http.headersOf
+import kotlinx.coroutines.test.runTest
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** 榜单身份跟着用户的存档走：换了设备能接着用原来那一行，不同的身份由用户选。 */
+class LeaderboardIdentityTest {
+    private val previous = keyValueStoreRootOverride
+    private val games get() = keyValueStore("games")
+
+    /** 假榜单：身份 → 分数，按服务端的规则只留最高分。 */
+    private val rows = linkedMapOf<String, Int>()
+
+    @BeforeTest fun setUp() {
+        keyValueStoreRootOverride = Files.createTempDirectory("board-identity").toFile()
+        LeaderboardApi.install("https://example.test", MockEngine { request ->
+            val json = headersOf("Content-Type", "application/json")
+            if (request.url.encodedPath.endsWith("/score")) {
+                val body = (request.body as TextContent).text
+                val uid = Regex("\"uid\":\"(.+?)\"").find(body)!!.groupValues[1]
+                val score = Regex("\"score\":(\\d+)").find(body)!!.groupValues[1].toInt()
+                rows[uid] = maxOf(rows[uid] ?: 0, score)
+                respond("{}", HttpStatusCode.OK, json)
+            } else {
+                val me = rows[request.url.parameters["uid"]]?.let { ""","me":{"rank":1,"name":"小明","score":$it}""" }.orEmpty()
+                respond("""{"rows":[],"total":${rows.size}$me}""", HttpStatusCode.OK, json)
+            }
+        })
+    }
+
+    @AfterTest fun tearDown() {
+        LeaderboardApi.install("")
+        keyValueStoreRootOverride = previous
+    }
+
+    /** 换一台设备：存档带得过去的留下，本机的编号和身份不带。 */
+    private fun moveToAnotherDevice() = keyValueStore("usage_device").clear()
+
+    @Test
+    fun `没玩过的新起身份，和反馈的分开，之后不变`() {
+        GameStore.recordOpened(AppRoute.Game2048.id)
+        val uid = LeaderboardStore.uid()
+        GameStore.submitScore(GameIds.G2048, 500)
+        assertNotEquals(AnonymousId.get(), uid)
+        assertTrue(Regex("^[A-Za-z0-9_-]{8,64}$").matches(uid), "服务端只收这种写法")
+        assertEquals(uid, LeaderboardStore.uid())
+    }
+
+    @Test
+    fun `升级前玩过的接着用原来的身份，只看榜不写进存档`() = runTest {
+        games.putInt("best_2048", 900)
+        assertEquals(AnonymousId.get(), LeaderboardStore.uid())
+        Leaderboard.board(GameIds.G2048)
+        assertTrue(games.keys().none { it.startsWith("board_uid") }, "没上过榜的身份不该让别的设备来选")
+    }
+
+    @Test
+    fun `换设备后先问再上传，沿用后只更新原来那一行`() = runTest {
+        GameStore.recordOpened(AppRoute.Game2048.id)
+        assertNotNull(Leaderboard.report(GameIds.G2048, 800))
+        assertEquals(Leaderboard.AnswerResult.OK, Leaderboard.answer(GameIds.G2048, 800, "小明", silent = true))
+        val first = LeaderboardStore.uid()
+        val feedback = AnonymousId.get()
+
+        moveToAnotherDevice()
+        assertNotEquals(first, LeaderboardStore.uid())
+        // 勾过「不再提示」也要先问，不能悄悄多出一行
+        val ask = assertNotNull(Leaderboard.report(GameIds.G2048, 900))
+        assertEquals(mapOf(first to 800), rows.toMap())
+        assertEquals(listOf(first), ask.others.map { it.uid })
+
+        Leaderboard.chooseIdentity(ask.others, ask.others.single())
+        assertEquals(first, LeaderboardStore.uid())
+        assertNull(Leaderboard.report(GameIds.G2048, 900), "选过以后照旧静默更新")
+        assertEquals(mapOf(first to 900), rows.toMap())
+        assertEquals(LeaderboardStore.Identity("小明", silent = true), LeaderboardStore.identity(GameIds.G2048))
+        assertEquals(feedback, AnonymousId.get(), "反馈的身份不跟着变")
+        assertTrue(Leaderboard.otherRecords(GameIds.G2048).isEmpty())
+    }
+
+    @Test
+    fun `不沿用就各记各的，不再问，原来的记录还在`() = runTest {
+        games.putString("board_uid|another1", "u:aaaaaaaa")
+        rows["aaaaaaaa"] = 700
+        LeaderboardStore.remember(GameIds.G2048, null, silent = true)
+        val ask = assertNotNull(Leaderboard.report(GameIds.G2048, 300))
+        val own = LeaderboardStore.uid()
+        Leaderboard.chooseIdentity(ask.others, null)
+        assertNull(Leaderboard.report(GameIds.G2048, 300))
+        assertEquals(mapOf("aaaaaaaa" to 700, own to 300), rows.toMap())
+        assertEquals("u:aaaaaaaa", games.getString("board_uid|another1"), "别的设备的那份不能动")
+    }
+
+    @Test
+    fun `存档里有别的身份但不在榜上时不问`() = runTest {
+        games.putString("board_uid|another1", "u:aaaaaaaa")
+        LeaderboardStore.remember(GameIds.G2048, null, silent = true)
+        assertNull(Leaderboard.report(GameIds.G2048, 300))
+        assertEquals(mapOf(LeaderboardStore.uid() to 300), rows.toMap())
+    }
+}

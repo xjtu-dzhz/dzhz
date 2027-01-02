@@ -1,0 +1,6 @@
+{
+  "board_identity_title": "选择排行榜身份",
+  "board_identity_summary": "你在其他设备上已有这个榜的记录。沿用后，这台设备的成绩计入该记录；不沿用则分开记录。已上榜的记录都会保留。",
+  "board_identity_use": "沿用「{name}」· 第 {rank} 名 · {score} 分",
+  "board_identity_keep": "不沿用"
+}

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.game.blocks.BlocksMode
 import com.xjtu.toolbox.game.blocks.blocksRecordId
+import com.xjtu.toolbox.game.board.LeaderboardStore
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.nav.AppRoute
@@ -59,6 +60,8 @@ object GameStore {
 
     fun recordOpened(routeId: String) {
         if (routeId !in titles) return
+        // 趁还没有成绩先定下榜单身份：它靠有没有成绩分辨是不是以前玩过的
+        LeaderboardStore.uid()
         store().putString("recent_routes", (listOf(routeId) + recentRoutes()).distinct().take(4).joinToString("|"))
         version++
     }

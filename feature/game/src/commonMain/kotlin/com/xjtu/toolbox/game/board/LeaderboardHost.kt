@@ -47,6 +47,7 @@ import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundDialog
+import com.xjtu.toolbox.game.l10n.GameStrings
 
 /**
  * 榜单浮层的宿主：只画玩家主动打开的榜单。
@@ -91,8 +92,53 @@ fun LeaderboardHost() {
 @Composable
 fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
     if (pending == null) return
+    var others by remember(pending) { mutableStateOf(pending.others) }
+    var name by remember(pending) { mutableStateOf(pending.name) }
+    if (others.isEmpty()) {
+        NameAskDialog(pending, name, onDone)
+    } else {
+        RoundDialog(
+            show = true,
+            title = GameStrings.current.boardIdentityTitle,
+            onDismissRequest = {
+                Leaderboard.decline(pending.game, pending.score)
+                onDone()
+            },
+        ) {
+            IdentityChoice(others) { chosen ->
+                if (chosen != null) name = chosen.row.name.takeIf { it != LeaderboardStore.ANONYMOUS }
+                others = emptyList()
+            }
+        }
+    }
+}
+
+/** 别的设备上已经有这款游戏的榜单记录：沿用哪个，还是都不沿用。选完记下来，不再问。 */
+@Composable
+private fun IdentityChoice(others: List<Leaderboard.OtherRecord>, onChosen: (Leaderboard.OtherRecord?) -> Unit) {
+    val strings = GameStrings.current
+    fun choose(chosen: Leaderboard.OtherRecord?) {
+        Leaderboard.chooseIdentity(others, chosen)
+        onChosen(chosen)
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(strings.boardIdentitySummary, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
+        others.forEach { other ->
+            PillButton(
+                text = strings.boardIdentityUse(other.row.name, other.row.rank, other.row.score),
+                onClick = { choose(other) },
+                primary = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        PillButton(text = strings.boardIdentityKeep, onClick = { choose(null) }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun NameAskDialog(pending: Leaderboard.PendingAsk, initialName: String?, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var name by remember(pending) { mutableStateOf(pending.name.orEmpty()) }
+    var name by remember(pending) { mutableStateOf(initialName.orEmpty()) }
     var silent by remember(pending) { mutableStateOf(true) }
     var busy by remember(pending) { mutableStateOf(false) }
     // 出错时留在弹窗里显示的话；非空即说明上一次提交没成
@@ -199,15 +245,17 @@ private fun RankingSheet(sheet: Leaderboard.Sheet.Ranking) {
     var loading by remember { mutableStateOf(true) }
     var snapshot by remember { mutableStateOf<BoardSnapshot?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var others by remember { mutableStateOf(emptyList<Leaderboard.OtherRecord>()) }
 
     // stamp：改名成功后由 Leaderboard.finishRename() 递增，用来刷新列表
     // reload：这一页自己的「重试」按钮
     LaunchedEffect(sheet.game, sheet.stamp, reload) {
         loading = true
         error = null
-        runCatching { LeaderboardApi.board(sheet.game, LeaderboardStore.uid(), Leaderboard.LIMIT) }
+        runCatching { Leaderboard.board(sheet.game) }
             .onSuccess { snapshot = it }
             .onFailure { error = it.message ?: "榜单暂时打不开" }
+        others = runCatching { Leaderboard.otherRecords(sheet.game) }.getOrDefault(emptyList())
         loading = false
     }
 
@@ -224,6 +272,9 @@ private fun RankingSheet(sheet: Leaderboard.Sheet.Ranking) {
             error != null -> ErrorState(error.orEmpty(), onRetry = { reload++ }, compact = true)
 
             else -> Column {
+                if (others.isNotEmpty()) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { IdentityChoice(others) { reload++ } }
+                }
                 val board = snapshot
                 val mine = board?.me
                 if (board == null || board.rows.isEmpty()) {

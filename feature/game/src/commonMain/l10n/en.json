@@ -1,0 +1,6 @@
+{
+  "board_identity_title": "Choose Leaderboard Identity",
+  "board_identity_summary": "You already have an entry on this leaderboard from another device. Continue with it to count this device's scores toward that entry, or keep them separate. Existing entries stay on the leaderboard.",
+  "board_identity_use": "Continue as \"{name}\" · #{rank} · {score} points",
+  "board_identity_keep": "Keep Separate"
+}
