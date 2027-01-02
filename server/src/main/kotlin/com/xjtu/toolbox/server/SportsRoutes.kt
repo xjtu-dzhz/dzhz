@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.fitness.CampusSportsApi
 import com.xjtu.toolbox.fitness.CampusSportsSource
 import com.xjtu.toolbox.fitness.SportsCourseList
@@ -48,6 +49,7 @@ internal fun Route.sportsRoutes(session: ServeSession) {
 }
 
 private suspend inline fun <reified T : Any> ApplicationCall.sports(session: ServeSession, block: (CampusSportsSource) -> T) {
+    if (!session.authenticated) return respondLoginRequired()
     val data = try {
         block(CampusSportsApi(session.sessionManager.ensureSite(ServeSession.FITNESS_SITE_KEY, userInitiated = true, silent = true)))
     } catch (e: CancellationException) {
