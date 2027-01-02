@@ -400,7 +400,10 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     }
 
     override val game: KtorGameBridge = object : KtorGameBridge {
-        override fun setAudioForeground(active: Boolean) = OhosGameAudio.foreground(active)
+        override fun setAudioForeground(active: Boolean) = OhosGameAudio.setAppForeground(active)
+        override fun acquireAudioPage() = OhosGameAudio.acquirePage()
+        override fun releaseAudioPage() = OhosGameAudio.releasePage()
+        override fun setAudioAppForeground(foreground: Boolean) = OhosGameAudio.setAppForeground(foreground)
         override val bluetoothGrantOnce: Boolean get() = true
         override fun createBleGatt(): KtorBleTransportHandle {
             val transport = OhosBleGatt()

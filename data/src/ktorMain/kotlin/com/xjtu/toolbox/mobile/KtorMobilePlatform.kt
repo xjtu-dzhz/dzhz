@@ -239,6 +239,9 @@ internal interface KtorGameSurfaceHandle {
 
 internal interface KtorGameBridge {
     fun setAudioForeground(active: Boolean)
+    fun acquireAudioPage() = setAudioForeground(true)
+    fun releaseAudioPage() = setAudioForeground(false)
+    fun setAudioAppForeground(foreground: Boolean) {}
     /** 见 [com.xjtu.toolbox.game.net.MobileOnlineLobby] 的 `grantOnce`。 */
     val bluetoothGrantOnce: Boolean get() = false
     fun createBleGatt(): KtorBleTransportHandle
