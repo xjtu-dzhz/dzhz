@@ -127,7 +127,7 @@ internal fun BalanceCard.toIosWidget(hidden: Boolean): IosWidgetCard? = when {
  */
 internal object IosWidgets {
     private const val TAG = "IosWidgets"
-    private const val APP_GROUP = "group.com.xjtu.toolbox"
+    private const val APP_GROUP = "group.com.xjtu.dzhz"
     private const val SCHEDULE_FILE = "schedule.json"
     private const val CARD_FILE = "card.json"
     private const val DAYS = 14
