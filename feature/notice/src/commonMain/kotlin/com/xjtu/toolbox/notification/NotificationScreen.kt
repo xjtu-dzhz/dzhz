@@ -109,7 +109,7 @@ private fun NoticeListPage(
     val notifications = vm.notifications
     val searching = vm.searching
     var sheet by remember { mutableStateOf<NoticeSheetState?>(null) }
-    fun openSheet(page: NoticeSheetPage) { sheet = NoticeSheetState(page, vm.selectedSources) }
+    fun openSheet(page: NoticeSheetPage) { sheet = NoticeSheetState(page, vm.selectedSources, vm.rules) }
     var showBlockWordSheet by remember { mutableStateOf(false) }
     var blockWordNotice by remember { mutableStateOf<Notification?>(null) }
     val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current

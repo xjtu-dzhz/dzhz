@@ -35,8 +35,8 @@ class NoticeSourceSheetTest {
     private val added get() = NotificationSource.XSC.localizedName(strings)
 
     private class Sheet(entry: NoticeSheetPage) {
-        var state by mutableStateOf<NoticeSheetState?>(NoticeSheetState(entry, setOf(NotificationSource.JWC)))
-        var rules by mutableStateOf(emptyMap<NotificationSource, NoticeRule>())
+        var state by mutableStateOf<NoticeSheetState?>(NoticeSheetState(entry, setOf(NotificationSource.JWC), SAVED))
+        var rules by mutableStateOf(SAVED)
         var confirmed: Set<NotificationSource>? = null
         var leftPage = 0
 
@@ -100,7 +100,7 @@ class NoticeSourceSheetTest {
         typeOnly("讲座")
         back()
         assertEquals(NoticeSheetPage.SOURCES, state?.page, "返回应当回到来源页，不关面板")
-        assertEquals(emptyMap(), rules)
+        assertEquals(SAVED, rules)
 
         click(strings.ruleSheetTitle)
         assertEquals("", only(), "没保存的规则不保留")
@@ -123,7 +123,7 @@ class NoticeSourceSheetTest {
         click(strings.ruleSheetTitle)
         typeOnly("讲座")
         click(CommonStrings.current.save)
-        assertEquals(mapOf(NotificationSource.JWC to NoticeRule(only = "讲座")), rules)
+        assertEquals(SAVED + (NotificationSource.JWC to NoticeRule(only = "讲座")), rules, "没选的来源规则原样保留")
         assertEquals(NoticeSheetPage.SOURCES, state?.page)
     }
 
@@ -140,5 +140,10 @@ class NoticeSourceSheetTest {
             assertEquals(NoticeRule(only = "讲座"), rules[NotificationSource.JWC])
             assertNull(state)
         }
+    }
+
+    private companion object {
+        /** 没勾选的来源早先存下的规则。 */
+        val SAVED = mapOf(NotificationSource.GS to NoticeRule(block = "招聘"))
     }
 }

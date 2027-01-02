@@ -9,6 +9,7 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,11 +39,29 @@ import io.github.dzhz.ui.overlay.RoundSheet
 internal enum class NoticeSheetPage { SOURCES, RULES }
 
 /** 来源面板打开一次的状态，每次打开新建一个。[entry] 是打开时先看的那一页。 */
-internal class NoticeSheetState(val entry: NoticeSheetPage, sources: Set<NotificationSource>) {
+internal class NoticeSheetState(val entry: NoticeSheetPage, sources: Set<NotificationSource>, rules: Map<NotificationSource, NoticeRule>) {
     var page by mutableStateOf(entry)
+        private set
     var selected by mutableStateOf(sources)
     var query by mutableStateOf("")
     var expanded by mutableStateOf(emptySet<SourceCategory>())
+    /** 来源页滚到哪了，从规则页回来还在原处。 */
+    val sourceScroll = ScrollState(0)
+    /** 正在编辑、还没保存的规则。每次进规则页都从已保存的开始。 */
+    var ruleDraft by mutableStateOf(rules)
+
+    fun openRules(rules: Map<NotificationSource, NoticeRule>) {
+        ruleDraft = rules
+        page = NoticeSheetPage.RULES
+    }
+
+    fun backToSources() {
+        page = NoticeSheetPage.SOURCES
+    }
+
+    fun toggle(source: NotificationSource) {
+        selected = if (source in selected) selected - source else selected + source
+    }
 }
 
 /**
@@ -74,24 +93,22 @@ internal fun NoticeSourceSheet(
         halfFirst = false,
     ) { sheet ->
         val nested = sheet.entry == NoticeSheetPage.SOURCES
-        val backToSources = { sheet.page = NoticeSheetPage.SOURCES }
         // 写在面板内容里、进了规则页才登记：比面板自己的返回处理晚，所以先轮到它
-        if (state != null && nested && sheet.page == NoticeSheetPage.RULES) BackHandler(onBack = backToSources)
+        if (state != null && nested && sheet.page == NoticeSheetPage.RULES) BackHandler(onBack = sheet::backToSources)
         key(sheet) {
             AnimatedContent(sheet.page, transitionSpec = { fadeIn(tween(180, 60)) togetherWith fadeOut(tween(90)) }) { page ->
                 when (page) {
                     NoticeSheetPage.SOURCES -> NoticeSourcePage(
                         sheet = sheet,
-                        rulesActive = sheet.selected.any { it in rules },
+                        rules = rules,
                         onConfirm = { onConfirm(sheet.selected) },
                     )
                     NoticeSheetPage.RULES -> NoticeRulePage(
-                        sources = sheet.selected,
-                        rules = rules,
-                        onBack = backToSources.takeIf { nested },
+                        sheet = sheet,
+                        onBack = if (nested) ({ sheet.backToSources() }) else null,
                         onSave = {
-                            onSaveRules(it)
-                            if (nested) backToSources() else onDismiss()
+                            onSaveRules(sheet.ruleDraft)
+                            if (nested) sheet.backToSources() else onDismiss()
                         },
                     )
                 }
@@ -102,17 +119,17 @@ internal fun NoticeSourceSheet(
 
 /** 四类来源默认收起，点开再勾；搜索时不分类，直接列出匹配的。 */
 @Composable
-private fun NoticeSourcePage(sheet: NoticeSheetState, rulesActive: Boolean, onConfirm: () -> Unit) {
+private fun NoticeSourcePage(sheet: NoticeSheetState, rules: Map<NotificationSource, NoticeRule>, onConfirm: () -> Unit) {
     val strings = NoticeStrings.current
     val colors = DzhzTheme.colors
     val selected = sheet.selected
     val row: @Composable (NotificationSource) -> Unit = { item ->
-        AppCheckRow(item.localizedName(strings), item in selected) { sheet.selected = if (item in selected) selected - item else selected + item }
+        AppCheckRow(item.localizedName(strings), item in selected) { sheet.toggle(item) }
     }
     Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
         SearchField(query = sheet.query, onQueryChange = { sheet.query = it }, label = strings.sourceSearchLabel, modifier = Modifier.padding(top = 2.dp))
         // 定高：展开一类或搜索时，弹窗不跟着跳
-        Column(Modifier.fillMaxWidth().height(380.dp).verticalScroll(rememberScrollState()).padding(top = 12.dp)) {
+        Column(Modifier.fillMaxWidth().height(380.dp).verticalScroll(sheet.sourceScroll).padding(top = 12.dp)) {
             val keyword = sheet.query.trim()
             if (keyword.isNotEmpty()) {
                 val matching = NotificationSource.entries.filter { it.displayName.matchesSearch(keyword) || it.localizedName(strings).matchesSearch(keyword) }
@@ -131,7 +148,7 @@ private fun NoticeSourcePage(sheet: NoticeSheetState, rulesActive: Boolean, onCo
                             trailing = {
                                 if (open) {
                                     val allOn = picked == items.size
-                                    TextLink(if (allOn) strings.actionClearAll else strings.actionSelectAll, { sheet.selected = if (allOn) selected - items.toSet() else selected + items })
+                                    TextLink(if (allOn) strings.actionClearAll else strings.actionSelectAll, { sheet.selected = if (allOn) sheet.selected - items.toSet() else sheet.selected + items })
                                 } else {
                                     Text(
                                         if (picked == 0) strings.sourceCategoryTotal(items.size) else strings.sourceCategorySelected(picked, items.size),
@@ -147,8 +164,8 @@ private fun NoticeSourcePage(sheet: NoticeSheetState, rulesActive: Boolean, onCo
                 AppOptionGroup {
                     ArrowPreference(
                         title = strings.ruleSheetTitle,
-                        onClick = { sheet.page = NoticeSheetPage.RULES },
-                        summary = if (rulesActive) strings.ruleStatusActive else null,
+                        onClick = { sheet.openRules(rules) },
+                        summary = if (selected.any { it in rules }) strings.ruleStatusActive else null,
                         enabled = selected.isNotEmpty(),
                     )
                 }
@@ -166,17 +183,11 @@ private fun NoticeSourcePage(sheet: NoticeSheetState, rulesActive: Boolean, onCo
     }
 }
 
-/** 只编辑 [sources] 的规则，没选的来源规则原样保留。点保存才生效。[onBack] 为 null 时不画返回按钮。 */
+/** 只编辑已勾选来源的规则，没选的来源规则原样保留。点保存才生效。[onBack] 为 null 时不画返回按钮。 */
 @Composable
-private fun NoticeRulePage(
-    sources: Set<NotificationSource>,
-    rules: Map<NotificationSource, NoticeRule>,
-    onBack: (() -> Unit)?,
-    onSave: (Map<NotificationSource, NoticeRule>) -> Unit,
-) {
+private fun NoticeRulePage(sheet: NoticeSheetState, onBack: (() -> Unit)?, onSave: () -> Unit) {
     val strings = NoticeStrings.current
     val common = CommonStrings.current
-    var draft by remember { mutableStateOf(rules) }
     val colors = DzhzTheme.colors
     Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -192,9 +203,9 @@ private fun NoticeRulePage(
             )
         }
         Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-            sources.sorted().forEach { source ->
-                val rule = draft[source] ?: NoticeRule()
-                fun update(new: NoticeRule) { draft = draft + (source to new) }
+            sheet.selected.sorted().forEach { source ->
+                val rule = sheet.ruleDraft[source] ?: NoticeRule()
+                fun update(new: NoticeRule) { sheet.ruleDraft = sheet.ruleDraft + (source to new) }
                 Row(
                     Modifier.fillMaxWidth().padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -223,7 +234,7 @@ private fun NoticeRulePage(
         Spacer(Modifier.height(16.dp))
         PillButton(
             text = common.save,
-            onClick = { onSave(draft) },
+            onClick = onSave,
             primary = true,
             modifier = Modifier.fillMaxWidth(),
         )

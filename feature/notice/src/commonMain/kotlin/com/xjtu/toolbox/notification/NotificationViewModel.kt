@@ -190,7 +190,8 @@ internal class NotificationViewModel(
             if (added.isNotEmpty()) todayOnCampus().let { today -> readStore.update(today) { it.join(added, today) } }
             preferences.putStringSet("sources", sources.map { it.name }.toSet())
             selectedSources = sources.toSet()
-            if (focusedSource !in selectedSources) focusedSource = null
+            // 只剩一个来源时来源条不显示，留着点中的那个，以后再加来源会莫名只看它
+            if (sources.size == 1 || focusedSource !in selectedSources) focusedSource = null
             // 分类是各来源自己的，换来源后旧分类大概率没有了
             selectTag(null)
         }
