@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.card
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.util.JournalClock
 import kotlin.time.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -40,7 +41,10 @@ interface CampusCardStore {
 fun CampusCardSnapshot.heldRange(): ClosedRange<LocalDate>? {
     if (!transactionsComplete) return null
     val start = runCatching { LocalDate.parse(rangeStart) }.getOrNull() ?: return null
-    val end = runCatching { LocalDate.parse(rangeEnd) }.getOrNull() ?: return null
+    val saved = runCatching { LocalDate.parse(rangeEnd) }.getOrNull() ?: return null
+    // 手机时间调快时存的，会写成还没到的日子：只信到最后一笔，不然之后接不上的一截会当成已经有了
+    val end = if (saved <= JournalClock.today()) saved
+        else transactions.maxOfOrNull { it.time.take(10) }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: start
     return if (start <= end) start..end else null
 }
 
@@ -74,11 +78,12 @@ fun CampusCardSnapshot.withTransactions(
     to: LocalDate,
     now: Long = Clock.System.now().toEpochMilliseconds(),
 ): CampusCardSnapshot {
+    val end = minOf(to, JournalClock.today())
     val held = heldRange()?.takeIf { from <= it.endInclusive && to >= it.start.minus(1, DateTimeUnit.DAY) }
         ?: return copy(
             transactions = transactions,
             rangeStart = from.toString(),
-            rangeEnd = to.toString(),
+            rangeEnd = end.toString(),
             transactionsComplete = true,
         )
     val fetched = transactions.mapTo(HashSet()) { it.uniqueKey() }
@@ -88,7 +93,7 @@ fun CampusCardSnapshot.withTransactions(
         // 首页按「最新的在前」取最近几笔
         transactions = (transactions + kept).sortedWith(NEWEST_FIRST),
         rangeStart = minOf(from, held.start).toString(),
-        rangeEnd = maxOf(to, held.endInclusive).toString(),
+        rangeEnd = maxOf(end, held.endInclusive).toString(),
         replaced = (
             replaced.mapValues { (key, was) -> if (!was.back && key in fetched) ReplacedAt(now, back = true) else was } +
                 dropped.associateWith { ReplacedAt(now) }

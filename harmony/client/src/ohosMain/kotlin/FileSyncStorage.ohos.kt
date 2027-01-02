@@ -53,11 +53,17 @@ import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.withPrivateFileLock
 import com.xjtu.toolbox.util.AppJson
 import kotlin.time.Clock
+import com.xjtu.toolbox.settings.HomeLayoutRevision
+import com.xjtu.toolbox.ui.PrivateThings
+import com.xjtu.toolbox.archive.sync.SyncOutcome
+import com.xjtu.toolbox.mobile.KtorSignals
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.internal.SynchronizedObject
 import kotlinx.coroutines.internal.synchronized
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.uuid.ExperimentalUuidApi
@@ -167,7 +173,21 @@ internal fun createHarmonyWebDavSyncStore(): WebDavSyncStore = WebDavSyncStore(
 internal fun sharedHarmonySyncEngine(
     syncStore: WebDavSyncStore = createHarmonyWebDavSyncStore(),
 ): UnifiedSyncEngine = synchronized(syncEngineLock) {
-    cachedSyncEngine ?: createHarmonySyncEngine(syncStore).also { cachedSyncEngine = it }
+    cachedSyncEngine ?: createHarmonySyncEngine(syncStore, onOutcome = { outcome ->
+        if (outcome.changedLocal) CoroutineScope(Dispatchers.Main).launch { refreshAfterSync() }
+    }).also { cachedSyncEngine = it }
+}
+
+/** 界面还开着时怎么让外观重读，进主界面时接上。 */
+internal var refreshSyncedAppearance: () -> Unit = {}
+
+/** 同步改了本机数据后让开着的页面重读。另一台刚开了「隐藏余额和成绩」，这台不能还显示着。 */
+private fun refreshAfterSync() {
+    PrivateThings.reload()
+    HomeLayoutRevision.bump()
+    KtorSignals.scheduleChanged()
+    Host.post("updateForms", "schedule")
+    refreshSyncedAppearance()
 }
 
 internal fun createHarmonySyncEngine(
@@ -178,6 +198,7 @@ internal fun createHarmonySyncEngine(
     checkEpoch: Boolean = true,
     failClosedOnLockedCredentials: Boolean = false,
     history: HarmonySyncHistory = HarmonySyncHistory(),
+    onOutcome: (SyncOutcome) -> Unit = {},
 ): UnifiedSyncEngine = UnifiedSyncEngine(
     formFactor = DeviceFormFactor.MOBILE_COMPACT,
     deviceId = AnonymousId.get(),
@@ -199,6 +220,7 @@ internal fun createHarmonySyncEngine(
     zipCodec = HarmonySyncZipCodec,
     baselineStorage = HarmonyFileSyncBaselineStorage("${Host.directory}/$SYNC_BASELINE_FILE", history, canWrite),
     rollbackStorage = HarmonyFileSyncRollbackStorage("${Host.directory}/$SYNC_ROLLBACK_FILE", history, canWrite),
+    onOutcome = onOutcome,
 )
 
 internal fun createHarmonyRemoteBackupHost(
@@ -411,14 +433,13 @@ internal suspend fun collectWebDavSyncWork(id: Int): String {
 }
 
 /** 回到前台时同步一次。后台任务要等系统安排，选了「仅打开应用」的更是只靠这里。 */
-internal suspend fun syncWebDavOnOpen(refreshAppearance: () -> Unit) = withContext(Dispatchers.IO) {
+internal suspend fun syncWebDavOnOpen() = withContext(Dispatchers.IO) {
     if (!openSync.tryLock()) return@withContext
     try {
         val state = attemptUnlessCancelled { createHarmonyWebDavSyncStore().loadAutoSyncState() }.getOrNull()
         if (state?.isDueOnOpen(Clock.System.now().toEpochMilliseconds()) == true) {
             // 和手动同步用同一个引擎，不会同时跑两次
             autoSyncWebDav(SyncTrigger.AUTO_APP_START) { sharedHarmonySyncEngine() }
-            withContext(Dispatchers.Main) { refreshAppearance() }
         }
     } finally {
         openSync.unlock()

@@ -744,14 +744,12 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     override fun markLaunchRestored(epoch: Long) = Host.launches.restored(epoch)
     private var nextPrivacyOwner = 0L
 
-    private var refreshAppearance: () -> Unit = {}
-
     override fun onWorkspaceCreated(epoch: Long, accountId: String, isDemo: Boolean, refreshAppearance: () -> Unit) {
-        this.refreshAppearance = refreshAppearance
+        refreshSyncedAppearance = refreshAppearance
     }
 
     override suspend fun onWorkspaceResumed(epoch: Long, accountId: String, isDemo: Boolean) {
-        if (!isDemo && accountId.isNotEmpty()) syncWebDavOnOpen(refreshAppearance)
+        if (!isDemo && accountId.isNotEmpty()) syncWebDavOnOpen()
     }
 
     override fun acquireWindowBrightness(): () -> Unit = com.xjtu.toolbox.harmony.acquireWindowBrightness()
