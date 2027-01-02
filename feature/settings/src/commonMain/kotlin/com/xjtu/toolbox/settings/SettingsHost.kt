@@ -74,8 +74,8 @@ enum class SettingsRow {
     BROWSER_DARK,
 }
 
-/** 一条更新日志。 */
-data class ChangelogEntry(val version: String, val items: List<String>)
+/** 一个版本的更新日志：[items] 直接显示，[groups] 按组折叠。 */
+data class ChangelogEntry(val version: String, val items: List<String>, val groups: List<ChangelogGroup> = emptyList())
 
 /** 「当前学期课表来源」的一个候选（`:app` 从 `ScheduleSource.entries` 映射过来）。 */
 data class ScheduleSourceOption(val key: String, val label: String)

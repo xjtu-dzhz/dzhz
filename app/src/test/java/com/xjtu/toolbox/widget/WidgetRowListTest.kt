@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.widget
 
 import android.app.Application
+import android.appwidget.AppWidgetHostView
 import android.content.Context
 import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ListView
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
@@ -33,7 +33,7 @@ class WidgetRowListTest {
 
     @Test
     fun `放得下直接排开，放不下才换成能滑的列表`() {
-        val view = build(2).apply(context, FrameLayout(context))
+        val view = build(2).apply(context, AppWidgetHostView(context))
         val fixed = view.findViewById<ViewGroup>(R.id.widget_todo_list)
         val scroll = view.findViewById<ListView>(R.id.widget_todo_scroll)
         assertEquals(View.VISIBLE to View.GONE, fixed.visibility to scroll.visibility)
@@ -42,6 +42,10 @@ class WidgetRowListTest {
         build(9).reapply(context, view)
         assertEquals(View.GONE to View.VISIBLE, fixed.visibility to scroll.visibility)
         assertEquals(0, fixed.childCount)
+        assertEquals(9, scroll.adapter.count)
+
+        build(30).reapply(context, view)
+        assertEquals("一次传给桌面的不能太多", WidgetRowList.MAX_SCROLL_ROWS, scroll.adapter.count)
 
         build(0).reapply(context, view)
         assertEquals(View.GONE to View.GONE, fixed.visibility to scroll.visibility)
@@ -50,7 +54,7 @@ class WidgetRowListTest {
 
     @Test
     fun `叠卡里的那一页不用列表`() {
-        val view = build(9, rowClicks = false).apply(context, FrameLayout(context))
+        val view = build(9, rowClicks = false).apply(context, AppWidgetHostView(context))
         assertEquals(View.GONE, view.findViewById<View>(R.id.widget_todo_scroll).visibility)
     }
 

@@ -118,13 +118,37 @@ fun AgentScreen(
         }
     }
 
-    // 多会话持久化：加载会话列表并恢复最近会话，换账号时重新加载
+    val panel = LocalAgentPanel.current
+
+    // 多会话持久化：加载会话列表，换账号时重新加载
     LaunchedEffect(host.accountId) {
         vm.bind(host.sessions())
         config = host.loadConfig()
         // 刻意不再「没配 key 就自动跳设置页」：那样每次进来都是一屏表单，
         // 既没解释为什么，也让人以为点错了。改为正常进对话界面，
         // 由输入栏上方的提示条说明情况并提供入口（见 ChatPanel 的 needsSetup）。
+    }
+
+    if (panel != null) {
+        // 停到舞台在打开那一刻定好的那段；正在回答的、给别的页面让位时留着半句话的，就停在原来那段
+        LaunchedEffect(panel.opening) {
+            val opening = panel.opening ?: return@LaunchedEffect
+            panel.opening = null
+            if (vm.isLoading || vm.draft != null || vm.draftImages.isNotEmpty()) return@LaunchedEffect
+            atHome = false
+            if (opening.sessionId != null) vm.switchSession(opening.sessionId)
+            else if (vm.messages.isNotEmpty()) vm.newSession()
+        }
+        // 停在一段对话上就展开，不把它藏在输入栏后面
+        LaunchedEffect(panel, home) { if (!atHome && vm.messages.isNotEmpty()) panel.expand(false) }
+        DisposableEffect(panel) {
+            panel.recordClose = {
+                val id = vm.currentSessionId.takeIf { !atHome && vm.messages.isNotEmpty() }
+                // 只是看了眼推送记录的不算，原来聊着的那段还接得上
+                if (id != AgentPushFocus.SESSION_ID) AgentPageSessions.closed(id, kotlin.time.Clock.System.now().toEpochMilliseconds())
+            }
+            onDispose { panel.recordClose = null }
+        }
     }
 
     // 从主动提醒气泡进来时，**开一个新会话**并把提醒作为真实的第一条用户消息发出去。
@@ -143,6 +167,7 @@ fun AgentScreen(
             return@LaunchedEffect
         }
         showConfig = false
+        val chatting = !atHome && vm.messages.isNotEmpty()
         atHome = false
         fromHome = false
         val page = pending.label.takeIf { pending.fromPage }
@@ -157,7 +182,13 @@ fun AgentScreen(
                 vm.messages.isNotEmpty() -> vm.newSession()
             }
         }
-        if (page == null && (!pending.keepSession || vm.contextExhausted ||
+        if (pending.followUp && !(panel != null && chatting)) {
+            // 不在卡片里：眼前这段刚聊过就接着，眼前没有对话的接刚聊过的那段（卡片里打开时已经停好了）
+            val resume = AgentPageSessions.resumable(vm.sessions, kotlin.time.Clock.System.now().toEpochMilliseconds())
+                .takeIf { panel == null && (!chatting || it == vm.currentSessionId) }
+            if (resume != null) vm.switchSession(resume) else if (vm.messages.isNotEmpty()) vm.newSession()
+        }
+        if (page == null && (!pending.keepSession && !pending.followUp || vm.contextExhausted ||
                 vm.currentSessionId == AgentPushFocus.SESSION_ID)) vm.newSession()
         if (pending.draftOnly || !config.isConfigured) {
             host.deleteImageFiles(vm.draftImages)
@@ -205,7 +236,6 @@ fun AgentScreen(
             showContextExhaustedDialog = true
         }
     }
-    val panel = LocalAgentPanel.current
     // 宽屏下会话列表是常驻左栏，根本没有「抽屉开没开」这回事。卡片里放不下左栏，按窄屏来
     val isWide = io.github.dzhz.ui.adaptive.isWideLayout() && panel == null
     if (panel != null) {

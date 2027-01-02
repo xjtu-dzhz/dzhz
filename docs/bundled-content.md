@@ -5,7 +5,7 @@
 | 文件 | 内容 | 使用位置 | 格式检查 |
 |---|---|---|---|
 | `campus-guide.md` | 校园指南，格式见文件开头 | 小岱的 `search_campus_guide` | `CampusGuideTest` |
-| `changelog.json` | 更新日志 | 应用内更新日志、更新清单、发版脚本 | `ChangelogSourceTest`、`AppChangelogTest` |
+| `changelog.json` | 更新日志 | 应用内更新日志、更新清单、发版脚本 | `ChangelogSourceTest`、`AppChangelogTest`、`test_check_changelog.py` |
 | `library-plans.json` | 图书馆平面图，由 `tools/gen-library-plan.py build` 生成，见 [library-plan.md](library-plan.md) | `feature/library` 的 `PlanMap.kt` | |
 | `face-navigation.js` | 人脸签到网页的导航脚本 | `feature/attendance` 的 `FaceVerificationFrame.kt` | `FaceNavigationTest` |
 

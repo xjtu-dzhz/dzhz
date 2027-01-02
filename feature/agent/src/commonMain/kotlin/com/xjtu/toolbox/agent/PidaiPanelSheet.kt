@@ -37,9 +37,9 @@ import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.page.reportBottomDock
 
 /**
- * 大半屏里先出来的「这一页的面板」：上面是页面登记的面板正文，底下常驻一条转进对话的输入框。
+ * 大半屏里先出来的「这一页的面板」：上面是页面登记的面板正文，底下常驻一条转进对话的输入框，聊过的还有一颗「接着聊」。
  * 一开口就转成对话、带上面板这次的数据和结果；面板有了结果，输入框上方多一句推荐问法（[PidaiPanel.ask]），
- * 点一下就问。头部右边的「直接聊」跳过面板进空白对话。
+ * 点一下就问。头部右边的「直接聊」跳过面板进对话：刚聊过的接着聊，否则是新的。
  */
 @Composable
 fun PidaiPanelSheet(
@@ -47,6 +47,9 @@ fun PidaiPanelSheet(
     onClose: () -> Unit,
     /** 转进对话；[text] 为 null 是「直接聊」。 */
     onChat: (text: String?) -> Unit,
+    /** 最近聊过的一段，和点它回到那段；没有就不画。 */
+    recent: AgentSession? = null,
+    onResume: () -> Unit = {},
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
     val chat by rememberUpdatedState(onChat)
@@ -87,6 +90,7 @@ fun PidaiPanelSheet(
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (recent != null) ResumeChatButton(recent, onClick = onResume)
             // 有结果了才有东西可问
             if (PidaiPageContext.panelChat() != null) PillButton(panel.ask, onClick = { chat(panel.ask) }, small = true, tonal = true)
             InsightComposer(

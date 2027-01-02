@@ -98,6 +98,14 @@ jobs:
           echo "version_code=$VERSION_CODE" >> $GITHUB_OUTPUT
           echo "tag=v$VERSION" >> $GITHUB_OUTPUT
 
+      # 没挑重点时更新弹窗没有重点，华为送审也没有说明可用；放在构建和占用标签之前。
+      # 只查有没有重点，不查其中有没有适用于鸿蒙的
+      - name: Check changelog highlights
+        if: github.ref == 'refs/heads/main'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 .github/scripts/check_changelog.py --base "$VERSION" --release
+
       - name: Validate versionCode
         # versionCode 是安装器判升降级的唯一依据（客户端判更新也先比它，同码再比 versionName，#1021），所以必须
         # 不低于线上任何已发布包；正式版之间还要真正往前推。拦两类真实事故：
