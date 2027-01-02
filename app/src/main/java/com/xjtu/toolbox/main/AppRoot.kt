@@ -734,7 +734,7 @@ private fun CampusCardResumeRefresh(window: AppWindow, loginState: AppLoginState
                     }
                     // 持续停在首页（含内嵌付款码）或校园卡页时也会发生消费。
                     if (!visible) break
-                    delay(5 * 60_000L)
+                    delay(com.xjtu.toolbox.card.CARD_VISIBLE_REFRESH_MS)
                 }
             }
         }

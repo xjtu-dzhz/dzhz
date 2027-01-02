@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.mobile
 
+import kotlin.time.Clock
+import com.xjtu.toolbox.card.CardForegroundRefresh
+import com.xjtu.toolbox.card.CARD_VISIBLE_REFRESH_MS
 import com.xjtu.toolbox.nav.PageSpot
 import com.xjtu.toolbox.platform.Log
 import io.github.dzhz.ui.page.VisiblePageEffect
@@ -540,40 +543,38 @@ private fun KtorCampusCardResumeRefresh(
     showingPaymentCode: () -> Boolean,
 ) {
     LaunchedEffect(workspace, lifecycle) {
-        var lastAtMs = -CARD_RESUME_COOLDOWN_MS
-        var paymentPending = false
+        val refresh = CardForegroundRefresh()
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow {
                 val route = topRoute()
                 showingPaymentCode() to (route == null || route == AppRoute.Main || route == AppRoute.CampusCard)
             }.collectLatest { (paying, visible) ->
                 if (paying) {
-                    paymentPending = true
+                    refresh.paymentOpened()
                     return@collectLatest
                 }
-                if (workspace.platform.isOnline() == false || (!visible && !paymentPending)) return@collectLatest
-                val now = elapsedRealtimeMs()
-                if (!paymentPending && now - lastAtMs < CARD_RESUME_COOLDOWN_MS) return@collectLatest
-                paymentPending = false
-                lastAtMs = now
-                try {
-                    val source = workspace.card.homeSource()
-                    val info = source.card()
-                    if (workspace.isCurrent()) {
-                        source.persistCard(info, workspace.accountId)
-                        KtorSignals.requestHomeRefresh()
+                if (!visible && !refresh.paymentPending) return@collectLatest
+                while (workspace.isCurrent()) {
+                    if (workspace.platform.isOnline() != false) refresh.tryRefresh(Clock.System.now().toEpochMilliseconds()) {
+                        try {
+                            val source = workspace.card.homeSource()
+                            val info = source.card()
+                            if (workspace.isCurrent()) {
+                                source.persistCard(info, workspace.accountId)
+                                KtorSignals.requestHomeRefresh()
+                            }
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                        }
                     }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
+                    if (!visible) break
+                    delay(CARD_VISIBLE_REFRESH_MS)
                 }
             }
         }
     }
 }
-
-private const val CARD_RESUME_COOLDOWN_MS = 60_000L
-
 @Composable
 private fun KtorLaunchIntentEffect(
     workspace: KtorWorkspace,
