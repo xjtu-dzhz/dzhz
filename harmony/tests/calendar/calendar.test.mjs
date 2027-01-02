@@ -639,3 +639,64 @@ test('readTerm flags externally altered events as protectedKeys and applyTermPla
   assert.match(afterRes.error ?? '', /权限/)
   assert.ok(cal.records.some(r => r.id === 201))
 })
+
+test('externally altered reminders or non-core fields protect events from update and deletion', async () => {
+  const { state, seed, readTerm, applyTermPlan, permission, writeOne } = setup()
+  const uid1 = '11111111-1111-4111-8111-111111111113'
+  const uid2 = '22222222-2222-4222-8222-222222222224'
+  const uid3 = '33333333-3333-4333-8333-333333333335'
+  const k1 = { source: 'timetable', accountNamespace, term, uid: uid1 }
+  const k2 = { source: 'timetable', accountNamespace, term, uid: uid2 }
+  const k3 = { source: 'timetable', accountNamespace, term, uid: uid3 }
+  const f1 = { ...sample, title: '课1' }
+  const cal = seed(ownedName, [
+    { id: 301, identifier: 'dzhz/schedule/v2/timetable/' + accountNamespace + '/' + term + '/' + uid1,
+      title: f1.title, location: { location: f1.location }, description: f1.description, startTime: f1.startMs, endTime: f1.endMs,
+      reminderTime: [5] },
+    { id: 302, identifier: 'dzhz/schedule/v2/timetable/' + accountNamespace + '/' + term + '/' + uid2,
+      title: f1.title, location: { location: f1.location }, description: f1.description, startTime: f1.startMs, endTime: f1.endMs,
+      reminderTime: [15] },
+    { id: 303, identifier: 'dzhz/schedule/v2/timetable/' + accountNamespace + '/' + term + '/' + uid3,
+      title: f1.title, location: { location: f1.location, latitude: 34.24 }, description: f1.description,
+      startTime: f1.startMs, endTime: f1.endMs },
+  ])
+  const dest = { displayName: '岱宗盒子课表', calendarId: cal.id, isAppOwned: true }
+
+  // Non-core field modification (location coordinates) flags k3 as protected.
+  const tr = await readTerm({ accountNamespace, term, source: 'timetable', destination: dest, withReminders: true })
+  assert.deepEqual(tr.protectedKeys, [k3])
+
+  // Externally altered reminder (expected [15], actual [5]) blocks batch update.
+  const updRes = await applyTermPlan({
+    destination: dest,
+    changes: [{ key: k1, fields: { ...f1, title: '改标题' }, previous: { eventId: 301, fields: f1, reminders: [15] } }],
+    removals: [],
+  })
+  assert.deepEqual(updRes.committedChanges, [])
+  assert.match(updRes.error ?? '', /重新预览/)
+  assert.equal(cal.records.find(r => r.id === 301).title, '课1')
+
+  // Externally altered reminder (expected [30], actual [15]) blocks batch deletion.
+  const delRes = await applyTermPlan({
+    destination: dest,
+    changes: [],
+    removals: [{ key: k2, previous: { eventId: 302, fields: f1, reminders: [30] }, destination: dest }],
+  })
+  assert.deepEqual(delRes.committedRemovals, [])
+  assert.match(delRes.error ?? '', /重新预览/)
+  assert.ok(cal.records.some(r => r.id === 302))
+
+  // Externally altered reminder blocks writeCalendarEvent single update too.
+  await assert.rejects(writeOne({
+    key: { ...k1, source: 'self-created' },
+    fields: { ...f1, title: '改' },
+    previous: { eventId: 301, fields: f1, reminders: [15] },
+    destination: dest,
+  }), /重新预览/)
+
+  // calendarSyncPermission('write') requires READ even when WRITE is already granted.
+  state.granted = new Set([write])
+  state.permissions.length = 0
+  assert.equal(await permission('write'), '1')
+  assert.deepEqual(state.permissions, [[read]])
+})

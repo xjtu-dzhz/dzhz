@@ -167,11 +167,14 @@ export function calendarSyncAuthStatus(context: common.UIAbilityContext, mode: s
 export async function calendarSyncPermission(context: common.UIAbilityContext, mode: string): Promise<string> {
   if (mode !== 'read' && mode !== 'write') throw new CalendarWriteError('日历权限参数无效')
   if (!canIUse('SystemCapability.Applications.CalendarData')) return ''
-  const permission = mode === 'read' ? READ : WRITE
-  if (mode === 'read' ? canRead(context) : granted(context, permission)) return '1'
+  if (mode === 'read' ? canRead(context) : (canRead(context) && granted(context, WRITE))) return '1'
+  const needed: Permissions[] = []
+  if (!canRead(context)) needed.push(READ)
+  if (mode === 'write' && !granted(context, WRITE)) needed.push(WRITE)
   try {
-    const result = await abilityAccessCtrl.createAtManager().requestPermissionsFromUser(context, [permission])
-    return result.authResults.length === 1 && result.authResults[0] === 0 ? '1' : ''
+    const result = await abilityAccessCtrl.createAtManager().requestPermissionsFromUser(context, needed)
+    return result.authResults.length === needed.length &&
+      result.authResults.every((status: number) => status === 0) ? '1' : ''
   } catch (_) {
     return ''
   }
@@ -280,6 +283,10 @@ function isAbsentRule(rule: cal.RecurrenceRule | undefined): boolean {
 function snapshotFromEvent(event: cal.Event, withReminders: boolean): CalendarSnapshot | undefined {
   if (typeof event.id !== 'number' || !Number.isSafeInteger(event.id) || event.id <= 0) return undefined
   if (event.isAllDay || event.isLunar || !isAbsentRule(event.recurrenceRule)) return undefined
+  if (event.type !== undefined && event.type !== cal.EventType.NORMAL) return undefined
+  if (event.timeZone !== undefined && event.timeZone !== 'Asia/Shanghai') return undefined
+  if (event.attendee !== undefined && event.attendee.length > 0) return undefined
+  if (event.location?.latitude !== undefined || event.location?.longitude !== undefined) return undefined
   const fields: CalendarFields = {
     title: event.title ?? '', startMs: event.startTime, endMs: event.endTime,
     location: event.location?.location ?? '', description: event.description ?? '',
@@ -297,9 +304,9 @@ function snapshotFromEvent(event: cal.Event, withReminders: boolean): CalendarSn
   return snapshot
 }
 
-function detailFields(withReminders: boolean): string[] {
-  const base = ['id', 'identifier', 'title', 'startTime', 'endTime', 'location', 'description',
-    'isAllDay', 'isLunar', 'recurrenceRule']
+function detailFields(withReminders: boolean): (keyof cal.Event)[] {
+  const base: (keyof cal.Event)[] = ['id', 'identifier', 'type', 'title', 'startTime', 'endTime', 'location',
+    'description', 'timeZone', 'isAllDay', 'isLunar', 'recurrenceRule', 'attendee']
   if (withReminders) base.push('reminderTime')
   return base
 }
@@ -409,9 +416,11 @@ export async function writeCalendarEvent(context: common.UIAbilityContext, body:
         throw new CalendarWriteError('日历归属无法确认')
       }
     }
-    const matches = await readOwnedEvent(calendar, identifier, desiredReminders !== undefined)
+    const checkPreviousReminders = previous?.reminders !== undefined
+    const matches = await readOwnedEvent(calendar, identifier, desiredReminders !== undefined || checkPreviousReminders)
     if (previous ? (matches.length !== 1 || matches[0].eventId !== previous.eventId ||
-      !sameFields(matches[0].fields, previous.fields)) : matches.length !== 0) {
+      !sameFields(matches[0].fields, previous.fields) ||
+      (checkPreviousReminders && !sameReminders(matches[0].reminders, previous.reminders))) : matches.length !== 0) {
       throw new CalendarWriteError('系统日历已变化，请重新预览')
     }
     const fields = request.fields
@@ -696,10 +705,12 @@ export async function calendarSyncApplyTermPlan(context: common.UIAbilityContext
         const desiredReminders = validatedReminders[i]
         const identifier = marker(change.key)
         checkAccess(context, active, true)
-        const matches = await readOwnedEvent(calendar, identifier, desiredReminders !== undefined, true)
         const previous = change.previous
+        const checkPreviousReminders = previous?.reminders !== undefined
+        const matches = await readOwnedEvent(calendar, identifier, desiredReminders !== undefined || checkPreviousReminders, true)
         if (previous ? (matches.length !== 1 || matches[0].eventId !== previous.eventId ||
-          !sameFields(matches[0].fields, previous.fields)) : matches.length !== 0) {
+          !sameFields(matches[0].fields, previous.fields) ||
+          (checkPreviousReminders && !sameReminders(matches[0].reminders, previous.reminders))) : matches.length !== 0) {
           throw new CalendarWriteError('系统日历已变化，请重新预览')
         }
         const fields = change.fields
@@ -730,10 +741,12 @@ export async function calendarSyncApplyTermPlan(context: common.UIAbilityContext
       }
       for (const removal of request.removals) {
         const identifier = marker(removal.key)
+        const checkPreviousReminders = removal.previous.reminders !== undefined
         checkAccess(context, active, true)
-        const matches = await readOwnedEvent(calendar, identifier, false, true)
+        const matches = await readOwnedEvent(calendar, identifier, checkPreviousReminders, true)
         if (matches.length !== 1 || matches[0].eventId !== removal.previous.eventId ||
-          !sameFields(matches[0].fields, removal.previous.fields)) {
+          !sameFields(matches[0].fields, removal.previous.fields) ||
+          (checkPreviousReminders && !sameReminders(matches[0].reminders, removal.previous.reminders))) {
           throw new CalendarWriteError('系统日历已变化，请重新预览')
         }
         const verifiedBeforeDelete = await ownCalendar(manager, name)

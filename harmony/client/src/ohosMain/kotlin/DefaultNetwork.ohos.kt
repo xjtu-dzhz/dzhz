@@ -7,6 +7,7 @@ import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
+import platform.NetworkKit.NetConnection.NETCONN_BEARER_CELLULAR
 import platform.NetworkKit.NetConnection.NETCONN_BEARER_ETHERNET
 import platform.NetworkKit.NetConnection.NETCONN_BEARER_WIFI
 import platform.NetworkKit.NetConnection.NETCONN_MAX_BEARER_TYPE_SIZE
@@ -57,8 +58,10 @@ internal fun defaultNetworkIsWifi(): Boolean? = memScoped {
     }
     val bearerCount = capabilities.bearerTypesSize
     if (bearerCount !in 1..NETCONN_MAX_BEARER_TYPE_SIZE) return@memScoped null
-    (0 until bearerCount).any {
-        val bearer = capabilities.bearerTypes[it]
-        bearer == NETCONN_BEARER_WIFI || bearer == NETCONN_BEARER_ETHERNET
-    }
+    val bearers = (0 until bearerCount).map { capabilities.bearerTypes[it] }
+    // Fail closed if cellular is present alongside Wi-Fi/Ethernet.
+    // Note: DeferredSchedule.ets maps wifiOnly to NETWORK_TYPE_WIFI because HarmonyOS
+    // WorkScheduler has no combined WIFI_OR_ETHERNET constraint.
+    if (NETCONN_BEARER_CELLULAR in bearers) return@memScoped false
+    bearers.any { it == NETCONN_BEARER_WIFI || it == NETCONN_BEARER_ETHERNET }
 }

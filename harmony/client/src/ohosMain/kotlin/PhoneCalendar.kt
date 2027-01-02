@@ -288,6 +288,7 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
                 if (result.created && calendarId > 0L) {
                     onCommitted(calendarId, emptyList(), emptyList())
                     activeDestination = activeDestination.copy(calendarId = calendarId)
+                    anyCommitted = true
                 }
                 val committedChangeIds = result.committedChanges.toSet()
                 val committed = chunk.filter { it.key.uid in committedChangeIds }
@@ -295,7 +296,10 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
                     onCommitted(calendarId, committed, emptyList())
                     anyCommitted = true
                 }
-                result.error?.let { throw HostError(it) }
+                result.error?.let {
+                    invalidateAuthIfDenied(it)
+                    throw HostError(it)
+                }
             }
             val removalChunks = plan.removals.chunked(BATCH_CHUNK_SIZE)
             for (chunk in removalChunks) {
@@ -314,7 +318,10 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
                     onCommitted(calendarId, emptyList(), committed)
                     anyCommitted = true
                 }
-                result.error?.let { throw HostError(it) }
+                result.error?.let {
+                    invalidateAuthIfDenied(it)
+                    throw HostError(it)
+                }
             }
         } finally {
             if (anyCommitted) {
@@ -354,13 +361,18 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
                 mobileAccounts.withIdentityLock { if (valid()) enqueue() }
             })
         } catch (error: HostError) {
-            if (error.message?.contains("日历权限") == true) {
-                PhoneCalendar.cachedWriteAuthorized = false
-            }
+            invalidateAuthIfDenied(error.message)
             throw error
         }
         if (!valid()) throw CancellationException("账号或学期已切换")
         return value
+    }
+
+    private fun invalidateAuthIfDenied(message: String?) {
+        if (message?.contains("日历权限") == true) {
+            PhoneCalendar.cachedWriteAuthorized = false
+            PhoneCalendar.cachedReadAuthorized = false
+        }
     }
 
     private companion object {

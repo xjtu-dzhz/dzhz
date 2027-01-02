@@ -106,10 +106,11 @@ class ApprovalBoundaries(unittest.TestCase):
         self.assertNotRegex(code, r'\.\s*(?:deleteEvents|deleteCalendar)\s*\(')
         deletes = list(re.finditer(r'\.\s*deleteEvent\s*\(', code))
         self.assertEqual(len(deletes), 1)
-        before = code[max(0, deletes[0].start() - 600):deletes[0].start()]
+        before = code[max(0, deletes[0].start() - 800):deletes[0].start()]
         self.assertIn('readOwnedEvent(calendar, identifier', before)
         self.assertIn('matches[0].eventId !== removal.previous.eventId', before)
         self.assertIn('!sameFields(matches[0].fields, removal.previous.fields)', before)
+        self.assertIn('sameReminders(matches[0].reminders, removal.previous.reminders)', before)
         self.assertIn('ownCalendar(manager, name)', before)
         self.assertIn('checkAccess(context, active, true)', before)
         after = code[deletes[0].end():deletes[0].end() + 400]
