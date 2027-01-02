@@ -23,7 +23,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.home.l10n.HomeStrings
 import com.xjtu.toolbox.platform.qrCodeModules
-import com.xjtu.toolbox.ui.components.CodeMatrixView
+import io.github.dzhz.ui.media.CodeDots
+import io.github.dzhz.ui.media.CodePicture
 import io.github.dzhz.ui.page.LocalPageVisible
 import com.xjtu.toolbox.ui.rememberCampusNow
 import io.github.dzhz.ui.theme.CompactTypography
@@ -82,7 +83,11 @@ internal fun PaymentCodeOverlay(
             Modifier.weight(1f).aspectRatio(1f),
             contentAlignment = Alignment.Center,
         ) {
-            CodeMatrixView(matrix = matrix, quietZoneModules = 1, modifier = Modifier.fillMaxSize())
+            CodePicture(
+                remember(matrix) { CodeDots(matrix.width, matrix.height) { x, y -> matrix[x, y] } },
+                modifier = Modifier.fillMaxSize(),
+                quiet = 1,
+            )
         }
         Spacer(Modifier.height(4.dp))
         Text(

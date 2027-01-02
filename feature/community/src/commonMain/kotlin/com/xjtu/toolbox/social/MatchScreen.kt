@@ -86,7 +86,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.CodeMatrixView
+import io.github.dzhz.ui.media.CodeDots
+import io.github.dzhz.ui.media.CodePicture
 import com.xjtu.toolbox.schedule.XjtuTime
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.overlay.RoundDialog
@@ -372,7 +373,7 @@ fun MatchScreen(
 private sealed interface QrState {
     data object Loading : QrState
 
-    /** [CodeMatrix] 就是格阵本身（画法见 [CodeMatrixView]）。 */
+    /** [CodeMatrix] 就是格阵本身（交给组件库的 [CodePicture] 画）。 */
     data class Ready(val matrix: CodeMatrix) : QrState
     /** [reason] 直接显示给用户，得是一句能照着做的话。 */
     data class Failed(val reason: String) : QrState
@@ -419,7 +420,13 @@ private fun MyCodeCard(
 
             is QrState.Ready -> {
                 Box(Modifier.fillMaxWidth(), Alignment.Center) {
-                    CodePlate(s.matrix, Modifier.size(252.dp)) { CodeMatrixView(matrix = s.matrix, quietZoneModules = 1, modifier = Modifier.size(212.dp)) }
+                    CodePlate(s.matrix, Modifier.size(252.dp)) {
+                        CodePicture(
+                            remember(s.matrix) { CodeDots(s.matrix.width, s.matrix.height) { x, y -> s.matrix[x, y] } },
+                            modifier = Modifier.size(212.dp),
+                            quiet = 1,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(

@@ -31,7 +31,6 @@ import com.xjtu.toolbox.platform.SystemPermission
 import com.xjtu.toolbox.platform.qrCodeModules
 import com.xjtu.toolbox.platform.rememberPermissionGate
 import com.xjtu.toolbox.qrlogin.QrCamera
-import com.xjtu.toolbox.ui.components.CodeMatrixView
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.PillButton
@@ -40,6 +39,8 @@ import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.lists.EntryCard
+import io.github.dzhz.ui.media.CodeDots
+import io.github.dzhz.ui.media.CodePicture
 import io.github.dzhz.ui.media.CodePlate
 import io.github.dzhz.ui.motion.AppSwitchContent
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -196,7 +197,11 @@ private fun RoomCode(text: String?) {
     val matrix = remember(text) { text?.let(::qrCodeModules) }
     when {
         matrix != null -> CodePlate(text) {
-            CodeMatrixView(matrix, quietZoneModules = 1, modifier = Modifier.size(220.dp).semantics { contentDescription = CoreStrings.current.lobbyQrDesc })
+            CodePicture(
+                remember(matrix) { CodeDots(matrix.width, matrix.height) { x, y -> matrix[x, y] } },
+                modifier = Modifier.size(220.dp).semantics { contentDescription = CoreStrings.current.lobbyQrDesc },
+                quiet = 1,
+            )
         }
         // 房间关掉后，过场动画里码已经没了，位置先占着
         text == null -> Box(Modifier.size(256.dp))
