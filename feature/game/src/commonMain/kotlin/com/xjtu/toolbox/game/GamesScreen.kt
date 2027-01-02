@@ -237,9 +237,7 @@ private fun battleRecord(
     game: String,
     difficulties: List<String>,
 ): String? {
-    val win = difficulties.sumOf { GameStore.wins(game, it) }
-    val loss = difficulties.sumOf { GameStore.losses(game, it) }
-    val draw = difficulties.sumOf { GameStore.draws(game, it) }
+    val (win, loss, draw) = GameStore.results(game, difficulties)
     if (win == 0 && loss == 0 && draw == 0) return null
     return buildString {
         append("${win}胜${loss}负")

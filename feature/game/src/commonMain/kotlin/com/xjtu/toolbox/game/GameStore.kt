@@ -49,9 +49,7 @@ object GameStore {
         }
         if (game in listOf(GameIds.GOMOKU, GameIds.GO, GameIds.XIANGQI)) {
             val modes = listOf("easy", "hard", "hell", "local", "online")
-            val wins = modes.sumOf { wins(game, it) }
-            val losses = modes.sumOf { losses(game, it) }
-            val draws = modes.sumOf { draws(game, it) }
+            val (wins, losses, draws) = results(game, modes)
             return if (wins + losses + draws > 0) "$wins 胜 · $losses 负 · $draws 和" else "继续对弈"
         }
         val best = if (game == GameIds.BLOCKS) com.xjtu.toolbox.game.blocks.BlocksMode.entries.maxOf { bestScore(com.xjtu.toolbox.game.blocks.blocksRecordId(it)) } else bestScore(game)
@@ -91,19 +89,27 @@ object GameStore {
 
     // ── 对弈类 ──
 
-    fun wins(game: String, difficulty: String): Int = total(resultKey(game, difficulty, GameResult.WIN))
+    fun wins(game: String, difficulty: String): Int = results(game, listOf(difficulty)).first
 
-    fun losses(game: String, difficulty: String): Int = total(resultKey(game, difficulty, GameResult.LOSS))
+    fun losses(game: String, difficulty: String): Int = results(game, listOf(difficulty)).second
 
-    fun draws(game: String, difficulty: String): Int = total(resultKey(game, difficulty, GameResult.DRAW))
+    fun draws(game: String, difficulty: String): Int = results(game, listOf(difficulty)).third
+
+    /** 几个难度合计的胜、负、和。 */
+    fun results(game: String, difficulties: List<String>): Triple<Int, Int, Int> {
+        val s = store()
+        // 网页上列一次键要扫整个 localStorage，只列一次
+        val keys = s.keys()
+        fun sum(result: GameResult) = difficulties.sumOf { total(s, keys, resultKey(game, it, result)) }
+        return Triple(sum(GameResult.WIN), sum(GameResult.LOSS), sum(GameResult.DRAW))
+    }
 
     /** [record] 这一代的总数：分设备之前的累计，加上每台设备各自记的。最高分没有分设备的键，就是它本身。 */
-    private fun total(record: String): Int {
-        val s = store()
-        val generation = generation(s, record)
+    private fun total(store: KeyValueStore, keys: Set<String>, record: String): Int {
+        val generation = generation(store, record)
         val ofDevices = GameRecordKeys.devicePrefix(record, generation)
-        return s.getInt(GameRecordKeys.sharedKey(record, generation), 0) +
-            s.keys().filter { it.startsWith(ofDevices) }.sumOf { s.getInt(it, 0) }
+        return store.getInt(GameRecordKeys.sharedKey(record, generation), 0) +
+            keys.filter { it.startsWith(ofDevices) }.sumOf { store.getInt(it, 0) }
     }
 
     fun recordResult(game: String, difficulty: String, result: GameResult) {
@@ -114,17 +120,23 @@ object GameStore {
         version++
     }
 
-    internal fun hasRecord(record: LocalGameRecord): Boolean = record.keys.any { total(it) > 0 }
+    internal fun hasRecord(record: LocalGameRecord): Boolean {
+        val s = store()
+        val keys = s.keys()
+        return record.keys.any { total(s, keys, it) > 0 }
+    }
 
-    /** 先换代再删旧的：中途被杀也已经清掉了。旧键要删，还没升级的设备靠它知道清过。 */
+    /**
+     * 先换代再删：中途被杀也已经清掉了。只删原来的键，还没升级的设备靠它知道清过；
+     * 各代的留着不算，删得多了，别的设备同步时会停下来要用户确认。
+     */
     internal fun clearRecord(record: LocalGameRecord) {
         if (!hasRecord(record)) return
         val storage = store()
-        val saved = storage.keys()
         try {
             for (key in record.keys) {
                 storage.putInt(GameRecordKeys.clearedKey(key), generation(storage, key) + 1)
-                saved.filter { it == key || it.startsWith("$key|") }.forEach(storage::remove)
+                storage.remove(key)
             }
         } finally {
             version++

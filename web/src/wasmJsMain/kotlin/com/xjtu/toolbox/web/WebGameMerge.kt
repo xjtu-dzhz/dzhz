@@ -102,6 +102,7 @@ internal object MergeGameScoreBridge {
         if (app > pageBest()) localStorage.setItem(MERGE_GAME_HIGHSCORE_KEY, app.toString())
     }
 
+    /** 收完就删掉页面那份，下次进屏再镜像：留着的话，在别的设备上清除过的最高分会被它带回来。 */
     fun collectPageBestIntoApp() {
         if (localStorage.getItem(MERGE_GAME_RESET_KEY) != null) {
             clearMergeGameBestScore()
@@ -109,6 +110,7 @@ internal object MergeGameScoreBridge {
         }
         val page = pageBest()
         if (page > 0) GameStore.submitScore(GameIds.MERGE, page)
+        localStorage.removeItem(MERGE_GAME_HIGHSCORE_KEY)
     }
 }
 
