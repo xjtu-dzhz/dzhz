@@ -85,7 +85,7 @@ object YearReportReminder {
         if (!SettingsStore().yearRecords) return null
         fun key(y: Int) = "notified:${account.orEmpty()}:$y"
         val year = dueYear(today) { store.getString(key(it)) != null } ?: return null
-        return ReportReminder("$year 年度札记写好了", "今年的早八、食堂和晚归的夜，都替你收进这几页了") {
+        return ReportReminder("$year 年度札记写好了", "今年的早八、食堂和晚归的夜，都替你收进这几页了", YEAR_SPOT) {
             store.putString(key(year), today.toString())
         }
     }

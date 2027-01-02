@@ -40,15 +40,15 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
     override fun deliver(message: ReminderMessage): Boolean = when (message.tag) {
         ReminderMessage.SCHEDULE -> ReminderNotifier.postScheduleChange(context, message) { account }
         ReminderMessage.EXAM_CHANGE -> ReminderNotifier.notifyExamChange(context, message.lines)
-        ReminderMessage.LMS -> ReminderNotifier.notifyLmsDeadlines(context, message.lines)
+        ReminderMessage.LMS -> ReminderNotifier.notifyLmsDeadlines(context, message.lines, message.route)
         ReminderMessage.LMS_MESSAGE -> ReminderNotifier.notifyLmsMessages(
             context, message.key, message.title, message.lines, message.route, message.recipient,
         )
         ReminderMessage.GRADE -> ReminderNotifier.notifyNewGrades(context, message.text)
         ReminderMessage.CAMPUS_CARD -> ReminderNotifier.notifyCampusCardLow(context, message.title, message.text)
         ReminderMessage.TODO -> ReminderNotifier.notifyTodo(context, message.key.removePrefix("self_todo:"), message.title, message.text)
-        ReminderMessage.TERM_REPORT -> ReminderNotifier.notifyTermReport(context, message.title, message.text)
-        ReminderMessage.YEAR_REPORT -> ReminderNotifier.notifyTermReport(context, message.title, message.text, year = true)
+        ReminderMessage.TERM_REPORT -> ReminderNotifier.notifyTermReport(context, message.title, message.text, message.spot)
+        ReminderMessage.YEAR_REPORT -> ReminderNotifier.notifyTermReport(context, message.title, message.text, message.spot, year = true)
         else -> false
     }
 

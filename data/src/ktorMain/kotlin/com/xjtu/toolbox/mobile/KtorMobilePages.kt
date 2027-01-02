@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.mobile
 
+import com.xjtu.toolbox.judge.JudgeStatus
+import com.xjtu.toolbox.home.CouponStatus
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.ViewModelStore
@@ -150,18 +152,14 @@ import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
 import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
-import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.requeryBooking
 import com.xjtu.toolbox.home.requeryHomework
 import com.xjtu.toolbox.home.HomeStatStore
 import com.xjtu.toolbox.home.couponEntry
 import com.xjtu.toolbox.home.publishCoupons
 import com.xjtu.toolbox.iclassface.IclassfaceScreen
-import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxScreen
 import com.xjtu.toolbox.inbox.InboxSource
-import com.xjtu.toolbox.inbox.InboxStore
-import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.jiaocai.JiaocaiTermTextbooks
 import com.xjtu.toolbox.nav.MobileTextbookEntry
 import com.xjtu.toolbox.jiaocai.MobileTextbookPage
@@ -1188,19 +1186,7 @@ private fun KtorJudgePage(context: KtorPageContext) {
         val vm: JudgeViewModel<QmsQuestionnaire> = viewModel(key = "judge-qms-${workspace.epoch}") {
             JudgeViewModel(workspace.accounts.judge(workspace.epoch)) { unfinished, finished ->
                 workspace.publishIfCurrent {
-                    val strings = DataStrings.current
-                    val todos = if (unfinished > 0) {
-                        listOf(OwnInbox.todo(InboxCategories.JUDGE, "judge", strings.ktorPageJudge, strings.ktorJudgeUnfinishedTodo(unfinished), AppRoute.Judge.id))
-                    } else emptyList()
-                    InboxStore.setTodos(InboxCategories.JUDGE, todos, workspace.accountId)
-                    val total = unfinished + finished
-                    if (total > 0) {
-                        val value = if (unfinished == 0) strings.ktorPagesJudgeAllDone else strings.ktorPagesJudgePendingCount(unfinished, total)
-                        val detail = if (unfinished == 0) strings.ktorPagesJudgeTermDone else strings.ktorPagesJudgeTotalCount(total)
-                        HomeStatStore(workspace.cache).push(AppRoute.Judge, HomeStat(value, detail))
-                    } else {
-                        HomeStatStore(workspace.cache).push(AppRoute.Judge, null)
-                    }
+                    JudgeStatus.publish(HomeStatStore(workspace.cache), unfinished, finished, workspace.accountId)
                     KtorSignals.requestHomeRefresh()
                 }
             }
@@ -1359,6 +1345,7 @@ private fun KtorCouponPage(context: KtorPageContext) {
                     KtorSignals.requestHomeRefresh()
                 }
             },
+            onLoaded = { filter, records -> workspace.publishIfCurrent { CouponStatus.publish(filter, records, workspace.accountId) } },
         )
     }
 }

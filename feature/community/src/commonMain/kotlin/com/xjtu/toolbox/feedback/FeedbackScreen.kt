@@ -217,7 +217,8 @@ fun FeedbackScreen(
     var pollTick by remember { mutableStateOf(0) }
 
     val tabs = remember(polls) { FeedbackTab.entries.filter { it != FeedbackTab.POLLS || polls != null } }
-    var tabName by rememberSaveable { mutableStateOf(FeedbackTab.ASK.name) }
+    // 有没看过的回复就先看回复
+    var tabName by rememberSaveable { mutableStateOf(if (unread.isEmpty()) FeedbackTab.ASK.name else FeedbackTab.MINE.name) }
     val tab = FeedbackTab.valueOf(tabName)
     var qaQuery by rememberSaveable { mutableStateOf("") }
     /** 「大家在问」按哪一类筛；null 是全部。 */

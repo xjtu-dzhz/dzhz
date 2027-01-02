@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 
+import com.xjtu.toolbox.nav.OnPageSpot
 import io.github.dzhz.ui.lists.EntryCard
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.overlay.DialogButtons
@@ -173,6 +174,7 @@ fun ScheduleScreen(
     }
     SchedulePendingDraftEffect(pendingCustomDraft, vm, s, onConsumeCustomDraft)
     ScheduleChangeFocusEffect(host, vm, s)
+    ExamSpotEffect(vm, s)
     // 系统日历：页面在前台时监听日历库（日历 App 里增删改、账户同步完），变了就重读；退到后台即注销
     LaunchedEffect(vm, lifecycleOwner, s.calendarWatch) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { vm.watchSystemCalendar() }
@@ -275,6 +277,29 @@ private fun SchedulePendingDraftEffect(
         vm.addScheduleDraft = draft
         s.showAddCourseDialog = true
         onConsumeCustomDraft?.invoke()
+    }
+}
+
+/** 从考试提醒点进来：到学期栏，那天只有一场就直接打开。 */
+@Composable
+private fun ExamSpotEffect(vm: ScheduleViewModel, s: ScheduleScreenState) {
+    var wanted by remember { mutableStateOf<String?>(null) }
+    OnPageSpot(AppRoute.Schedule) { wanted = it }
+    LaunchedEffect(wanted, vm.exams, vm.isLoading, vm.isSwitching, vm.initialLoadPending, vm.selectedTermCode, vm.currentTermCode) {
+        val spot = wanted ?: return@LaunchedEffect
+        if (vm.isLoading || vm.isSwitching || vm.selectedTermCode.isBlank()) return@LaunchedEffect
+        // 提醒的都是本学期的考试；正看着别的学期就先切回来
+        if (vm.currentTermCode.isNotBlank() && vm.currentTermCode != vm.selectedTermCode) {
+            vm.switchTerm(vm.currentTermCode)
+            return@LaunchedEffect
+        }
+        val day = ScheduleSpot.examDate(spot)
+        val exams = vm.exams.filter { ExamCountdown.parseDate(it.examDate) == day }
+        // 先放出来的可能是上次看的那个学期，等教务的结果
+        if (exams.isEmpty() && vm.initialLoadPending) return@LaunchedEffect
+        wanted = null
+        s.selectedTab = 2
+        exams.singleOrNull()?.let(s::openExam)
     }
 }
 

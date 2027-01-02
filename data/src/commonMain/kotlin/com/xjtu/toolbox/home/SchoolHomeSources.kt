@@ -8,9 +8,6 @@ import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.coupon.CouponApi
 import com.xjtu.toolbox.coupon.CouponFilter
-import com.xjtu.toolbox.coupon.CouponRecord
-import com.xjtu.toolbox.coupon.countByExpiry
-import com.xjtu.toolbox.coupon.earliestExpiry
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.degree.DegreeSource
 import com.xjtu.toolbox.fitness.FitnessSource
@@ -18,7 +15,6 @@ import com.xjtu.toolbox.fitness.hasResults
 import com.xjtu.toolbox.fitness.orderedFitnessYears
 import com.xjtu.toolbox.iclassface.IclassfaceApi
 import com.xjtu.toolbox.inbox.InboxCategories
-import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.judge.JudgeStatus
@@ -39,7 +35,6 @@ import com.xjtu.toolbox.notification.GradeCursorStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlin.math.round
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -50,7 +45,6 @@ private const val HOUR_MS = 60 * MINUTE_MS
 private const val DAY_MS = 24 * HOUR_MS
 
 /** 到期提醒的提前量。再早天天念叨，真该用的时候人已经不看了。 */
-private const val COUPON_WARN_DAYS = 3
 
 /** 要登录的来源里，各端做法不同的几处。 */
 interface SchoolHomePorts {
@@ -242,20 +236,17 @@ private suspend fun coupons(ports: SchoolHomePorts, api: CouponApi): HomeStat {
     // 两样都拿到才算数：缺的一半当成 0 张，「有券没领」的待办会被当成办完
     val available = api.queryCoupons(CouponFilter.AVAILABLE, pageSize = 20).records
     val usable = api.queryCoupons(CouponFilter.USABLE, pageSize = 20).records
-    val now = Clock.System.now().toEpochMilliseconds()
-    // 有效期解析不出的不参与：猜错日期催用户用券，比不催更糟
-    val soonest = usable.earliestExpiry(now)
-    val daysLeft = soonest?.let { (campusDateTimeOf(it).date.toEpochDays() - campusDateTimeOf(now).date.toEpochDays()).toInt() }
-    val expiring = soonest?.takeIf { daysLeft != null && daysLeft <= COUPON_WARN_DAYS }
+    val daysLeft = CouponStatus.daysLeft(usable)
+    val warnDays = CouponStatus.warnDaysLeft(usable)
     val strings = DataStrings.current
     ports.publishIfCurrent {
-        InboxStore.setTodos(InboxCategories.COUPON, couponTodos(available, expiring, daysLeft ?: 0, now), ports.accountId)
+        CouponStatus.publish(available, usable, ports.accountId)
         ports.onCouponAlert(
             when {
                 available.isNotEmpty() -> strings.homeCouponPendingMsg(available.size)
-                expiring == null -> null
-                daysLeft == 0 -> strings.homeCouponExpiringTodayNote
-                else -> strings.homeCouponExpiringDaysNote(daysLeft ?: 0)
+                warnDays == null -> null
+                warnDays == 0 -> strings.homeCouponExpiringTodayNote
+                else -> strings.homeCouponExpiringDaysNote(warnDays)
             },
         )
     }
@@ -267,18 +258,6 @@ private suspend fun coupons(ports: SchoolHomePorts, api: CouponApi): HomeStat {
             daysLeft?.let { if (it == 0) strings.homeCouponTodayExpire else strings.homeCouponDaysExpire(it) },
         ).joinToString(" · ").ifBlank { null },
         count = available.size + usable.size,
-    )
-}
-
-/** 没领的按到期时间各记一条：一批到期后，别的批次还能领，待办要留着。 */
-private fun couponTodos(available: List<CouponRecord>, expiring: Long?, daysLeft: Int, now: Long): List<InboxItem> {
-    val strings = DataStrings.current
-    fun todo(id: String, text: String, at: Long) =
-        OwnInbox.todo(InboxCategories.COUPON, id, strings.homeCouponTitle, text, AppRoute.Coupon.id, expiresAt = at)
-    return available.countByExpiry(now).map { (at, count) ->
-        todo(if (at == 0L) "coupon:pending" else "coupon:pending:$at", strings.homeCouponPendingMsg(count), at)
-    } + listOfNotNull(
-        expiring?.let { todo("coupon:expiring", if (daysLeft == 0) strings.homeCouponExpiringToday else strings.homeCouponExpiringDays(daysLeft), it) },
     )
 }
 

@@ -144,8 +144,12 @@ object OwnInbox {
         )
     }
 
-    fun todo(category: String, id: String, source: String, title: String, route: String?, expiresAt: Long = 0L) =
-        InboxItem(id = id, category = category, source = source, title = title, time = Clock.System.now().toEpochMilliseconds(), route = route, expiresAt = expiresAt)
+    /** [doneTitle] 见 [InboxItem.doneTitle]。 */
+    fun todo(category: String, id: String, source: String, title: String, route: String?, expiresAt: Long = 0L, doneTitle: String = "") =
+        InboxItem(
+            id = id, category = category, source = source, title = title, time = Clock.System.now().toEpochMilliseconds(),
+            route = route, expiresAt = expiresAt, doneTitle = doneTitle,
+        )
 
     /** 思源学堂还没交、没过截止的作业和测试。截止解析不了的照样列出，不带截止（`expiresAt = 0`）。 */
     fun lmsTodos(items: List<LmsDue>): List<InboxItem> {
