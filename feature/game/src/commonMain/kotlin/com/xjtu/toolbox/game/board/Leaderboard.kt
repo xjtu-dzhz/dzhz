@@ -64,7 +64,7 @@ object Leaderboard {
     /** 够上榜时该问玩家一次，[name] 是榜上现在的名字，先填进输入框。交给**发起这一局的那个游戏页面**自己持有并渲染，见 [report]。 */
     data class PendingAsk(val game: String, val score: Int, val name: String? = null, val others: List<OtherRecord> = emptyList())
 
-    /** 这款游戏的榜上，用户在别的设备上留下的那一行。 */
+    /** 这款游戏的榜上，用户以前或在别的设备上留下的那一行。 */
     data class OtherRecord(val uid: String, val row: BoardRow)
 
     /** 正在改名的现场。[score] 用榜单上那一行的分数——改名只换名字，分数不动。 */
@@ -96,22 +96,24 @@ object Leaderboard {
 
     /** 拉榜。自己在榜上就把身份记进同步的那份。 */
     suspend fun board(game: String): BoardSnapshot =
-        LeaderboardApi.board(game, LeaderboardStore.uid(), LIMIT).also { if (it.me != null) LeaderboardStore.publish() }
+        LeaderboardApi.board(game, LeaderboardStore.uid(game), LIMIT).also { if (it.me != null) LeaderboardStore.publish(game) }
 
-    /** 这款游戏的榜上有没有用户别的设备留下的记录，有就该先问用哪个身份。查不到会抛。 */
-    suspend fun otherRecords(game: String): List<OtherRecord> = LeaderboardStore.others().mapNotNull { uid ->
-        LeaderboardApi.board(game, uid, 1).me?.let { OtherRecord(uid, it) }
+    /** 这款游戏的榜上有没有用户以前或在别的设备上留下的记录，有就该先问用哪个身份。查不到会抛。 */
+    suspend fun otherRecords(game: String): List<OtherRecord> = LeaderboardStore.others(game).mapNotNull { uid ->
+        val row = LeaderboardApi.board(game, uid, 1).me
+        if (row == null) LeaderboardStore.notRanked(game, uid)
+        row?.let { OtherRecord(uid, it) }
     }
 
-    /** 用户选了身份：[chosen] 为 null 是不沿用。 */
-    fun chooseIdentity(others: List<OtherRecord>, chosen: OtherRecord?) {
-        if (chosen != null) LeaderboardStore.adopt(chosen.uid)
-        LeaderboardStore.decline(others.map { it.uid } - setOfNotNull(chosen?.uid))
+    /** 用户选了身份：[chosen] 为 null 是都不沿用。 */
+    fun chooseIdentity(game: String, others: List<OtherRecord>, chosen: OtherRecord?) {
+        if (chosen != null) LeaderboardStore.adopt(game, chosen.uid)
+        LeaderboardStore.decline(game, others.map { it.uid } - setOfNotNull(chosen?.uid))
     }
 
     private suspend fun submit(game: String, name: String?, score: Int, keepName: Boolean = false) {
-        LeaderboardApi.submit(game, LeaderboardStore.uid(), name, score, keepName)
-        LeaderboardStore.publish()
+        LeaderboardApi.submit(game, LeaderboardStore.uid(game), name, score, keepName)
+        LeaderboardStore.publish(game)
     }
 
     /**
@@ -198,13 +200,6 @@ object Leaderboard {
         if (!enabled || score <= 0) return
         val identity = LeaderboardStore.identity(game)
         background.launch {
-            val others = runCatching { otherRecords(game) }.onFailure { Log.w(TAG, "没查到别的身份在不在榜上：$game", it) }.getOrNull()
-            if (others == null || others.isNotEmpty()) {
-                // 这笔账留着，下次进游戏再问要不要补传；有别的身份就打开榜单先让用户选
-                LeaderboardRun.keepUnsent(game, score)
-                if (others != null) openRanking(game)
-                return@launch
-            }
             val error = runCatching { submit(game, identity?.name, score, keepName = true) }
                 .onFailure { Log.w(TAG, "后台上报失败，留档待补：$game", it) }
                 .exceptionOrNull()

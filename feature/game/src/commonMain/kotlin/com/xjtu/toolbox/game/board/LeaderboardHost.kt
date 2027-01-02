@@ -106,6 +106,7 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
             },
         ) {
             IdentityChoice(others) { chosen ->
+                Leaderboard.chooseIdentity(pending.game, others, chosen)
                 if (chosen != null) name = chosen.row.name.takeIf { it != LeaderboardStore.ANONYMOUS }
                 others = emptyList()
             }
@@ -113,25 +114,17 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
     }
 }
 
-/** 别的设备上已经有这款游戏的榜单记录：沿用哪个，还是都不沿用。选完记下来，不再问。 */
+/** 榜上已经有用户以前或在别的设备上留下的记录：沿用哪个，还是都不沿用。 */
 @Composable
-private fun IdentityChoice(others: List<Leaderboard.OtherRecord>, onChosen: (Leaderboard.OtherRecord?) -> Unit) {
+internal fun IdentityChoice(others: List<Leaderboard.OtherRecord>, onChosen: (Leaderboard.OtherRecord?) -> Unit) {
     val strings = GameStrings.current
-    fun choose(chosen: Leaderboard.OtherRecord?) {
-        Leaderboard.chooseIdentity(others, chosen)
-        onChosen(chosen)
-    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(strings.boardIdentitySummary, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
         others.forEach { other ->
-            PillButton(
-                text = strings.boardIdentityUse(other.row.name, other.row.rank, other.row.score),
-                onClick = { choose(other) },
-                primary = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            BoardRowView(other.row, isMe = false)
+            PillButton(text = strings.boardIdentityUse, onClick = { onChosen(other) }, primary = true, modifier = Modifier.fillMaxWidth())
         }
-        PillButton(text = strings.boardIdentityKeep, onClick = { choose(null) }, modifier = Modifier.fillMaxWidth())
+        PillButton(text = strings.boardIdentityKeep, onClick = { onChosen(null) }, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -253,9 +246,11 @@ private fun RankingSheet(sheet: Leaderboard.Sheet.Ranking) {
         loading = true
         error = null
         runCatching { Leaderboard.board(sheet.game) }
-            .onSuccess { snapshot = it }
+            .onSuccess {
+                snapshot = it
+                others = runCatching { Leaderboard.otherRecords(sheet.game) }.getOrDefault(emptyList())
+            }
             .onFailure { error = it.message ?: "榜单暂时打不开" }
-        others = runCatching { Leaderboard.otherRecords(sheet.game) }.getOrDefault(emptyList())
         loading = false
     }
 
@@ -272,17 +267,28 @@ private fun RankingSheet(sheet: Leaderboard.Sheet.Ranking) {
             error != null -> ErrorState(error.orEmpty(), onRetry = { reload++ }, compact = true)
 
             else -> Column {
-                if (others.isNotEmpty()) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { IdentityChoice(others) { reload++ } }
+                val choice: (@Composable () -> Unit)? = if (others.isEmpty()) null else {
+                    {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            IdentityChoice(others) {
+                                Leaderboard.chooseIdentity(sheet.game, others, it)
+                                others = emptyList()
+                                reload++
+                            }
+                        }
+                    }
                 }
                 val board = snapshot
                 val mine = board?.me
                 if (board == null || board.rows.isEmpty()) {
+                    choice?.invoke()
                     EmptyState("这个榜还是空的", "打一局就是第一名", compact = true)
                 } else {
                     // 前三名站台子，够三个人才摆
                     val podium = board.rows.takeIf { it.size >= 3 }?.take(3).orEmpty()
                     LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                        // 跟着榜一起滚：窗口矮时固定在上面会把榜挤没
+                        if (choice != null) item { choice() }
                         if (podium.isNotEmpty()) item { Podium(podium.map { PodiumPlace(it.name, "${it.score}") }, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
                         items(board.rows.drop(podium.size)) { row -> BoardRowView(row, isMe = row.rank == mine?.rank) }
                     }

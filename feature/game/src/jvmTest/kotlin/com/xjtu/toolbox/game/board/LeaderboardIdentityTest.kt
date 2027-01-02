@@ -2,7 +2,6 @@ package com.xjtu.toolbox.game.board
 
 import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameStore
-import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.AnonymousId
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
@@ -57,39 +56,39 @@ class LeaderboardIdentityTest {
 
     @Test
     fun `没玩过的新起身份，和反馈的分开，之后不变`() {
-        GameStore.recordOpened(AppRoute.Game2048.id)
-        val uid = LeaderboardStore.uid()
+        LeaderboardRun.resume(GameIds.G2048)
+        val uid = LeaderboardStore.uid(GameIds.G2048)
         GameStore.submitScore(GameIds.G2048, 500)
         assertNotEquals(AnonymousId.get(), uid)
         assertTrue(Regex("^[A-Za-z0-9_-]{8,64}$").matches(uid), "服务端只收这种写法")
-        assertEquals(uid, LeaderboardStore.uid())
+        assertEquals(uid, LeaderboardStore.uid(GameIds.G2048))
     }
 
     @Test
     fun `升级前玩过的接着用原来的身份，只看榜不写进存档`() = runTest {
         games.putInt("best_2048", 900)
-        assertEquals(AnonymousId.get(), LeaderboardStore.uid())
+        assertEquals(AnonymousId.get(), LeaderboardStore.uid(GameIds.G2048))
         Leaderboard.board(GameIds.G2048)
         assertTrue(games.keys().none { it.startsWith("board_uid") }, "没上过榜的身份不该让别的设备来选")
     }
 
     @Test
     fun `换设备后先问再上传，沿用后只更新原来那一行`() = runTest {
-        GameStore.recordOpened(AppRoute.Game2048.id)
+        LeaderboardRun.resume(GameIds.G2048)
         assertNotNull(Leaderboard.report(GameIds.G2048, 800))
         assertEquals(Leaderboard.AnswerResult.OK, Leaderboard.answer(GameIds.G2048, 800, "小明", silent = true))
-        val first = LeaderboardStore.uid()
+        val first = LeaderboardStore.uid(GameIds.G2048)
         val feedback = AnonymousId.get()
 
         moveToAnotherDevice()
-        assertNotEquals(first, LeaderboardStore.uid())
+        assertNotEquals(first, LeaderboardStore.uid(GameIds.G2048))
         // 勾过「不再提示」也要先问，不能悄悄多出一行
         val ask = assertNotNull(Leaderboard.report(GameIds.G2048, 900))
         assertEquals(mapOf(first to 800), rows.toMap())
         assertEquals(listOf(first), ask.others.map { it.uid })
 
-        Leaderboard.chooseIdentity(ask.others, ask.others.single())
-        assertEquals(first, LeaderboardStore.uid())
+        Leaderboard.chooseIdentity(GameIds.G2048, ask.others, ask.others.single())
+        assertEquals(first, LeaderboardStore.uid(GameIds.G2048))
         assertNull(Leaderboard.report(GameIds.G2048, 900), "选过以后照旧静默更新")
         assertEquals(mapOf(first to 900), rows.toMap())
         assertEquals(LeaderboardStore.Identity("小明", silent = true), LeaderboardStore.identity(GameIds.G2048))
@@ -99,22 +98,67 @@ class LeaderboardIdentityTest {
 
     @Test
     fun `不沿用就各记各的，不再问，原来的记录还在`() = runTest {
-        games.putString("board_uid|another1", "u:aaaaaaaa")
+        games.putString("board_uid|2048|another1", "u:aaaaaaaa")
         rows["aaaaaaaa"] = 700
         LeaderboardStore.remember(GameIds.G2048, null, silent = true)
         val ask = assertNotNull(Leaderboard.report(GameIds.G2048, 300))
-        val own = LeaderboardStore.uid()
-        Leaderboard.chooseIdentity(ask.others, null)
+        val own = LeaderboardStore.uid(GameIds.G2048)
+        Leaderboard.chooseIdentity(GameIds.G2048, ask.others, null)
         assertNull(Leaderboard.report(GameIds.G2048, 300))
         assertEquals(mapOf("aaaaaaaa" to 700, own to 300), rows.toMap())
-        assertEquals("u:aaaaaaaa", games.getString("board_uid|another1"), "别的设备的那份不能动")
+        assertEquals("u:aaaaaaaa", games.getString("board_uid|2048|another1"), "别的设备的那份不能动")
     }
 
     @Test
     fun `存档里有别的身份但不在榜上时不问`() = runTest {
-        games.putString("board_uid|another1", "u:aaaaaaaa")
+        games.putString("board_uid|2048|another1", "u:aaaaaaaa")
         LeaderboardStore.remember(GameIds.G2048, null, silent = true)
         assertNull(Leaderboard.report(GameIds.G2048, 300))
-        assertEquals(mapOf(LeaderboardStore.uid() to 300), rows.toMap())
+        assertEquals(mapOf(LeaderboardStore.uid(GameIds.G2048) to 300), rows.toMap())
+    }
+
+    @Test
+    fun `在一款游戏上沿用，不动其他榜上的身份和名次`() = runTest {
+        games.putString("board_uid|hop|another1", "u:aaaaaaaa")
+        rows["aaaaaaaa"] = 700
+        val own = LeaderboardStore.uid(GameIds.G2048)
+        val others = Leaderboard.otherRecords(GameIds.HOP)
+        Leaderboard.chooseIdentity(GameIds.HOP, others, others.single())
+        assertEquals("aaaaaaaa", LeaderboardStore.uid(GameIds.HOP))
+        assertEquals(own, LeaderboardStore.uid(GameIds.G2048))
+        assertTrue(Leaderboard.otherRecords(GameIds.G2048).isEmpty(), "另一台没在 2048 上榜，不该在这里问")
+    }
+
+    @Test
+    fun `重装后本机没有成绩，旧版本用反馈标识上的榜也找得到`() = runTest {
+        rows[AnonymousId.get()] = 900
+        LeaderboardRun.resume(GameIds.G2048)
+        assertNotEquals(AnonymousId.get(), LeaderboardStore.uid(GameIds.G2048))
+        assertEquals(listOf(AnonymousId.get()), Leaderboard.otherRecords(GameIds.G2048).map { it.uid })
+    }
+
+    @Test
+    fun `反馈标识不在榜上时只查一次`() = runTest {
+        LeaderboardRun.resume(GameIds.G2048)
+        assertEquals(setOf(AnonymousId.get()), LeaderboardStore.others(GameIds.G2048))
+        assertTrue(Leaderboard.otherRecords(GameIds.G2048).isEmpty())
+        assertTrue(LeaderboardStore.others(GameIds.G2048).isEmpty())
+    }
+
+    @Test
+    fun `中途退出选了上传，先在原来的弹窗里选身份，选完再退出`() = runTest {
+        games.putString("board_uid|2048|another1", "u:aaaaaaaa")
+        rows["aaaaaaaa"] = 700
+        val asker = RunAsker(GameIds.G2048)
+        asker.resume()
+        var left = false
+        asker.leave(800) { left = true }
+        asker.upload()
+        assertEquals(listOf("aaaaaaaa"), asker.others.map { it.uid })
+        assertEquals(false, left)
+        asker.choose(asker.others.single())
+        assertTrue(left)
+        assertNull(asker.offer)
+        assertEquals("aaaaaaaa", LeaderboardStore.uid(GameIds.G2048))
     }
 }

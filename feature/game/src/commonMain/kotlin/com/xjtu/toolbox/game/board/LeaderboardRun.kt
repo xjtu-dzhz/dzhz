@@ -211,7 +211,12 @@ object LeaderboardRun {
         write = GameStore::putString,
     )
 
-    fun resume(game: String): RunOffer? = if (Leaderboard.enabled) ledger.resume(game) else null
+    fun resume(game: String): RunOffer? {
+        if (!Leaderboard.enabled) return null
+        // 趁这一局还没有成绩先定下榜单身份：它靠有没有成绩分辨是不是以前玩过的
+        LeaderboardStore.uid(game)
+        return ledger.resume(game)
+    }
 
     fun progress(game: String, score: Int) {
         if (Leaderboard.enabled) ledger.progress(game, score)

@@ -11,11 +11,15 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
+import com.xjtu.toolbox.game.l10n.GameStrings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
  * 「这一局要不要上传」的持有者。一个游戏页面一个。
@@ -53,10 +57,46 @@ class RunAsker internal constructor(private val game: String) {
         }
     }
 
+    /** 榜上找到的其他身份；非空就在同一个弹窗里先选用哪个。 */
+    var others by mutableStateOf<List<Leaderboard.OtherRecord>>(emptyList())
+        private set
+
+    /** 正在查其他身份在不在榜上。 */
+    var checking by mutableStateOf(false)
+        private set
+
+    /** 点了上传：可能有其他身份时先查清楚，不然榜上会多出一行；没查成就留着这笔账，下次再问。 */
+    suspend fun upload() {
+        val pending = offer ?: return
+        if (LeaderboardStore.others(game).isEmpty()) return answer(upload = true)
+        checking = true
+        try {
+            val found = Leaderboard.otherRecords(game)
+            if (found.isEmpty()) answer(upload = true) else others = found
+        } catch (cancelled: CancellationException) {
+            throw cancelled // 页面已经没了，账还在盘上，别再执行退出
+        } catch (_: Exception) {
+            LeaderboardRun.keepUnsent(game, pending.score)
+            close()
+        } finally {
+            checking = false
+        }
+    }
+
+    fun choose(chosen: Leaderboard.OtherRecord?) {
+        Leaderboard.chooseIdentity(game, others, chosen)
+        answer(upload = true)
+    }
+
     /** 上传沿用已有身份（没选过名字就匿名），失败留档下次补 —— 这里不弹名字框。 */
     fun answer(upload: Boolean) {
         val pending = offer ?: return
         if (upload) Leaderboard.submitQuietly(game, pending.score) else Leaderboard.decline(game, pending.score)
+        close()
+    }
+
+    private fun close() {
+        others = emptyList()
         offer = null
         val next = then
         then = null
@@ -75,32 +115,36 @@ fun rememberRunAsker(game: String): RunAsker {
 @Composable
 fun RunAskDialog(asker: RunAsker) {
     val pending = asker.offer ?: return
+    val scope = rememberCoroutineScope()
     RoundDialog(
         show = true,
-        onDismissRequest = { asker.answer(upload = false) },
-        title = when (pending.end) {
+        onDismissRequest = { if (!asker.checking) asker.answer(upload = false) },
+        title = if (asker.others.isNotEmpty()) GameStrings.current.boardIdentityTitle else when (pending.end) {
             RunEnd.ABANDONED -> "本局还没上报"
             RunEnd.INTERRUPTED -> "检测到上次异常退出"
             RunEnd.ENDED -> "上次有一局没传到榜上"
             RunEnd.UNSENT -> "上次有一局没传上去"
         },
-        summary = when (pending.end) {
+        summary = if (asker.others.isNotEmpty()) null else when (pending.end) {
             RunEnd.ABANDONED -> "本局 ${pending.score} 分，超过了你之前的最高分。要上传到全服榜吗？"
             RunEnd.INTERRUPTED -> "上一局 ${pending.score} 分没走到结算就中断了。如果那是你打的，要上传吗？"
             RunEnd.ENDED -> "上一局 ${pending.score} 分结算时没来得及上传。要补传一次吗？"
             RunEnd.UNSENT -> "上一局 ${pending.score} 分当时没上传成功，要补传一次吗？"
         },
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (asker.others.isNotEmpty()) IdentityChoice(asker.others, asker::choose)
+        else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton(
                 text = "上传到全服榜",
-                onClick = { asker.answer(upload = true) },
+                onClick = { scope.launch { asker.upload() } },
                 primary = true,
+                enabled = !asker.checking,
                 modifier = Modifier.fillMaxWidth(),
             )
             PillButton(
                 text = "不上传",
                 onClick = { asker.answer(upload = false) },
+                enabled = !asker.checking,
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
