@@ -406,7 +406,7 @@ class KtorAccounts(
 
     fun schoolInbox(
         epoch: Long, accountId: String?, silent: Boolean, online: () -> Boolean,
-        requeryHomework: (suspend () -> Unit)? = null,
+        requeryHomework: (suspend (interactive: Boolean) -> Unit)? = null,
         requeryLibraryBooking: (suspend () -> Unit)? = null,
     ): InboxSource {
         fun checkOwner() {
@@ -426,8 +426,8 @@ class KtorAccounts(
             requeryLibraryBooking = requeryLibraryBooking?.takeIf { !silent && accountId != null }?.let { query ->
                 suspend { checkOwner(); query() }
             },
-            requeryHomework = requeryHomework?.takeIf { !silent && accountId != null }?.let { query ->
-                suspend { checkOwner(); query() }
+            requeryHomework = requeryHomework?.takeIf { !silent && accountId != null }?.let<_, suspend (Boolean) -> Unit> { query ->
+                { interactive -> checkOwner(); query(interactive) }
             },
             silent = silent,
             publishIfCurrent = { publish ->

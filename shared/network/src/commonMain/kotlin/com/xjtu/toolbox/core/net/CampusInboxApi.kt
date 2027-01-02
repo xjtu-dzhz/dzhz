@@ -103,6 +103,7 @@ class CampusInboxApi(
             category = InboxCategories.BOOKING,
             source = name,
             title = NetworkStrings.current.inboxPendingReservations(name, total),
+            doneTitle = NetworkStrings.current.inboxReservationsDone(name),
             time = now,
             route = null,
         )

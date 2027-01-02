@@ -168,6 +168,7 @@
   "inbox_source_service_center": "Service Center (?)",
   "inbox_status_timed_out": "Timed out",
   "inbox_pending_reservations": "{name} has {total} upcoming reservation(s)",
+  "inbox_reservations_done": "{name} has no upcoming reservations",
   "inbox_refresh": "Refresh inbox",
   "jiaocai_search": "Search textbooks",
   "jiaocai_get_ssno": "Fetch textbook full-text ID",

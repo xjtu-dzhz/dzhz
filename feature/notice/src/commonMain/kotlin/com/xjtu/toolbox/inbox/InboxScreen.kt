@@ -164,7 +164,6 @@ fun InboxScreen(
         }
     }
     var refreshing by remember { mutableStateOf(false) }
-    var schoolTodoOpened by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<UiText?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
@@ -261,8 +260,7 @@ fun InboxScreen(
             shownDetail = item
         } else {
             rowTap.take()
-            // 事务中心是在网页里办的，App 不知道结果：回来时重拉这一类，办完的那条才会消失
-            if (item.category == InboxCategories.SCHOOL_TODO) schoolTodoOpened = true
+            OpenedTodo.category = item.category
             if (item.category == InboxCategories.SCHEDULE && item.id.startsWith("schedule:")) {
                 com.xjtu.toolbox.schedule.ScheduleChangeFocus.request(item.id)
             }
@@ -285,12 +283,10 @@ fun InboxScreen(
         groups.firstOrNull { focus in it.ids }?.let { open(it.latest, it.ids) }
     }
 
-    fun refreshIfBackFromSchoolTodo() {
-        if (!schoolTodoOpened) return
-        schoolTodoOpened = false
+    fun recheckOpened() {
         scope.launch {
             try {
-                source.refreshSchoolTodos(account)
+                OpenedTodo.recheck(source, account)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -299,11 +295,11 @@ fun InboxScreen(
         }
     }
     // 返回时这一页可能是重新组合的（导航栈），也可能一直在、只是恢复（系统转场另开了 Activity）
-    androidx.compose.runtime.LaunchedEffect(Unit) { refreshIfBackFromSchoolTodo() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { recheckOpened() }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refreshIfBackFromSchoolTodo()
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) recheckOpened()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }

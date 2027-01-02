@@ -214,6 +214,26 @@ class LmsDueStoreJvmTest {
         LmsDueCollector.resetRefreshClock()
     }
 
+    @Test
+    fun 刚交完就回来重查_学校列表还没更新也不改回没交() = withSubmissionStore { _, account ->
+        LmsDueCollector.resetRefreshClock()
+        val later = Instant.now().plusSeconds(3600).toString()
+        LmsDueStore.save(listOf(due(activityId = 1, deadline = later), due(activityId = 2, deadline = later)), account)
+        LmsDueStore.confirmSubmitted(account, 1, 1)
+        val stale = listOf(1, 2).map { LmsTodo(id = it, courseId = 1, courseName = "课程1", type = "homework", title = "作业$it", endTime = later) }
+        suspend fun requery(afterSubmit: Boolean) = LmsDueCollector.requeryPending(
+            account, todos = { stale }, ttl = kotlin.time.Duration.ZERO, afterSubmit = afterSubmit, isCurrent = { true },
+        )
+        fun open() = LmsDueStore.load(account).filter { !it.submitted }.map { it.activityId }
+        runTest {
+            requery(afterSubmit = true)
+            assertEquals(listOf(2), open())
+            // 用户自己下拉的，以学校为准
+            requery(afterSubmit = false)
+            assertEquals(listOf(1, 2), open().sorted())
+        }
+    }
+
     @Test fun corruptRowsDoNotBlockSavingOrDiscardValidUnknownFields() = withSubmissionStore { _, _ ->
         val backing = keyValueStore("due-cache")
         val store = object : KeyValueStore by backing, CollectionRows.Store {

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.lms
 
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -13,6 +14,9 @@ import kotlinx.coroutines.ensureActive
  */
 object LmsDueCollector {
     private var refresh = LmsDueRefresh()
+
+    /** 交完多久以内，学校的待办列表可能还没更新。 */
+    private val SUBMIT_SETTLES = 2.minutes
 
     /**
      * 拉一次学校待办并落盘，返回其中没交的作业（不含测试）。待办拉不到时抛出，旧记录不动。
@@ -71,17 +75,28 @@ object LmsDueCollector {
      *
      * 返回待交里有没有新布置的，或改了标题、截止的：首页「思源」卡片显示的是这些，要跟着重取。
      * 只是交掉了几份不算，那张卡不写交没交。
+     *
+     * [afterSubmit]：用户可能刚交完就回来。学校的待办列表会晚一些才更新，刚确认交了的那几份不按它改回没交。
      */
     suspend fun requeryPending(
         account: String,
         todos: suspend () -> List<LmsTodo>,
         ttl: Duration = LmsDueRefresh.TTL,
         publish: (() -> Unit) -> Unit = { it() },
+        afterSubmit: Boolean = false,
         isCurrent: () -> Boolean,
     ): Boolean {
         val before = pending(account)
-        return before.isNotEmpty() && refreshIfStale(account, todos, ttl, publish = publish, isCurrent = isCurrent) &&
+        val asked = if (afterSubmit) suspend { todos().let { it - justSubmitted(account, it) } } else todos
+        return before.isNotEmpty() && refreshIfStale(account, asked, ttl, publish = publish, isCurrent = isCurrent) &&
             !before.containsAll(pending(account))
+    }
+
+    private fun justSubmitted(account: String, todos: List<LmsTodo>): Set<LmsTodo> {
+        val since = (Clock.System.now() - SUBMIT_SETTLES).toEpochMilliseconds()
+        val done = LmsDueStore.load(account).filter { it.submitted && !it.exam && it.fetchedAt >= since }
+            .mapTo(HashSet()) { it.courseId to it.activityId }
+        return todos.filterTo(HashSet()) { it.type == LmsActivityType.HOMEWORK.value && it.courseId to it.id in done }
     }
 
     private fun pending(account: String): Set<List<Any>> {
