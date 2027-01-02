@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -112,39 +114,42 @@ fun FeedbackPromptSheet(
                 return@Column
             }
 
-            // 备注框和评价按钮一开始就都在，点评价按钮带上当前备注一并提交
-            Text(
-                strings.feedbackPublicWarning,
-                style = DzhzTheme.type.small,
-                color = DzhzTheme.colors.muted,
-            )
-            Spacer(Modifier.height(16.dp))
-            TextField(
-                value = note,
-                onValueChange = { note = it; needDetail = false; privacyNotice = null },
-                label = if (needDetail) strings.promptNeedDetailLabel else strings.promptNoteOptionalLabel,
-                singleLine = false,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 96.dp),
-            )
-            val warn = privacyNotice
-                ?: if (needDetail) strings.promptNeedDetailError else null
-            if (warn != null) {
+            // 备注不限长短：只滚动这一段，评价按钮一直露着
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                // 备注框和评价按钮一开始就都在，点评价按钮带上当前备注一并提交
                 Text(
-                    warn,
-                    style = DzhzTheme.type.note,
-                    color = DzhzTheme.colors.danger,
-                    modifier = Modifier.padding(top = 6.dp),
+                    strings.feedbackPublicWarning,
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted,
                 )
-            }
-            if (privacyNotice != null) {
-                TextLink(
-                    text = strings.restoreOriginal,
-                    onClick = { note = beforeScrub; unguarded = beforeScrub; privacyNotice = null },
-                    modifier = Modifier.padding(top = 6.dp).align(Alignment.End),
-                    contentPadding = TextLinkDefaults.TouchPadding,
+                Spacer(Modifier.height(16.dp))
+                TextField(
+                    value = note,
+                    onValueChange = { note = it; needDetail = false; privacyNotice = null },
+                    label = if (needDetail) strings.promptNeedDetailLabel else strings.promptNoteOptionalLabel,
+                    singleLine = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 96.dp),
                 )
+                val warn = privacyNotice
+                    ?: if (needDetail) strings.promptNeedDetailError else null
+                if (warn != null) {
+                    Text(
+                        warn,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.danger,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                if (privacyNotice != null) {
+                    TextLink(
+                        text = strings.restoreOriginal,
+                        onClick = { note = beforeScrub; unguarded = beforeScrub; privacyNotice = null },
+                        modifier = Modifier.padding(top = 6.dp).align(Alignment.End),
+                        contentPadding = TextLinkDefaults.TouchPadding,
+                    )
+                }
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

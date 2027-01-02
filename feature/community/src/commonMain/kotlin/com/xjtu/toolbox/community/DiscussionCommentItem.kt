@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.controls.AppFilterChip
 import androidx.compose.foundation.layout.Box
@@ -174,7 +175,7 @@ fun CommentsHeader(total: Int, sort: CommentSort, onSort: (CommentSort) -> Unit)
         Box {
             var choosing by remember { mutableStateOf(false) }
             AppFilterChip(false, { choosing = true }, sort.localizedLabel(strings), opensMenu = true)
-            AppDropdownMenu(choosing, { choosing = false }) {
+            AppDropdownMenu(choosing, { choosing = false }, morph = MenuMorph.FromTab) {
                 CommentSort.entries.forEach { order -> option(order.localizedLabel(strings), selected = order == sort) { onSort(order) } }
             }
         }

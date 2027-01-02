@@ -143,7 +143,7 @@
   "profile_exit_demo_title": "Exit demo mode?",
   "profile_exit_demo_summary": "You can return to the demo from Accounts.",
   "profile_unified_logout": "Sign out",
-  "profile_unified_logout_confirm_title": "Sign out?",
+  "profile_unified_logout_confirm_title": "Sign out of current account?",
   "profile_unified_logout_confirm_body": "Your account and cache are kept; switch back anytime from Accounts.",
   "qr_scan_title": "Scan QR",
   "qr_scan_hint": "Align with a desktop login code or library seat code",

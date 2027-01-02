@@ -143,7 +143,7 @@
   "profile_exit_demo_title": "退出演示模式？",
   "profile_exit_demo_summary": "演示账号将保留，之后可在账号管理中切回。",
   "profile_unified_logout": "退出登录",
-  "profile_unified_logout_confirm_title": "确认退出",
+  "profile_unified_logout_confirm_title": "退出当前账号？",
   "profile_unified_logout_confirm_body": "账号和缓存会保留，之后可在「账号管理」一键切回。",
   "qr_scan_title": "扫一扫",
   "qr_scan_hint": "对准电脑登录码或图书馆座位码",

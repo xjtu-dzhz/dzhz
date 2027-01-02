@@ -912,7 +912,7 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
         inlineLogin = inlineLogin,
         logoutLabel = if (demo != null) dataStrings.ktorExitDemoMode else dataStrings.ktorLogoutTitle,
         logoutDialog = ProfileLogoutDialogState(
-            title = if (demo != null) dataStrings.ktorExitDemoMode else dataStrings.ktorLogoutTitle,
+            title = if (demo != null) dataStrings.ktorExitDemoMode else dataStrings.ktorLogoutConfirmTitle,
             summary = if (demo != null) dataStrings.ktorLogoutDemoSummary else dataStrings.ktorLogoutSummary,
             confirmLabel = if (demo != null) dataStrings.ktorConfirm else dataStrings.ktorLogoutTitle,
             cancelLabel = dataStrings.ktorCancel,

@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
+import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.PillButton
@@ -311,7 +312,7 @@ private fun BookingRow(
                 AppIconButton(onClick = { open = true }, enabled = !busy) {
                     Icon(Icons.Default.MoreHoriz, contentDescription = strings.moreBookingActionsDesc, tint = muted)
                 }
-                AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, morph = MenuMorph.FromTab) {
                     extraActions.forEach { (label, url) ->
                         option(label) { onBookingAction(label, url) }
                     }

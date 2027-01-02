@@ -263,20 +263,14 @@ private fun GoResultDialog(state: GoGameState, onDismiss: () -> Unit) {
         show = true,
         onDismissRequest = onDismiss,
         title = "$winnerName 获胜",
+        summary = if (r != null) {
+            "黑 ${r.blackArea} 子，贴 3.75 子后 ${formatTwoDecimals(r.blackFinal)}\n" +
+                "白 ${r.whiteArea} 子，加 3.75 子后 ${formatTwoDecimals(r.whiteFinal)}\n胜 ${formatTwoDecimals(r.margin)} 子"
+        } else {
+            "对方中途认输"
+        },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                if (r != null) {
-                    "黑 ${r.blackArea} 子，贴 3.75 子后 ${formatTwoDecimals(r.blackFinal)}\n" +
-                        "白 ${r.whiteArea} 子，加 3.75 子后 ${formatTwoDecimals(r.whiteFinal)}\n胜 ${formatTwoDecimals(r.margin)} 子"
-                } else {
-                    "对方中途认输"
-                },
-                style = DzhzTheme.type.body,
-                color = DzhzTheme.colors.muted,
-            )
-            DialogButtons("再来一局", { state.newGame(); onDismiss() }, cancel = "查看棋盘", onCancel = onDismiss)
-        }
+        DialogButtons("再来一局", { state.newGame(); onDismiss() }, cancel = "查看棋盘", onCancel = onDismiss)
     }
     // 认输场景没有经过数子阶段（confirmScore 里已经记过一次），没有 ScoreResult 就是这种情况，
     // 用 LaunchedEffect 只在赢家第一次确定时记一次，避免每次重组都重复写 SharedPreferences。

@@ -13,6 +13,8 @@ import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.controls.SwatchRow
 import io.github.dzhz.ui.controls.PictureChoices
 import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -154,15 +156,17 @@ private fun PersonaRow(characterId: String) {
         onDismissRequest = { editing = false },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            io.github.dzhz.ui.fields.TextField(
-                value = draft,
-                onValueChange = { draft = it },
-                maxCount = 500,
-                label = "留空则按默认语气",
-                singleLine = false,
-                maxLines = 8,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                io.github.dzhz.ui.fields.TextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    maxCount = 500,
+                    label = "留空则按默认语气",
+                    singleLine = false,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             DialogButtons(
                 "保存",
                 {
