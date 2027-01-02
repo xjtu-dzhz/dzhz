@@ -1000,7 +1000,7 @@ private class HarmonyJsvmSandboxInstance(
 
         fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
 
-        val BOOTSTRAP_FACTORY_JS: String = """
+        private val BOOTSTRAP_HOST_SETUP_JS: String = """
             (function(invokeAsync, callDone, rawMeta) {
               const pending = new Map();
               let nextId = 1;
@@ -1039,6 +1039,9 @@ private class HarmonyJsvmSandboxInstance(
                 if (ok) entry.resolve(payload);
                 else entry.reject(new Error(payload));
               }
+        """.trimIndent()
+
+        private val BOOTSTRAP_AWAIT_CALL_JS: String = """
               function awaitCall(callId, fnName, argsJson) {
                 const fn = globalThis.__dzhzExports[fnName];
                 if (typeof fn !== "function") {
@@ -1075,6 +1078,8 @@ private class HarmonyJsvmSandboxInstance(
               return { awaitCall: awaitCall, resolveInvoke: resolveInvoke };
             })
         """.trimIndent()
+
+        val BOOTSTRAP_FACTORY_JS: String = BOOTSTRAP_HOST_SETUP_JS + "\n" + BOOTSTRAP_AWAIT_CALL_JS
     }
 }
 
