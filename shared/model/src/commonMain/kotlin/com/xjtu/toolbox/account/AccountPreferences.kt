@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.profile.StudentInfoCache
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.collectionSuffix
@@ -143,6 +144,7 @@ object AccountPreferences {
         store.keys().filter(mine).forEach { store.putStringDurably(it, null) }
     }
 
+    /** 删除账号时各端都要清的本机数据：按账号分的偏好、共用存储里的键和学籍缓存。各端另外清自己加的。 */
     fun clearSavedData(accountId: String, savedIds: Collection<String>? = null) {
         AppSession.forget(accountId)
         val cleanup = AccountCleanup()
@@ -155,6 +157,8 @@ object AccountPreferences {
                 else if (store.keys().isNotEmpty()) store.clear()
             }
         }
+        cleanup.step { clearSharedKeys(accountId) }
+        if (accountId.isNotBlank()) cleanup.step { StudentInfoCache.publicStore(accountId).erasePartition() }
         cleanup.finish()
     }
 }

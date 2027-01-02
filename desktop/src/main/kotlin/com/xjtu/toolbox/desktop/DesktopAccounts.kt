@@ -100,7 +100,6 @@ internal class DesktopAccountHost(private val auth: DesktopAuth) : AccountTransa
         cleanup.step {
             AccountPreferences.clearSavedData(accountId, savedIds = runCatching { auth.accountStore.list().map { it.accountId } }.getOrNull())
         }
-        cleanup.step { AccountPreferences.clearSharedKeys(accountId) }
         cleanup.step { LibraryLog.clearAccount(accountId) }
         // 小岱的设置（含 API Key）、记忆，付款码勾选
         for (name in listOf(AgentConfigStore.STORE, AgentConfigStore.STORE_SECURE, AgentMemory.STORE, "payment_code")) {
